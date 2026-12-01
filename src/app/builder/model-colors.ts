@@ -1,7 +1,7 @@
 import { useCustomProviders } from "./custom-logos";
 import { modelIdentityKey, useCustomModelLibrary, type ModelColorOverrides } from "./custom-models";
 import type { ModelIdentity } from "./model-preset-entries";
-import { providerBrand } from "./model-ranking";
+import { modelBrand } from "./model-brand";
 
 export { saveModelColor } from "./custom-models";
 
@@ -20,5 +20,5 @@ export function modelColorOverride(model: ModelIdentity, colors: ModelColorOverr
 }
 
 export function resolveModelBrandColor(model: ModelIdentity, colors: ModelColorOverrides): string {
-  return modelColorOverride(model, colors) ?? providerBrand(model.provider).color;
+  return modelColorOverride(model, colors) ?? modelBrand(model).color;
 }

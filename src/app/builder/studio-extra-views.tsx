@@ -62,7 +62,7 @@ export function LollipopRankingChart({
                 #{index + 1}
               </span>
               <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
-                <ProviderMark provider={model.provider} size={20} />
+                <ProviderMark provider={model.provider} modelName={model.name} size={20} />
                 <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {model.name}
                 </strong>
@@ -200,7 +200,7 @@ export function MultiModelCompareView({
             >
               <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
                 <span>#{ranks.get(model.score)}</span>
-                <ProviderMark provider={model.provider} size={22} />
+                <ProviderMark provider={model.provider} modelName={model.name} size={22} />
                 <strong>{model.name}</strong>
               </div>
               <small style={{ color: tokens.muted }}>{metric}</small>

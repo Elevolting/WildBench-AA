@@ -4,6 +4,20 @@
 目录代表色来自标识素材实际可见像素，优先选取出现频率较高的显著色；纯黑白标识取其原有中性色。目录代表色供图表使用。
 图标、商标与相关标识权利归各自权利人所有。
 
+minecraft-official.jpg · Mojang AB 在 App Store 发布的 Minecraft 图标（512 × 512）
+https://apps.apple.com/us/app/id479516143
+https://itunes.apple.com/lookup?id=479516143&country=us
+
+lightricks-official.png · Lightricks 官方 GitHub 机构头像（转存为 PNG）
+目录代表色 #0C0E1A
+https://github.com/Lightricks
+https://avatars.githubusercontent.com/u/3170348?v=4
+
+ltx-official.png · LTX 官网 256×256 站点图标
+目录代表色 #000000
+https://ltx.io/
+https://cdn.prod.website-files.com/68872d15af29880764eac4aa/6982091f71fd2f946ca88f53_ltx-favicon-256x256.png
+
 jd-official.png · 京东官网站点标识
 目录代表色 #FF0400
 https://global.jd.com/

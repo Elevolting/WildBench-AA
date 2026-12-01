@@ -3,7 +3,7 @@ import { CartesianGrid, Customized, ReferenceArea, ReferenceLine, ResponsiveCont
 
 import { ChartReadout } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
-import { providerBrand } from "../model-ranking";
+import { modelBrand } from "../model-brand";
 import { PointLabels, type PlotGeometry } from "../point-labels";
 import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
 import { SeriesLegend } from "./series-legend";
@@ -176,7 +176,7 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
       segments = [ordered];
     }
     const providers = [...new Set(items.map((point) => point.provider))];
-    const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(providerBrand(providers[0]).logo);
+    const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(modelBrand({ name: label, provider: providers[0] }).logo);
     const provider = modelSeries && providers.length === 1 && (spec.seriesRole === "model" || inferredModel) ? providers[0] : undefined;
     const siblings = provider ? [...groups].filter(([, points]) => points.every((point) => point.provider === provider)).map(([name]) => name).sort() : [];
     const thresholdColor = spec.kind === "step" ? progressThresholdColor(label) : undefined;
@@ -189,7 +189,7 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
       symbol: style.symbol,
       points: segments.flat(),
       segments,
-      color: provider ? providerBrand(provider).color : thresholdColor ?? statisticalColor(label),
+      color: provider ? modelBrand({ name: label, provider }).color : thresholdColor ?? statisticalColor(label),
     };
   });
   const visiblePoints = timeline ? series.flatMap((item) => item.points) : points;

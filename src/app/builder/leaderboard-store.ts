@@ -245,11 +245,15 @@ export function mergeLeaderboardDataset(base: RankingDataset, draft: RankingData
   const { models: latestModels, ...latestFields } = latest;
   const fields = mergeFields(baseFields, draftFields, latestFields, "榜单信息");
   const identities = (models: RankedModel[]) => models.map(({ rowId, name, provider }) => rowId ?? [name, provider]);
-  const baseIdentities = identities(baseModels);
-  const uniqueRows = new Set(baseIdentities.map((identity) => JSON.stringify(identity))).size === baseModels.length;
-  const canMergeRows = uniqueRows && sameValue(baseIdentities, identities(draftModels)) && sameValue(baseIdentities, identities(latestModels));
-  const models = canMergeRows
-    ? baseModels.map((row, index) => mergeFields(row, draftModels[index], latestModels[index], `第 ${index + 1} 行`))
+  const indexedRows = (rows: RankedModel[]) => new Map(identities(rows).map((identity, index) => [JSON.stringify(identity), rows[index]]));
+  const baseRows = indexedRows(baseModels);
+  const draftRows = indexedRows(draftModels);
+  const latestRows = indexedRows(latestModels);
+  const canMergeRows = baseRows.size === baseModels.length && draftModels.length === baseModels.length && latestModels.length === baseModels.length
+    && [...baseRows.keys()].every(key => draftRows.has(key) && latestRows.has(key));
+  const order = canMergeRows && mergeValue([...baseRows.keys()], [...draftRows.keys()], [...latestRows.keys()], "模型顺序");
+  const models = order
+    ? order.map((key, index) => mergeFields(baseRows.get(key)!, draftRows.get(key)!, latestRows.get(key)!, `第 ${index + 1} 行`))
     : mergeValue(baseModels, draftModels, latestModels, "模型列表");
   return { ...fields, models };
 }

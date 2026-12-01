@@ -1,8 +1,8 @@
+import { modelBrand } from "../model-brand";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { chartTheme } from "../chart-theme";
 import { ProviderMark } from "../chart-tooltip";
-import { providerBrand } from "../model-ranking";
 import { formatValue, type MetricChartSpec, type XYChartSpec } from "./chart-spec";
 import { modelSeriesStyle, statisticalColor } from "./series-identity";
 import styles from "./comparison.module.css";
@@ -24,14 +24,14 @@ export function PairedView({ spec }: { spec: MetricChartSpec }) {
       <div className={styles.legend}><span><i className={styles.hollowKey} />{spec.measures[0].label}</span><span><i className={styles.filledKey} />{spec.measures[1].label}</span><span>颜色表示厂商</span></div>
       {spec.rows.map((row, index) => {
         const [first, second] = row.values;
-        const color = providerBrand(row.provider).color;
+        const color = modelBrand(row).color;
         const descriptions = spec.measures.map((measure, i) => {
           const value = row.values[i];
           return `${measure.label} ${value === null ? "缺测" : formatValue(value, measure.format)}`;
         });
         const details = `${row.name}：${descriptions.join("；")}`;
         return <div className={styles.row} key={index} data-testid="paired-row">
-          <strong><ProviderMark provider={row.provider} size={20} />{row.name}</strong>
+          <strong><ProviderMark provider={row.provider} modelName={row.name} size={20} />{row.name}</strong>
           <div className={styles.pairedTrack} role="img" aria-label={details}>
             {first !== null && second !== null && (
               <span className={styles.connector} style={{
@@ -64,9 +64,9 @@ export function BaselineView({ spec }: { spec: MetricChartSpec }) {
       {spec.rows.map((row, index) => {
         const value = row.values[0];
         return <div className={styles.row} key={index} data-testid="baseline-row">
-          <strong><ProviderMark provider={row.provider} size={20} />{row.name}</strong>
+          <strong><ProviderMark provider={row.provider} modelName={row.name} size={20} />{row.name}</strong>
           <div className={styles.track} role="img" aria-label={`${row.name}：${value === null ? "缺测" : formatValue(value, measure.format)}；${reference.label} ${formatValue(reference.value, measure.format)}`}>
-            {value !== null && <span className={styles.bar} style={{ left: `${Math.min(zero, position(value))}%`, width: `${Math.abs(position(value) - zero)}%`, background: providerBrand(row.provider).color }} />}
+            {value !== null && <span className={styles.bar} style={{ left: `${Math.min(zero, position(value))}%`, width: `${Math.abs(position(value) - zero)}%`, background: modelBrand(row).color }} />}
             <span className={styles.zero} style={{ left: `${zero}%` }} /><span className={styles.referenceLine} style={{ left: `${position(reference.value)}%` }} />
           </div>
           <span>{value === null ? "缺测" : formatValue(value, measure.format)}</span>
@@ -96,10 +96,10 @@ export function QuarterView({ spec }: { spec: XYChartSpec }) {
     const points = spec.points.filter((point) => point.series === name);
     const providers = [...new Set(points.map((point) => point.provider))];
     const inferredModel = providers.length === 1 && points.every((point) => point.name === name)
-      && Boolean(providerBrand(providers[0]).logo);
+      && Boolean(modelBrand({ name, provider: providers[0] }).logo);
     const provider = providers.length === 1 && spec.seriesRole !== "metric" && (spec.seriesRole === "model" || inferredModel)
       ? providers[0] : undefined;
-    return { name, provider, color: provider ? providerBrand(provider).color : statisticalColor(name) };
+    return { name, provider, color: provider ? modelBrand({ name, provider }).color : statisticalColor(name) };
   });
   const styledSeries = series.map((item) => {
     const siblings = series.filter((other) => item.provider && other.provider === item.provider).map((other) => other.name).sort();
@@ -136,7 +136,7 @@ export function QuarterView({ spec }: { spec: XYChartSpec }) {
   return <>
     <p className={styles.reference}>按 UTC 自然季度汇总 · {spec.quarterAggregation === "sum" ? "求和" : "中位数"} · 缺失季度留空</p>
     <div className={styles.legend}>{styledSeries.map((item) => <span key={item.name}>
-      {item.provider && <ProviderMark provider={item.provider} size={18} />}
+      {item.provider && <ProviderMark provider={item.provider} modelName={item.name} size={18} />}
       <svg width="24" height="12" aria-hidden="true"><line x1="0" y1="6" x2="24" y2="6" stroke={item.color} strokeWidth="3" strokeDasharray={item.dash === "solid" ? undefined : item.dash} /></svg>{item.name}
     </span>)}</div>
     <div className={styles.scroll}><div className={styles.quarterPlot} data-testid="quarter-plot">

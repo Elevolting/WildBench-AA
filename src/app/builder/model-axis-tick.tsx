@@ -1,6 +1,7 @@
+import { modelBrand } from "./model-brand";
 import { chartTheme } from "./chart-theme";
 import { splitModelLabel } from "./model-label";
-import { providerBrand, providerMonogram } from "./model-ranking";
+import { providerMonogram } from "./model-ranking";
 
 export interface AxisTickPosition {
   x?: number;
@@ -81,7 +82,7 @@ export function ModelAxisTick({
   customColor,
   dark,
 }: AxisTickPosition & { model: { name: string; provider: string }; customColor?: string; dark?: boolean }) {
-  const brand = providerBrand(model.provider);
+  const brand = modelBrand(model);
   const color = customColor ?? brand.color;
   const logo = brand.logo;
   const lines = labelLines(model.name);

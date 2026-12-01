@@ -1,21 +1,34 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { modelBrand } from "./model-brand";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
+import { splitModelLabel } from "./model-label";
+import { browseGroups, dateLabels, publisherName, type BrowseMode, type CatalogItem, type DateKind } from "./catalog-browse-groups";
+import { benchmarksForModel } from "./model-benchmark-library";
+import { ModelBenchmarkPanel } from "./model-benchmark-panel";
+import { relatedOpenRouterEndpoints } from "./openrouter-directory";
 import { ArrowLeft, ArrowUpRight, Info, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
-import { ModelCapsuleContent } from "./model-capsule-editor";
+import { ModelCapsuleMark } from "./model-capsule-editor";
 import { useCustomProviders } from "./custom-logos";
 import { addCustomModel, deleteCustomModel, modelIdentityKey, updateCustomModel, useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, resolveModelBrandColor, saveModelColor, type ModelColorsSnapshot } from "./model-colors";
 import { ModelLibraryRankingAdd } from "./model-library-ranking-add";
+import { ModelLibraryNavigator, modelLibrarySectionId } from "./model-library-navigator";
 import { MODEL_CATEGORIES } from "./model-preset-catalog";
 import type { ModelPreset } from "./model-preset-entries";
 import { providerBrand } from "./model-ranking";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
+import capsuleStyles from "./model-capsule-editor.module.css";
 import styles from "./model-library.module.css";
 
 const prefix = "studio-model-library";
-const pickerPageSize = 12;
+const subscribeHydration = () => () => {};
+const modelBlockSize = 24;
+const allPresets = MODEL_CATEGORIES.flatMap(section => section.models);
+const firstParty = new Set(allPresets.filter(isFirstParty).map(modelIdentityKey)).size;
+const historicalCount = MODEL_CATEGORIES.find(category => category.id === "historical")!.models.length;
+const endpointCount = MODEL_CATEGORIES.find(category => category.id === "openrouter")!.models.length;
 
 function isFirstParty(model: ModelPreset): boolean {
   return model.details?.sourceKind === "first-party" && Boolean(model.details.sourceUrl);
@@ -32,6 +45,63 @@ interface CatalogCard {
   model: ModelPreset;
   category: string;
   categoryLabel: string;
+}
+
+function CatalogModelBlock({ scrollRoot, items, showDate, colors, onSelect, onDetail, onDelete }: {
+  scrollRoot: RefObject<HTMLDivElement | null> | null;
+  items: readonly CatalogItem[];
+  showDate: boolean;
+  colors: ModelColorsSnapshot["colors"];
+  onSelect: ((model: ModelPreset) => void) | null;
+  onDetail: (model: ModelPreset, section: string, trigger: string) => void;
+  onDelete: (model: ModelPreset) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [showMarks, setShowMarks] = useState(false);
+  useEffect(() => {
+    const target = list.current;
+    if (!target) return;
+    const observer = new IntersectionObserver(([entry]) => setShowMarks(entry.isIntersecting), {
+      root: scrollRoot?.current ?? null,
+      rootMargin: "240px 0px",
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [scrollRoot]);
+  return <ul ref={list} className={styles.modelBlock}>{items.map(({ model, category }) => {
+    const detailId = `studio-model-detail-${model.id}`;
+    const mainId = onSelect ? `studio-model-preset-${model.id}` : detailId;
+    const color = !onSelect && showMarks ? resolveModelBrandColor(model, colors) : undefined;
+    return <li key={category + ":" + model.id} className={styles.modelItem}>
+      <button type="button" className={onSelect ? styles.pickerCapsule : styles.model} data-testid={mainId}
+        onClick={() => onSelect && !model.family ? onSelect(model) : onDetail(model, category, mainId)}>
+        {onSelect ? <CatalogPickerContent model={model} showMarks={showMarks} /> : <>
+          {showMarks ? <ProviderMark provider={model.provider} modelName={model.name} size={23} />
+            : <span aria-hidden="true" className={styles.modelMarkPlaceholder} />}
+          <span><strong>{model.name}</strong><small className={styles.cardSource}><i aria-hidden="true" className={styles.swatch}
+            data-model-color={color?.toUpperCase()} style={{ backgroundColor: color }} />
+            {model.provider} · {model.family ? `${model.family.variants.length} 个思考档位` : sourceLabel(model, category)}{model.note && ` · ${model.note}`}</small></span>
+          <Info size={16} aria-hidden="true" />
+        </>}
+        {showDate && model.timelineDate && <small className={styles.dateCaption}>{model.timelineDate.value} · {dateLabels[model.timelineDate.kind]}</small>}
+      </button>
+      {onSelect && <button type="button" className={styles.itemAction} data-testid={detailId}
+        aria-label={`查看 ${model.name} 详情`} title="查看版本与来源" onClick={() => onDetail(model, category, detailId)}><Info size={15} /></button>}
+      {category === "custom" && <button type="button" className={styles.remove} data-testid={`studio-model-delete-${model.id}`}
+        aria-label={`删除 ${model.name}`} title="移除自建模型卡" onClick={() => onDelete(model)}><Trash2 size={15} aria-hidden="true" /></button>}
+    </li>;
+  })}</ul>;
+}
+
+function CatalogPickerContent({ model, showMarks }: { model: ModelPreset; showMarks: boolean }) {
+  return <span className={capsuleStyles.content}>
+    {showMarks ? <ModelCapsuleMark name={model.name} provider={model.provider} />
+      : <span aria-hidden="true" className={styles.capsuleMarkPlaceholder} />}
+    <span className={capsuleStyles.words}>
+      <span className={capsuleStyles.name}>{model.name}</span>
+      <span className={capsuleStyles.caption}>{model.provider}</span>
+    </span>
+  </span>;
 }
 
 function ModelColorFields({ modeId, inputId, customColor, baseColor, baseColorLabel }: {
@@ -56,7 +126,7 @@ function ModelColorFields({ modeId, inputId, customColor, baseColor, baseColorLa
 
 function ModelColorSettings({ model, settings }: { model: ModelPreset; settings: ModelColorsSnapshot }) {
   const customColor = modelColorOverride(model, settings.colors);
-  const { color: baseColor, colorSource: baseColorSource } = providerBrand(model.provider);
+  const { color: baseColor, colorSource: baseColorSource } = modelBrand(model);
   const resolved = (customColor ?? baseColor).toUpperCase();
   const baseColorLabel = baseColorSource === "provider" ? "厂商色" : "通用色";
   const [error, setError] = useState("");
@@ -99,44 +169,74 @@ function CardDetails({ card, colorSettings, onBack, onSelect, onEdit }: {
   onSelect: ((model: ModelPreset) => void) | null;
   onEdit: (model: ModelPreset) => void;
 }) {
-  const { model, category, categoryLabel } = card;
+  const { model: parent, category, categoryLabel } = card;
+  const [variantId, setVariantId] = useState("");
+  const family = parent.family;
+  const variant = family?.variants.find(item => item.id === variantId);
+  const model = variant ?? family?.base ?? parent;
+  const selectable = !family || Boolean(variant || family.base);
   const details = model.details;
+  const endpoints = relatedOpenRouterEndpoints(model);
   return <section id={`${prefix}-details`} className={styles.details} aria-labelledby={`${prefix}-detail-title`}>
     <div className={styles.detailToolbar}>
       <button id={`${prefix}-detail-back`} type="button" className={styles.customToggle} onClick={onBack}><ArrowLeft size={16} /> 返回预设库</button>
       <span className={styles.sourceBadge}>{sourceLabel(model, category)}</span>
     </div>
     <div className={styles.detailIdentity}>
-      <ProviderMark provider={model.provider} size={36} />
-      <div><h2 id={`${prefix}-detail-title`}>{model.name}</h2><p>{model.provider} · {categoryLabel}</p></div>
+      <ProviderMark provider={model.provider} modelName={model.name} size={36} />
+      <div><h2 id={`${prefix}-detail-title`}>{variant?.name ?? parent.name}</h2><p>{model.provider} · {categoryLabel}</p></div>
     </div>
+    {family && <div className={styles.efforts} role="group" aria-label="思考强度">
+      <strong>思考强度</strong>
+      {family.base && <button type="button" aria-pressed={!variant} onClick={() => setVariantId("")}>基础卡</button>}
+      {family.variants.map(item => <button type="button" key={item.id} data-testid={`model-effort-${item.id}`}
+        aria-pressed={item.id === variantId} onClick={() => setVariantId(item.id)}>{splitModelLabel(item.name).effort}</button>)}
+    </div>}
+    {!selectable && <p>选择一个思考档位，即可查看对应成绩或将它加入榜单。</p>}
+    {selectable && <Fragment key={model.id}>
     <dl className={styles.detailFacts}>
       <dt>版本</dt><dd>{details?.version || "未记录"}</dd>
       <dt>用途</dt><dd>{details?.purpose || "未记录"}</dd>
       {details?.description && <><dt>说明</dt><dd>{details.description}</dd></>}
       {!details?.description && model.note && <><dt>说明</dt><dd>{model.note}</dd></>}
+      {details?.facts?.map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       <dt>来源</dt><dd>{details?.sourceUrl
         ? <a id={`${prefix}-detail-source`} href={details.sourceUrl} target="_blank" rel="noopener noreferrer">
           {isFirstParty(model) ? "查看一手来源" : category === "custom" ? "打开自建卡来源" : "查看参考来源"} <ArrowUpRight size={14} />
         </a>
         : "未提供来源链接"}</dd>
+      {details?.relatedSources?.map(link => <Fragment key={link.url}><dt>补充来源</dt><dd>
+        <a href={link.url} target="_blank" rel="noopener noreferrer">{link.label} <ArrowUpRight size={14} /></a>
+      </dd></Fragment>)}
     </dl>
-    <ModelColorSettings key={`${category}:${model.id}`} model={model} settings={colorSettings} />
+    {endpoints.length > 0 && <details className={styles.measurements} id="studio-model-api-links">
+      <summary>关联 API 端点 · {endpoints.length}</summary>
+      <ul>{endpoints.map(endpoint => <li key={endpoint.id}>
+        <a href={endpoint.details?.sourceUrl} target="_blank" rel="noopener noreferrer">{endpoint.details?.version}</a>
+        <span>{endpoint.details?.facts?.filter(fact => fact.label === "上下文长度" || fact.label.startsWith("基础费率")).map(fact => fact.label + "：" + fact.value).join(" · ")}</span>
+      </li>)}</ul>
+    </details>}
+    <ModelBenchmarkPanel records={benchmarksForModel(model)} />
+    <ModelColorSettings model={model} settings={colorSettings} />
     {(onSelect || category === "custom") && <div className={styles.controls}>
       {category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => onEdit(model)}><Pencil size={15} /> 编辑自建卡</button>}
       {onSelect && <button id={`${prefix}-detail-use`} type="button" className={styles.customToggle} onClick={() => onSelect(model)}><Plus size={15} /> 使用此预设</button>}
     </div>}
-    {!onSelect && <ModelLibraryRankingAdd key={model.id} model={model} />}
+    {!onSelect && <ModelLibraryRankingAdd model={model} />}
+    </Fragment>}
   </section>;
 }
 
 export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPreset) => void) | null }) {
+  const interactive = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const custom = useCustomModelLibrary();
   useCustomProviders();
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
   const [category, setCategory] = useState("all");
-  const [sourceScope, setSourceScope] = useState<"all" | "first-party">("all");
+  const [browseMode, setBrowseMode] = useState<BrowseMode>("category");
+  const [publisher, setPublisher] = useState("");
+  const [dateKind, setDateKind] = useState<"all" | DateKind>("all");
+  const [sourceScope, setSourceScope] = useState<"all" | "first-party" | "measured">("all");
   const [detail, setDetail] = useState<{ id: string; category: string } | null>(null);
   const [editing, setEditing] = useState<{ model: ModelPreset | null } | null>(null);
   const [editingProvider, setEditingProvider] = useState("");
@@ -144,36 +244,55 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [customPending, setCustomPending] = useState(false);
-  const categories = [{ id: "custom", label: "自建模型卡", models: custom.models }, ...MODEL_CATEGORIES];
-  const filters = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const visibleDocumented = new Set<string>();
-  const sections = categories.filter(({ id }) => category === "all" || id === category).map(section => ({
-    ...section,
-    models: section.models.filter(model => {
-      if (sourceScope === "first-party" && (!isFirstParty(model) || visibleDocumented.has(modelIdentityKey(model)))) return false;
-      const text = [model.name, model.provider, model.keywords, model.note, model.details?.version, model.details?.purpose,
-        model.details?.description, sourceLabel(model, section.id)].join(" ").toLowerCase();
-      if (!filters.every(filter => text.includes(filter))) return false;
-      if (sourceScope === "first-party") visibleDocumented.add(modelIdentityKey(model));
-      return true;
-    }),
-  })).filter(({ models }) => models.length > 0);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const lastListView = useRef<{ top: number; trigger: string } | null>(null);
+  const [hasOpenedDetail, setHasOpenedDetail] = useState(false);
+  const modal = onSelect !== null;
+  const scrollRoot = modal ? resultsRef : null;
+  const categories = useMemo(() => [{ id: "custom", label: "自建模型卡", models: custom.models }, ...MODEL_CATEGORIES], [custom.models]);
+  const publishers = useMemo(() => [...new Set(categories.flatMap(group => group.models.map(publisherName)))].sort((a,b) => a.localeCompare(b, "zh-Hans")), [categories]);
+  const filters = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
+  const sections = useMemo(() => {
+    const visibleDocumented = new Set<string>();
+    return categories.filter(({ id }) => category === "all" || id === category).map(section => ({
+      ...section,
+      models: section.models.filter(model => {
+        if (browseMode === "publisher" && publisher && publisherName(model) !== publisher) return false;
+        if (browseMode === "date" && dateKind !== "all" && model.timelineDate?.kind !== dateKind) return false;
+        if (sourceScope === "first-party" && (!isFirstParty(model) || visibleDocumented.has(modelIdentityKey(model)))) return false;
+        const members = model.family ? [model, ...model.family.variants] : [model];
+        if (sourceScope === "measured" && !members.some(item => benchmarksForModel(item).length)) return false;
+        if (filters.length) {
+          const text = [model.name, model.provider, publisherName(model), model.timelineDate?.value, model.keywords, model.note, model.details?.version, model.details?.purpose,
+            model.details?.description, model.details?.facts?.map(fact => fact.value).join(" "), sourceLabel(model, section.id),
+            ...members.flatMap(item => benchmarksForModel(item).map(record => record.title))].join(" ").toLowerCase();
+          if (!filters.every(filter => text.includes(filter))) return false;
+        }
+        if (sourceScope === "first-party") visibleDocumented.add(modelIdentityKey(model));
+        return true;
+      }),
+    })).filter(({ models }) => models.length > 0);
+  }, [categories, category, filters, sourceScope, browseMode, publisher, dateKind]);
+  const groups = useMemo(() => browseGroups(sections, browseMode), [sections, browseMode]);
   const resultCount = sections.reduce((count, section) => count + section.models.length, 0);
-  const pages = Math.max(1, Math.ceil(resultCount / pickerPageSize));
-  const currentPage = Math.min(page, pages - 1);
-  let sectionStart = 0;
-  const visibleSections = onSelect === null ? sections : sections.map(section => {
-    const first = currentPage * pickerPageSize - sectionStart;
-    sectionStart += section.models.length;
-    return { ...section, models: section.models.slice(Math.max(0, first), Math.max(0, first + pickerPageSize)) };
-  }).filter(section => section.models.length > 0);
-  const allPresets = MODEL_CATEGORIES.flatMap(section => section.models);
-  const totalPresets = new Set(allPresets.map(modelIdentityKey)).size;
-  const firstParty = new Set(allPresets.filter(isFirstParty).map(modelIdentityKey)).size;
   const customCount = new Set(custom.models.map(modelIdentityKey)).size;
   const detailSection = detail && categories.find(section => section.id === detail.category);
   const detailModel = detailSection && detailSection.models.find(model => model.id === detail?.id);
   const editingBrand = providerBrand(editingProvider.trim());
+
+  useLayoutEffect(() => {
+    if (detailModel) {
+      if (!modal) window.scrollTo({ top: 0, behavior: "instant" });
+      document.getElementById(`${prefix}-detail-back`)?.focus({ preventScroll: true });
+      return;
+    }
+    const restore = lastListView.current;
+    if (editing || !restore) return;
+    lastListView.current = null;
+    if (modal) resultsRef.current?.scrollTo({ top: restore.top, behavior: "instant" });
+    else window.scrollTo({ top: restore.top, behavior: "instant" });
+    resultsRef.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(restore.trigger)}"]`)?.focus({ preventScroll: true });
+  }, [detailModel, editing, modal]);
 
   function showEditor(model: ModelPreset | null) {
     setError("");
@@ -183,7 +302,9 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
     setEditingProvider(model?.provider ?? "");
   }
 
-  function showDetail(model: ModelPreset, section: string) {
+  function showDetail(model: ModelPreset, section: string, trigger: string) {
+    lastListView.current = { top: modal ? resultsRef.current?.scrollTop ?? 0 : window.scrollY, trigger };
+    setHasOpenedDetail(true);
     setError("");
     setNotice("");
     setEditing(null);
@@ -209,8 +330,11 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
         description: value("description"), sourceUrl: value("sourceUrl") } };
       if (previous) await updateCustomModel(previous.id, input);
       else await addCustomModel(input);
+      lastListView.current = null;
+      resultsRef.current?.scrollTo({ top: 0, behavior: "instant" });
       setQuery("");
       setCategory("custom");
+      setBrowseMode("category");
       setSourceScope("all");
       setEditing(null);
       setError("");
@@ -237,36 +361,60 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
     }
   }
 
-  if (detailModel && detailSection) return <CardDetails card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} colorSettings={custom}
+  if (detailModel && detailSection) return <CardDetails key={detailModel.id} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} colorSettings={custom}
     onBack={() => setDetail(null)} onSelect={onSelect} onEdit={showEditor} />;
 
   return <>
-    <div className={styles.filters}>
+    <div className={styles.filters} inert={!interactive} aria-busy={!interactive}>
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
-        <input id={`${prefix}-search`} aria-label="搜索模型名称、厂商、版本或用途" type="search" value={query}
-          placeholder="搜索模型、厂商、版本或用途" onChange={event => { setQuery(event.target.value); setPage(0); }} autoFocus={onSelect !== null} />
+        <input id={`${prefix}-search`} disabled={!interactive} aria-label="搜索模型名称、厂商、版本或用途" type="search" value={query}
+          placeholder="搜索模型、厂商、版本或评测" onChange={event => {
+            setQuery(event.target.value);
+            scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
+          }} autoFocus={modal && !hasOpenedDetail} />
       </label>
-      <select id={`${prefix}-category`} aria-label="模型类别" value={category} onChange={event => { setCategory(event.target.value); setPage(0); }}>
+      <select id={`${prefix}-browse-mode`} disabled={!interactive} aria-label="浏览方式" value={browseMode} onChange={event => {
+        const next = event.target.value;
+        setBrowseMode(next === "publisher" || next === "date" ? next : "category");
+        scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
+      }}>
+        <option value="category">按类别</option><option value="publisher">按厂商</option><option value="date">按日期</option>
+      </select>
+      {browseMode === "publisher" && <select id={`${prefix}-publisher`} aria-label="筛选厂商或发布方" value={publisher}
+        onChange={event => { setPublisher(event.target.value); scrollRoot?.current?.scrollTo({ top: 0 }); }}>
+        <option value="">全部厂商与发布方</option>
+        {publishers.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>}
+      {browseMode === "date" && <select id={`${prefix}-date-kind`} aria-label="筛选日期口径" value={dateKind}
+        onChange={event => { const kind = event.target.value; setDateKind(Object.hasOwn(dateLabels, kind) ? kind as DateKind : "all"); scrollRoot?.current?.scrollTo({ top: 0 }); }}>
+        <option value="all">全部日期口径</option>
+        {Object.entries(dateLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>}
+      <select id={`${prefix}-category`} disabled={!interactive} aria-label="模型类别" value={category} onChange={event => {
+        setCategory(event.target.value);
+        scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
+      }}>
         <option value="all">全部类别</option>
         {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select>
-      <select id={`${prefix}-source-scope`} aria-label="资料范围" value={sourceScope}
-        onChange={event => { setSourceScope(event.target.value === "first-party" ? "first-party" : "all"); setPage(0); }}>
+      <select id={`${prefix}-source-scope`} disabled={!interactive} aria-label="资料范围" value={sourceScope}
+        onChange={event => {
+          const scope = event.target.value;
+          setSourceScope(scope === "first-party" || scope === "measured" ? scope : "all");
+          scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
+        }}>
         <option value="all">全部资料范围</option>
         <option value="first-party">仅一手资料卡（{firstParty}）</option>
+        <option value="measured">有评测记录</option>
       </select>
       <button type="button" id={`${prefix}-custom-toggle`} className={styles.customToggle}
         aria-expanded={editing !== null} aria-controls={editing ? `${prefix}-custom-form` : undefined}
         disabled={customPending || Boolean(custom.error)} onClick={() => editing ? setEditing(null) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>
     </div>
-    {onSelect && !editing && pages > 1 && <nav className={styles.pickerPages} aria-label="模型库翻页">
-      <span aria-live="polite">{resultCount} 项 · 第 {currentPage + 1} / {pages} 页</span>
-      <button type="button" id={`${prefix}-previous-page`} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button>
-      <button type="button" id={`${prefix}-next-page`} disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>下一页</button>
-    </nav>}
-    <div className={styles.results}>
-      <p className={styles.inventory} id={`${prefix}-counts`}>{totalPresets} 个内置预设 · {firstParty} 个有一手来源 · {customCount} 个自建模型卡</p>
+    <div className={styles.catalogBody} inert={!interactive} data-has-section-rail={!editing && sections.length > 0 ? "" : undefined}>
+    <div ref={resultsRef} className={styles.results} id={`${prefix}-results`}>
+      <p className={styles.inventory} id={`${prefix}-counts`}>当前结果 {resultCount} 项 · 全库历史实测模型 {historicalCount} 个 · API 端点 {endpointCount} 个 · 自建 {customCount} 张</p>
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {deleting && <div className={styles.confirmDelete} role="group" aria-label="确认删除自建模型卡">
@@ -300,23 +448,19 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
       {!editing && sections.length === 0 && <p className={styles.empty} role="status">
         {category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
       </p>}
-      {!editing && visibleSections.map(({ id, label, models }) => <section key={id} className={onSelect ? `${styles.section} ${styles.pickerSection}` : styles.section}>
-        <h3>{label}</h3>
-        <ul>{models.map(model => <li key={model.id} className={styles.modelItem}>
-          <button type="button" className={onSelect ? styles.pickerCapsule : styles.model} data-testid={onSelect ? `studio-model-preset-${model.id}` : `studio-model-detail-${model.id}`}
-            onClick={() => onSelect ? onSelect(model) : showDetail(model, id)}>
-            {onSelect ? <ModelCapsuleContent name={model.name} provider={model.provider} showProvider /> : <><ProviderMark provider={model.provider} size={23} />
-            <span><strong>{model.name}</strong><small className={styles.cardSource}><i aria-hidden="true" className={styles.swatch}
-              data-model-color={resolveModelBrandColor(model, custom.colors).toUpperCase()} style={{ backgroundColor: resolveModelBrandColor(model, custom.colors) }} />
-              {model.provider} · {sourceLabel(model, id)}{model.note && ` · ${model.note}`}</small></span>
-            <Info size={16} aria-hidden="true" /></>}
-          </button>
-          {onSelect && <button type="button" className={styles.itemAction} data-testid={`studio-model-detail-${model.id}`}
-            aria-label={`查看 ${model.name} 详情`} title="查看版本与来源" onClick={() => showDetail(model, id)}><Info size={15} /></button>}
-          {id === "custom" && <button type="button" className={styles.remove} data-testid={`studio-model-delete-${model.id}`}
-            aria-label={`删除 ${model.name}`} title="移除自建模型卡" onClick={() => { setDeleting(model); setNotice(""); setError(""); }}><Trash2 size={15} aria-hidden="true" /></button>}
-        </li>)}</ul>
+      {!editing && groups.map(({ id, label, groups: subgroups }) => <section key={id}
+        aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
+        <h3 id={modelLibrarySectionId(id)}>{label}</h3>
+        {subgroups.map(group => <Fragment key={group.label}>
+        {group.label && <h4 className={styles.subgroup}>{group.label}</h4>}
+        {Array.from({ length: Math.ceil(group.items.length / modelBlockSize) }, (_, block) =>
+          <CatalogModelBlock key={block} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors} onSelect={onSelect}
+            items={group.items.slice(block * modelBlockSize, (block + 1) * modelBlockSize)} onDetail={showDetail}
+            onDelete={model => { setDeleting(model); setNotice(""); setError(""); }} />
+        )}</Fragment>)}
       </section>)}
+    </div>
+    {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}
     </div>
   </>;
 }

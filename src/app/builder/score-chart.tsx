@@ -1,3 +1,4 @@
+import { modelBrand } from "./model-brand";
 import { useId, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
@@ -7,7 +8,8 @@ import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } f
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
 import { splitModelLabel } from "./model-label";
-import { providerBrand, scoreAxis, type RankedModel } from "./model-ranking";
+import { scoreAxis, type RankedModel } from "./model-ranking";
+import { useRankingDrag } from "./ranking-reorder";
 import styles from "./builder.module.css";
 
 interface ScoreRect {
@@ -84,6 +86,7 @@ export function ScoreChart({
   customColors,
   styleOptions,
   legend,
+  onMoveModel,
 }: {
   models: ColumnModel[];
   metric: string;
@@ -95,8 +98,10 @@ export function ScoreChart({
   customColors?: Record<string, string>;
   styleOptions?: ScoreChartStyleOptions;
   legend?: ReactNode;
+  onMoveModel?: (from: string, to: string) => void;
 }) {
   const texture = useId();
+  const drag = useRankingDrag(onMoveModel);
   const configuredArrow = styleOptions?.generationArrow;
   const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
     models.some(({ rowId }) => rowId === configuredArrow.to) ? configuredArrow : undefined;
@@ -132,7 +137,7 @@ export function ScoreChart({
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
-      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}
+      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
         style={arrow ? { position: "relative", paddingRight: 32 } : undefined}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
@@ -140,7 +145,7 @@ export function ScoreChart({
           </div>
         )}
         {models.map((model, index) => {
-          const brand = providerBrand(model.provider);
+          const brand = modelBrand(model);
           const { name, effort } = splitModelLabel(model.name);
           const baseColor = model.color ?? customColors?.[model.provider] ?? brand.color;
           const isFocused = !hasHighlight || highlightSet.has(model.name);
@@ -154,6 +159,7 @@ export function ScoreChart({
           const barFill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : baseColor;
           return (
             <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
+              {...drag.rowProps(model.rowId)} {...drag.handleProps(model.rowId)}
               className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
               <span className={styles.hbarRank} style={{ color: mutedColor }}>
                 {String(index + 1).padStart(2, "0")}
@@ -220,6 +226,7 @@ export function ScoreChart({
       <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
       <div
         id={plotId}
+        data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
         className={styles.scorePlot}
         style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0) }}
         aria-label={`${metric} 模型排名柱状图`}
@@ -236,7 +243,8 @@ export function ScoreChart({
               dataKey="name" interval={0} height={axisHeight} axisLine={false} tickLine={false}
               tick={(tick: AxisTickPosition) => {
                 const item = models[tick.index ?? 0];
-                return <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+                const axisTick = <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+                return onMoveModel ? <g {...drag.rowProps(item.rowId)} {...drag.handleProps(item.rowId)}>{axisTick}</g> : axisTick;
               }}
             />
             <YAxis domain={[lower, upper]} ticks={ticks} hide allowDataOverflow />
@@ -265,7 +273,7 @@ export function ScoreChart({
                 const radius: [number, number, number, number] = negative ? [0, 0, barRadius, barRadius] : [barRadius, barRadius, 0, 0];
                 const dims = { x, y, width, height, radius };
                 const isFocused = !hasHighlight || highlightSet.has(payload.name);
-                const rawFill = payload.color ?? customColors?.[payload.provider] ?? providerBrand(payload.provider).color;
+                const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
                 const formatted = formatLabel(payload.score);
                 const plotHeight = background && typeof background === "object" && "height" in background &&
@@ -276,7 +284,8 @@ export function ScoreChart({
                 );
                 const labelFill = inBar && height !== 0 ? insideLabelColor(fill) : inkColor;
                 return (
-                  <g data-model-column={payload.provider} opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
+                  <g data-model-column={payload.provider} {...drag.rowProps(payload.rowId)} {...drag.handleProps(payload.rowId)}
+                    opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
                     <Rectangle
                       {...dims}
                       fill={fill}

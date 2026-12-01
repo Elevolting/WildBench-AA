@@ -13,6 +13,7 @@ import {
 import { ChartReadout } from "./chart-tooltip";
 import { splitModelLabel } from "./model-label";
 import { chartTheme } from "./chart-theme";
+import { modelBrand } from "./model-brand";
 import { type CostedModel, formatSecondaryValue, formatScore, isTokenVolume, paretoFrontier, providerBrand, scoreAxis, type SortDirection } from "./model-ranking";
 import { PointLabels, type PlotGeometry } from "./point-labels";
 import { ChartSubBar, type ChartWatermarkOptions } from "./score-chart";
@@ -188,7 +189,7 @@ export function CostChart({
               if (!x || !y) return null;
               return <g fill="none" pointerEvents="none">{paths.map(path => {
                 const first = path[0];
-                const color = customColors?.[first.provider] ?? providerBrand(first.provider).color;
+                const color = customColors?.[first.provider] ?? modelBrand(first).color;
                 return <polyline key={effortFamily(first)} data-effort-family={familyName(first.name)}
                   points={path.map(model => `${x(model.cost)},${y(model.score)}`).join(" ")}
                   stroke={color} strokeWidth={1.5} strokeLinejoin="round" />;
@@ -197,7 +198,7 @@ export function CostChart({
             <Scatter
               data={models} isAnimationActive={false}
               shape={({ cx, cy, payload }: PointShape) => {
-                const color = payload ? (payload.color ?? customColors?.[payload.provider] ?? providerBrand(payload.provider).color) : "#60756c";
+                const color = payload ? (payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color) : "#60756c";
                 return (
                   <circle
                     cx={cx} cy={cy}

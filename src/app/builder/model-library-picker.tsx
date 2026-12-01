@@ -58,7 +58,7 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
       <ModelLibraryBrowser onSelect={select} />
     </div>
     {selected && <form className={styles.scoreForm} onSubmit={addRankedModel}>
-      <p className={styles.selection}><ProviderMark provider={selected.provider} size={20} /> {selected.name}</p>
+      <p className={styles.selection}><ProviderMark provider={selected.provider} modelName={selected.name} size={20} /> {selected.name}</p>
       <label htmlFor="studio-model-library-score">分数</label>
       <input id="studio-model-library-score" name="score" type="number" step="any" min={-1e9} max={1e9} required autoFocus />
       <div className={styles.controls}>

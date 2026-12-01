@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { ProviderMark } from "../chart-tooltip";
-import { providerBrand, providerMonogram } from "../model-ranking";
+import { modelBrand } from "../model-brand";
+import { providerMonogram } from "../model-ranking";
 import { formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
 import styles from "./personality.module.css";
 
@@ -80,7 +81,7 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
           <thead><tr><th>模型</th>{spec.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: providerBrand(row.provider).color }} /><ProviderMark provider={row.provider} size={18} />{row.name}</span></th>
+              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</span></th>
               {spec.measures.map((measure, index) => {
                 const value = row.values[index];
                 const range = ranges[index];
@@ -164,7 +165,7 @@ function TreeGraphic({ tree }: { tree: Tree }) {
     const x = 390 - node.height / max * 350;
     if (!node.left || !node.right) {
       const y = 20 + leaves.indexOf(node) * 34;
-      const brand = providerBrand(node.provider);
+      const brand = modelBrand({ name: node.label, provider: node.provider });
       elements.push(
         <g key={`label-${y}`}>
           <rect x={404} y={y - 8} width={3} height={16} fill={brand.color} />
@@ -248,7 +249,7 @@ function Ranking({ spec, onWeightsChange }: PersonalityProps) {
           <ol className={styles.ranking}>
             {ordered.map(({ row, score }, index) => {
               const rank = percentile(score, scores);
-              return <li key={index}><span className={styles.modelIdentity}><ProviderMark provider={row.provider} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: providerBrand(row.provider).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
+              return <li key={index}><span className={styles.modelIdentity}><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: modelBrand(row).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
             })}
           </ol>
         </>
@@ -274,7 +275,7 @@ function Fingerprint({ spec }: { spec: MetricChartSpec }) {
     <>
       <p className={styles.note}>相对完整输入池的特质均值和总体标准差，展示正向最高和负向最低各至多五项；正负只表示相对均值的方向。</p>
       <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
-      <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + providerBrand(spec.rows[selected].provider).color, paddingInlineStart: 8 }}><ProviderMark provider={spec.rows[selected].provider} size={20} />{spec.rows[selected].name}</p>
+      <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + modelBrand(spec.rows[selected]).color, paddingInlineStart: 8 }}><ProviderMark provider={spec.rows[selected].provider} modelName={spec.rows[selected].name} size={20} />{spec.rows[selected].name}</p>
       <div className={styles.fingerprints}><TraitList title="高于均值" items={top} /><TraitList title="低于均值" items={bottom} /></div>
       {pool.invalid.length > 0 && <p className={styles.note}>缺测或无方差的特质无法标准化：{pool.invalid.join("、")}</p>}
     </>
@@ -301,8 +302,8 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
         <label htmlFor="personality-elo-second">模型 B <select id="personality-elo-second" value={second} onChange={(event) => chooseSecond(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
       </div>
       <div className={styles.pairModels}>
-        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[first].provider} size={20} />{spec.rows[first].name}</span>
-        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[second].provider} size={20} />{spec.rows[second].name}</span>
+        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[first].provider} modelName={spec.rows[first].name} size={20} />{spec.rows[first].name}</span>
+        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[second].provider} modelName={spec.rows[second].name} size={20} />{spec.rows[second].name}</span>
       </div>
       {spec.rows[first].provider === spec.rows[second].provider && <p className={styles.note}>同一厂商：{spec.rows[Math.min(first, second)].name} 使用斜纹，{spec.rows[Math.max(first, second)].name} 使用点纹，交换左右位置时纹理随模型保持。</p>}
       <div className={styles.pairs}>
@@ -320,8 +321,8 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
             <div key={index}>
               <div className={styles.pairLabel}><span>{spec.rows[first].name} {p.toFixed(1)}%</span><strong>{measure.label}</strong><span>{(100 - p).toFixed(1)}% {spec.rows[second].name}</span></div>
               <div className={styles.pairTrack}>
-                <span style={{ width: `${p}%`, backgroundColor: providerBrand(spec.rows[first].provider).color, backgroundImage: leftPattern, backgroundSize: sameProvider && first > second ? "6px 6px" : undefined }} />
-                <span style={{ width: `${100 - p}%`, backgroundColor: providerBrand(spec.rows[second].provider).color, backgroundImage: rightPattern, backgroundSize: sameProvider && second > first ? "6px 6px" : undefined }} />
+                <span style={{ width: `${p}%`, backgroundColor: modelBrand(spec.rows[first]).color, backgroundImage: leftPattern, backgroundSize: sameProvider && first > second ? "6px 6px" : undefined }} />
+                <span style={{ width: `${100 - p}%`, backgroundColor: modelBrand(spec.rows[second]).color, backgroundImage: rightPattern, backgroundSize: sameProvider && second > first ? "6px 6px" : undefined }} />
                 <i />
               </div>
             </div>

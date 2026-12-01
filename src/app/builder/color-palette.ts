@@ -1,4 +1,4 @@
-import { providerBrand } from "./model-ranking";
+import { modelBrand } from "./model-brand";
 
 export type ColorPaletteMode = "provider" | "distinct" | "protagonist" | "protagonist-brand" | "duo";
 
@@ -25,6 +25,7 @@ export const DISTINCT_PALETTE: readonly string[] = [
 export interface ColorTarget {
   name: string;
   provider: string;
+  colorKey?: string;
   cardColor?: string;
 }
 
@@ -48,18 +49,19 @@ export function resolveModelColor(
   protagonistNames: readonly string[],
   dark: boolean,
 ): string {
-  const explicit = modelColorOverrides[item.name];
+  const key = item.colorKey ?? item.name;
+  const explicit = modelColorOverrides[key];
   if (explicit) return explicit;
 
   const neutral = dark ? "#475569" : "#CBD5E1";
   if (mode === "duo") {
-    if (item.name === protagonistNames[0]) return "#2563EB";
-    if (item.name === protagonistNames[1]) return "#059669";
+    if (key === protagonistNames[0]) return "#2563EB";
+    if (key === protagonistNames[1]) return "#059669";
     return neutral;
   }
 
   if (mode === "protagonist" || mode === "protagonist-brand") {
-    const isHero = protagonistNames.length > 0 ? protagonistNames.includes(item.name) : index === 0;
+    const isHero = protagonistNames.length > 0 ? protagonistNames.includes(key) : index === 0;
     if (!isHero) return neutral;
     if (mode === "protagonist") return "#7C3AED";
   }
@@ -69,7 +71,8 @@ export function resolveModelColor(
   }
 
   if (item.cardColor) return item.cardColor;
-  const base = providerColorOverrides[item.provider] ?? providerBrand(item.provider).color;
+  const brand = modelBrand(item);
+  const base = providerColorOverrides[item.provider] ?? providerColorOverrides[brand.colorProvider] ?? brand.color;
   if (dark && isNearBlackHex(base)) return "#94A3B8";
   return base;
 }

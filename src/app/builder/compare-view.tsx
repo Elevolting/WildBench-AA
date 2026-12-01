@@ -1,10 +1,11 @@
 "use client";
 
+import { modelBrand } from "./model-brand";
 import { useState } from "react";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ProviderMark } from "./chart-tooltip";
-import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, scoreScale, providerBrand, type RankedModel, type SortDirection } from "./model-ranking";
+import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
 function formatRatio(a: number | null, b: number | null, label: string): string {
@@ -42,8 +43,8 @@ export function CompareView({
   const ranks = competitionRanks(sorted, sortDirection);
   const { kind, unit } = secondaryMeasure(costLabel);
   const ratioLabel = { currency: "相对成本", token: "相对用量", other: "副轴相对值" }[kind];
-  const leftColor = left.color ?? customColors[left.provider] ?? providerBrand(left.provider).color;
-  const rightColor = right.color ?? customColors[right.provider] ?? providerBrand(right.provider).color;
+  const leftColor = left.color ?? customColors[left.provider] ?? modelBrand(left).color;
+  const rightColor = right.color ?? customColors[right.provider] ?? modelBrand(right).color;
 
   const scoreDiff = left.score - right.score;
   const winningSide = compareMetric(left.score, right.score, sortDirection) < 0 ? "A" : "B";
@@ -110,7 +111,7 @@ export function CompareView({
                 )}
               </div>
               <div className={styles.compareIdentity}>
-                <ProviderMark provider={model.provider} size={26} />
+                <ProviderMark provider={model.provider} modelName={model.name} size={26} />
                 <div>
                   <h3>{model.name}</h3>
                   <span>{model.provider}</span>

@@ -1,0 +1,258 @@
+{
+  "SWE-agent:SWE-agent": [
+    {
+      "split": "verified",
+      "folder": "20250522_sweagent_claude-4-sonnet-20250514",
+      "resolved": 66.6,
+      "date": "2025-05-22",
+      "run": "SWE-agent + Claude 4 Sonnet",
+      "agent": "SWE-agent",
+      "model": "Claude 4 Sonnet",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250522_sweagent_claude-4-sonnet-20250514"
+    },
+    {
+      "split": "lite",
+      "folder": "20250526_sweagent_claude-4-sonnet-20250514",
+      "resolved": 56.67,
+      "date": "2025-05-26",
+      "run": "SWE-agent + Claude 4 Sonnet",
+      "agent": "SWE-agent",
+      "model": "Claude 4 Sonnet",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/lite/20250526_sweagent_claude-4-sonnet-20250514"
+    },
+    {
+      "split": "test",
+      "folder": "20250227_sweagent-claude-3-7-20250219",
+      "resolved": 33.83,
+      "date": "2025-02-27",
+      "run": "SWE-agent 1.0 (Claude 3.7 Sonnet)",
+      "agent": "SWE-agent 1.0",
+      "model": "Claude 3.7 Sonnet",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/test/20250227_sweagent-claude-3-7-20250219"
+    },
+    {
+      "split": "multimodal-v1",
+      "folder": "20241006_SWE-agent_M_gpt4o",
+      "resolved": 12.19,
+      "date": "2024-10-06",
+      "run": "SWE-agent Multimodal + GPT 4o (2024-08-06)",
+      "agent": "SWE-agent Multimodal",
+      "model": "GPT-4o",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/multimodal/20241006_SWE-agent_M_gpt4o"
+    }
+  ],
+  "SWE-agent:mini-SWE-agent": [
+    {
+      "split": "bash-only",
+      "folder": "20260217_mini-v2.0.0_claude-4-5-opus-high",
+      "resolved": 76.8,
+      "date": "2026-02-17",
+      "run": "Claude 4.5 Opus (high)",
+      "agent": "mini-SWE-agent",
+      "model": "Claude 4.5 Opus",
+      "effort": "high",
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20260217_mini-v2.0.0_claude-4-5-opus-high"
+    },
+    {
+      "split": "multilingual",
+      "folder": "20260213_mini-v2.0.0a0_gemini-3-flash",
+      "resolved": 72.7,
+      "date": "2026-02-13",
+      "run": "Gemini 3 Flash",
+      "agent": "mini-SWE-agent",
+      "model": "Gemini 3 Flash",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/multilingual/20260213_mini-v2.0.0a0_gemini-3-flash"
+    }
+  ],
+  "OpenHands:OpenHands": [
+    {
+      "split": "verified",
+      "folder": "20250807_openhands_gpt5",
+      "resolved": 71.8,
+      "date": "2025-08-07",
+      "run": "OpenHands + GPT-5",
+      "agent": "OpenHands",
+      "model": "GPT-5",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250807_openhands_gpt5"
+    },
+    {
+      "split": "verified",
+      "folder": "20250805_openhands-Qwen3-Coder-480B-A35B-Instruct",
+      "resolved": 69.6,
+      "date": "2025-08-05",
+      "run": "OpenHands + Qwen3-Coder-480B-A35B-Instruct",
+      "agent": "OpenHands",
+      "model": "Qwen3-Coder-480B-A35B-Instruct",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250805_openhands-Qwen3-Coder-480B-A35B-Instruct"
+    },
+    {
+      "split": "lite",
+      "folder": "20241025_OpenHands-CodeAct-2.1-sonnet-20241022",
+      "resolved": 41.67,
+      "date": "2024-10-25",
+      "run": "OpenHands + CodeAct v2.1 (claude-3-5-sonnet-20241022)",
+      "agent": "OpenHands",
+      "model": "CodeAct v2.1 (claude-3-5-sonnet-20241022)",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/lite/20241025_OpenHands-CodeAct-2.1-sonnet-20241022"
+    },
+    {
+      "split": "test",
+      "folder": "20241103_OpenHands-CodeAct-2.1-sonnet-20241022",
+      "resolved": 29.38,
+      "date": "2024-11-03",
+      "run": "OpenHands + CodeAct v2.1 (claude-3-5-sonnet-20241022)",
+      "agent": "OpenHands",
+      "model": "CodeAct v2.1 (claude-3-5-sonnet-20241022)",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/test/20241103_OpenHands-CodeAct-2.1-sonnet-20241022"
+    },
+    {
+      "split": "multimodal-v1",
+      "folder": "20250528_OpenHands-Versa-claude4",
+      "resolved": 34.43,
+      "date": "2025-05-28",
+      "run": "OpenHands-Versa (Claude-Sonnet 4)",
+      "agent": "OpenHands-Versa",
+      "model": "Claude Sonnet 4",
+      "effort": null,
+      "checked": true,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/multimodal/20250528_OpenHands-Versa-claude4"
+    }
+  ],
+  "Trae:TRAE": [
+    {
+      "split": "verified",
+      "folder": "20250519_trae",
+      "resolved": 70.6,
+      "date": "2025-05-19",
+      "run": "TRAE",
+      "agent": "TRAE",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250519_trae"
+    }
+  ],
+  "ByteDance:TRAE Agent": [
+    {
+      "split": "verified",
+      "folder": "20250928_trae_doubao_seed_code",
+      "resolved": 78.8,
+      "date": "2025-09-28",
+      "run": "TRAE + Doubao-Seed-Code",
+      "agent": "TRAE",
+      "model": "Doubao-Seed-Code",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250928_trae_doubao_seed_code"
+    },
+    {
+      "split": "verified",
+      "folder": "20250612_trae",
+      "resolved": 75.2,
+      "date": "2025-06-12",
+      "run": "TRAE + Claude Sonnet 4 + Opus 4 + Sonnet 3.7 + Gemini 2.5 Pro",
+      "agent": "TRAE",
+      "model": "Multiple",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250612_trae"
+    }
+  ],
+  "Augment Code:Augment Code": [
+    {
+      "split": "verified",
+      "folder": "20250610_augment_agent_v1",
+      "resolved": 70.4,
+      "date": "2025-06-10",
+      "run": "Augment Agent v1",
+      "agent": "Augment Agent v1",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250610_augment_agent_v1"
+    },
+    {
+      "split": "verified",
+      "folder": "20250316_augment_agent_v0",
+      "resolved": 65.4,
+      "date": "2025-03-16",
+      "run": "Augment Agent v0",
+      "agent": "Augment Agent v0",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20250316_augment_agent_v0"
+    }
+  ],
+  "Factory:Droid CLI": [
+    {
+      "split": "verified",
+      "folder": "20240617_factory_code_droid",
+      "resolved": 37,
+      "date": "2024-06-17",
+      "run": "Factory Code Droid",
+      "agent": "Factory Code Droid",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20240617_factory_code_droid"
+    },
+    {
+      "split": "lite",
+      "folder": "20240617_factory_code_droid",
+      "resolved": 31.33,
+      "date": "2024-06-17",
+      "run": "Factory Code Droid",
+      "agent": "Factory Code Droid",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/lite/20240617_factory_code_droid"
+    },
+    {
+      "split": "test",
+      "folder": "20240617_factory_code_droid",
+      "resolved": 19.27,
+      "date": "2024-06-17",
+      "run": "Factory Code Droid",
+      "agent": "Factory Code Droid",
+      "model": "Undisclosed",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/test/20240617_factory_code_droid"
+    }
+  ],
+  "Aider:Aider": [
+    {
+      "split": "lite",
+      "folder": "20240523_aider",
+      "resolved": 26.33,
+      "date": "2024-05-23",
+      "run": "Aider + GPT 4o & Claude 3 Opus",
+      "agent": "Aider",
+      "model": "GPT-4o & Claude 3 Opus",
+      "effort": null,
+      "checked": false,
+      "sourceUrl": "https://github.com/SWE-bench/experiments/tree/main/evaluation/lite/20240523_aider"
+    }
+  ]
+}

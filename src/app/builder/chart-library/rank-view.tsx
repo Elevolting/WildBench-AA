@@ -1,8 +1,9 @@
+import { modelBrand } from "../model-brand";
 import { useState } from "react";
 
 import { chartTheme } from "../chart-theme";
 import { ChartReadout, ProviderMark } from "../chart-tooltip";
-import { providerBrand, providerMonogram } from "../model-ranking";
+import { providerMonogram } from "../model-ranking";
 import { formatValue, type MetricChartSpec } from "./chart-spec";
 import { modelSeriesStyle } from "./series-identity";
 import { usePlotWidth } from "./use-plot-width";
@@ -61,7 +62,7 @@ function RankTable({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
             const row = spec.rows[index];
             return (
               <tr key={index}>
-                <th scope="row"><ProviderMark provider={row.provider} size={20} /><span style={{ color: rowColors[index] }}>●</span> {row.name}</th>
+                <th scope="row"><ProviderMark provider={row.provider} modelName={row.name} size={20} /><span style={{ color: rowColors[index] }}>●</span> {row.name}</th>
                 {row.values.map((value, column) => {
                   const rank = ranks[column].get(index)?.rank;
                   const strength = rank === undefined ? 0 : 0.06 + 0.22 * (1 - (rank - 1) / Math.max(1, ranks[column].size - 1));
@@ -117,7 +118,7 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
             {shown.map((rowIndex) => {
               const row = spec.rows[rowIndex];
               const color = rowColors[rowIndex];
-              const { logo } = providerBrand(row.provider);
+              const { logo } = modelBrand(row);
               const siblings = spec.rows.filter((item) => item.provider === row.provider).map((item) => item.name).sort();
               const { dash } = modelSeriesStyle(row.name, siblings);
               const knots = ranks.map((column, index) => {

@@ -308,13 +308,14 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
 
   const activeTemplate = MATRIX_PRESETS.find((item) => item.id === draftId && item.separateDraft);
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
-  // The palette resolver uses names as keys. Positional keys keep duplicate and editable names independent.
+  // Positional color keys keep duplicate and editable model names independent.
   const colorTargets = spec.rows.map((row, index) => ({
     provider: row.provider,
-    name: `row-${index}`,
+    name: row.name,
+    colorKey: `row-${index}`,
     cardColor: modelColorOverride(row, savedModelColors),
   }));
-  const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null ? "" : colorTargets[index].name);
+  const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null ? "" : colorTargets[index].colorKey);
   const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
   const paletteNames = paletteMode === "duo" ? highlightedNames :
     paletteMode === "protagonist-brand" ? highlightedNames.filter(Boolean) : highlightedNames.slice(0, 1).filter(Boolean);
@@ -911,25 +912,27 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             </div>
             {inspectorTab === "data" && (
               <section className={styles.editorSection}>
-                <h3>
-                  <span>数据表 · {spec.rows.length} 行</span>
-                  <button type="button" id="studio-matrix-edit-models" className={styles.presetApplyBtn}
-                    aria-haspopup="dialog" onClick={() => { setCapsuleStatus(""); setSelectedCapsuleRow(0); }}>编辑模型 / Agent</button>
-                  <button type="button" id="studio-matrix-toggle-batch-table" className={styles.chipBtn}
-                    aria-expanded={batchTableOpen} aria-controls={batchTableOpen ? "studio-matrix-batch-table" : undefined}
-                    onClick={() => setBatchTableOpen(open => !open)}>
-                    {batchTableOpen ? "收起批量表格" : "批量表格"}
-                  </button>
-                  <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
-                    <Plus size={13} /> 添加模型行
-                  </button>
-                  <button type="button" id="studio-matrix-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
-                    模型库
-                  </button>
-                  <button type="button" id="studio-matrix-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((o) => !o)}>
-                    <ClipboardPaste size={13} /> {pasteOpen ? "收起粘贴" : "批量粘贴"}
-                  </button>
-                </h3>
+                <div className={styles.editorActionHeader}>
+                  <h3>数据表 · {spec.rows.length} 行</h3>
+                  <div className={styles.toolRow}>
+                    <button type="button" id="studio-matrix-edit-models" className={styles.presetApplyBtn}
+                      aria-haspopup="dialog" onClick={() => { setCapsuleStatus(""); setSelectedCapsuleRow(0); }}>编辑模型 / Agent</button>
+                    <button type="button" id="studio-matrix-toggle-batch-table" className={styles.chipBtn}
+                      aria-expanded={batchTableOpen} aria-controls={batchTableOpen ? "studio-matrix-batch-table" : undefined}
+                      onClick={() => setBatchTableOpen(open => !open)}>
+                      {batchTableOpen ? "收起批量表格" : "批量表格"}
+                    </button>
+                    <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
+                      <Plus size={13} /> 添加模型行
+                    </button>
+                    <button type="button" id="studio-matrix-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
+                      模型库
+                    </button>
+                    <button type="button" id="studio-matrix-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((o) => !o)}>
+                      <ClipboardPaste size={13} /> {pasteOpen ? "收起粘贴" : "批量粘贴"}
+                    </button>
+                  </div>
+                </div>
                 {pasteOpen && (
                   <>
                     <textarea
@@ -1265,7 +1268,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                           <td>
                             <div className={styles.paperModelCell}>
                               <span className={styles.paperAccentBar} style={{ backgroundColor: color }} />
-                              <ProviderMark provider={row.provider} size={18} />
+                              <ProviderMark provider={row.provider} modelName={row.name} size={18} />
                               <div>
                                 <strong>{row.name}</strong>
                                 <span>{row.provider}</span>

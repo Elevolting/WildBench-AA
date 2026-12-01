@@ -1,5 +1,6 @@
 "use client";
 
+import { modelBrand } from "./model-brand";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import Image from "next/image";
@@ -21,6 +22,8 @@ function logoIdentity(model: ModelIdentity): string {
   const provider = model.provider.trim();
   if (name && getCustomLogo(name)) return name;
   if (provider && getCustomLogo(provider)) return provider;
+  const brand = modelBrand(model);
+  if (brand.mark !== provider) return brand.mark;
   const exact = findCatalogProvider(name);
   if (exact?.logoFile) return exact.name;
   if (/^codex cli$/i.test(name) && /^openai$/i.test(provider)) return "Codex";

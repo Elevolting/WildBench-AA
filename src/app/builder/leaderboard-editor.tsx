@@ -1,7 +1,8 @@
 "use client";
 
+import { modelBrand } from "./model-brand";
 import { type ChangeEvent, useState } from "react";
-import { ArrowDownWideNarrow, ClipboardPaste, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDownWideNarrow, ClipboardPaste, GripVertical, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
 import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "./custom-logos";
 import { downloadJson } from "./download-json";
@@ -12,6 +13,7 @@ import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import { modelColorOverride, useModelColors } from "./model-colors";
 import { compareMetric, providerBrand, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
+import { moveRankingRow, useRankingDrag } from "./ranking-reorder";
 import styles from "./builder.module.css";
 
 interface EditableRow {
@@ -102,6 +104,7 @@ export function LeaderboardEditor({
   const [title, setTitle] = useState(dataset.title);
   const [metric, setMetric] = useState(dataset.metric);
   const [sortDirection, setSortDirection] = useState<SortDirection>(dataset.sortDirection ?? "desc");
+  const [displayOrder, setDisplayOrder] = useState(dataset.displayOrder);
   const [costLabel, setCostLabel] = useState(dataset.costLabel ?? "每任务成本（USD）");
   const [source, setSource] = useState(dataset.source);
   const [sourceUrl, setSourceUrl] = useState(dataset.sourceUrl);
@@ -118,6 +121,7 @@ export function LeaderboardEditor({
   const [error, setError] = useState("");
   const [failedSave, setFailedSave] = useState(false);
   const [saving, setSaving] = useState(false);
+  const drag = useRankingDrag(saving ? undefined : moveRows);
   useCustomProviders();
 
   const activeProviders = [...new Set(rows.map((row) => row.provider.trim()).filter(Boolean))];
@@ -168,9 +172,16 @@ export function LeaderboardEditor({
   }
 
   function sortRowsByScore() {
+    setDisplayOrder(undefined);
     const unranked = sortDirection === "asc" ? Infinity : -Infinity;
     const scoreOf = (row: EditableRow) => row.score.trim() && Number.isFinite(Number(row.score)) ? Number(row.score) : unranked;
     setRows((previous) => [...previous].sort((a, b) => compareMetric(scoreOf(a), scoreOf(b), sortDirection)));
+  }
+
+  function moveRows(from: string, to: string) {
+    if (from === to || !rows.some(row => row.id === from) || !rows.some(row => row.id === to)) return;
+    setRows(previous => moveRankingRow(previous, previous.findIndex(row => row.id === from), previous.findIndex(row => row.id === to)) ?? previous);
+    setDisplayOrder("manual");
   }
 
   function applyPaste(mode: "replace" | "append") {
@@ -207,6 +218,7 @@ export function LeaderboardEditor({
       title: title === dataset.title ? dataset.title : cleanTitle,
       metric: metric === dataset.metric ? dataset.metric : cleanMetric,
       sortDirection: sortDirection === (dataset.sortDirection ?? "desc") ? dataset.sortDirection : sortDirection,
+      displayOrder,
       source: source === dataset.source ? dataset.source : source.trim() || "自定义榜单",
       sourceUrl: sourceUrl === dataset.sourceUrl ? dataset.sourceUrl : cleanUrl,
       costLabel: costLabel === (dataset.costLabel ?? "每任务成本（USD）") ? dataset.costLabel : costLabel.trim() || undefined,
@@ -294,7 +306,7 @@ export function LeaderboardEditor({
             <label htmlFor="editor-capsule-color">行色</label>
             <div className={styles.toolRow}>
               <input id="editor-capsule-color" type="color"
-                value={selectedRow.customColor ?? modelColorOverride(selectedRow, modelColors) ?? colors[selectedRow.provider] ?? providerBrand(selectedRow.provider).color}
+                value={selectedRow.customColor ?? modelColorOverride(selectedRow, modelColors) ?? colors[selectedRow.provider] ?? modelBrand(selectedRow).color}
                 onChange={event => updateRow(selectedRow.id, { customColor: event.currentTarget.value })} />
               {selectedRow.customColor !== undefined && <button type="button" id="editor-capsule-reset-color" className={styles.chipBtn}
                 onClick={() => updateRow(selectedRow.id, { customColor: undefined })}>恢复行色</button>}
@@ -421,9 +433,10 @@ export function LeaderboardEditor({
               </span>
             </h3>
             <div className={styles.editorTableWrap}>
-              <table className={styles.editorTable}>
+              <table className={styles.editorTable} data-ranking-drag-zone>
                 <thead>
                   <tr>
+                    <th style={{ width: 32 }}>序</th>
                     <th style={{ width: "25%" }}>名称 / 思考档位</th>
                     <th style={{ width: "18%" }}>厂商（自动匹配配色/Logo）</th>
                     <th style={{ width: "8%" }}>行色</th>
@@ -436,7 +449,15 @@ export function LeaderboardEditor({
                 </thead>
                 <tbody>
                   {rows.map((row, index) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} {...drag.rowProps(row.id)}>
+                      <td><button type="button" className={styles.rankingReorderHandle} {...drag.handleProps(row.id)} disabled={saving || rows.length < 2}
+                        aria-label={`拖动第 ${index + 1} 行，或按方向键移动`}
+                        onKeyDown={event => {
+                          const target = event.key === "ArrowUp" ? rows[index - 1] : event.key === "ArrowDown" ? rows[index + 1] : undefined;
+                          if (!target) return;
+                          event.preventDefault();
+                          moveRows(row.id, target.id);
+                        }}><GripVertical size={15} aria-hidden="true" /></button></td>
                       <td>
                         <ModelLabelEditor
                           customEfforts={customEfforts}
@@ -454,7 +475,7 @@ export function LeaderboardEditor({
                       <td>
                         <input type="color" id={`editor-model-color-${index}`}
                           aria-label={`第 ${index + 1} 行模型颜色`}
-                          value={row.customColor ?? modelColorOverride(row, modelColors) ?? colors[row.provider] ?? providerBrand(row.provider).color}
+                          value={row.customColor ?? modelColorOverride(row, modelColors) ?? colors[row.provider] ?? modelBrand(row).color}
                           onChange={(event) => updateRow(row.id, { customColor: event.currentTarget.value })}
                           style={{ width: 26, height: 24, padding: 1, cursor: "pointer" }} />
                         {row.customColor !== undefined && (

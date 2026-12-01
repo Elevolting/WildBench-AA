@@ -81,7 +81,7 @@ export function TierListRankingView(props: RankingProps) {
           {members.map(({ row }) => <div key={row.key} style={{ display: "flex", alignItems: "center", maxWidth: "100%", gap: 6,
             border: `1px solid ${tokens.border}`, borderLeft: `4px solid ${row.color}`, borderRadius: 5, padding: "5px 7px",
             boxShadow: row.highlighted ? `0 0 6px ${row.color}` : undefined }}>
-            <ProviderMark provider={row.provider} size={18} /><ModelName row={row} />
+            <ProviderMark provider={row.provider} modelName={row.name} size={18} /><ModelName row={row} />
             <span style={{ borderRadius: 10, background: tokens.subtleSurface, padding: "1px 6px", fontSize: 12 }}>{props.formatLabel(row.score)}</span>
           </div>)}
           {!members.length && <span style={{ color: tokens.muted }}>—</span>}
@@ -112,7 +112,7 @@ export function PodiumLeaderboardView(props: RankingProps) {
           borderRadius: 10, overflow: "hidden", boxShadow: props.dark ? undefined : "0 2px 6px rgba(15, 23, 42, 0.08)" }}>
           <div style={{ display: "grid", justifyItems: "center", gap: 5, padding: "12px 4px" }}>
             {row.rank === 1 && <Crown size={22} color="#d97706" aria-label="冠军" />}
-            <ProviderMark provider={row.provider} size={26} /><ModelName row={row} />
+            <ProviderMark provider={row.provider} modelName={row.name} size={26} /><ModelName row={row} />
             <small style={{ color: tokens.muted }}>{row.provider}</small>
             <strong aria-label={props.metric} style={{ fontSize: "clamp(18px, 2.6vw, 34px)", lineHeight: 1.2 }}>{props.formatLabel(row.score)}</strong>
           </div>
@@ -125,7 +125,7 @@ export function PodiumLeaderboardView(props: RankingProps) {
     </div>
     {rows.slice(podiumRows.length).map((row) => <div key={row.key} style={{ display: "grid", gridTemplateColumns: "3ch 20px minmax(0,1fr) auto",
       alignItems: "center", gap: 8, padding: "9px 0", borderBottom: `1px solid ${tokens.border}` }}>
-      <small>#{row.rank}</small><ProviderMark provider={row.provider} size={20} /><ModelName row={row} />
+      <small>#{row.rank}</small><ProviderMark provider={row.provider} modelName={row.name} size={20} /><ModelName row={row} />
       <strong style={{ borderRight: `3px solid ${row.color}`, paddingRight: 8 }}>{props.formatLabel(row.score)}</strong>
     </div>)}
   </section>;

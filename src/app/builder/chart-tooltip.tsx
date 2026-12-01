@@ -1,8 +1,9 @@
+import { modelBrand } from "./model-brand";
 import { formatCost, providerBrand, providerMonogram, type RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
 
-export function ProviderMark({ provider, size }: { provider: string; size: number }) {
-  const { color, logo } = providerBrand(provider);
+export function ProviderMark({ provider, size, modelName }: { provider: string; size: number; modelName?: string }) {
+  const { color, logo } = modelName === undefined ? providerBrand(provider) : modelBrand({ name: modelName, provider });
   return (
     <span className={styles.mark} aria-hidden="true" style={{ width: size, height: size }}>
       {logo
@@ -30,7 +31,7 @@ export function ChartReadout({ name, provider, values, note }: {
 }) {
   return (
     <div className={styles.tooltip} data-testid="builder-chart-tooltip">
-      <strong>{provider && <ProviderMark provider={provider} size={17} />}{name}</strong>
+      <strong>{provider && <ProviderMark provider={provider} modelName={name} size={17} />}{name}</strong>
       <dl>
         {values.map((entry, index) => <div key={index}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}
       </dl>

@@ -5,6 +5,7 @@
   max-height: min(720px, calc(100dvh - 28px));
   padding: 0;
   margin: auto;
+  overflow: hidden;
   color: var(--ink, #161629);
   background: var(--surface, #fff);
   border: 1px solid var(--line, #d9d9d9);
@@ -40,6 +41,7 @@
 }
 
 .header {
+  flex: none;
   justify-content: space-between;
   padding: 16px 20px 12px;
 }
@@ -64,6 +66,7 @@
 }
 
 .filters {
+  flex: none;
   flex-wrap: wrap;
   padding: 0 20px 14px;
   border-bottom: 1px solid var(--soft-line, #ececec);
@@ -120,9 +123,137 @@
 }
 
 .results {
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 20px 20px;
+}
+
+.catalogBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.catalogBody[data-has-section-rail] {
+  grid-template-columns: minmax(0, 1fr) 38px;
+}
+
+.pickerBrowser .catalogBody {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.pickerBrowser .catalogBody[data-has-section-rail] .results {
+  padding-inline-end: 4px;
+}
+
+.sectionRail {
+  align-self: start;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding-block: 7px;
+  margin-inline: 3px;
+  max-height: calc(84dvh - 30px);
+  border-inline-start: 1px solid var(--soft-line, #ececec);
+  touch-action: none;
+  user-select: none;
+}
+
+.libraryPage .sectionRail {
+  position: fixed;
+  inset-block-start: max(115px, 16dvh);
+  inset-inline-end: max(18px, calc((100% - 1240px) / 2));
+  width: 32px;
+}
+
+.pickerBrowser .sectionRail {
+  position: relative;
+  inset-block-start: auto;
+  align-self: stretch;
+  justify-content: center;
+  max-height: min(100%, 496px);
+}
+
+.sectionRail button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 1 24px;
+  min-height: 0;
+  width: 100%;
+  cursor: pointer;
+}
+
+.railTick {
+  display: block;
+  width: 10px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--muted, #52525b);
+  opacity: .55;
+}
+
+.sectionRail button:is(:hover, :focus-visible, [aria-current], [data-scrubbing]) .railTick {
+  width: 17px;
+  background: var(--accent, #8842fd);
+  opacity: 1;
+}
+
+.railLabel {
+  position: absolute;
+  inset-inline-end: calc(100% + 5px);
+  width: max-content;
+  max-width: min(270px, calc(100vw - 64px));
+  padding: 4px 8px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--ink, #161629);
+  box-shadow: 0 2px 8px #17122928;
+  font-size: 12px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sectionRail button:is(:focus-visible, [data-scrubbing]) .railLabel {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .sectionRail:not(:has([data-scrubbing])) button:hover .railLabel {
+    visibility: visible;
+  }
+}
+
+@media (max-width: 520px) {
+  .catalogBody[data-has-section-rail] {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filters .search {
+    grid-column: 1 / -1;
+  }
+
+  .filters select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .filters .customToggle {
+    justify-self: start;
+  }
+
+  .libraryPage .sectionRail {
+    width: 24px;
+  }
 }
 
 .section h3,
@@ -165,20 +296,6 @@
   border-color: var(--accent, #8842fd);
 }
 
-.pickerPages {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0 20px 8px;
-  color: var(--muted, #52525b);
-  font-size: 12px;
-}
-
-.pickerPages span { margin-right: auto; }
-.pickerPages button { cursor: pointer; padding: 4px 8px; }
-.pickerPages button:disabled { opacity: .45; cursor: default; }
-
 .section ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
@@ -186,6 +303,20 @@
   padding: 0;
   margin: 0;
   list-style: none;
+}
+
+.section .modelBlock + .modelBlock {
+  margin-block-start: 8px;
+}
+
+.capsuleMarkPlaceholder {
+  flex: 0 0 35px;
+  height: 35px;
+}
+
+.modelMarkPlaceholder {
+  width: 23px;
+  height: 23px;
 }
 
 .model {
@@ -327,7 +458,7 @@
 }
 
 .libraryPage .section ul {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
   gap: 8px;
 }
 
@@ -488,3 +619,43 @@
   color: #fff;
   background: var(--accent, #8842fd);
 }
+
+.efforts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.efforts button,
+.measurements input {
+  padding: 6px 12px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 8px;
+}
+
+.efforts button[aria-pressed="true"] {
+  background: var(--ink, #171717);
+  color: var(--surface, #fff);
+}
+
+.measurements {
+  margin-block: 18px;
+}
+
+.measurements h3 { margin-bottom: 8px; }
+.measurements input { width: 100%; }
+.measurements ul { margin: 0; padding: 0; list-style: none; }
+.measurements li {
+  display: grid;
+  gap: 3px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--soft-line, #ececec);
+}
+.measurements a { text-decoration: underline; }
+.measurements span, .measurements a, .detailFacts dd { overflow-wrap: anywhere; }
+.subgroup { margin: 14px 0 5px; font-size: 14px; font-weight: 600; }
+.model .dateCaption { grid-column: 2 / -1; margin-top: -4px; }
+.pickerCapsule:has(.dateCaption) { flex-wrap: wrap; }
+.dateCaption { font-size: 11px; color: var(--muted); }

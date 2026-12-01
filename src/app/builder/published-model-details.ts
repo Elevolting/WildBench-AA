@@ -37,7 +37,14 @@ export const VIDEO_MODEL_CARDS: readonly ModelPreset[] = [
   },
   {
     id: "Lightricks:LTX-Video-0.9.8-dev", name: "LTX-Video 0.9.8 Dev", provider: "Lightricks", keywords: "LTXV 13B 视频 T2V I2V",
-    details: officialModelDetails("0.9.8 Dev · 13B", "文本或图像条件视频生成", "13B Dev 版本偏重生成质量，发布方同时提供较轻量的蒸馏版本。", "https://huggingface.co/Lightricks/LTX-Video"),
+    details: {
+      ...officialModelDetails("0.9.8 Dev · 13B", "文本或图像条件视频生成", "13B Dev 版本偏重生成质量，发布方同时提供较轻量的蒸馏版本。", "https://huggingface.co/Lightricks/LTX-Video/blob/8984fa25007f376c1a299016d0957a37a2f797bb/ltxv-13b-0.9.8-dev.safetensors"),
+      facts: [
+        { label: "运行库", value: "Diffusers" },
+        { label: "架构 / 管线", value: "LTXPipeline" },
+        { label: "权重文件", value: "ltxv-13b-0.9.8-dev.safetensors" },
+      ],
+    },
   },
 ];
 

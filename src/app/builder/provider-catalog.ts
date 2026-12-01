@@ -8,6 +8,7 @@ export type ProviderCategory =
   | "agents"
   | "hardware"
   | "games"
+  | "other-games"
   | "memes";
 
 export interface BuiltinProviderEntry {
@@ -21,6 +22,7 @@ export interface BuiltinProviderEntry {
 
 export const PROVIDER_CATEGORIES: readonly { id: ProviderCategory; label: string }[] = [
   { id: "games", label: "二次元游戏" },
+  { id: "other-games", label: "其他游戏" },
   { id: "memes", label: "Meme 梗图" },
   { id: "foundation", label: "基础大模型" },
   { id: "creative", label: "图像与视频" },
@@ -36,6 +38,7 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
   { name: "崩坏：星穹铁道", alias: "崩铁 / Honkai: Star Rail / HSR / 米哈游 / HoYoverse", category: "games", color: "#E3B4BA", logoFile: "game-honkai-star-rail.jpg" },
   { name: "绝区零", alias: "Zenless Zone Zero / ZZZ / 米哈游 / HoYoverse", category: "games", color: "#F4831B", logoFile: "game-zenless-zone-zero.jpg" },
   ...gameIconEntries,
+  { name: "Minecraft", alias: "我的世界 / MC / Mojang Studios / CraftMine Image 26.4", category: "other-games", color: "#52A435", logoFile: "minecraft-official.jpg" },
   {
     name: "滚木", alias: "棍木 / 棍母 / 电棍 / Rollwood / 复仇滚木 / The Log / 皇室战争 / Clash Royale",
     category: "memes", color: "#5F9193", logoFile: "meme-gunmu.png",
@@ -120,6 +123,8 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
   { name: "FLUX", alias: "FLUX.1 / FLUX.2 / Black Forest Labs 模型系列", category: "creative", color: "#000000", logoFile: "lobe-flux.svg" },
   { name: "Runway", alias: "Gen-3 / Gen-4", category: "creative", color: "#000000", logoFile: "lobe-runway.svg" },
   { name: "Luma AI", alias: "Dream Machine", category: "creative", color: "#000000", logoFile: "lobe-luma.svg" },
+  { name: "Lightricks", alias: "Facetune / Photoleap / Videoleap", category: "creative", color: "#0C0E1A", logoFile: "lightricks-official.png" },
+  { name: "LTX", alias: "LTX-Video / LTXV / LTX Studio", category: "creative", color: "#000000", logoFile: "ltx-official.png" },
   { name: "Pika", alias: "Pika Labs", category: "creative", color: "#000000", logoFile: "lobe-pika.svg" },
   // The official wan.video favicon supplies the violet accent.
   { name: "Wan-AI", alias: "Wan / 通义万相", category: "creative", color: "#632DE4", logoFile: null },
@@ -300,6 +305,7 @@ export function findCatalogProvider(provider: string): BuiltinProviderEntry | nu
 }
 
 const catalogAliases = new Map([
+  ["craftmine", "minecraft"], ["craftmine image 26.4", "minecraft"], ["我的世界", "minecraft"],
   ["bfl", "black forest labs"], ["pixai.art", "pixai"], ["pixai art", "pixai"],
   ["通义万相", "wan-ai"],
   ["laxhar", "laxhar dream lab"], ["laxhar lab", "laxhar dream lab"],

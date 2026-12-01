@@ -1,5 +1,14 @@
+import { ADDITIONAL_AGENT_CARDS, type AgentLibraryCategory } from "./agent-library-entries";
+import { SWE_BENCH_RUN_CARDS } from "./agent-benchmark-results";
 import { releasePresets } from "./chart-library/release-presets";
+import { DOCUMENT_TOOL_CARDS } from "./document-tools-library";
 import { LEADERBOARD_PRESETS } from "./leaderboard-presets";
+import { HISTORICAL_MODEL_CARDS } from "./historical-model-library";
+import { MODEL_RELEASE_HISTORY } from "./model-release-history";
+import { OPENROUTER_DIRECTORY } from "./openrouter-directory";
+import { OMNIDOC_MODEL_CARDS } from "./omnidoc-library";
+import { groupReasoningModels } from "./model-effort-families";
+import { OFFICIAL_MODEL_LIBRARY, withOfficialModelFacts } from "./official-model-library";
 import {
   ANIME_MODEL_PRESETS,
   ENTERTAINMENT_MODEL_PRESETS,
@@ -36,24 +45,63 @@ function modelNames(models: readonly (ModelIdentity | ModelPreset)[]): ModelPres
   return [...distinct.values()].sort((left, right) => left.name.localeCompare(right.name, "zh-Hans"));
 }
 
-function codingAgents(): ModelPreset[] {
-  const template = releasePresets.find(item => item.id === "release-coding-agent-products");
-  if (!template || !("measures" in template.spec)) return [];
-  return modelNames(template.spec.rows.flatMap(row => [
-    { name: row.group, provider: row.provider },
-    { name: row.name, provider: row.provider },
-  ])).map(model => ({ ...model, note: "排名对比模板条目" }));
+const existingHarnessIds: ReadonlySet<string> = new Set(["Anthropic:Claude Code", "OpenAI:Codex"]);
+
+function agentLibraryCards(category: AgentLibraryCategory): readonly ModelPreset[] {
+  return ADDITIONAL_AGENT_CARDS.filter(card => card.category === category);
 }
 
+const sweBenchConfigurationNames: ReadonlySet<string> = new Set([
+  "Sonar Foundation Agent + Claude 4.5 Opus",
+  "TRAE + Doubao-Seed-Code",
+  "live-SWE-agent + Gemini 3 Pro Preview (2025-11-18)",
+  "EPAM AI/Run Developer Agent v20250719 + Claude 4 Sonnet",
+  "Sonar Foundation Agent + Claude 4.5 Sonnet",
+  "Prometheus-v1.2.1 + GPT-5",
+  "Tools + Claude 4 Opus (2025-05-22)",
+  "Lingxi v1.5 x Kimi K2",
+]);
+
+function configurationPreset({ name, provider }: ModelIdentity, runner: string, setup: string): ModelPreset {
+  return {
+    id: `${provider}:${name}`,
+    name,
+    provider,
+    note: "评测记录 · 运行配置",
+    keywords: `${runner} Harness 运行工具 模型 推理档位 配置`,
+    details: {
+      version: runner,
+      purpose: "记录参加评测的工具与模型组合",
+      description: `运行工具：${runner}。评测记录的模型及选项：${setup}。`,
+    },
+  };
+}
+
+function codingConfigurations(): ModelPreset[] {
+  const template = releasePresets.find(item => item.id === "release-coding-agent-products");
+  if (!template || !("measures" in template.spec)) return [];
+  return template.spec.rows.map(row => configurationPreset(row, row.group, row.name.slice(row.group.length + " - ".length)));
+}
+
+const sweBenchModels = leaderboardModels(["swebench-verified"]);
+const sweBenchConfigurations = sweBenchModels
+  .filter(({ name }) => sweBenchConfigurationNames.has(name))
+  .map(model => {
+    const [runner, setup] = model.name.split(/ (?:\+|x) /, 2);
+    return configurationPreset(model, runner, setup);
+  });
+
 export const MODEL_CATEGORIES: readonly ModelCategory[] = [
+  { id: "release-history", label: "模型发布史 · 从 GPT-3.5 开始", models: MODEL_RELEASE_HISTORY },
   {
     id: "language",
     label: "语言与多模态",
-    models: modelNames([
-      ...LANGUAGE_MODEL_CARDS,
+    models: groupReasoningModels(modelNames([
+      ...withOfficialModelFacts(LANGUAGE_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.language),
+      ...sweBenchModels.filter(({ name }) => !sweBenchConfigurationNames.has(name)),
       ...leaderboardModels([
         "aa-time-per-task-202611", "aa-index-vs-tokens-202611", "lmarena-text", "lmarena-webdev", "lmarena-vision",
-        "aa-speed-providers", "livebench-2", "swebench-verified", "openrouter-weekly",
+        "aa-speed-providers", "livebench-2", "openrouter-weekly",
         "api-throughput", "ttft-latency", "livecodebench", "math-reasoning", "china-flagship", "open-weights",
         "small-models", "long-context", "mmmu-vision",
       ]),
@@ -62,19 +110,36 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
         "release-open-vs-proprietary", "release-coding-agent", "release-vision-five", "release-china-comparison",
         "release-open-value", "release-api-speed-cost", "release-lmarena-all-arenas", "release-aa-output-tokens-202611",
       ]),
-    ]),
+    ])),
   },
   {
     id: "agent",
-    label: "Agent 与运行配置",
-    models: modelNames([...AGENT_PROJECT_CARDS, ...codingAgents()]),
+    label: "Agent 智能体",
+    models: modelNames([...AGENT_PROJECT_CARDS.filter(({ id }) => !existingHarnessIds.has(id)), ...agentLibraryCards("agent")]),
   },
-  { id: "document", label: "文档解析与 OCR", models: DOCUMENT_MODEL_CARDS },
+  {
+    id: "harness",
+    label: "Harness 运行框架",
+    models: modelNames([
+      ...AGENT_PROJECT_CARDS.filter(({ id }) => existingHarnessIds.has(id)),
+      ...agentLibraryCards("harness"),
+      { id: "Cognition:Devin Fusion CLI", name: "Devin Fusion CLI", provider: "Cognition",
+        note: "对比模板中的运行工具名称" },
+    ]),
+  },
+  { id: "agent-sdk", label: "Agent SDK 与开发框架", models: modelNames(agentLibraryCards("agent-sdk")) },
+  { id: "agent-platform", label: "Agent IDE 与相关平台", models: modelNames(agentLibraryCards("agent-platform")) },
+  { id: "coding-model", label: "编程基础模型", models: modelNames(agentLibraryCards("coding-model")) },
+  { id: "agent-config", label: "Agent 评测运行配置", models: modelNames([...codingConfigurations(), ...sweBenchConfigurations]) },
+  { id: "swe-runs", label: "SWE-bench 评测记录", models: SWE_BENCH_RUN_CARDS },
+  { id: "document", label: "文档解析与 OCR 模型", models: modelNames(withOfficialModelFacts(DOCUMENT_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.document)) },
+  { id: "omnidoc", label: "OCR · OmniDocBench 参评系统", models: OMNIDOC_MODEL_CARDS },
+  { id: "document-tools", label: "OCR 引擎与文档工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
   {
     id: "image",
     label: "图像生成",
     models: modelNames([
-      ...IMAGE_MODEL_PRESETS,
+      ...withOfficialModelFacts(IMAGE_MODEL_PRESETS, OFFICIAL_MODEL_LIBRARY.image),
       ...modelNames([
         ...leaderboardModels(["aa-image-t2i", "lmarena-image"]),
         ...matrixModels(["release-creative-generation", "release-lmarena-creative-elo"]),
@@ -84,23 +149,26 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
   {
     id: "video",
     label: "视频生成",
-    models: modelNames([...VIDEO_MODEL_CARDS, ...leaderboardModels(["lmarena-video"])]),
+    models: modelNames([...withOfficialModelFacts(VIDEO_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.video), ...leaderboardModels(["lmarena-video"])]),
   },
   {
     id: "speech",
     label: "语音合成与识别",
-    models: modelNames(leaderboardModels(["aa-speech-tts", "asr-accuracy"])),
+    models: modelNames([...OFFICIAL_MODEL_LIBRARY.speech, ...leaderboardModels(["aa-speech-tts", "asr-accuracy"])]),
   },
   {
     id: "anime",
     label: "二次元图像",
     models: modelNames([
-      ...ANIME_MODEL_PRESETS,
+      ...withOfficialModelFacts(ANIME_MODEL_PRESETS, OFFICIAL_MODEL_LIBRARY.anime),
       ...modelNames(leaderboardModels(["anime-nibbles-vs-novelai5"]).filter(({ name }) =>
         ["MOSS Anime", "Nibbles EP10", "Noob2"].includes(name)
       )).map((model) => ({ ...model, note: "对比模板名称" })),
     ]),
   },
-  { id: "wai", label: "WAI 自定义版本位", models: WAI_MODEL_PRESETS },
+  { id: "embedding", label: "向量嵌入与重排序", models: modelNames(OFFICIAL_MODEL_LIBRARY.embedding) },
+  { id: "wai", label: "光辉 · WAI 自定义版本位", models: WAI_MODEL_PRESETS },
   { id: "entertainment", label: "娱乐整活", models: ENTERTAINMENT_MODEL_PRESETS },
+  { id: "historical", label: "历史模型 · Open LLM Leaderboard", models: HISTORICAL_MODEL_CARDS },
+  { id: "openrouter", label: "OpenRouter API 端点", models: OPENROUTER_DIRECTORY },
 ];

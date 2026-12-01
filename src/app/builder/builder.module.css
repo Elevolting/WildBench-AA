@@ -1038,6 +1038,24 @@
   justify-content: space-between;
 }
 
+.editorActionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.editorActionHeader h3,
+.editorActionHeader .toolRow > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.editorActionHeader .toolRow {
+  max-width: 100%;
+}
+
 .metaGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2696,3 +2714,51 @@
     transition: none;
   }
 }
+.rankingReorderList {
+  display: grid;
+  gap: 3px;
+  max-height: 17rem;
+  overflow: auto;
+  margin: 8px 14px;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.rankingReorderList > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  border-radius: 5px;
+}
+
+.rankingReorderList > li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rankingReorderHandle {
+  display: inline-grid;
+  place-items: center;
+  padding: 5px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 4px;
+}
+
+.rankingReorderHandle:disabled { opacity: 0.35; }
+.rankingReorderHandle:not(:disabled):hover { background: color-mix(in srgb, currentColor 11%, transparent); }
+
+.chartBody [data-ranking-grip], .rankingReorderList [data-ranking-grip], .editorTable [data-ranking-grip] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.chartBody [data-ranking-grip]:active, .rankingReorderList [data-ranking-grip]:active, .editorTable [data-ranking-grip]:active { cursor: grabbing; }
+.chartBody [data-ranking-drop-target], .rankingReorderList [data-ranking-drop-target], .editorTable [data-ranking-drop-target] { outline: 2px solid #3b82f6; outline-offset: -2px; }

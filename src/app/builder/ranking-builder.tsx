@@ -69,7 +69,7 @@ function RankingRow({
   return (
     <li className={styles.row} data-dimmed={dimmed} data-provider={model.provider}>
       <span className={styles.placement}>{String(rank).padStart(2, "0")}</span>
-      <ProviderMark provider={model.provider} size={22} />
+      <ProviderMark provider={model.provider} modelName={model.name} size={22} />
       <div className={styles.model}>
         <strong>{model.name}</strong>
         <span>
@@ -149,26 +149,28 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
 
   const sortDirection = dataset.sortDirection ?? "desc";
   const activeTableSort = tableSort?.boardId === activeBoard.id ? tableSort.order : `score-${sortDirection}`;
-  const sorted = dataset.models.map((model, index) => ({
+  const coloredRows = dataset.models.map((model, index) => ({
     ...model,
     color: model.customColor ?? resolveModelColor(
       { ...model, cardColor: modelColorOverride(model, modelColors) },
       index, "provider", {}, customColors, [], false,
     ),
-  })).sort((a, b) => compareMetric(a.score, b.score, sortDirection));
+  }));
+  const sorted = [...coloredRows].sort((a, b) => compareMetric(a.score, b.score, sortDirection));
   const ranks = competitionRanks(dataset.models, sortDirection);
   const costed = knownCostModels(sorted);
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const providers = [...new Set(sorted.map((model) => model.provider))];
   const scorePosition = scoreScale(sorted.map((model) => model.score));
-  const featured = sorted.filter((model) => model.featured);
+  const previewRows = dataset.displayOrder === "manual" ? coloredRows : sorted;
+  const featured = previewRows.filter((model) => model.featured);
 
   const chartMode = chartSelection === "featured" && !featured.length ? "all" : chartSelection;
   const chartModels = chartMode === "all"
-    ? sorted
+    ? previewRows
     : chartMode === "featured"
       ? featured
-      : sorted.slice(0, Number(chartMode));
+      : previewRows.slice(0, Number(chartMode));
 
   const cheapest = costed.reduce<(typeof costed)[number] | null>(
     (lowest, model) => (lowest === null || model.cost < lowest.cost ? model : lowest),
@@ -381,7 +383,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>{sortDirection === "asc" ? "最低" : "最高"} {dataset.metric}</span>
                 <strong>{formatScore(sorted[0].score)}</strong>
                 <span title={sorted[0].name}>
-                  <ProviderMark provider={sorted[0].provider} size={16} />
+                  <ProviderMark provider={sorted[0].provider} modelName={sorted[0].name} size={16} />
                   {sorted[0].name}
                 </span>
               </a>
@@ -391,7 +393,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>最低{dataset.costLabel ?? "成本"}</span>
                 <strong>{formatSecondaryValue(cheapest.cost, dataset.costLabel)}</strong>
                 <span title={cheapest.name}>
-                  <ProviderMark provider={cheapest.provider} size={16} />
+                  <ProviderMark provider={cheapest.provider} modelName={cheapest.name} size={16} />
                   {cheapest.name}
                 </span>
               </a>

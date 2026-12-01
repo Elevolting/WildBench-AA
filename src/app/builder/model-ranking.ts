@@ -22,6 +22,7 @@ export interface RankingDataset {
   sourceUrl: string;
   costLabel?: string;
   sortDirection?: SortDirection;
+  displayOrder?: "manual";
   studioSubtitle?: StudioSubtitle;
   models: RankedModel[];
 }
@@ -199,7 +200,7 @@ export function serializeLeaderboardBackup(dataset: RankingDataset, customColors
   return JSON.stringify(backup, null, 2);
 }
 
-function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, studioSubtitle, models }: JsonObject): RankingDataset {
+function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, models }: JsonObject): RankingDataset {
   if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
     throw new RangeError("models 必须包含 1 到 500 条模型。");
   }
@@ -215,6 +216,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
   if (sortDirection !== undefined && sortDirection !== "asc" && sortDirection !== "desc") {
     throw new TypeError("sortDirection 必须是 asc（越低越好）或 desc（越高越好）。");
   }
+  if (displayOrder !== undefined && displayOrder !== "manual") throw new TypeError("displayOrder 必须为 manual 或省略。");
   const parsedTitle = requireText(title, "title", 100);
   const parsedMetric = requireText(metric, "metric", 50);
   const legacyLowMetric =
@@ -229,6 +231,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
     sourceUrl: url,
     ...(parsedCostLabel === undefined ? {} : { costLabel: parsedCostLabel }),
     ...(parsedStudioSubtitle === undefined ? {} : { studioSubtitle: parsedStudioSubtitle }),
+    ...(displayOrder === undefined ? {} : { displayOrder }),
     sortDirection: sortDirection ?? (legacyLowMetric ? "asc" : "desc"),
     models: models.map((value, index) => {
       const field = `models[${index}]`;
