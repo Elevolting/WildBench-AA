@@ -12,7 +12,7 @@
 npm install && npm run dev
 ```
 
-打开 [localhost:3000](http://localhost:3000)，首页会进入榜单总览。选择「自定义工作台」后，可以从预设开始，也可以粘贴自己的表格。依赖安装完成后，内置数据、图标和系统字体均可在本机离线使用。
+打开 [localhost:3000](http://localhost:3000)，首页会进入榜单总览。选择「自定义工作台」后，可以从预设开始，也可以粘贴自己的表格。依赖安装完成后，内置数据、图标和字体均可在本机离线使用。
 
 ## 工作台里有什么
 
@@ -38,6 +38,8 @@ npm start
 ## 许可证
 
 WildBench-AA 源代码和项目标识采用 MIT 许可证。Copyright © 2026 Elevolting。[查看 LICENSE](LICENSE)
+
+内置开源字体 Inter、Newsreader 和 Noto Sans SC 通过 Fontsource 分发，均采用 SIL Open Font License 1.1。
 
 厂商名称与商标归各自权利人所有。内置的 `lobe-*` 图标来自 LobeHub，采用 MIT 许可证，Copyright (c) 2023 LobeHub；其许可条款与本项目 LICENSE 中的 MIT 条款相同。`si-*` 图标来自 Simple Icons，其图标库采用 CC0。图表中的来源字段标识所用数据。[LobeHub 许可](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) · [Simple Icons 许可](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)
 
