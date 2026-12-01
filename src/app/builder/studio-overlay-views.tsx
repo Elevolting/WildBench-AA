@@ -5,12 +5,15 @@ import { useId, useState } from "react";
 import { formatValue, type MetricChartSpec, type ValueFormat } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
 import { CenteredSvgModelAttribution } from "./svg-model-attribution";
+import type { MatrixOverlayPair } from "./matrix-store";
 
 interface OverlayProps {
   spec: MetricChartSpec;
   dark: boolean;
   rowColors: readonly string[];
   protagonistIndex: number | null;
+  pair: MatrixOverlayPair;
+  onPairChange: (pair: MatrixOverlayPair) => void;
 }
 
 const sortLabels = {
@@ -28,16 +31,13 @@ function scoreLabel(value: number, format: ValueFormat): string {
   return format === "percent" ? `${value.toFixed(1)}%` : formatValue(value, format);
 }
 
-export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex }: OverlayProps) {
-  const [baseChoice, setBase] = useState(0);
-  const [upperChoice, setUpper] = useState(1);
+export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex, pair, onPairChange }: OverlayProps) {
   const [sort, setSort] = useState<keyof typeof sortLabels>("upper");
   const hatch = useId();
   const tokens = chartSurfaceTokens(dark);
   if (spec.measures.length < 2) return <p style={{ color: tokens.ink }}>双层增益柱图需要至少 2 列对比基准（如 Pass@1 与 Cons@N）。</p>;
 
-  const baseIndex = Math.min(baseChoice, spec.measures.length - 1);
-  const upperIndex = Math.min(upperChoice, spec.measures.length - 1);
+  const { base: baseIndex, enhanced: upperIndex } = pair;
   const baseMeasure = spec.measures[baseIndex];
   const upperMeasure = spec.measures[upperIndex];
   const pairs = spec.rows.flatMap((row, index) => {
@@ -67,8 +67,8 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex 
   return (
     <section style={{ color: tokens.ink, fontFamily: tokens.bodyFont }}>
       <div data-export-exclude="true" style={{ ...controlStyle, display: "flex", flexWrap: "wrap", gap: 16, padding: 10 }}>
-        <label>基础列 (Base) <select id="studio-overlay-base" style={controlStyle} value={baseIndex} onChange={e => setBase(Number(e.target.value))}>{options}</select></label>
-        <label>增强列 (Enhanced) <select id="studio-overlay-upper" style={controlStyle} value={upperIndex} onChange={e => setUpper(Number(e.target.value))}>{options}</select></label>
+        <label>基础列 (Base) <select id="studio-overlay-base" style={controlStyle} value={baseIndex} onChange={e => onPairChange({ ...pair, base: Number(e.target.value) })}>{options}</select></label>
+        <label>增强列 (Enhanced) <select id="studio-overlay-upper" style={controlStyle} value={upperIndex} onChange={e => onPairChange({ ...pair, enhanced: Number(e.target.value) })}>{options}</select></label>
         <label>排序 <select id="studio-overlay-sort" style={controlStyle} value={sort} onChange={e => {
           const choice = e.target.value;
           if (choice === "base" || choice === "upper" || choice === "gain" || choice === "original") setSort(choice);

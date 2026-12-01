@@ -9,10 +9,11 @@ import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangl
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
-import { isPosterMetric, type MatrixParticipation, type MatrixPosterSettings, type NewMatrixParticipant } from "./matrix-store";
+import { isPosterMetric, type MatrixOverlayPair, type MatrixParticipation, type MatrixPosterSettings, type NewMatrixParticipant } from "./matrix-store";
 import { PosterParticipationEditor } from "./poster-participation-editor";
 import { useRowSelection } from "./use-row-selection";
 import { normalizeColumn } from "./weighted-ranking";
+import styles from "./builder.module.css";
 
 interface MatrixViewProps {
   spec: MetricChartSpec;
@@ -328,6 +329,7 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
 
 interface PosterProps extends ComparisonProps {
   posterSettings: MatrixPosterSettings;
+  overlayPair: MatrixOverlayPair | undefined;
   onPosterSettingsChange: (patch: Partial<MatrixPosterSettings>) => void;
   participation: MatrixParticipation;
   onMetricParticipationChange: (metric: number, rows: readonly number[] | null) => Promise<boolean>;
@@ -335,50 +337,107 @@ interface PosterProps extends ComparisonProps {
   onAddMetricParticipant: (metric: number, participant: NewMatrixParticipant) => Promise<boolean>;
 }
 
-function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, comparisonIndex, col, order, range, overview, numbered, posterSettings }: ComparisonProps & {
+const toolsSuffix = /\s+(?:[（(]\s*)?(?:w\s*\/\s*tools?|with\s+tools?|工具增强|工具版)[)）]?$/i;
+const enhancedSuffix = /\s+(?:[（(]\s*)?(?:enhanced|增强版|增强)[)）]?$/i;
+const baseSuffix = /\s+(?:[（(]\s*)?(?:no\s+tools?|without\s+tools?|w\s*\/\s*o\s+tools?|基础版)[)）]?$/i;
+
+function posterOverlayPairs(measures: readonly ChartMeasure[], configured: MatrixOverlayPair | undefined): MatrixOverlayPair[] {
+  const pairs: MatrixOverlayPair[] = [];
+  const paired = new Set<number>();
+
+  function addPair(base: number, enhanced: number) {
+    const lower = measures[base];
+    const upper = measures[enhanced];
+    if (!lower || !upper || base === enhanced || paired.has(base) || paired.has(enhanced) ||
+      ![lower, upper].every(measure => isPosterMetric(measure) && measure.better === "higher" && measure.scale === "linear") ||
+      lower.format !== upper.format || numericUnit(lower) !== numericUnit(upper)) return;
+    pairs.push({ base, enhanced });
+    paired.add(base);
+    paired.add(enhanced);
+  }
+
+  if (configured) addPair(configured.base, configured.enhanced);
+  measures.forEach(({ label }, enhanced) => {
+    const stem = label.replace(toolsSuffix, "").replace(enhancedSuffix, "");
+    if (stem === label) return;
+    const base = measures.findIndex(measure => measure.label.replace(baseSuffix, "").trim().toLowerCase() === stem.trim().toLowerCase());
+    addPair(base, enhanced);
+  });
+  return pairs;
+}
+
+interface PosterBarScores {
+  base: number | null;
+  enhanced: number | null;
+}
+
+function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, comparisonIndex, col, enhancedCol, scores, order, range, overview, capacity, numbered, posterSettings }: ComparisonProps & {
   col: number;
+  enhancedCol: number | undefined;
+  scores: ReadonlyMap<number, PosterBarScores>;
   order: readonly number[];
   range: { min: number; max: number };
   overview: boolean;
+  capacity: number;
   numbered?: boolean;
   posterSettings: MatrixPosterSettings;
 }) {
   const tokens = chartSurfaceTokens(dark);
   const measure = spec.measures[col];
+  const enhancedMeasure = enhancedCol === undefined ? undefined : spec.measures[enhancedCol];
+  const caption = enhancedMeasure && (toolsSuffix.test(enhancedMeasure.label) ? "w/ Tools" : "增强");
   const { min, max } = range;
   const { showTopLogos, showBottomLogos } = posterSettings;
-  const capacity = posterBandSize(posterSettings.columns) * (overview ? posterSettings.columns : 1);
   const plotHeight = order.length > capacity ? 120 : overview ? 212 : 150;
   const logoSize = 17;
   const step = plotHeight / (max - min || 1);
-  const plotTop = showTopLogos && max * step < logoSize + 8 ? 53 : 27;
+  const plotTop = enhancedMeasure ? 65 : showTopLogos ? 49 : 27;
   const baseline = -min * step;
+  const toHeight = (value: number) => (value - min) * step;
 
   return <PosterBarBands order={order} capacity={capacity} baselineY={plotTop + plotHeight - baseline} baselineColor={tokens.baseline}
     renderBar={index => {
       const row = spec.rows[index];
-      const value = row.values[col] ?? null;
+      const { base, enhanced } = scores.get(index) ?? { base: null, enhanced: null };
+      const value = base ?? enhanced;
       const color = rowColors[index];
-      const endpoint = value === null ? baseline : (value - min) * step;
+      const endpoint = toHeight(value ?? 0);
       const bottom = Math.min(baseline, endpoint);
       const top = Math.max(baseline, endpoint);
       const height = top - bottom;
-      const drawLogo = showTopLogos && value !== null;
-      const logoInside = height >= logoSize + 8;
-      const logoBottom = logoInside ? top - logoSize - 4 : top + 5;
-      const scoreBottom = drawLogo && !logoInside ? logoBottom + logoSize + 4 : top + 5;
-      const label = nativeValue(value, measure);
+      const extension = base !== null && enhanced !== null && base >= 0 && enhanced > base;
+      const enhancedEndpoint = enhanced === null ? endpoint : toHeight(enhanced);
+      const barTop = Math.max(top, enhancedEndpoint);
       const highlighted = index === protagonistIndex || index === comparisonIndex;
+      const neutral = !highlighted && (color.toLowerCase() === "#cbd5e1" || color.toLowerCase() === "#475569");
+      const accent = `color-mix(in srgb, ${color} ${neutral ? 80 : 70}%, ${neutral ? "var(--ink-secondary)" : "#ffffff"})`;
+      const corners = `${tokens.barRadius}px ${tokens.barRadius}px 0 0`;
+      const barStyle = { left: 0, right: 0, marginInline: "auto", width: "82%", maxWidth: overview ? 60 : 36 };
+      const drawLogo = showTopLogos && value !== null;
+      const logoInside = height >= logoSize + 9;
+      const logoBottom = logoInside ? top - logoSize - 5 : barTop + 5;
+      const scoreBottom = drawLogo && !logoInside ? logoBottom + logoSize + 7 : barTop + 6;
+      const label = nativeValue(base, measure);
+      const enhancedLabel = enhancedMeasure && enhanced !== null ? nativeValue(enhanced, enhancedMeasure) : undefined;
+      const baseLabelInside = height >= (drawLogo && logoInside ? logoSize + 26 : 19);
       return <div key={index} data-poster-model={row.name} style={{ minWidth: 0, textAlign: "center" }}>
-        <div title={`${row.name} · ${label}`} style={{ position: "relative", height: plotTop + plotHeight, fontSize: 11 }}>
-          {height > 0 && <span aria-hidden="true" style={{ position: "absolute", bottom, left: "50%", width: "82%", maxWidth: overview ? 60 : 36, height,
-            transform: "translateX(-50%)", background: color, borderRadius: value !== null && value < 0 ? `0 0 ${tokens.barRadius}px ${tokens.barRadius}px` : `${tokens.barRadius}px ${tokens.barRadius}px 0 0`,
-            boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined }} />}
-          {value === 0 && <span aria-hidden="true" style={{ position: "absolute", bottom: baseline - 2, left: "50%", width: 5, height: 5, borderRadius: "50%", transform: "translateX(-50%)", background: color }} />}
-          <span data-poster-score style={{ position: "absolute", left: 0, right: 0, bottom: scoreBottom,
-            fontWeight: highlighted ? 750 : 600, lineHeight: 1.08, overflowWrap: "anywhere", color: value === null ? tokens.muted : tokens.ink }}>{label}</span>
-          {drawLogo && <span data-poster-top-logo style={{ position: "absolute", bottom: logoBottom, left: "50%", transform: "translateX(-50%)",
-            background: "#ffffff", borderRadius: 4, color: "#222222", boxShadow: "0 0 0 1px rgba(0,0,0,.12)" }}>
+        <div title={`${row.name} · ${measure.label} ${label}${enhancedLabel ? ` · ${enhancedMeasure?.label} ${enhancedLabel}` : ""}`}
+          style={{ position: "relative", height: plotTop + plotHeight, fontSize: 11 }}>
+          {height > 0 && <span aria-hidden="true" data-poster-base-bar style={{ position: "absolute", ...barStyle, bottom, height,
+            background: base === null ? accent : color, borderRadius: value !== null && value < 0 ? `0 0 ${tokens.barRadius}px ${tokens.barRadius}px` : extension ? 0 : corners }} />}
+          {extension && <span aria-hidden="true" data-poster-overlay-segment style={{ position: "absolute", ...barStyle,
+            bottom: endpoint, height: enhancedEndpoint - endpoint, background: accent, borderRadius: corners }} />}
+          {enhanced !== null && base !== null && !extension && enhanced !== base &&
+            <span aria-hidden="true" style={{ position: "absolute", ...barStyle, bottom: enhancedEndpoint, height: 2, background: accent }} />}
+          {value === 0 && <span aria-hidden="true" style={{ position: "absolute", bottom: baseline - 2, left: 0, right: 0, marginInline: "auto", width: 5, height: 5, borderRadius: "50%", background: color }} />}
+          <div className={styles.posterBarLabel} style={{ bottom: scoreBottom, color: value === null ? "var(--muted)" : undefined }}>
+            {enhancedLabel && caption && <span data-poster-overlay-caption title={enhancedMeasure?.label}>{caption}</span>}
+            <strong data-poster-score>{enhancedLabel ?? label}</strong>
+            {enhancedLabel && base !== null && !baseLabelInside && <small data-poster-base-score>{label} 基础</small>}
+          </div>
+          {enhancedLabel && base !== null && baseLabelInside && <span data-poster-base-score className={styles.posterBaseLabel}
+            style={{ bottom: drawLogo ? logoBottom - 15 : top - 15 }}>{label}</span>}
+          {drawLogo && <span data-poster-top-logo data-poster-logo-inside={logoInside} className={styles.posterLogo} style={{ bottom: logoBottom }}>
             <ModelAttributionMark model={row} size={logoSize} />
           </span>}
         </div>
@@ -392,40 +451,50 @@ function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, compariso
 }
 
 export function MatrixMultiPanelPosterView(props: PosterProps) {
-  const { spec, dark, rowColors, protagonistIndex, comparisonIndex, participation, posterSettings,
+  const { spec, dark, rowColors, protagonistIndex, comparisonIndex, participation, posterSettings, overlayPair,
     onPosterSettingsChange: updateSettings, onMetricParticipationChange, onAddMetricParticipant, onMetricScoreChange } = props;
   const tokens = chartSurfaceTokens(dark);
   const [editingMetric, setEditingMetric] = useState<number | null>(null);
   const order = modelOrder(spec, protagonistIndex);
-  const { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos } = posterSettings;
+  const { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos, stackOverlays } = posterSettings;
   const vertical = orientation === "vertical";
   const measures = spec.measures.map((measure, col) => ({ measure, col }));
-  const overviewOptions = measures.filter(({ measure }) => isPosterMetric(measure));
-  const selectedOverview = overviewOptions.find(({ col }) => col === overviewMetricIndex);
+  const availablePairs = posterOverlayPairs(spec.measures, overlayPair);
+  const pairs = facetBy === "benchmark" && stackOverlays !== false ? availablePairs : [];
+  const pairedOverview = pairs.find(pair => pair.enhanced === overviewMetricIndex)?.base ?? overviewMetricIndex;
+  const overviewOptions = measures.filter(({ measure, col }) => isPosterMetric(measure) && !pairs.some(pair => pair.enhanced === col));
+  const selectedOverview = overviewOptions.find(({ col }) => col === pairedOverview);
   const overview = facetBy === "benchmark" ? selectedOverview?.col ?? null : null;
   const suggestedOverview = overviewOptions.find(({ measure }) => /^(overall|总览|总分|综合评分|综合得分)$/i.test(measure.label.trim())) ?? overviewOptions[0];
-  const benchmarkPanels = measures.map(panel => {
-    const selected = participation[panel.col];
-    if (selected === undefined) return { ...panel, members: order };
-    const selectedRows = new Set(selected);
-    return { ...panel, members: order.filter(index => selectedRows.has(index)) };
+  const benchmarkPanels = measures.filter(({ col }) => !pairs.some(pair => pair.enhanced === col)).map(panel => {
+    const enhancedCol = pairs.find(pair => pair.base === panel.col)?.enhanced;
+    const lower = new Set(participation[panel.col] ?? order);
+    const upper = new Set(enhancedCol === undefined ? [] : participation[enhancedCol] ?? order);
+    const members = order.filter(index => lower.has(index) || upper.has(index));
+    const scores = new Map(members.map(index => [index, {
+      base: lower.has(index) ? spec.rows[index].values[panel.col] ?? null : null,
+      enhanced: enhancedCol !== undefined && upper.has(index) ? spec.rows[index].values[enhancedCol] ?? null : null,
+    }]));
+    return { ...panel, members, enhancedCol, scores };
   });
   const detailPanels = benchmarkPanels.filter(({ col }) => col !== overview);
-  const panels = overview === null ? detailPanels : [benchmarkPanels[overview], ...detailPanels];
+  const overviewPanel = benchmarkPanels.find(({ col }) => col === overview);
+  const panels = overviewPanel ? [overviewPanel, ...detailPanels] : detailPanels;
   const visibleParticipants = new Set<number>();
   for (const { members } of panels) {
     for (const index of members) visibleParticipants.add(index);
   }
   const visibleOrder = order.filter(index => visibleParticipants.has(index));
   const gridCount = Math.max(1, Math.min(columns, facetBy === "model" ? order.length : detailPanels.length));
-  const bandSize = posterBandSize(columns);
-  const numbered = facetBy === "benchmark" && vertical && !posterSettings.showModelNames
-    && (panels.some(({ col }) => participation[col] !== undefined) || visibleOrder.length > bandSize);
+  const bandSize = posterBandSize(gridCount === 4 ? 4 : gridCount === 3 ? 3 : 2);
+  const hasVerticalPanels = vertical || pairs.length > 0;
+  const numbered = facetBy === "benchmark" && hasVerticalPanels && !posterSettings.showModelNames
+    && (panels.some(({ col, enhancedCol }) => participation[col] !== undefined || enhancedCol !== undefined) || visibleOrder.length > bandSize);
   const widestPanel = Math.max(0, ...detailPanels.map(({ members }) => members.length));
   const barCorners = vertical ? `${tokens.barRadius}px ${tokens.barRadius}px 0 0` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0`;
   const panelWidth = facetBy === "model"
     ? (vertical ? Math.max(240, spec.measures.length * 76 + 24) : 290)
-    : (vertical ? Math.max(214, Math.min(widestPanel, bandSize) * (columns === 4 ? 43 : 58) + 24) : 290);
+    : (hasVerticalPanels ? Math.max(214, Math.min(widestPanel, bandSize) * (gridCount === 4 ? 43 : 52) + 24) : 290);
   const normalizedCols = spec.measures.map((measure, col) => normalizeColumn(spec.rows, col, measure.better));
   const ranksByCol = spec.measures.map((measure, col) => {
     const valid = [...new Set(spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]))];
@@ -456,14 +525,16 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
           <option value="horizontal">横向条形</option><option value="vertical">竖向柱图</option>
         </select></label>
         {facetBy === "benchmark" && <>
+          {availablePairs.length > 0 && <label><input id="studio-matrix-poster-stack-overlays" type="checkbox" checked={stackOverlays !== false}
+            onChange={event => updateSettings({ stackOverlays: event.target.checked })} /> 堆叠增强分</label>}
           <label>跨行总览 <select id="studio-matrix-poster-overview" style={controlStyle(tokens)} value={overview ?? ""}
             onChange={event => updateSettings({ overviewMetricIndex: event.target.value === "" ? null : Number(event.target.value) })}>
             <option value="">无</option>
             {overviewOptions.map(({ measure, col }) => <option key={col} value={col}>{measure.label}</option>)}
           </select></label>
-          {vertical && <>
+          {hasVerticalPanels && <>
             <label><input id="studio-matrix-poster-top-logos" type="checkbox" checked={showTopLogos}
-              onChange={event => updateSettings({ showTopLogos: event.target.checked })} /> 柱顶 Logo</label>
+              onChange={event => updateSettings({ showTopLogos: event.target.checked })} /> 柱内 Logo</label>
             <label><input id="studio-matrix-poster-bottom-logos" type="checkbox" checked={showBottomLogos}
               onChange={event => updateSettings({ showBottomLogos: event.target.checked })} /> 柱底 Logo</label>
             <label><input id="studio-matrix-poster-model-names" type="checkbox" checked={posterSettings.showModelNames}
@@ -471,7 +542,13 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
           </>}
         </>}
       </div>
-      {facetBy === "benchmark" && visibleOrder.length > 0 && <ModelLegend {...props} order={visibleOrder} numbered={numbered} />}
+      {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={styles.posterLegend} aria-label="模型图例">
+        {visibleOrder.map(index => <li key={index} data-legend-row={index}>
+          <span aria-hidden="true" style={{ background: rowColors[index] }} />
+          {numbered && <small>#{index + 1}</small>}
+          <strong>{spec.rows[index].name}</strong>
+        </li>)}
+      </ul>}
       <div style={{ overflowX: "auto" }}>
         <div id="studio-matrix-poster-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
           {facetBy === "model" ? order.map(rowIndex => {
@@ -504,7 +581,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     const amount = <strong>{nativeValue(value, measure)} <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small></strong>;
                     return (
                       <div key={col} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
-                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div>{measure.label}</div></>
+                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={styles.posterBenchmarkBadge}>{measure.label}</div></>
                           : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}><span>{measure.label}</span>{amount}</div>{bar}</>}
                       </div>
                     );
@@ -512,29 +589,29 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                 </div>
               </section>
             );
-          }) : panels.map(({ measure, col, members }) => {
-            const values = members.flatMap(index => spec.rows[index].values[col] == null ? [] : [spec.rows[index].values[col]]);
+          }) : panels.map(({ measure, col, members, enhancedCol, scores }) => {
+            const values = [...scores.values()].flatMap(({ base, enhanced }) => [base, enhanced].filter(value => value !== null));
             const { min, max } = values.reduce((range, value) => ({ min: Math.min(range.min, value), max: Math.max(range.max, value) }), { min: 0, max: 0 });
             const span = max - min || 1;
             const zero = -min / span * 100;
+            const columnIndices = enhancedCol === undefined ? [col] : [col, enhancedCol];
+            const enhancedMeasure = enhancedCol === undefined ? undefined : spec.measures[enhancedCol];
             return (
               <section key={col} data-poster-metric={col} data-poster-overview={col === overview ? "true" : undefined}
-                style={{ gridColumn: col === overview ? "1 / -1" : undefined, border: `1px solid ${tokens.border}`, borderRadius: 8, padding: 12 }}>
-                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-                  <h3 style={{ margin: 0, fontSize: col === overview ? 18 : 15 }}>{measure.label}</h3>
-                  <button id={`studio-matrix-poster-participants-${col}`} type="button" data-export-exclude="true"
-                    aria-haspopup="dialog" aria-label={`${measure.label} 参评对象，${members.length} 项`}
-                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={() => setEditingMetric(col)}>
-                    参评对象 · {members.length} 项
-                  </button>
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11, margin: "6px 0 14px" }}>
-                  <span style={{ background: tokens.subtleSurface, padding: "2px 6px", borderRadius: 4 }}>{measure.better === "higher" ? "↑ 越高越好" : "↓ 越低越好"}</span>
-                  {members.length > 0 && <span>{values.length ? `${nativeValue(min, measure)} – ${nativeValue(max, measure)}` : "暂无分数"}</span>}
-                </div>
+                data-poster-enhanced-metric={enhancedCol} aria-labelledby={`studio-poster-benchmark-title-${col}`}
+                className={styles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
+                <div className={styles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
+                  const label = spec.measures[index].label;
+                  const count = participation[index]?.length ?? order.length;
+                  return <button key={index} id={`studio-matrix-poster-participants-${index}`} type="button"
+                    aria-haspopup="dialog" aria-label={`${label} 参评对象，${count} 项`}
+                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={() => setEditingMetric(index)}>
+                    {enhancedCol === undefined ? "参评对象" : position === 0 ? "基础参评" : "增强参评"} · {count} 项
+                  </button>;
+                })}</div>
                 {members.length === 0 ? <p data-poster-empty-roster style={{ margin: 0, fontSize: 12, color: tokens.muted }}>暂无参评对象</p>
-                  : vertical ? <PosterVerticalBars {...props} col={col} order={members} numbered={numbered}
-                    range={{ min, max }} overview={col === overview} /> :
+                  : vertical || enhancedCol !== undefined ? <PosterVerticalBars {...props} col={col} enhancedCol={enhancedCol} scores={scores} order={members} numbered={numbered}
+                    range={{ min, max }} overview={col === overview} capacity={bandSize * (col === overview ? gridCount : 1)} /> :
                 <div style={{ display: "grid", gap: 8 }}>
                   {members.map(index => {
                     const row = spec.rows[index];
@@ -557,6 +634,10 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     </div>;
                   })}
                 </div>}
+                <div className={styles.posterPanelCaption}>
+                  <h3 id={`studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={styles.posterBenchmarkBadge}>{measure.label}</h3>
+                  {enhancedMeasure && !toolsSuffix.test(enhancedMeasure.label) && <small>{enhancedMeasure.label}</small>}
+                </div>
               </section>
             );
           })}

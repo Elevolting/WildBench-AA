@@ -35,9 +35,15 @@ export interface MatrixPosterSettings {
   showTopLogos: boolean;
   showBottomLogos: boolean;
   showModelNames: boolean;
+  stackOverlays?: boolean;
 }
 
 export type MatrixParticipation = Readonly<Partial<Record<number, readonly number[]>>>;
+
+export interface MatrixOverlayPair {
+  base: number;
+  enhanced: number;
+}
 
 export interface NewMatrixParticipant {
   name: string;
@@ -52,6 +58,7 @@ export interface MatrixAppearance {
   rowColorOverrides: Record<string, string>;
   posterSettings: MatrixPosterSettings;
   participation: MatrixParticipation;
+  overlayPair?: MatrixOverlayPair;
 }
 
 export const defaultMatrixAppearance: MatrixAppearance = {
@@ -65,7 +72,7 @@ export const defaultMatrixAppearance: MatrixAppearance = {
     columns: 2,
     orientation: "horizontal",
     overviewMetricIndex: null,
-    showTopLogos: false,
+    showTopLogos: true,
     showBottomLogos: true,
     showModelNames: true,
   },
@@ -139,7 +146,11 @@ function readPosterSettings(value: unknown, measures: readonly ChartMeasure[]): 
     throw new TypeError("草稿中的海报设置无效。");
   }
   const { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos } = value;
-  return { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos, showModelNames: !("showModelNames" in value) || value.showModelNames === true };
+  const stackOverlays = "stackOverlays" in value ? value.stackOverlays : undefined;
+  if (stackOverlays !== undefined && typeof stackOverlays !== "boolean") throw new TypeError("草稿中的堆叠增强分选项必须为布尔值。");
+  return { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos,
+    showModelNames: !("showModelNames" in value) || value.showModelNames === true,
+    ...(stackOverlays === undefined ? {} : { stackOverlays }) };
 }
 
 function readParticipation(value: unknown, spec: MetricChartSpec): MatrixParticipation {
@@ -160,6 +171,16 @@ function readParticipation(value: unknown, spec: MetricChartSpec): MatrixPartici
   return participation;
 }
 
+function readOverlayPair(value: unknown, columnCount: number): MatrixOverlayPair | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" ||
+      !("base" in value) || !isIndex(value.base, columnCount) ||
+      !("enhanced" in value) || !isIndex(value.enhanced, columnCount)) {
+    throw new TypeError("草稿中的基础列和增强列必须是有效的基准列。");
+  }
+  return { base: value.base, enhanced: value.enhanced };
+}
+
 function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance {
   if (value === undefined) return defaultMatrixAppearance;
   if (value === null || typeof value !== "object" ||
@@ -174,6 +195,7 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
     throw new TypeError("草稿中的模型配色设置无效。");
   }
   const { paletteMode, protagonistIndex, comparisonIndex } = value;
+  const overlayPair = readOverlayPair("overlayPair" in value ? value.overlayPair : undefined, spec.measures.length);
   const rowColorOverrides: Record<string, string> = {};
   for (const [key, color] of Object.entries(value.rowColorOverrides)) {
     if (!/^row-(?:0|[1-9]\d*)$/.test(key) || !isIndex(Number(key.slice(4)), spec.rows.length) ||
@@ -186,6 +208,7 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
     paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides,
     posterSettings: readPosterSettings(value.posterSettings, spec.measures),
     participation: readParticipation("participation" in value ? value.participation : undefined, spec),
+    ...(overlayPair === undefined ? {} : { overlayPair }),
   };
 }
 
