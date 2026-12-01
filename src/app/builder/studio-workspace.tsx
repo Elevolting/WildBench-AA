@@ -218,6 +218,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [connectEfforts, setConnectEfforts] = useState(false);
   const [preserveOrder, setPreserveOrder] = useState(false);
   const [undoByBoard, setUndoByBoard] = useState<Record<string, RankingDataset[]>>({});
+  const [initialByBoard, setInitialByBoard] = useState<Record<string, RankingDataset>>({});
   const lastUndoRef = useRef<{ boardId: string; ts: number }>({ boardId: "", ts: 0 });
 
   // Axes & annotation state
@@ -282,6 +283,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     const now = currentTimestampMs();
     const shouldPush =
       lastUndoRef.current.boardId !== activeBoard.id || now - lastUndoRef.current.ts > 700;
+    setInitialByBoard((prev) => (prev[activeBoard.id] ? prev : { ...prev, [activeBoard.id]: dataset }));
     if (shouldPush) {
       setUndoByBoard((prev) => ({
         ...prev,
@@ -302,6 +304,24 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       [activeBoard.id]: (prev[activeBoard.id] ?? []).slice(0, -1),
     }));
     updateStore((previous) => updateBoardDataset(previous, activeBoard.id, previousDataset, new Date().toISOString()));
+  }
+
+  const initialDataset = initialByBoard[activeBoard.id] ?? null;
+
+  function handleRevertAll() {
+    if (!initialDataset) return;
+    lastUndoRef.current = { boardId: "", ts: 0 };
+    setUndoByBoard((prev) => {
+      const next = { ...prev };
+      delete next[activeBoard.id];
+      return next;
+    });
+    setInitialByBoard((prev) => {
+      const next = { ...prev };
+      delete next[activeBoard.id];
+      return next;
+    });
+    updateStore((previous) => updateBoardDataset(previous, activeBoard.id, initialDataset, new Date().toISOString()));
   }
 
   function formatStudioScore(value: number): string {
@@ -574,6 +594,16 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
               title="撤销上一步数据修改"
             >
               <Undo2 size={13} /> 撤销{undoStack.length > 0 ? ` (${undoStack.length})` : ""}
+            </button>
+            <button
+              type="button"
+              id="studio-revert-all"
+              className={styles.chipBtn}
+              disabled={!initialDataset}
+              onClick={handleRevertAll}
+              title="一键还原当前榜单至编辑前的原始数据"
+            >
+              <RotateCcw size={13} /> 一键还原
             </button>
             <button
               type="button"
@@ -1099,7 +1129,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={highlightNames} referenceLine={activeRefLine ?? null} />}
                     {previewTab === "provider" && <ProviderAggregateView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
-                  </div><div className={styles.cardFooter}><span>来源：{dataset.source}</span><span>{watermarkText.trim() || "实时预览"}</span></div>
+                  </div><div className={styles.cardFooter} data-export-exclude="true"><span>来源：{dataset.source}</span><span>{watermarkText.trim() || "实时预览"}</span></div>
                 </>}
 
                 {previewTab === "index" && (
@@ -1143,7 +1173,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         }}
                       />
                     </div>
-                    <div className={styles.cardFooter}>
+                    <div className={styles.cardFooter} data-export-exclude="true">
                       <span>来源：{dataset.source}</span>
                       <span>{canvasRatio === "auto" ? "实时预览" : `画布 ${canvasRatio}`}</span>
                     </div>
@@ -1173,7 +1203,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         dark={theme === "dark"}
                       />
                     </div>
-                    <div className={styles.cardFooter}>
+                    <div className={styles.cardFooter} data-export-exclude="true">
                       <span>来源：{dataset.source}</span>
                       <span>{watermarkText.trim() || "实时预览"}</span>
                     </div>
@@ -1193,7 +1223,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                       customColors={customColors}
                     />
-                    <div className={styles.cardFooter}>
+                    <div className={styles.cardFooter} data-export-exclude="true">
                       <span>来源：{dataset.source}</span>
                       <span>{watermarkText.trim() || "实时预览"}</span>
                     </div>

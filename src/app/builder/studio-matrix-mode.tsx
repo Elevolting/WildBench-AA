@@ -869,7 +869,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
               {viewMode === "delta" && <MatrixDeltaBaselineView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
             </div>}
 
-            <div className={styles.cardFooter}>
+            <div className={styles.cardFooter} data-export-exclude="true">
               <span>来源：{spec.source}</span>
               <span>
                 {viewMode === "overlay-gain" ? "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计" : viewMode === "bench-group" ? "按基准并列对比 · 模型排榜工作台" : viewMode === "poster" ? "各分面使用独立原始刻度 · 模型排榜工作台" : viewMode === "dumbbell" ? "每项基准独立刻度并标注极差 Δ · 模型排榜工作台" : viewMode === "winrate" ? "按非平局共同基准计算两两胜率 · 模型排榜工作台" : viewMode === "stacked" ? "按方向归一化与正权重汇总能力构成 · 模型排榜工作台" : viewMode === "group" ? "按模型分组对比 · 模型排榜工作台" : viewMode === "radar" ? "各指标按优劣方向归一化 · 模型排榜工作台" : viewMode === "slope" ? "各列独立排名 · 模型排榜工作台" : viewMode === "delta" ? "差值按优劣方向计算 · 模型排榜工作台" : viewMode === "weighted-bar"
