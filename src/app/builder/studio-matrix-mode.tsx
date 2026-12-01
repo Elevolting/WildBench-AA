@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useRef, useState } from "react";
 import {
   Check,
   ClipboardCopy,
@@ -23,15 +23,16 @@ import { resolveModelColorList, type ColorPaletteMode } from "./color-palette";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixMultiPanelPosterView, MatrixRadarView, MatrixSlopeRankView, MatrixDeltaBaselineView } from "./studio-matrix-extra-views";
 import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView } from "./studio-advanced-comparisons";
 import { useCustomProviders } from "./custom-logos";
-import { KNOWN_PROVIDERS } from "./leaderboard-store";
 import {
   MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isPosterMetric, loadSavedMatrix,
   parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
   type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type NewMatrixParticipant, type SavedMatrix,
 } from "./matrix-store";
 import { downloadJson } from "./download-json";
+import { ModelCapsuleEditor } from "./model-capsule-editor";
 import { modelColorOverride, useModelColors } from "./model-colors";
 import { ModelLibraryPicker } from "./model-library-picker";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import type { ModelPreset } from "./model-preset-entries";
 import { ScoreChart } from "./score-chart";
 import { defaultMeasureWeights, isScoreMeasure, computeWeightedRanking, normalizeColumn, toWeightedRankedModels, usesNormalizedWeightedScore } from "./weighted-ranking";
@@ -225,6 +226,50 @@ function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride, onCom
   </>;
 }
 
+const matrixCapsulePrefix = "studio-matrix-capsules";
+
+function MatrixCapsuleFields({ row, measures, formRef, saving, status, onSave, onChange }: {
+  row: MetricRow;
+  measures: readonly ChartMeasure[];
+  formRef: Ref<HTMLFormElement>;
+  saving: boolean;
+  status: string;
+  onSave: () => Promise<boolean>;
+  onChange: () => void;
+}) {
+  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={styles.editorSection}
+    onSubmit={event => { event.preventDefault(); void onSave(); }} onChange={onChange} onReset={onChange}>
+    <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <div className={styles.metaGrid}>
+        <label className={styles.field}>模型 / Agent 名称
+          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name} />
+        </label>
+        <div className={styles.field}>
+          <label htmlFor={`${matrixCapsulePrefix}-provider`}>厂商</label>
+          <ProviderCapsuleField id={`${matrixCapsulePrefix}-provider`} name="provider" required maxLength={60}
+            defaultValue={row.provider} disabled={saving} onChange={onChange} />
+        </div>
+        {measures.map((measure, index) => {
+          const date = measure.format === "date";
+          const value = row.values[index];
+          return <label key={index} className={styles.field}>{measure.label}
+            <input id={`${matrixCapsulePrefix}-score-${index}`} name={`score-${index}`} type={date ? "date" : "number"}
+              step={date ? undefined : "any"} placeholder="未测"
+              defaultValue={value == null ? "" : date ? new Date(value).toISOString().split("T")[0] : value} />
+          </label>;
+        })}
+      </div>
+      <div className={styles.toolRow}>
+        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit">
+          {saving ? "保存中…" : "保存此模型"}
+        </button>
+        <button id={`${matrixCapsulePrefix}-discard`} className={styles.chipBtn} type="reset">放弃本行修改</button>
+        {status && <small id={`${matrixCapsulePrefix}-status`} role="status">{status}</small>}
+      </div>
+    </fieldset>
+  </form>;
+}
+
 export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth>; initialView: "poster" | "table" }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const customProviders = useCustomProviders();
@@ -247,6 +292,12 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const [collapsed, setCollapsed] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [modelLibOpen, setModelLibOpen] = useState(false);
+  const [batchTableOpen, setBatchTableOpen] = useState(false);
+  const [selectedCapsuleRow, setSelectedCapsuleRow] = useState<number | null>(null);
+  const capsuleFormRef = useRef<HTMLFormElement>(null);
+  const capsuleSavingRef = useRef(false);
+  const [capsuleSaving, setCapsuleSaving] = useState(false);
+  const [capsuleStatus, setCapsuleStatus] = useState("");
   const [pasteText, setPasteText] = useState("");
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
@@ -256,7 +307,6 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const previewRef = useRef<HTMLElement>(null);
 
   const activeTemplate = MATRIX_PRESETS.find((item) => item.id === draftId && item.separateDraft);
-  const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
   // The palette resolver uses names as keys. Positional keys keep duplicate and editable names independent.
   const colorTargets = spec.rows.map((row, index) => ({
@@ -407,6 +457,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   }
 
   function openMatrix(id: string | null) {
+    setSelectedCapsuleRow(null);
     activeDraftId.current = id;
     setDraftId(id);
     displaySaved(readMatrixSlot(id));
@@ -419,6 +470,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   async function applyMatrixPreset(id: string) {
     const found = MATRIX_PRESETS.find((item) => item.id === id);
     if (!found || !await commitDraft(createDraft(found.spec, found.id))) return;
+    setSelectedCapsuleRow(null);
     setNotice("");
     if (found.separateDraft) setViewMode("table");
     if (found.id === "release-pass1-vs-cons") setViewMode("overlay-gain");
@@ -457,6 +509,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       ],
     };
     if (!await commitDraft(createDraft(next, "custom-blank"))) return;
+    setSelectedCapsuleRow(null);
     setViewMode("table");
   }
 
@@ -475,6 +528,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
         rows: parsed.rows,
       };
       if (!await commitDraft(createDraft(next, "custom-saved"))) return;
+      setSelectedCapsuleRow(null);
       setViewMode(current => current === "poster" ? "poster" : "table");
       const warn = parsed.warnings.length ? `（${parsed.warnings.length} 条提示）` : "";
       setNotice(`已解析 ${parsed.rows.length} 行 × ${parsed.measures.length} 列基准数据${warn}，并自动保存到本地。`);
@@ -559,10 +613,55 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   }
 
   function updateRow(rowIndex: number, patch: Partial<MetricRow>) {
-    commitSpec((current) => ({
-      ...current,
-      rows: current.rows.map((row, idx) => (idx === rowIndex ? { ...row, ...patch } : row)),
+    const current = currentDraft();
+    if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length || !spec.rows[rowIndex]) {
+      setError("对比表结构正在更新。请等待对比表更新后，再编辑模型。");
+      return Promise.resolve(false);
+    }
+    return commitSpec(snapshot => ({
+      ...snapshot,
+      rows: snapshot.rows.map((row, index) => index === rowIndex ? { ...row, ...patch } : row),
     }));
+  }
+
+  async function saveCapsuleRow(): Promise<boolean> {
+    if (capsuleSavingRef.current) return false;
+    const form = capsuleFormRef.current;
+    if (selectedCapsuleRow === null || !form) return true;
+    const row = spec.rows[selectedCapsuleRow];
+    if (!row) return false;
+    const inputs = Array.from(form.elements).filter((field): field is HTMLInputElement => field instanceof HTMLInputElement);
+    if (!inputs.some(field => field.value !== field.defaultValue || field.validity.badInput)) return true;
+    const fields = new FormData(form);
+    const name = String(fields.get("name") ?? "").trim();
+    const provider = String(fields.get("provider") ?? "").trim();
+    if (!form.reportValidity() || !name || !provider) {
+      setCapsuleStatus("请检查名称、厂商和分数，或放弃本行修改后继续。");
+      return false;
+    }
+    const values = spec.measures.map((_, index) => {
+      const field = form.elements.namedItem(`score-${index}`);
+      if (!(field instanceof HTMLInputElement)) throw new TypeError("模型卡缺少分数字段。");
+      if (field.value === field.defaultValue) return row.values[index] ?? null;
+      return field.value === "" ? null : field.valueAsNumber;
+    });
+    capsuleSavingRef.current = true;
+    setCapsuleSaving(true);
+    try {
+      const saved = await updateRow(selectedCapsuleRow, { name, provider, group: provider === row.provider ? row.group : provider, values });
+      setCapsuleStatus(saved ? "已保存" : "保存未成功，修改仍在此处。可重试，或放弃本行修改后继续。");
+      return saved;
+    } finally {
+      capsuleSavingRef.current = false;
+      setCapsuleSaving(false);
+    }
+  }
+
+  async function selectCapsuleRow(key: string) {
+    const next = Number(key);
+    if (next === selectedCapsuleRow || !await saveCapsuleRow()) return;
+    setCapsuleStatus("");
+    setSelectedCapsuleRow(next);
   }
 
   async function updateCellValue(metricIndex: number, rowIndex: number, score: number | null): Promise<boolean> {
@@ -814,6 +913,13 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
               <section className={styles.editorSection}>
                 <h3>
                   <span>数据表 · {spec.rows.length} 行</span>
+                  <button type="button" id="studio-matrix-edit-models" className={styles.presetApplyBtn}
+                    aria-haspopup="dialog" onClick={() => { setCapsuleStatus(""); setSelectedCapsuleRow(0); }}>编辑模型 / Agent</button>
+                  <button type="button" id="studio-matrix-toggle-batch-table" className={styles.chipBtn}
+                    aria-expanded={batchTableOpen} aria-controls={batchTableOpen ? "studio-matrix-batch-table" : undefined}
+                    onClick={() => setBatchTableOpen(open => !open)}>
+                    {batchTableOpen ? "收起批量表格" : "批量表格"}
+                  </button>
                   <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
                     <Plus size={13} /> 添加模型行
                   </button>
@@ -840,10 +946,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                     </div>
                   </>
                 )}
-                <datalist id="studio-matrix-providers">
-                  {allProviderOptions.map((p) => <option key={p} value={p} />)}
-                </datalist>
-                <div className={styles.editorTableWrap}>
+                {batchTableOpen && <div id="studio-matrix-batch-table" className={styles.editorTableWrap}>
                   <table className={styles.editorTable}>
                     <thead>
                       <tr>
@@ -864,13 +967,14 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                               value={row.name} onCommit={(name) => updateRow(rIdx, { name })} />
                           </td>
                           <td>
-                            <MatrixTextInput
-                              id={`studio-matrix-provider-${rIdx}`}
-                              label={`第 ${rIdx + 1} 行厂商`}
-                              list="studio-matrix-providers"
-                              value={row.provider}
-                              onCommit={(provider) => updateRow(rIdx, { provider, group: provider })}
-                            />
+                            <ProviderCapsuleField id={`studio-matrix-provider-${rIdx}`}
+                              ariaLabel={`第 ${rIdx + 1} 行厂商`} defaultValue={row.provider} required maxLength={60} compact
+                              onCommit={provider => {
+                                const name = provider.trim();
+                                if (name !== currentDraft().spec.rows[rIdx]?.provider) {
+                                  void updateRow(rIdx, { provider: name, group: name });
+                                }
+                              }} />
                           </td>
                           <td>
                             <MatrixColorInput key={draftId ?? presetId} rowIndex={rIdx} name={row.name}
@@ -896,7 +1000,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </div>}
               </section>
             )}
             {inspectorTab === "columns" && (
@@ -1272,6 +1376,15 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
         </div>
       </div>
       {modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
+      {selectedCapsuleRow !== null && spec.rows[selectedCapsuleRow] && (
+        <ModelCapsuleEditor idPrefix={matrixCapsulePrefix} title="编辑模型 / Agent"
+          models={spec.rows.map((row, index) => ({ key: String(index), name: row.name, provider: row.provider }))}
+          selectedKey={String(selectedCapsuleRow)} onSelect={selectCapsuleRow}
+          onClose={() => setSelectedCapsuleRow(null)} onBeforeClose={saveCapsuleRow} closeDisabled={capsuleSaving}>
+          <MatrixCapsuleFields key={selectedCapsuleRow} row={spec.rows[selectedCapsuleRow]} measures={spec.measures}
+            formRef={capsuleFormRef} onSave={saveCapsuleRow} saving={capsuleSaving} status={capsuleStatus} onChange={() => setCapsuleStatus("")} />
+        </ModelCapsuleEditor>
+      )}
     </>
   );
 }

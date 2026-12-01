@@ -5,8 +5,10 @@ import { ArrowDownWideNarrow, ClipboardPaste, ImagePlus, Plus, RotateCcw, Trash2
 
 import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "./custom-logos";
 import { downloadJson } from "./download-json";
-import { KNOWN_PROVIDERS, parsePastedTable, pastedLeaderboard } from "./leaderboard-store";
+import { parsePastedTable, pastedLeaderboard } from "./leaderboard-store";
 import { ModelLabelEditor } from "./model-label-editor";
+import { ModelCapsuleEditor } from "./model-capsule-editor";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import { modelColorOverride, useModelColors } from "./model-colors";
 import { compareMetric, providerBrand, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
@@ -105,6 +107,8 @@ export function LeaderboardEditor({
   const [sourceUrl, setSourceUrl] = useState(dataset.sourceUrl);
   const [baseRows] = useState(() => toEditableRows(dataset.models));
   const [rows, setRows] = useState(baseRows);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const customEfforts = collectCustomEfforts(rows);
   const [colors, setColors] = useState<Record<string, string>>(() => ({ ...customColors }));
   const { colors: modelColors } = useModelColors();
@@ -114,10 +118,15 @@ export function LeaderboardEditor({
   const [error, setError] = useState("");
   const [failedSave, setFailedSave] = useState(false);
   const [saving, setSaving] = useState(false);
-  const customProviders = useCustomProviders();
-  const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
+  useCustomProviders();
 
   const activeProviders = [...new Set(rows.map((row) => row.provider.trim()).filter(Boolean))];
+  const selectedRow = rows.find((row) => row.id === selectedRowId) ?? rows[0];
+  const capsuleModels = rows.map((row, index) => ({
+    key: row.id,
+    name: row.name || `新条目 ${index + 1}`,
+    provider: row.provider,
+  }));
 
   async function handleLogoUpload(providerName: string, event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -151,6 +160,7 @@ export function LeaderboardEditor({
         featured: true,
       },
     ]);
+    setSelectedRowId(id);
   }
 
   function removeRow(id: string) {
@@ -231,6 +241,79 @@ export function LeaderboardEditor({
     }
   }
 
+  if (!batchMode) {
+    return (
+      <ModelCapsuleEditor idPrefix="editor-model-capsule" title="编辑榜单数据"
+        models={capsuleModels} selectedKey={selectedRow?.id ?? null} onSelect={setSelectedRowId}
+        onClose={onClose} closeDisabled={saving}>
+        <div className={styles.toolRow}>
+          <button type="button" id="editor-open-batch-table" className={styles.chipBtn} onClick={() => setBatchMode(true)} disabled={saving}>
+            打开批量表格
+          </button>
+          <button type="button" id="editor-open-batch-paste" className={styles.chipBtn} onClick={() => { setPasteOpen(true); setBatchMode(true); }} disabled={saving}>
+            粘贴数据
+          </button>
+          <button type="button" id="editor-capsule-add-row" className={styles.chipBtn} onClick={addRow} disabled={saving}>
+            <Plus size={14} /> 添加模型
+          </button>
+        </div>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {selectedRow && <div key={selectedRow.id} className={styles.metaGrid}>
+          <div className={styles.field}>
+            <span>名称 / 思考档位</span>
+            <ModelLabelEditor customEfforts={customEfforts} value={selectedRow.name} rowNumber={rows.indexOf(selectedRow) + 1}
+              nameTestId="editor-capsule-name" effortTestId="editor-capsule-effort"
+              onCommit={name => updateRow(selectedRow.id, { name })} />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="editor-capsule-provider">厂商</label>
+            <ProviderCapsuleField id="editor-capsule-provider" value={selectedRow.provider} maxLength={60}
+              onChange={provider => updateRow(selectedRow.id, { provider })} />
+          </div>
+          <label className={styles.field}>分数
+            <input type="number" step="any" id="editor-capsule-score" value={selectedRow.score}
+              onChange={event => updateRow(selectedRow.id, { score: event.currentTarget.value })} />
+          </label>
+          <label className={styles.field}>成本
+            <input type="text" id="editor-capsule-cost" value={selectedRow.cost} placeholder="留空为无"
+              onChange={event => updateRow(selectedRow.id, { cost: event.currentTarget.value })} />
+          </label>
+          <label className={styles.field}>API 状态
+            <select id="editor-capsule-api" value={selectedRow.publicApi}
+              onChange={event => updateRow(selectedRow.id, { publicApi: event.currentTarget.value as EditableRow["publicApi"] })}>
+              <option value="true">公开 API</option>
+              <option value="false">无公开 API</option>
+              <option value="null">未标注</option>
+            </select>
+          </label>
+          <label className={styles.field}>精选
+            <input type="checkbox" id="editor-capsule-featured" checked={Boolean(selectedRow.featured)}
+              onChange={event => updateRow(selectedRow.id, { featured: event.currentTarget.checked })} />
+          </label>
+          <div className={styles.field}>
+            <label htmlFor="editor-capsule-color">行色</label>
+            <div className={styles.toolRow}>
+              <input id="editor-capsule-color" type="color"
+                value={selectedRow.customColor ?? modelColorOverride(selectedRow, modelColors) ?? colors[selectedRow.provider] ?? providerBrand(selectedRow.provider).color}
+                onChange={event => updateRow(selectedRow.id, { customColor: event.currentTarget.value })} />
+              {selectedRow.customColor !== undefined && <button type="button" id="editor-capsule-reset-color" className={styles.chipBtn}
+                onClick={() => updateRow(selectedRow.id, { customColor: undefined })}>恢复行色</button>}
+            </div>
+          </div>
+          <div className={styles.actions}>
+            <button type="button" id="editor-capsule-remove-row" className={`${styles.chipBtn} ${styles.dangerBtn}`}
+              disabled={rows.length < 2} onClick={() => removeRow(selectedRow.id)}>删除模型</button>
+          </div>
+        </div>}
+        <div className={styles.actions}>
+          {failedSave && <button type="button" id="editor-export-unsaved" onClick={exportDraft}>下载未保存稿</button>}
+          <button type="button" id="editor-capsule-cancel" onClick={onClose} disabled={saving}>取消</button>
+          <button type="button" id="editor-save" className={styles.darkBtn} onClick={handleSave} disabled={saving}>保存并应用</button>
+        </div>
+      </ModelCapsuleEditor>
+    );
+  }
+
   return (
     <div className={styles.editorOverlay} role="dialog" aria-modal="true" aria-labelledby="editor-drawer-title">
       <div className={styles.editorDrawer}>
@@ -238,9 +321,14 @@ export function LeaderboardEditor({
           <div>
             <h2 id="editor-drawer-title">自定义榜单编辑器</h2>
           </div>
-          <button type="button" className={styles.iconBtn} onClick={onClose} disabled={saving} aria-label="关闭编辑器">
-            <X size={16} /> 关闭
-          </button>
+          <div className={styles.toolRow}>
+            <button type="button" id="editor-open-model-capsules" className={styles.chipBtn} onClick={() => setBatchMode(false)} disabled={saving}>
+              编辑模型
+            </button>
+            <button type="button" className={styles.iconBtn} onClick={onClose} disabled={saving} aria-label="关闭编辑器">
+              <X size={16} /> 关闭
+            </button>
+          </div>
         </div>
 
         <div className={styles.editorBody}>
@@ -332,9 +420,6 @@ export function LeaderboardEditor({
                 </button>
               </span>
             </h3>
-            <datalist id="known-provider-list">
-              {allProviderOptions.map((provider) => <option key={provider} value={provider} />)}
-            </datalist>
             <div className={styles.editorTableWrap}>
               <table className={styles.editorTable}>
                 <thead>
@@ -363,14 +448,8 @@ export function LeaderboardEditor({
                         />
                       </td>
                       <td>
-                        <input
-                          type="text"
-                          list="known-provider-list"
-                          aria-label="厂商"
-                          value={row.provider}
-                          onChange={(event) => updateRow(row.id, { provider: event.target.value })}
-                          placeholder="输入或选择厂商"
-                        />
+                        <ProviderCapsuleField id={`editor-model-provider-${index}`} ariaLabel="厂商"
+                          value={row.provider} maxLength={60} compact onChange={provider => updateRow(row.id, { provider })} />
                       </td>
                       <td>
                         <input type="color" id={`editor-model-color-${index}`}

@@ -40,7 +40,6 @@ import { csvCell } from "./delimited-table";
 import { downloadJson } from "./download-json";
 import type { LeaderboardPreset } from "./leaderboard-presets";
 import {
-  KNOWN_PROVIDERS,
   createBlankDataset,
   createBoard,
   defaultLeaderboardStore,
@@ -74,6 +73,8 @@ import {
 } from "./model-ranking";
 import { ModelLibraryPicker } from "./model-library-picker";
 import { ModelLabelEditor } from "./model-label-editor";
+import { ModelCapsuleEditor } from "./model-capsule-editor";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import type { ModelPreset } from "./model-preset-entries";
 import { PresetGallery } from "./preset-gallery";
@@ -184,7 +185,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     () => serverSnapshot,
   );
 
-  const customProviders = useCustomProviders();
+  useCustomProviders();
 
   const [studioMode, setStudioMode] = useState<"ranking" | "matrix">(entry === "poster" ? "matrix" : "ranking");
   const [topN, setTopN] = useState(0);
@@ -220,6 +221,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const [highlightNames, setHighlightNames] = useState<string[]>([]);
 
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [batchRowsOpen, setBatchRowsOpen] = useState(false);
+  const [capsule, setCapsule] = useState<{ boardId: string; rowId: string | null } | null>(null);
   const [pasteText, setPasteText] = useState("");
   const [presetOpen, setPresetOpen] = useState(false);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
@@ -236,6 +239,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
   const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
+  const capsuleRows = dataset.models.flatMap((row) => row.rowId ? [{ key: row.rowId, name: row.name, provider: row.provider }] : []);
+  const capsuleIndex = dataset.models.findIndex((row) => row.rowId !== undefined && row.rowId === capsule?.rowId);
+  const capsuleRow = capsuleIndex < 0 ? undefined : dataset.models[capsuleIndex];
+  const capsuleRowId = capsuleRow?.rowId;
   const sortDirection = dataset.sortDirection ?? "desc";
   const watermarkPosition = activeBoard.watermarkPosition ?? "right";
   const generationArrow = activeBoard.generationArrow ?? disabledGenerationArrow;
@@ -278,7 +285,6 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames };
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const activeProviders = [...new Set(dataset.models.map((model) => model.provider.trim()).filter(Boolean))];
-  const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
 
   const themeBg = THEME_OPTIONS.find((item) => item.id === theme)?.bg ?? "#ffffff";
   const parsedRefValue = refValueInput.trim() === "" ? null : Number(refValueInput.trim());
@@ -394,6 +400,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   function updateModel(index: number, patch: Partial<RankedModel>) {
     const nextModels = dataset.models.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
     patchDataset({ models: nextModels });
+  }
+
+  function updateCapsuleRow(rowId: string, patch: Partial<RankedModel>) {
+    const rows = (pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset).models;
+    if (!rows.some(row => row.rowId === rowId)) return;
+    patchDataset({ models: rows.map(row => row.rowId === rowId ? { ...row, ...patch } : row) });
   }
 
   function moveModelRow(index: number, delta: -1 | 1) {
@@ -863,8 +875,16 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
                 <section className={styles.editorSection}>
                   <h3>
-                    <span>数据表 · {dataset.models.length} 条</span>
+                    <span>模型与排序 · {dataset.models.length} 条</span>
                     <span className={styles.toolRow}>
+                      <button type="button" id="studio-ranking-edit-models" className={styles.presetApplyBtn}
+                        onClick={() => setCapsule({ boardId: activeBoard.id, rowId: capsuleRows[0]?.key ?? null })}>
+                        编辑模型
+                      </button>
+                      <button type="button" id="studio-ranking-batch-table" className={styles.chipBtn} aria-expanded={batchRowsOpen}
+                        onClick={() => setBatchRowsOpen(open => !open)}>
+                        {batchRowsOpen ? "收起批量表格" : "打开批量表格"}
+                      </button>
                       <button type="button" className={styles.chipBtn} onClick={sortModels}>
                         <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按分升序" : "按分降序"}
                       </button>
@@ -876,10 +896,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       </button>
                     </span>
                   </h3>
-                  <datalist id="studio-provider-options">
-                    {allProviderOptions.map((provider) => <option key={provider} value={provider} />)}
-                  </datalist>
-                  <div className={styles.editorTableWrap}>
+                  {batchRowsOpen && <div className={styles.editorTableWrap}>
                     <table className={styles.editorTable}>
                       <thead>
                         <tr>
@@ -933,7 +950,15 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                                 />
                               </td>
                               <td>
-                                <input type="text" list="studio-provider-options" aria-label={`第 ${index + 1} 行厂商`} value={row.provider} onChange={(e) => updateModel(index, { provider: e.target.value })} />
+                                <ProviderCapsuleField id={`studio-model-provider-${index}`}
+                                  ariaLabel={`第 ${index + 1} 行厂商`}
+                                  defaultValue={row.provider} maxLength={60} compact
+                                  onCommit={value => {
+                                    const provider = value.trim();
+                                    if (provider === row.provider) return;
+                                    if (row.rowId) updateCapsuleRow(row.rowId, { provider });
+                                    else updateModel(index, { provider });
+                                  }} />
                               </td>
                               <td>
                                 <DraftNumericInput
@@ -981,7 +1006,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </div>}
                 </section>
               </>
             )}
@@ -1505,6 +1530,50 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
       )}
       {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
       {modelLibOpen && <ModelLibraryPicker mode="ranking" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
+      {studioMode === "ranking" && capsule?.boardId === activeBoard.id && (
+        <ModelCapsuleEditor idPrefix="studio-ranking-capsule" title="编辑模型" models={capsuleRows}
+          selectedKey={capsuleRow?.rowId ?? null} onSelect={rowId => setCapsule({ boardId: activeBoard.id, rowId })}
+          onClose={() => setCapsule(null)}>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+          {capsuleRow && capsuleRowId && (
+            <div key={capsuleRowId} className={styles.metaGrid}>
+              <div className={styles.field}>
+                <span>名称 / 思考档位</span>
+                <ModelLabelEditor customEfforts={customEfforts} value={capsuleRow.name} rowNumber={capsuleIndex + 1}
+                  nameTestId="studio-ranking-capsule-name" effortTestId="studio-ranking-capsule-effort"
+                  onCommit={name => updateCapsuleRow(capsuleRowId, { name })} />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="studio-ranking-capsule-provider">厂商</label>
+                <ProviderCapsuleField id="studio-ranking-capsule-provider" defaultValue={capsuleRow.provider}
+                  maxLength={60} onCommit={value => {
+                    const provider = value.trim();
+                    if (provider !== capsuleRow.provider) updateCapsuleRow(capsuleRowId, { provider });
+                  }} />
+              </div>
+              <label className={styles.field}>分数
+                <DraftNumericInput inputId="studio-ranking-capsule-score" value={capsuleRow.score} allowEmpty={false}
+                  allowNegative={true} placeholder="0" ariaLabel="分数"
+                  onCommit={score => { if (score !== null) updateCapsuleRow(capsuleRowId, { score }); }} />
+              </label>
+              <label className={styles.field}>成本
+                <DraftNumericInput inputId="studio-ranking-capsule-cost" value={capsuleRow.cost} allowEmpty={true}
+                  allowNegative={false} placeholder="留空" ariaLabel="成本"
+                  onCommit={cost => updateCapsuleRow(capsuleRowId, { cost })} />
+              </label>
+              <div className={styles.field}>
+                <label htmlFor="studio-ranking-capsule-color">行色</label>
+                <div className={styles.toolRow}>
+                  <input id="studio-ranking-capsule-color" type="color" value={coloredRows[capsuleIndex].color}
+                    onChange={event => updateCapsuleRow(capsuleRowId, { customColor: event.currentTarget.value })} />
+                  {capsuleRow.customColor !== undefined && <button type="button" id="studio-ranking-capsule-reset-color"
+                    className={styles.chipBtn} onClick={() => updateCapsuleRow(capsuleRowId, { customColor: undefined })}>恢复行色</button>}
+                </div>
+              </div>
+            </div>
+          )}
+        </ModelCapsuleEditor>
+      )}
     </main>
   );
 }

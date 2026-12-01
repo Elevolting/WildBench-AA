@@ -49,23 +49,6 @@
   background: var(--ink);
 }
 
-.group {
-  display: grid;
-  gap: 10px;
-}
-
-.group h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.cardGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
-  gap: 12px;
-}
-
 .card {
   display: grid;
   align-content: space-between;
@@ -76,42 +59,6 @@
   border-radius: 10px;
 }
 
-.cardMain {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-}
-
-.preview,
-.monogram {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-}
-
-.preview {
-  object-fit: contain;
-}
-
-.monogram {
-  display: grid;
-  place-items: center;
-  color: white;
-  font-weight: 700;
-}
-
-.cardMeta {
-  display: grid;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-
-.cardMeta strong {
-  font-size: 14px;
-}
-
-.cardMeta span,
 .credits {
   color: var(--muted);
   font-size: 12px;
@@ -181,8 +128,17 @@
   overflow: hidden;
 }
 
-.empty {
-  margin: 10px 0;
-  color: var(--muted);
-  font-size: 13px;
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: min(1100px, calc(100% - 28px));
+  max-height: min(90dvh, 900px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 12px;
 }
+
+.dialog::backdrop { background: rgb(0 0 0 / 36%); }

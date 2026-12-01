@@ -1,53 +1,47 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { ImagePlus, RotateCcw, Trash2, X } from "lucide-react";
 import { fileToLogoDataUrl, getCustomProvider, removeCustomLogo, removeCustomProvider, setBuiltinLogoVariant, upsertCustomProvider, useProviderLibrary } from "./custom-logos";
 import { downloadJson } from "./download-json";
-import { providerBrand, providerMonogram } from "./model-ranking";
-import { findCatalogProvider, PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
+import { closeDialogFromSearch } from "./dialog-search";
+import { providerBrand } from "./model-ranking";
+import { ProviderCapsuleContent, ProviderCapsuleGrid, providerCapsuleCategories, providerCapsuleOptions, type ProviderCapsuleCategory } from "./provider-capsule-picker";
+import { findCatalogProvider } from "./provider-catalog";
 import styles from "./builder.module.css";
 import library from "./icon-library.module.css";
 
-type FilterCategory = "all" | "custom" | ProviderCategory;
-
-const categories = [...PROVIDER_CATEGORIES, { id: "custom" as const, label: "自定义与已修改" }];
-const filters = [{ id: "all" as const, label: "全部" }, ...categories];
-const builtinNames = new Set(PROVIDER_CATALOG.map((entry) => entry.name));
 const logoFileTypes = "image/png,image/svg+xml,image/jpeg,image/webp";
-
-function normalizeSearch(value: string): string {
-  return value.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, "");
-}
 
 export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
   const { entries: customProviders, error: storageError, raw: recoveryRaw } = useProviderLibrary();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [color, setColor] = useState("#2563eb");
   const [logo, setLogo] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<FilterCategory>("all");
+  const [category, setCategory] = useState<ProviderCapsuleCategory>("all");
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const normalizedQuery = normalizeSearch(query);
-  const visibleItems = [
-    ...PROVIDER_CATALOG,
-    ...Object.keys(customProviders).filter((key) => !builtinNames.has(key)).map((key) => ({
-      name: key,
-      alias: "自定义图标",
-      category: "custom" as const,
-    })),
-  ].filter((item) => normalizeSearch(item.name).includes(normalizedQuery)
-    || normalizeSearch(item.alias).includes(normalizedQuery));
-  const groups = categories.filter((group) => category === "all" || category === group.id)
-    .map((group) => ({
-      ...group,
-      items: visibleItems.filter((item) => category === "custom"
-        ? Object.hasOwn(customProviders, item.name)
-        : item.category === group.id),
-    })).filter((group) => group.items.length > 0);
+  const options = providerCapsuleOptions(customProviders, category, query);
+  const item = options.find(option => option.name === selected);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    searchRef.current?.focus();
+    return () => dialog?.close();
+  }, []);
+
+  function closeLibrary() {
+    dialogRef.current?.close();
+    onClose();
+  }
 
   function reportError(issue: Error | string) {
     setError(issue instanceof Error ? issue.message : issue);
@@ -91,6 +85,8 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
       setLogo(null);
       setAdding(false);
       setCategory("custom");
+      setPage(0);
+      setSelected(cleanName);
       setQuery("");
       setError("");
       setNotice(`已将「${cleanName}」加入图标库，可在图表数据中选择。`);
@@ -138,15 +134,56 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function renderProviderSettings(providerName: string, alias: string) {
+    const resolved = providerBrand(providerName);
+    const customEntry = customProviders[providerName];
+    const catalog = findCatalogProvider(providerName);
+    const variants = catalog?.logoVariants;
+    const activeVariant = variants?.find(variant => variant.file === customEntry?.logoVariant)?.file ?? catalog?.logoFile;
+    const resetLabel = catalog ? `恢复 ${providerName} 默认` : `删除 ${providerName}`;
+    return <article key={providerName} id="provider-lib-selected" className={library.card} aria-label={`${providerName} 图标设置`}>
+      <ProviderCapsuleContent name={providerName} alias={`${alias}${catalog && !resolved.logo ? " · 原标待核" : ""}`} />
+      {variants && <label className={library.variant}>
+        <span>图标版本</span>
+        <select aria-label={`${providerName} 图标版本`} data-testid="provider-logo-variant"
+          value={customEntry?.logo ? "" : activeVariant ?? ""} onChange={event => handleBuiltinLogoChange(providerName, event.target.value)}>
+          {customEntry?.logo && <option value="" disabled>已上传图标</option>}
+          {variants.map(variant => <option key={variant.file} value={variant.file}>{variant.label}</option>)}
+        </select>
+      </label>}
+      <div className={library.cardActions}>
+        <label className={library.color}>
+          <input id="provider-lib-selected-color" type="color" aria-label={`${providerName} 图表颜色`} value={resolved.color}
+            onChange={event => handleColorChange(providerName, event.target.value, customEntry?.logo ?? null)} />
+          <span title="榜单颜色">{resolved.color.toUpperCase()}</span>
+        </label>
+        <label className={`${styles.logoUploadBtn} ${library.upload}`}>
+          <ImagePlus size={12} />
+          <span>{resolved.logo ? "换图标" : "上传图标"}</span>
+          <input id="provider-lib-selected-file" type="file" aria-label={`上传 ${providerName} 图标`} accept={logoFileTypes}
+            onChange={event => void handleReplaceLogo(providerName, event)} className={library.fileInput} />
+        </label>
+        {customEntry?.logo && <button type="button" className={styles.chipBtn} data-testid="provider-clear-uploaded-logo"
+          aria-label={`清除 ${providerName} 的上传图标`} onClick={() => handleClearLogo(providerName)}>清除上传</button>}
+        {customEntry && <button type="button" className={`${styles.chipBtn} ${catalog ? "" : styles.dangerBtn}`}
+          onClick={() => handleRemove(providerName)} title={resetLabel} aria-label={resetLabel} data-testid="provider-lib-reset-selected">
+          {catalog ? <RotateCcw size={12} /> : <Trash2 size={13} />}
+        </button>}
+      </div>
+    </article>;
+  }
+
   return (
-    <div className={styles.presetOverlay} role="dialog" aria-modal="true" aria-labelledby="provider-lib-title">
+    <dialog ref={dialogRef} id="provider-lib-dialog" className={library.dialog} aria-labelledby="provider-lib-title"
+      onKeyDown={event => closeDialogFromSearch(event, closeLibrary)}
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); closeLibrary(); }}>
       <div className={`${styles.presetModal} ${library.modal}`}>
         <div className={styles.editorHead}>
           <div>
             <h2 id="provider-lib-title">图标库</h2>
             <p className={library.hint}>在图表数据的厂商字段选择同名图标即可使用。</p>
           </div>
-          <button type="button" id="provider-lib-close" className={styles.iconBtn} onClick={onClose} aria-label="关闭图标库">
+          <button type="button" id="provider-lib-close" className={styles.iconBtn} onClick={closeLibrary} aria-label="关闭图标库">
             <X size={16} /> 关闭
           </button>
         </div>
@@ -154,11 +191,12 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
         <div className={library.toolbar}>
           <div className={library.searchRow}>
             <input
+              ref={searchRef}
               id="provider-lib-search"
               type="search"
               className={library.search}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => { setQuery(event.target.value); setPage(0); }}
               placeholder="搜索名称或别名，如 崩铁、The Log、智谱"
               aria-label="搜索图标"
             />
@@ -174,13 +212,13 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
           <div className={library.filters} role="group" aria-label="图标分类">
-            {filters.map((filter) => (
+            {providerCapsuleCategories.map((filter) => (
               <button
                 key={filter.id}
                 id={`provider-lib-filter-${filter.id}`}
                 type="button"
                 aria-pressed={category === filter.id}
-                onClick={() => setCategory(filter.id)}
+                onClick={() => { setCategory(filter.id); setPage(0); }}
               >
                 {filter.label}
               </button>
@@ -228,94 +266,13 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
             </form>
           )}
 
-          {groups.length === 0 && (
-            <p className={library.empty} role="status">
-              {query.trim() ? "当前分类中没有匹配的图标。" : "这里还没有自定义或已修改的图标。"}
-            </p>
-          )}
-          {groups.map((group) => (
-            <section key={group.id} className={library.group} aria-labelledby={`provider-lib-group-${group.id}`}>
-              <h3 id={`provider-lib-group-${group.id}`}>{group.label}</h3>
-              <div className={library.cardGrid}>
-                {group.items.map((item) => {
-                  const resolved = providerBrand(item.name);
-                  const customEntry = customProviders[item.name];
-                  const isBuiltin = item.category !== "custom";
-                  const catalog = isBuiltin ? findCatalogProvider(item.name) : null;
-                  const variants = catalog?.logoVariants;
-                  const activeVariant = variants?.find((variant) => variant.file === customEntry?.logoVariant)?.file ?? catalog?.logoFile;
-                  const resetLabel = isBuiltin ? `恢复 ${item.name} 默认` : `删除 ${item.name}`;
-                  return (
-                    <article key={item.name} className={library.card} data-icon-key={item.name}>
-                      <div className={library.cardMain}>
-                        {resolved.logo ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img src={resolved.logo} alt="" width={44} height={44} loading="lazy" className={library.preview} />
-                        ) : (
-                          <span className={library.monogram} title="文字标记" style={{ backgroundColor: resolved.color }}>
-                            {providerMonogram(item.name)}
-                          </span>
-                        )}
-                        <div className={library.cardMeta}>
-                          <strong>{item.name}</strong>
-                          <span>{item.alias}{isBuiltin && !resolved.logo && " · 原标待核"}</span>
-                        </div>
-                      </div>
-                      {variants && (
-                        <label className={library.variant}>
-                          <span>图标版本</span>
-                          <select
-                            aria-label={`${item.name} 图标版本`}
-                            data-testid="provider-logo-variant"
-                            value={customEntry?.logo ? "" : activeVariant ?? ""}
-                            onChange={(event) => handleBuiltinLogoChange(item.name, event.target.value)}
-                          >
-                            {customEntry?.logo && <option value="" disabled>已上传图标</option>}
-                            {variants.map((variant) => <option key={variant.file} value={variant.file}>{variant.label}</option>)}
-                          </select>
-                        </label>
-                      )}
-                      <div className={library.cardActions}>
-                        <label className={library.color}>
-                          <input type="color" aria-label={`${item.name} 图表颜色`} value={resolved.color}
-                            onChange={(event) => handleColorChange(item.name, event.target.value, customEntry?.logo ?? null)} />
-                          <span title="榜单颜色">{resolved.color.toUpperCase()}</span>
-                        </label>
-                        <label className={`${styles.logoUploadBtn} ${library.upload}`}>
-                          <ImagePlus size={12} />
-                          <span>{resolved.logo ? "换图标" : "上传图标"}</span>
-                          <input type="file" aria-label={`上传 ${item.name} 图标`} accept={logoFileTypes}
-                            onChange={(event) => void handleReplaceLogo(item.name, event)} className={library.fileInput} />
-                        </label>
-                        {variants && customEntry?.logo && (
-                          <button
-                            type="button"
-                            className={styles.chipBtn}
-                            data-testid="provider-clear-uploaded-logo"
-                            aria-label={`清除 ${item.name} 的上传图标`}
-                            onClick={() => handleClearLogo(item.name)}
-                          >
-                            清除上传
-                          </button>
-                        )}
-                        {customEntry && (
-                          <button type="button" className={`${styles.chipBtn} ${!isBuiltin ? styles.dangerBtn : ""}`}
-                            onClick={() => handleRemove(item.name)} title={resetLabel} aria-label={resetLabel}>
-                            {isBuiltin ? <RotateCcw size={12} /> : <Trash2 size={13} />}
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          <ProviderCapsuleGrid prefix="provider-lib" options={options} page={page} onPage={setPage} selected={selected} onSelect={setSelected} />
+          {item && renderProviderSettings(item.name, item.alias)}
           <a className={library.credits} href="/img/builder-providers/entertainment-attributions.txt" target="_blank" rel="noreferrer">
             娱乐图标来源
           </a>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

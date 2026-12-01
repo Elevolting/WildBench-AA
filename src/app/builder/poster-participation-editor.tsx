@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Pencil, Search, X } from "lucide-react";
 import { formatValue, type ChartMeasure, type MetricRow } from "./chart-library/chart-spec";
-import { ProviderMark } from "./chart-tooltip";
 import type { NewMatrixParticipant } from "./matrix-store";
+import { ModelCapsuleContent } from "./model-capsule-editor";
 import { ModelLibraryPicker } from "./model-library-picker";
 import type { ModelIdentity } from "./model-preset-entries";
-import { PROVIDER_CATALOG } from "./provider-catalog";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import styles from "./model-library.module.css";
 
 const fieldPrefix = "studio-matrix-poster-participants";
+const pageSize = 12;
 
 interface PosterParticipationEditorProps {
   measure: ChartMeasure;
@@ -35,6 +36,7 @@ function sameIdentity(left: ModelIdentity, right: ModelIdentity): boolean {
 export function PosterParticipationEditor({ measure, metricIndex, rows, selected, onClose, onChange, onAdd, onScoreChange }: PosterParticipationEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
+  const [requestedPage, setRequestedPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [identity, setIdentity] = useState<ModelIdentity>({ name: "", provider: "" });
@@ -45,12 +47,20 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
   const normalizedQuery = query.trim().toLowerCase();
   const candidates = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
     `${row.name} ${row.provider}`.toLowerCase().includes(normalizedQuery));
+  const pages = Math.max(1, Math.ceil(candidates.length / pageSize));
+  const page = Math.min(requestedPage, pages - 1);
+  const visibleCandidates = candidates.slice(page * pageSize, (page + 1) * pageSize);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog?.showModal();
     return () => { dialog?.close(); };
   }, []);
+
+  function updateQuery(search: string) {
+    setQuery(search);
+    setRequestedPage(0);
+  }
 
   async function save(action: string, commit: () => Promise<boolean>) {
     setPending(true);
@@ -77,7 +87,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
     const matches = rows.flatMap((row, index) => sameIdentity(row, preset) ? [index] : []);
     if (matches.length) {
       setAdding(false);
-      setQuery(preset.name);
+      updateQuery(preset.name);
       if (matches.length === 1 && !selectedRows.has(matches[0])) void toggle(matches[0], true);
       return;
     }
@@ -99,7 +109,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
     }
     const duplicate = rows.findIndex(row => sameIdentity(row, { name, provider }));
     if (duplicate >= 0) {
-      setQuery(rows[duplicate].name);
+      updateQuery(rows[duplicate].name);
       setAdding(false);
       setError(`「${rows[duplicate].name}」已在矩阵中。${selectedRows.has(duplicate) ? "已有条目可直接改分。" : "请在下方勾选已有条目，再录入分数。"}`);
       return;
@@ -107,7 +117,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
     if (await save("新建参评对象", () => onAdd({ name, provider, score }))) {
       setIdentity({ name: "", provider: "" });
       setAdding(false);
-      setQuery("");
+      updateQuery(name);
     }
   }
 
@@ -138,7 +148,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
         <input id={`${fieldPrefix}-search`} type="search" value={query} aria-label="搜索模型 / Agent 或厂商"
-          placeholder="搜索名称或厂商" onChange={event => setQuery(event.target.value)} autoFocus />
+          placeholder="搜索名称或厂商" onChange={event => updateQuery(event.target.value)} autoFocus />
       </label>
       <button id={`${fieldPrefix}-all`} className={styles.customToggle} type="button" disabled={pending || selected === undefined}
         onClick={() => save("恢复默认名单", () => onChange(null))}>默认全部</button>
@@ -155,11 +165,8 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
         <label htmlFor={`${fieldPrefix}-name`}>模型 / Agent 名称</label>
         <input id={`${fieldPrefix}-name`} name="name" value={identity.name} onChange={event => setIdentity({ ...identity, name: event.target.value })} required maxLength={120} disabled={pending} />
         <label htmlFor={`${fieldPrefix}-provider`}>厂商</label>
-        <input id={`${fieldPrefix}-provider`} name="provider" value={identity.provider} onChange={event => setIdentity({ ...identity, provider: event.target.value })} list={`${fieldPrefix}-providers`} required maxLength={60} disabled={pending} />
-        <datalist id={`${fieldPrefix}-providers`}>
-          {[...new Set([...PROVIDER_CATALOG.map(({ name }) => name), ...rows.map(({ provider }) => provider)])]
-            .map(provider => <option key={provider} value={provider} />)}
-        </datalist>
+        <ProviderCapsuleField id={`${fieldPrefix}-provider`} name="provider" value={identity.provider}
+          onChange={provider => setIdentity(current => ({ ...current, provider }))} required maxLength={60} disabled={pending} />
         <label htmlFor={`${fieldPrefix}-score`}>{scoreLabel}（选填）</label>
         <input id={`${fieldPrefix}-score`} name="score" type={scoreType}
           step={scoreType === "date" ? undefined : "any"} disabled={pending} />
@@ -169,7 +176,12 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
       </form>}
       {candidates.length ? <section className={styles.section} aria-label="已有参评对象">
         <h3>已有模型 / Agent</h3>
-        <ul>{candidates.map(({ row, index }) => {
+        {pages > 1 && <nav className={styles.controls} aria-label="参评对象分页">
+          <button id={`${fieldPrefix}-previous`} type="button" disabled={pending || page === 0} onClick={() => setRequestedPage(page - 1)}>上一页</button>
+          <span id={`${fieldPrefix}-page`} aria-live="polite">第 {page + 1} / {pages} 页 · {candidates.length} 项</span>
+          <button id={`${fieldPrefix}-next`} type="button" disabled={pending || page + 1 >= pages} onClick={() => setRequestedPage(page + 1)}>下一页</button>
+        </nav>}
+        <ul>{visibleCandidates.map(({ row, index }) => {
           const score = row.values[metricIndex];
           const checked = selectedRows.has(index);
           const editing = checked && editingScoreRow === index;
@@ -179,14 +191,14 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
               <input id={`${fieldPrefix}-row-${index}`} type="checkbox" disabled={pending} checked={checked}
                 aria-label={`${row.name} · ${row.provider}`} onChange={event => toggle(index, event.target.checked)} />
               <label htmlFor={`${fieldPrefix}-row-${index}`}>
-                <strong>{row.name}</strong><small>{row.provider}</small>
+                <ModelCapsuleContent name={row.name} provider={row.provider} showProvider />
               </label>
               {checked ? <button type="button" id={`${fieldPrefix}-edit-score-${index}`} aria-expanded={editing} disabled={pending}
                 aria-label={`${row.name} · ${scoreLabel} ${scoreText}，编辑当前领域分数`}
                 style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer" }}
                 onClick={() => { setError(""); setEditingScoreRow(editing ? null : index); }}>
                 {scoreText}<Pencil size={12} aria-hidden="true" />
-              </button> : <ProviderMark provider={row.provider} size={19} />}
+              </button> : null}
             </div>
             {editing && <form className={styles.customForm} onSubmit={event => editScore(event, index)}>
               <label htmlFor={`${fieldPrefix}-score-input-${index}`}>{scoreLabel}（留空为未测）</label>

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowUpRight, Info, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
+import { ModelCapsuleContent } from "./model-capsule-editor";
 import { useCustomProviders } from "./custom-logos";
 import { addCustomModel, deleteCustomModel, modelIdentityKey, updateCustomModel, useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, resolveModelBrandColor, saveModelColor, type ModelColorsSnapshot } from "./model-colors";
@@ -10,10 +11,11 @@ import { ModelLibraryRankingAdd } from "./model-library-ranking-add";
 import { MODEL_CATEGORIES } from "./model-preset-catalog";
 import type { ModelPreset } from "./model-preset-entries";
 import { providerBrand } from "./model-ranking";
-import { PROVIDER_CATALOG } from "./provider-catalog";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import styles from "./model-library.module.css";
 
 const prefix = "studio-model-library";
+const pickerPageSize = 12;
 
 function isFirstParty(model: ModelPreset): boolean {
   return model.details?.sourceKind === "first-party" && Boolean(model.details.sourceUrl);
@@ -130,8 +132,9 @@ function CardDetails({ card, colorSettings, onBack, onSelect, onEdit }: {
 
 export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPreset) => void) | null }) {
   const custom = useCustomModelLibrary();
-  const providerOverrides = useCustomProviders();
+  useCustomProviders();
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
   const [category, setCategory] = useState("all");
   const [sourceScope, setSourceScope] = useState<"all" | "first-party">("all");
   const [detail, setDetail] = useState<{ id: string; category: string } | null>(null);
@@ -155,13 +158,21 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
       return true;
     }),
   })).filter(({ models }) => models.length > 0);
+  const resultCount = sections.reduce((count, section) => count + section.models.length, 0);
+  const pages = Math.max(1, Math.ceil(resultCount / pickerPageSize));
+  const currentPage = Math.min(page, pages - 1);
+  let sectionStart = 0;
+  const visibleSections = onSelect === null ? sections : sections.map(section => {
+    const first = currentPage * pickerPageSize - sectionStart;
+    sectionStart += section.models.length;
+    return { ...section, models: section.models.slice(Math.max(0, first), Math.max(0, first + pickerPageSize)) };
+  }).filter(section => section.models.length > 0);
   const allPresets = MODEL_CATEGORIES.flatMap(section => section.models);
   const totalPresets = new Set(allPresets.map(modelIdentityKey)).size;
   const firstParty = new Set(allPresets.filter(isFirstParty).map(modelIdentityKey)).size;
   const customCount = new Set(custom.models.map(modelIdentityKey)).size;
   const detailSection = detail && categories.find(section => section.id === detail.category);
   const detailModel = detailSection && detailSection.models.find(model => model.id === detail?.id);
-  const providerNames = [...new Set([...PROVIDER_CATALOG.map(({ name }) => name), ...Object.keys(providerOverrides)])];
   const editingBrand = providerBrand(editingProvider.trim());
 
   function showEditor(model: ModelPreset | null) {
@@ -234,14 +245,14 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
         <input id={`${prefix}-search`} aria-label="搜索模型名称、厂商、版本或用途" type="search" value={query}
-          placeholder="搜索模型、厂商、版本或用途" onChange={event => setQuery(event.target.value)} autoFocus={onSelect !== null} />
+          placeholder="搜索模型、厂商、版本或用途" onChange={event => { setQuery(event.target.value); setPage(0); }} autoFocus={onSelect !== null} />
       </label>
-      <select id={`${prefix}-category`} aria-label="模型类别" value={category} onChange={event => setCategory(event.target.value)}>
+      <select id={`${prefix}-category`} aria-label="模型类别" value={category} onChange={event => { setCategory(event.target.value); setPage(0); }}>
         <option value="all">全部类别</option>
         {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select>
       <select id={`${prefix}-source-scope`} aria-label="资料范围" value={sourceScope}
-        onChange={event => setSourceScope(event.target.value === "first-party" ? "first-party" : "all")}>
+        onChange={event => { setSourceScope(event.target.value === "first-party" ? "first-party" : "all"); setPage(0); }}>
         <option value="all">全部资料范围</option>
         <option value="first-party">仅一手资料卡（{firstParty}）</option>
       </select>
@@ -249,6 +260,11 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
         aria-expanded={editing !== null} aria-controls={editing ? `${prefix}-custom-form` : undefined}
         disabled={customPending || Boolean(custom.error)} onClick={() => editing ? setEditing(null) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>
     </div>
+    {onSelect && !editing && pages > 1 && <nav className={styles.pickerPages} aria-label="模型库翻页">
+      <span aria-live="polite">{resultCount} 项 · 第 {currentPage + 1} / {pages} 页</span>
+      <button type="button" id={`${prefix}-previous-page`} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button>
+      <button type="button" id={`${prefix}-next-page`} disabled={currentPage === pages - 1} onClick={() => setPage(currentPage + 1)}>下一页</button>
+    </nav>}
     <div className={styles.results}>
       <p className={styles.inventory} id={`${prefix}-counts`}>{totalPresets} 个内置预设 · {firstParty} 个有一手来源 · {customCount} 个自建模型卡</p>
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
@@ -263,9 +279,8 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
         <label htmlFor={`${prefix}-custom-name`}>模型 / Agent 名称</label>
         <input id={`${prefix}-custom-name`} name="name" required maxLength={120} defaultValue={editing.model?.name} />
         <label htmlFor={`${prefix}-custom-provider`}>厂商 / 图标</label>
-        <input id={`${prefix}-custom-provider`} name="provider" required maxLength={60} value={editingProvider}
-          onChange={event => setEditingProvider(event.target.value)} list={`${prefix}-custom-providers`} />
-        <datalist id={`${prefix}-custom-providers`}>{providerNames.map(provider => <option key={provider} value={provider} />)}</datalist>
+        <ProviderCapsuleField id={`${prefix}-custom-provider`} name="provider" required maxLength={60}
+          ariaLabel="模型卡厂商" value={editingProvider} onChange={setEditingProvider} disabled={customPending} />
         <label htmlFor={`${prefix}-custom-version`}>版本（选填）</label>
         <input id={`${prefix}-custom-version`} name="version" defaultValue={editing.model?.details?.version} />
         <label htmlFor={`${prefix}-custom-purpose`}>用途（选填）</label>
@@ -282,19 +297,19 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
           <button type="submit" id={`${prefix}-custom-save`} className={styles.customToggle} disabled={customPending}>保存模型卡</button>
         </div>
       </form>}
-      {sections.length === 0 && <p className={styles.empty} role="status">
+      {!editing && sections.length === 0 && <p className={styles.empty} role="status">
         {category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
       </p>}
-      {sections.map(({ id, label, models }) => <section key={id} className={styles.section}>
+      {!editing && visibleSections.map(({ id, label, models }) => <section key={id} className={onSelect ? `${styles.section} ${styles.pickerSection}` : styles.section}>
         <h3>{label}</h3>
         <ul>{models.map(model => <li key={model.id} className={styles.modelItem}>
-          <button type="button" className={styles.model} data-testid={onSelect ? `studio-model-preset-${model.id}` : `studio-model-detail-${model.id}`}
+          <button type="button" className={onSelect ? styles.pickerCapsule : styles.model} data-testid={onSelect ? `studio-model-preset-${model.id}` : `studio-model-detail-${model.id}`}
             onClick={() => onSelect ? onSelect(model) : showDetail(model, id)}>
-            <ProviderMark provider={model.provider} size={23} />
+            {onSelect ? <ModelCapsuleContent name={model.name} provider={model.provider} showProvider /> : <><ProviderMark provider={model.provider} size={23} />
             <span><strong>{model.name}</strong><small className={styles.cardSource}><i aria-hidden="true" className={styles.swatch}
               data-model-color={resolveModelBrandColor(model, custom.colors).toUpperCase()} style={{ backgroundColor: resolveModelBrandColor(model, custom.colors) }} />
               {model.provider} · {sourceLabel(model, id)}{model.note && ` · ${model.note}`}</small></span>
-            {onSelect ? <Plus size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
+            <Info size={16} aria-hidden="true" /></>}
           </button>
           {onSelect && <button type="button" className={styles.itemAction} data-testid={`studio-model-detail-${model.id}`}
             aria-label={`查看 ${model.name} 详情`} title="查看版本与来源" onClick={() => showDetail(model, id)}><Info size={15} /></button>}

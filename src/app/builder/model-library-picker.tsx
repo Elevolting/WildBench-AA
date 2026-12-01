@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
 import { ProviderMark } from "./chart-tooltip";
+import { closeDialogFromSearch } from "./dialog-search";
 import { ModelLibraryBrowser } from "./model-library-browser";
 import type { ModelPreset } from "./model-preset-entries";
 import styles from "./model-library.module.css";
@@ -23,10 +24,15 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
     return () => { dialog?.close(); };
   }, []);
 
+  function closePicker() {
+    dialogRef.current?.close();
+    props.onClose();
+  }
+
   function select(model: ModelPreset) {
     if (props.mode === "matrix") {
       props.onAdd(model);
-      props.onClose();
+      closePicker();
       return;
     }
     setSelected(model);
@@ -38,14 +44,15 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
     const field = event.currentTarget.elements.namedItem("score");
     if (!(field instanceof HTMLInputElement) || !field.checkValidity() || !Number.isFinite(field.valueAsNumber)) return;
     props.onAdd(selected, field.valueAsNumber);
-    props.onClose();
+    closePicker();
   }
 
   return <dialog ref={dialogRef} id="studio-model-library-dialog" aria-labelledby="studio-model-library-title"
-    className={styles.dialog} onCancel={event => { event.preventDefault(); props.onClose(); }}>
+    className={styles.dialog} onKeyDown={event => closeDialogFromSearch(event, closePicker)}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); closePicker(); }}>
     <header className={styles.header}>
       <h2 id="studio-model-library-title">模型卡预设库</h2>
-      <button type="button" id="studio-model-library-close" className={styles.close} aria-label="关闭模型库" onClick={props.onClose}><X size={20} /></button>
+      <button type="button" id="studio-model-library-close" className={styles.close} aria-label="关闭模型库" onClick={closePicker}><X size={20} /></button>
     </header>
     <div className={styles.pickerBrowser} hidden={selected !== null}>
       <ModelLibraryBrowser onSelect={select} />
