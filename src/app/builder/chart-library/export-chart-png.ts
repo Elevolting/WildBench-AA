@@ -24,6 +24,44 @@ function dataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function coversText(unicodeRange: string, codePoints: readonly number[]): boolean {
+  if (!unicodeRange) return true;
+  return unicodeRange.split(",").some(range => {
+    const [start, end = start] = range.trim().slice(2).split("-");
+    const lower = Number.parseInt(start.replaceAll("?", "0"), 16);
+    const upper = Number.parseInt(end.replaceAll("?", "F"), 16);
+    return codePoints.some(point => point >= lower && point <= upper);
+  });
+}
+
+async function embedChartFonts(card: HTMLElement): Promise<string> {
+  const families = new Set(["Inter Variable", "Newsreader Variable", "Noto Sans SC"]);
+  const codePoints = [...new Set(Array.from(card.textContent ?? "", character => character.codePointAt(0)!))];
+  const rules = Array.from(document.styleSheets).flatMap(sheet => {
+    if (sheet.href && new URL(sheet.href).origin !== location.origin) return [];
+    return Array.from(sheet.cssRules).filter((rule): rule is CSSFontFaceRule => {
+      if (!(rule instanceof CSSFontFaceRule)) return false;
+      const family = rule.style.getPropertyValue("font-family").replace(/["']/g, "");
+      return families.has(family) && coversText(rule.style.getPropertyValue("unicode-range"), codePoints);
+    });
+  });
+
+  // Embed only the subsets covering visible chart text, including SVG labels.
+  const embedded = await Promise.all(rules.map(async rule => {
+    const source = rule.style.getPropertyValue("src");
+    const woff2 = source.match(/url\(["']?([^"')]+\.woff2)["']?\)/i)?.[1];
+    if (!woff2) throw new Error(`字体缺少 WOFF2 资源：${rule.style.getPropertyValue("font-family")}。`);
+    const url = new URL(woff2, rule.parentStyleSheet?.href ?? document.baseURI);
+    if (url.origin !== location.origin) throw new Error(`字体资源必须由本机应用提供：${url.href}。`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`字体读取失败：${url.href}（HTTP ${response.status}）。`);
+    const css = rule.cssText;
+    const data = await dataUrl(await response.blob());
+    return css.replace(/\bsrc:\s*[^;}]+/i, `src: url("${data}") format("woff2")`);
+  }));
+  return embedded.join("\n");
+}
+
 async function inlineImages(card: HTMLElement): Promise<void> {
   const images = Array.from(card.querySelectorAll("img, svg image"));
   const cache = new Map<string, Promise<string>>();
@@ -74,7 +112,7 @@ function prepareClone(card: HTMLElement): HTMLElement {
     if (element.closest("svg") && (copy instanceof SVGElement || copy instanceof HTMLElement)) {
       const computed = getComputedStyle(element);
       const layoutProperties = element.closest("foreignObject") ? ["width", "height", "box-sizing", "overflow", "white-space", "border-radius", "flex-shrink", "line-height"] : [];
-      for (const name of [...layoutProperties, "color", "fill", "stroke", "stroke-width", "opacity", "font", "paint-order", "background-color", "display", "align-items", "justify-content", "gap"]) {
+      for (const name of [...layoutProperties, "color", "fill", "stroke", "stroke-width", "opacity", "font", "font-variant-numeric", "paint-order", "background-color", "display", "align-items", "justify-content", "gap"]) {
         const value = computed.getPropertyValue(name);
         if (value && !value.includes("url(")) copy.style.setProperty(name, value);
       }
@@ -131,7 +169,7 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string): Promi
     const ratio = Math.min(2, 12000 / width, 12000 / height, Math.sqrt(64000000 / (width * height)));
     if (ratio < 1) throw new Error(`图表尺寸为 ${width} × ${height}，超出图片导出上限。请减少显示的数据后重试。`);
     const blob = await toBlob(clone, {
-      backgroundColor, pixelRatio: ratio, fontEmbedCSS: "", width, height,
+      backgroundColor, pixelRatio: ratio, fontEmbedCSS: await embedChartFonts(clone), width, height,
       style: { position: "static", margin: "0" },
     });
     if (!blob) throw new Error("浏览器未能生成 PNG 数据。");

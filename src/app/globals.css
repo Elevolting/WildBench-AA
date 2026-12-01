@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --font-victor-serif: Georgia, "Noto Serif SC", "Source Han Serif SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-suisse-intl: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-victor-serif: "Newsreader Variable", Georgia, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-suisse-intl: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", ui-sans-serif, system-ui, sans-serif;
 
   --background: 0 0% 100%;
   --foreground: 0 0% 0%;
@@ -125,8 +125,7 @@
   }
 
   body {
-
-    font-family: var(--font-suisse-intl), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-suisse-intl);
     font-size: 16px;
     line-height: 24px;
     color: hsl(var(--foreground));
@@ -134,7 +133,11 @@
   }
 
   h1,
-  h2 {
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     font-family: var(--font-victor-serif);
   }
 
