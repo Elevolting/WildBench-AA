@@ -5,6 +5,7 @@ import { findCatalogProvider } from "./provider-catalog";
 export interface RankedModel {
   rowId?: string;
   customColor?: string;
+  hidden?: boolean;
   name: string;
   provider: string;
   score: number;
@@ -247,6 +248,9 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
       if (row.featured !== undefined && typeof row.featured !== "boolean") {
         throw new TypeError(`${field}.featured 必须是布尔值。`);
       }
+      if (row.hidden !== undefined && typeof row.hidden !== "boolean") {
+        throw new TypeError(`${field}.hidden 必须是布尔值。`);
+      }
       const customColor = row.customColor;
       if (customColor !== undefined && (typeof customColor !== "string" || !/^#[\da-f]{6}$/i.test(customColor))) {
         throw new TypeError(`${field}.customColor 必须是六位十六进制颜色，例如 #2563EB。`);
@@ -267,6 +271,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
+        ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
         ...(row.featured === undefined ? {} : { featured: row.featured }),
         ...(ci === undefined ? {} : { ci }),
         ...(votes === undefined ? {} : { votes }),

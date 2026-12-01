@@ -1210,7 +1210,7 @@
   min-width: 162px;
 }
 
-.editorTable input[type="text"],
+.editorTable input[type="text"]:not([data-studio-column-header]),
 .editorTable input[type="number"],
 .editorTable .modelLabelName,
 .editorTable select {
@@ -1220,6 +1220,187 @@
   border-radius: 5px;
   font-size: 12.5px;
   background: #fff;
+}
+
+.editorTable input[data-studio-column-header] {
+  width: 100%;
+  min-width: 7ch;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.editorTable input[data-studio-column-header]::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+
+.editorTable input[data-studio-column-header]:hover {
+  border-color: var(--line);
+  background: var(--control-hover);
+}
+
+.editorTable input[data-studio-column-header]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editorTable tr[data-studio-row-hidden] {
+  opacity: 0.48;
+}
+
+.rowVisibility {
+  display: inline-grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.rowVisibility:hover,
+.rowVisibility:focus-visible {
+  border-color: var(--line);
+  background: var(--control-hover);
+  color: var(--accent);
+}
+
+.hiddenRowsControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.posterLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 12px 0 0;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--soft-line);
+  color: var(--ink);
+  font-size: 12px;
+  list-style: none;
+}
+
+.posterLegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.posterLegend li > span {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.posterLegend small {
+  color: var(--muted);
+}
+
+.posterPanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.posterPanelToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.posterPanelCaption {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-top: auto;
+  text-align: center;
+}
+
+.posterPanelCaption small {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.posterBenchmarkBadge {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.posterBarLabel {
+  position: absolute;
+  inset-inline: 0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--ink);
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+
+.posterBarLabel strong {
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.posterBarLabel :is(span, small) {
+  color: var(--ink-secondary);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.posterLogo,
+.posterBaseLabel {
+  position: absolute;
+  inset-inline: 0;
+  width: max-content;
+  margin-inline: auto;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #111318;
+}
+
+.posterLogo {
+  display: grid;
+  place-items: center;
+  padding: 1px 2px;
+  box-shadow: 0 0 0 1px rgba(17, 19, 24, 0.12);
+}
+
+.posterBaseLabel {
+  max-width: 100%;
+  padding: 1px 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .modelLabelEditor {
@@ -2865,7 +3046,7 @@
 }
 
 :global(html[data-ui-theme="dark"]) .pngAspectDimensions input,
-:global(html[data-ui-theme="dark"]) .editorTable :is(input[type="text"], input[type="number"], .modelLabelName, select),
+:global(html[data-ui-theme="dark"]) .editorTable :is(input[type="text"]:not([data-studio-column-header]), input[type="number"], .modelLabelName, select),
 :global(html[data-ui-theme="dark"]) .providerAddRow > input[type="text"] {
   background: var(--control);
   border-color: var(--line);

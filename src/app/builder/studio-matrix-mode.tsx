@@ -25,7 +25,7 @@ import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView
 import { useCustomProviders } from "./custom-logos";
 import {
   MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isPosterMetric, loadSavedMatrix,
-  parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
+  parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft, validateMatrixColumnNames,
   type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type NewMatrixParticipant, type SavedMatrix,
 } from "./matrix-store";
 import { downloadJson } from "./download-json";
@@ -39,6 +39,7 @@ import { defaultMeasureWeights, isScoreMeasure, computeWeightedRanking, normaliz
 import { columnLeaders, matrixToMarkdown } from "./markdown-export";
 import { MatrixOverlayGainView } from "./studio-overlay-views";
 import { MatrixWaterfallDeltaView } from "./studio-publishing-views";
+import { StudioColumnHeader, StudioHiddenRows, StudioRowVisibility } from "./studio-table-controls";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -282,7 +283,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const writes = useRef(new Map<string | null, MatrixWrite>());
   const [unsaved, setUnsaved] = useState<MatrixDraft[]>([]);
   const { spec, presetId, weights, sortByWeighted, appearance } = saved.draft;
-  const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings, participation } = appearance;
+  const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings, participation, overlayPair } = appearance;
   const [conflict, setConflict] = useState(false);
   const [viewMode, setViewMode] = useState<typeof MATRIX_TABS[number][0]>(initialView);
   const [theme, setTheme] = useState<MatrixTheme>("aa");
@@ -309,6 +310,18 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
 
   const activeTemplate = MATRIX_PRESETS.find((item) => item.id === draftId && item.separateDraft);
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
+  const visibleIndices = spec.rows.flatMap((row, index) => row.hidden ? [] : [index]);
+  const visibleIndexByRow = new Map(visibleIndices.map((index, visibleIndex) => [index, visibleIndex]));
+  const hiddenCount = spec.rows.length - visibleIndices.length;
+  const visibleProtagonist = protagonistIndex === null ? null : visibleIndexByRow.get(protagonistIndex) ?? null;
+  const visibleComparison = comparisonIndex === null ? null : visibleIndexByRow.get(comparisonIndex) ?? null;
+  const previewSpec = { ...spec, rows: visibleIndices.map(index => spec.rows[index]) };
+  const visibleParticipation = Object.fromEntries(Object.entries(participation).map(([column, rows]) => [
+    column, rows?.flatMap(index => {
+      const visibleIndex = visibleIndexByRow.get(index);
+      return visibleIndex === undefined ? [] : [visibleIndex];
+    }),
+  ]));
   // Positional color keys keep duplicate and editable model names independent.
   const colorTargets = spec.rows.map((row, index) => ({
     provider: row.provider,
@@ -316,13 +329,15 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     colorKey: `row-${index}`,
     cardColor: modelColorOverride(row, savedModelColors),
   }));
-  const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null ? "" : colorTargets[index].colorKey);
+  const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null || !visibleIndexByRow.has(index) ? "" : colorTargets[index].colorKey);
   const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
   const paletteNames = paletteMode === "duo" ? highlightedNames :
     paletteMode === "protagonist-brand" ? highlightedNames.filter(Boolean) : highlightedNames.slice(0, 1).filter(Boolean);
   const baseRowColors = resolveModelColorList(colorTargets, paletteMode, {}, providerColors, paletteNames, theme === "dark");
   const rowColors = baseRowColors.map((color, index) => rowColorOverrides[`row-${index}`] ?? color);
-  const comparisonProps = { spec, dark: theme === "dark", rowColors, protagonistIndex, comparisonIndex };
+  const previewRowColors = visibleIndices.map(index => rowColors[index]);
+  const comparisonProps = { spec: previewSpec, dark: theme === "dark", rowColors: previewRowColors,
+    protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison };
   const effectiveWeights = spec.measures.map((measure, idx) => isScoreMeasure(measure) ? (weights[idx] ?? 50) : 0);
   const hasMetadata = spec.measures.some(measure => !isScoreMeasure(measure));
   const displayAverage = showAverage && !hasMetadata;
@@ -408,7 +423,11 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     if (current === null) return false;
     const next = { ...current.appearance.participation };
     if (rowIndices === null) delete next[metricIndex];
-    else next[metricIndex] = rowIndices;
+    else {
+      const hiddenParticipants = (next[metricIndex] ?? current.spec.rows.map((_, index) => index))
+        .filter(index => current.spec.rows[index].hidden);
+      next[metricIndex] = [...rowIndices.map(index => visibleIndices[index]), ...hiddenParticipants];
+    }
     return updateAppearance({ participation: next });
   }
 
@@ -555,6 +574,19 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     });
   }
 
+  function editMeasureLabel(index: number, label: string): string | null {
+    const measures = currentDraft().spec.measures;
+    if (measures[index].label === label) return null;
+    try {
+      validateMatrixColumnNames(measures.map((measure, column) => column === index ? label : measure.label), 1);
+    } catch (issue) {
+      if (issue instanceof TypeError) return issue.message;
+      throw issue;
+    }
+    updateMeasure(index, { label });
+    return null;
+  }
+
   function addMeasure() {
     const current = currentDraft();
     const labels = new Set(current.spec.measures.map(({ label }) => label));
@@ -582,6 +614,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       setError("对比表至少需要保留 1 列基准。");
       return;
     }
+    const pair = current.appearance.overlayPair;
+    const base = indexAfterRemoval(pair?.base ?? null, index);
+    const enhanced = indexAfterRemoval(pair?.enhanced ?? null, index);
     commitDraft({
       ...current,
       spec: {
@@ -592,6 +627,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       weights: current.weights.filter((_, idx) => idx !== index),
       appearance: {
         ...current.appearance,
+        overlayPair: base === null || enhanced === null ? undefined : { base, enhanced },
         participation: Object.fromEntries(Object.entries(current.appearance.participation).flatMap(([key, rows]) => {
           const nextIndex = indexAfterRemoval(Number(key), index);
           return nextIndex === null || rows === undefined ? [] : [[nextIndex, rows]];
@@ -760,7 +796,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   async function copyMarkdown() {
     setError("");
     try {
-      await navigator.clipboard.writeText(matrixToMarkdown(spec, weightedRows, displayAverage, weightedFormat));
+      await navigator.clipboard.writeText(matrixToMarkdown(previewSpec, weightedRows, displayAverage, weightedFormat));
       setCopiedMarkdown(true);
       setTimeout(() => setCopiedMarkdown(false), 2200);
     } catch (issue) {
@@ -785,7 +821,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   }
 
   function handleExportCsv() {
-    const csv = exportMatrixCsv(spec);
+    const csv = exportMatrixCsv(previewSpec);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -795,12 +831,12 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const leaders = spec.measures.map((m, idx) => columnLeaders(spec.rows, idx, m.better));
-  const normalizedByCol = spec.measures.map((m, idx) => normalizeColumn(spec.rows, idx, m.better));
-  const weightedRows = computeWeightedRanking(spec.rows, spec.measures, effectiveWeights, sortByWeighted);
-  const rankedRows = computeWeightedRanking(spec.rows, spec.measures, effectiveWeights, true).filter(item => item.weightedScore !== null);
+  const leaders = spec.measures.map((m, idx) => columnLeaders(previewSpec.rows, idx, m.better));
+  const normalizedByCol = spec.measures.map((m, idx) => normalizeColumn(previewSpec.rows, idx, m.better));
+  const weightedRows = computeWeightedRanking(previewSpec.rows, spec.measures, effectiveWeights, sortByWeighted);
+  const rankedRows = computeWeightedRanking(previewSpec.rows, spec.measures, effectiveWeights, true).filter(item => item.weightedScore !== null);
   const weightedChartModels = toWeightedRankedModels(rankedRows).map((model, i) => ({
-    ...model, color: rowColors[rankedRows[i].originalIndex],
+    ...model, color: previewRowColors[rankedRows[i].originalIndex],
   }));
   const validWeighted = [...new Set(weightedRows.map((item) => item.weightedScore).filter((v): v is number => v !== null))].sort((a, b) => b - a);
   const bestWeighted = validWeighted[0] ?? null;
@@ -846,7 +882,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
           </button>
         </div>
         <div className={styles.toolRow}>
-          <button type="button" className={styles.iconBtn} onClick={handleExportCsv}>
+          <button type="button" id="studio-matrix-export-csv" className={styles.iconBtn} onClick={handleExportCsv}>
             <Download size={14} /> CSV
           </button>
           <button type="button" id="studio-matrix-copy-md" aria-label="复制 Markdown" className={styles.iconBtn} onClick={copyMarkdown}>
@@ -916,6 +952,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                 <div className={styles.editorActionHeader}>
                   <h3>数据表 · {spec.rows.length} 行</h3>
                   <div className={styles.toolRow}>
+                    <StudioHiddenRows id="studio-matrix-show-all" count={hiddenCount} onShowAll={() => commitSpec(current => ({
+                      ...current, rows: current.rows.map(row => row.hidden ? { ...row, hidden: undefined } : row),
+                    }))} />
                     <button type="button" id="studio-matrix-edit-models" className={styles.presetApplyBtn}
                       aria-haspopup="dialog" onClick={() => { setCapsuleStatus(""); setSelectedCapsuleRow(0); }}>编辑模型 / Agent</button>
                     <button type="button" id="studio-matrix-toggle-batch-table" className={styles.chipBtn}
@@ -954,18 +993,26 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   <table className={styles.editorTable}>
                     <thead>
                       <tr>
+                        <th style={{ width: 32 }} scope="col">显示</th>
                         <th style={{ minWidth: 175, width: 185 }}>模型 / 对象</th>
                         <th style={{ minWidth: 112 }}>厂商</th>
                         <th style={{ width: 44, minWidth: 44 }}>配色</th>
                         {spec.measures.map((m, idx) => (
-                          <th key={idx} style={{ minWidth: 78 }}>{m.label}</th>
+                          <th key={idx} style={{ minWidth: 78 }} scope="col">
+                            <StudioColumnHeader id={`studio-matrix-benchmark-header-${idx}`} label={`第 ${idx + 1} 列基准名`}
+                              value={m.label} maxLength={60} onEdit={label => editMeasureLabel(idx, label)} />
+                          </th>
                         ))}
                         <th style={{ width: 40 }}>删</th>
                       </tr>
                     </thead>
                     <tbody>
                       {spec.rows.map((row, rIdx) => (
-                        <tr key={rIdx}>
+                        <tr key={rIdx} data-studio-row-hidden={row.hidden || undefined}>
+                          <td style={{ textAlign: "center" }}>
+                            <StudioRowVisibility testId={`studio-matrix-model-visibility-${rIdx}`} name={row.name}
+                              hidden={Boolean(row.hidden)} onToggle={() => updateRow(rIdx, { hidden: row.hidden ? undefined : true })} />
+                          </td>
                           <td>
                             <MatrixTextInput id={`studio-matrix-model-name-${rIdx}`} label={`第 ${rIdx + 1} 行模型名称`}
                               value={row.name} onCommit={(name) => updateRow(rIdx, { name })} />
@@ -1227,19 +1274,19 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             </div>
 
             {(paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
-              (protagonistIndex !== null || comparisonIndex !== null) && (
+              (visibleProtagonist !== null || visibleComparison !== null) && (
               <ul id="studio-matrix-highlight-legend" aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
                 {([
-                  [protagonistIndex, "主模型"],
-                  [comparisonIndex, "对照版本"],
+                  [visibleProtagonist, "主模型"],
+                  [visibleComparison, "对照版本"],
                 ] as const).map(([index, label]) => index !== null && (
                   <li key={label}>
-                    <span aria-hidden="true" style={{ color: rowColors[index] }}>●</span> {label} · {spec.rows[index].name}
+                    <span aria-hidden="true" style={{ color: previewRowColors[index] }}>●</span> {label} · {previewSpec.rows[index].name}
                   </li>
                 ))}
               </ul>
             )}
-            {viewMode === "table" ? (
+            {visibleIndices.length === 0 ? <div id="studio-matrix-empty" className={styles.chartBody}><p className={styles.empty}>暂无可见模型</p></div> : viewMode === "table" ? (
               <div key={viewMode} className={`${styles.paperTableWrap} ${motion.panelSwitch}`}>
                 <table className={styles.paperTable}>
                   <thead>
@@ -1261,7 +1308,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   </thead>
                   <tbody>
                     {weightedRows.map(({ row, originalIndex, weightedScore, coverage }) => {
-                      const color = rowColors[originalIndex];
+                      const color = previewRowColors[originalIndex];
                       const isBestWeighted = weightedScore !== null && bestWeighted === weightedScore;
                       const isSecondWeighted = !isBestWeighted && weightedScore !== null && secondWeighted === weightedScore;
                       return (
@@ -1344,24 +1391,25 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
               </div>
             ) : viewMode === "group" ? (
               <div key={viewMode} id="studio-matrix-model-group" className={`${styles.chartBody} ${motion.panelSwitch}`}>
-                <MetricView spec={{ ...spec, kind: "group" }} rowColors={rowColors} />
+                <MetricView spec={{ ...previewSpec, kind: "group" }} rowColors={previewRowColors} />
               </div>
             ) : <div key={viewMode} className={`${styles.chartBody} ${motion.panelSwitch}`}>
               {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps} />}
               {viewMode === "poster" && (
                 <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
-                  participation={participation} onMetricParticipationChange={saveMetricParticipation}
-                  onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={updateCellValue} />
+                  participation={visibleParticipation} onMetricParticipationChange={saveMetricParticipation} overlayPair={overlayPair}
+                  onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={(metric, row, score) => updateCellValue(metric, visibleIndices[row], score)} />
               )}
               {viewMode === "dumbbell" && <MatrixDumbbellView {...comparisonProps} />}
-              {viewMode === "winrate" && <MatrixWinRateMatrixView spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
-              {viewMode === "raw-stack" && <MatrixAaRawStackView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
-              {viewMode === "stacked" && <MatrixStackedBreakdownView spec={spec} dark={theme === "dark"} rowColors={rowColors} weights={effectiveWeights} />}
-              {viewMode === "radar" && <MatrixRadarView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
-              {viewMode === "slope" && <MatrixSlopeRankView spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
-              {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps} />}
-              {viewMode === "waterfall" && <MatrixWaterfallDeltaView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} weights={effectiveWeights} />}
-              {viewMode === "delta" && <MatrixDeltaBaselineView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
+              {viewMode === "winrate" && <MatrixWinRateMatrixView {...comparisonProps} />}
+              {viewMode === "raw-stack" && <MatrixAaRawStackView key={presetId} {...comparisonProps} />}
+              {viewMode === "stacked" && <MatrixStackedBreakdownView {...comparisonProps} weights={effectiveWeights} />}
+              {viewMode === "radar" && <MatrixRadarView key={presetId} {...comparisonProps} />}
+              {viewMode === "slope" && <MatrixSlopeRankView {...comparisonProps} />}
+              {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps}
+                pair={overlayPair ?? { base: 0, enhanced: 1 }} onPairChange={pair => updateAppearance({ overlayPair: pair })} />}
+              {viewMode === "waterfall" && <MatrixWaterfallDeltaView key={presetId} {...comparisonProps} weights={effectiveWeights} />}
+              {viewMode === "delta" && <MatrixDeltaBaselineView key={presetId} {...comparisonProps} />}
             </div>}
 
             {footerMode !== "hidden" && <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>

@@ -91,6 +91,7 @@ import { moveRankingRow, RankingReorderList, useRankingDrag } from "./ranking-re
 import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
 import { formatStudioSubtitle, STUDIO_SUBTITLE_LABELS } from "./studio-subtitle";
+import { StudioColumnHeader, StudioHiddenRows, StudioRowVisibility } from "./studio-table-controls";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -263,16 +264,19 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
   const { colors: modelColors, error: modelColorsError } = useModelColors();
   const customEfforts = collectCustomEfforts(dataset.models);
+  const visibleHighlights = highlightNames.filter(name => dataset.models.some(row => !row.hidden && row.name === name));
   const coloredRows = dataset.models.map((model, index) => ({
     ...model,
     color: model.customColor ?? resolveModelColor(
       { ...model, cardColor: modelColorOverride(model, modelColors) },
-      index, paletteMode, {}, customColors, highlightNames, theme === "dark",
+      index, paletteMode, {}, customColors, visibleHighlights, theme === "dark",
     ),
   }));
   const compareScores = (a: RankedModel, b: RankedModel) => sortDirection === "asc" ? a.score - b.score : b.score - a.score;
-  const scoreOrderedRows = [...coloredRows].sort(compareScores);
-  const orderedRows = preserveOrder ? coloredRows : scoreOrderedRows;
+  const visibleRows = coloredRows.filter(row => !row.hidden);
+  const hiddenCount = coloredRows.length - visibleRows.length;
+  const scoreOrderedRows = [...visibleRows].sort(compareScores);
+  const orderedRows = preserveOrder ? visibleRows : scoreOrderedRows;
   const displayModels = orderedRows.slice(0, topN || orderedRows.length);
   const arrowEndpoints = generationArrow.enabled && generationArrow.from && generationArrow.to
     ? { from: generationArrow.from, to: generationArrow.to }
@@ -283,7 +287,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const costed = knownCostModels(sorted);
   const visibleCostCount = previewTab === "cost" ? visibleCostModels(costed, xScaleMode).length : 0;
   const costLabel = dataset.costLabel ?? "每任务成本（USD）";
-  const highlightSummary = highlightNames.length ? `高亮 ${highlightNames.join(" / ")}` : "";
+  const highlightSummary = visibleHighlights.length ? `高亮 ${visibleHighlights.join(" / ")}` : "";
   const subtitle = previewTab === "cost"
     ? formatStudioSubtitle(dataset, visibleCostCount, [`${visibleCostCount} 项`, costLabel], highlightSummary)
     : formatStudioSubtitle(dataset, displayModels.length, [
@@ -294,7 +298,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const cardSubtitle = showSubtitle && subtitle
     ? <p id="studio-card-subtitle" className={styles.scoreCaption}>{subtitle}</p>
     : null;
-  const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames };
+  const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames: visibleHighlights };
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const activeProviders = [...new Set(dataset.models.map((model) => model.provider.trim()).filter(Boolean))];
   const batchDrag = useRankingDrag(moveInputRows);
@@ -412,8 +416,20 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   function updateModel(index: number, patch: Partial<RankedModel>) {
-    const nextModels = dataset.models.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
+    const rows = (pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset).models;
+    const nextModels = rows.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
     patchDataset({ models: nextModels });
+  }
+
+  function updateModelVisibility(index: number, hidden: boolean) {
+    lastUndoRef.current = { boardId: "", ts: 0 };
+    updateModel(index, { hidden: hidden ? true : undefined });
+  }
+
+  function showAllModels() {
+    const rows = (pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset).models;
+    lastUndoRef.current = { boardId: "", ts: 0 };
+    patchDataset({ models: rows.map(row => row.hidden ? { ...row, hidden: undefined } : row) });
   }
 
   function updateCapsuleRow(rowId: string, patch: Partial<RankedModel>) {
@@ -453,8 +469,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   function setMeanReferenceLine() {
-    if (!dataset.models.length) return;
-    const avg = dataset.models.reduce((sum, item) => sum + item.score, 0) / dataset.models.length;
+    if (!visibleRows.length) return;
+    const avg = visibleRows.reduce((sum, item) => sum + item.score, 0) / visibleRows.length;
     setRefValueInput(avg.toFixed(1));
     setRefLabel("全榜均值");
   }
@@ -913,6 +929,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                   <div className={styles.editorActionHeader}>
                     <h3>模型与排序 · {dataset.models.length} 条</h3>
                     <div className={styles.toolRow}>
+                      <StudioHiddenRows id="studio-model-show-all" count={hiddenCount} onShowAll={showAllModels} />
                       <button type="button" id="studio-ranking-edit-models" className={styles.presetApplyBtn}
                         onClick={() => setCapsule({ boardId: activeBoard.id, rowId: capsuleRows[0]?.key ?? null })}>
                         编辑模型
@@ -937,11 +954,26 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       <thead>
                         <tr>
                           <th style={{ width: 28 }} title="点亮星标高亮主角模型">★</th>
+                          <th style={{ width: 32 }} scope="col">显示</th>
                           <th style={{ width: 32 }}>色</th>
                           <th style={{ width: 185, minWidth: 175 }}>名称 / 思考档位</th>
                           <th style={{ width: "20%" }}>厂商</th>
-                          <th style={{ width: "13%" }}>分数</th>
-                          <th style={{ width: "13%" }}>成本</th>
+                          <th style={{ width: "13%" }} scope="col">
+                            <StudioColumnHeader id="studio-score-column-header" label="分数列名" value={dataset.metric} maxLength={50}
+                              onEdit={metric => {
+                                if (!metric) return "请输入分数列名。";
+                                if (metric !== dataset.metric) void patchDataset({ metric });
+                                return null;
+                              }} />
+                          </th>
+                          <th style={{ width: "13%" }} scope="col">
+                            <StudioColumnHeader id="studio-cost-column-header" label="成本列名" value={dataset.costLabel ?? ""}
+                              placeholder={costLabel} maxLength={60} onEdit={value => {
+                                const next = value || undefined;
+                                if (next !== dataset.costLabel) void patchDataset({ costLabel: next });
+                                return null;
+                              }} />
+                          </th>
                           <th style={{ width: 70 }}>序</th>
                           <th style={{ width: 36 }}>删</th>
                         </tr>
@@ -950,7 +982,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         {dataset.models.map((row, index) => {
                           const isStarred = highlightNames.includes(row.name);
                           return (
-                            <tr key={row.rowId ?? index} {...batchDrag.rowProps(row.rowId)}>
+                            <tr key={row.rowId ?? index} data-studio-row-hidden={row.hidden || undefined} {...batchDrag.rowProps(row.rowId)}>
                               <td style={{ textAlign: "center" }}>
                                 <button
                                   type="button"
@@ -961,6 +993,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                                 >
                                   <Star size={14} fill={isStarred ? "currentColor" : "none"} />
                                 </button>
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                <StudioRowVisibility testId={`studio-model-visibility-${index}`} name={row.name}
+                                  hidden={Boolean(row.hidden)} onToggle={() => updateModelVisibility(index, !row.hidden)} />
                               </td>
                               <td>
                                 <input type="color" data-testid={`studio-model-color-${index}`}
@@ -1396,7 +1432,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       <option value="asc">越低越好（升序）</option>
                     </select>
                     <button type="button" id="studio-ranking-reorder" className={styles.chipBtn} aria-expanded={reorderOpen}
-                      aria-controls="studio-ranking-reorder-list" disabled={dataset.models.length < 2} data-export-exclude="true"
+                      aria-controls="studio-ranking-reorder-list" disabled={visibleRows.length < 2} data-export-exclude="true"
                       title="拖动柱条或列表手柄可以调整显示顺序"
                       onClick={() => setReorderOpen(open => !open)}>
                       <GripVertical size={14} aria-hidden="true" /> {preserveOrder ? "手动顺序" : "拖动排序"}
@@ -1451,6 +1487,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 </div>
                 {reorderOpen && <RankingReorderList id="studio-ranking-reorder-list" models={orderedRows} onMove={movePreviewRows} />}
 
+                {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={styles.chartBody}><p className={styles.empty}>暂无可见模型</p></div> : <>
                 {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
                   <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
                   <div className={styles.chartBody}>
@@ -1459,9 +1496,9 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} models={sorted} />}
                     {previewTab === "gap" && <GapToLeaderRankingView key={activeBoard.id} {...rankingProps} models={sorted} />}
                     {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} models={sorted} referenceLine={activeRefLine} />}
-                    {previewTab === "ci" && <SingleCiWhiskerView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} highlightNames={highlightNames} />}
+                    {previewTab === "ci" && <SingleCiWhiskerView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} highlightNames={visibleHighlights} />}
                     {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
-                    {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={highlightNames} referenceLine={activeRefLine ?? null} />}
+                    {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={visibleHighlights} referenceLine={activeRefLine ?? null} />}
                     {previewTab === "provider" && <ProviderAggregateView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} sortDirection={sortDirection} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
                   </div>
@@ -1495,7 +1532,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                           showGrid,
                           ...watermarkOptions,
                           referenceLine: activeRefLine,
-                          highlightNames,
+                          highlightNames: visibleHighlights,
                           generationArrow: arrowEndpoints,
                         }}
                       />
@@ -1550,6 +1587,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     />
                   </div>
                 )}
+                </>}
                 {footerMode !== "hidden" && (
                   <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
                     <span>来源：{dataset.source}</span>

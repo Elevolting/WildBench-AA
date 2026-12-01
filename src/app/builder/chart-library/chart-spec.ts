@@ -34,6 +34,7 @@ export interface MetricRow {
   group: string;
   values: (number | null)[];
   publicApi?: boolean | null;
+  hidden?: boolean;
 }
 
 export interface MetricChartSpec extends ChartInfo {
@@ -365,7 +366,9 @@ export function readChartSpec(text: string): ChartSpec {
           throw new RangeError(`${path}.values 须填非负数或 null。`);
         }
         if (row.publicApi !== undefined && row.publicApi !== null && typeof row.publicApi !== "boolean") throw new TypeError(`${path}.publicApi 须是布尔值或 null。`);
-        return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi };
+        if (row.hidden !== undefined && typeof row.hidden !== "boolean") throw new TypeError(`${path}.hidden 须是布尔值。`);
+        return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi,
+          ...(row.hidden === undefined ? {} : { hidden: row.hidden }) };
       });
       if (kind === "baseline") {
         const ref = object(raw.reference, "reference");
