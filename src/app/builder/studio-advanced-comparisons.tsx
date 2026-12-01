@@ -5,7 +5,7 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
 import { DISTINCT_PALETTE, resolveModelColor } from "./color-palette";
-import { positiveCostModels, type RankedModel } from "./model-ranking";
+import { paretoFrontier, positiveCostModels, type CostedModel, type RankedModel } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 
 type MatrixProps = { spec: MetricChartSpec; dark: boolean; rowColors: readonly string[] };
@@ -176,45 +176,108 @@ function median(values: readonly number[]) {
 
 const quadrants = ["甜点性价比之王", "旗舰高质高价", "轻量经济型", "待优化区间"] as const;
 
+type QuadrantPoint = { row: CostedModel; x: number; y: number; i: number; q: number; color: string };
+type LabelBox = { x: number; y: number; width: number; height: number };
+const plot = { left: 72, right: 900, top: 28, bottom: 412 };
+
+function roundCoord(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+function quadrantLabels(points: readonly QuadrantPoint[], candidates: readonly QuadrantPoint[]) {
+  const occupied: LabelBox[] = points.map(({ x, y }) => ({ x: x - 7, y: y - 7, width: 14, height: 14 }));
+  const offsets = [0, ...Array.from({ length: Math.ceil((plot.bottom - plot.top) / 16) }, (_, i) => (i + 1) * 16).flatMap(d => [-d, d])];
+  return candidates.flatMap(point => {
+    const width = 8 + Array.from(point.row.name).reduce((sum, ch) => sum + (/[^\x00-\x7F]|[MW@]/u.test(ch) ? 12 : 8), 0);
+    for (let shift = 0; shift < plot.right - plot.left; shift += width + 8) {
+      for (const offset of offsets) {
+        for (const start of [point.x + 8 + shift, point.x - width - 8 - shift, point.x - width / 2 + shift]) {
+          const box = { x: roundCoord(Math.max(plot.left, Math.min(start, plot.right - width))), y: roundCoord(point.y + offset - 8), width, height: 16 };
+          if (box.x + width > plot.right || box.y < plot.top + 22 || box.y + box.height > plot.bottom - 22) continue;
+          if (occupied.some(b => box.x < b.x + b.width && b.x < box.x + width && box.y < b.y + b.height && b.y < box.y + box.height)) continue;
+          occupied.push(box);
+          return [{ point, box }];
+        }
+      }
+    }
+    return [];
+  });
+}
+
+function axisTicks(low: number, high: number) {
+  if (low === high) return [low];
+  const target = (high - low) / 5;
+  const base = 10 ** Math.floor(Math.log10(target));
+  const step = ([1, 2, 5, 10].find(n => n * base >= target) ?? 10) * base;
+  const first = Math.ceil(low / step);
+  return Array.from({ length: Math.floor(high / step) - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
+}
+
 export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabel, customColors, dark }: SingleProps) {
+  const [scale, setScale] = useState<"log" | "linear">("log");
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const tokens = chartSurfaceTokens(dark);
   const rows = positiveCostModels([...models]);
   if (!rows.length) return <Figure dark={dark} title="性价比四象限矩阵" note="至少需要一个成本大于零的模型。">{null}</Figure>;
   const costs = rows.map(row => row.cost), scores = rows.map(row => row.score);
-  const midX = median(costs), midY = median(scores);
-  const radiusX = Math.max(...costs.map(c => Math.abs(c - midX))) || 1;
-  const radiusY = Math.max(...scores.map(s => Math.abs(s - midY))) || 1;
-  const sorted = rows.map((row, i) => ({
-    row, i, q: (row.score >= midY ? 0 : 2) + (row.cost <= midX ? 0 : 1),
+  const medianCost = median(costs), medianScore = median(scores);
+  const transform = (cost: number) => scale === "log" ? Math.log10(cost) : cost;
+  const minCost = Math.min(...costs), maxCost = Math.max(...costs);
+  const lowX = transform(minCost), highX = transform(maxCost);
+  const lowY = Math.min(...scores), highY = Math.max(...scores);
+  const x = (cost: number) => roundCoord(plot.left + 12 + (lowX === highX ? .5 : (transform(cost) - lowX) / (highX - lowX)) * (plot.right - plot.left - 24));
+  const y = (score: number) => roundCoord(plot.bottom - 40 - (lowY === highY ? .5 : (score - lowY) / (highY - lowY)) * (plot.bottom - plot.top - 80));
+  const midX = x(medianCost), midY = y(medianScore);
+  const fills = [
+    dark ? "rgba(34, 197, 94, 0.12)" : "rgba(34, 197, 94, 0.09)",
+    dark ? "rgba(148, 163, 184, 0.08)" : "#f8fafc", tokens.surface,
+    dark ? "rgba(248, 113, 113, 0.08)" : "rgba(239, 68, 68, 0.04)",
+  ];
+  const points = rows.map((row, i) => ({
+    row, i, x: x(row.cost), y: y(row.score), q: (row.score >= medianScore ? 0 : 2) + (row.cost <= medianCost ? 0 : 1),
     color: "color" in row && typeof row.color === "string" ? row.color : resolveModelColor(row, i, "provider", {}, customColors, [], dark),
-  })).sort((a, b) => b.row.score - a.row.score || a.i - b.i);
-  // Reserve one external label lane per model. Even coincident observations retain their identities.
-  const glyphWidth = (name: string) => Array.from(name).reduce((w, ch) => w + (ch.codePointAt(0)! > 127 ? 13 : 10), 0);
-  const rail = Math.max(98, ...rows.map(r => glyphWidth(r.name) + 18));
-  const plotWidth = 440, width = rail + plotWidth + 22;
-  const top = 26, height = Math.max(280, rows.length * 19 + 58), bottom = top + height;
-  const middleX = plotWidth / 2 + 8, middleY = top + height / 2;
-  const fills = [tokens.positiveBg, tokens.subtleSurface, tokens.surface, tokens.negativeBg];
-  const points = sorted.map((p, idx) => ({
-    ...p, x: middleX + (p.row.cost - midX) / radiusX * (plotWidth / 2 - 13),
-    y: middleY - (p.row.score - midY) / radiusY * (height / 2 - 32),
-    labelY: top + 23 + idx * (height - 46) / Math.max(1, rows.length - 1),
   }));
-  return <Figure dark={dark} title="性价比四象限矩阵" note={`${rows.length}/${models.length} 个模型有正成本。成本中位数 ${formatValue(midX, "number")}，得分中位数 ${formatLabel(midY)}。压线计入低成本侧、高得分侧。`}>
-    <div style={{ overflowX: "auto" }}><svg role="img" aria-label={`${metric} 与 ${costLabel} 四象限散点图`} viewBox={`0 0 ${width} ${bottom + 36}`} style={{ display: "block", width: "100%", minWidth: width }}>
-      <text x="8" y="15" fontSize="12" fill={tokens.ink}>{metric} ↑</text>
+  const frontier = new Set(paretoFrontier(rows));
+  const candidates = new Set([...points.filter(p => frontier.has(p.row)),
+    ...[...points].sort((a, b) => b.row.score - a.row.score || a.row.cost - b.row.cost).slice(0, 6),
+    ...[...points].sort((a, b) => a.row.cost - b.row.cost || b.row.score - a.row.score).slice(0, 6)]);
+  const labels = quadrantLabels(points, [...candidates]);
+  const logTicks = Array.from({ length: Math.floor(Math.log10(maxCost)) - Math.floor(Math.log10(minCost)) + 1 }, (_, i) =>
+    [1, 2, 5].map(n => Number((n * 10 ** (Math.floor(Math.log10(minCost)) + i)).toPrecision(12)))).flat()
+    .filter(tick => tick >= minCost && tick <= maxCost);
+  const costTicks = scale === "log" && logTicks.length ? logTicks.filter((_, i) => i % Math.ceil(logTicks.length / 9) === 0) : axisTicks(minCost, maxCost);
+  const details = (p: QuadrantPoint) => `${p.row.name} · ${p.row.provider} · ${metric} ${formatLabel(p.row.score)} · ${costLabel} $${p.row.cost} · ${quadrants[p.q]}`;
+  const active = activeIndex === null ? undefined : points[activeIndex];
+  return <Figure dark={dark} title="性价比四象限矩阵" note={`${rows.length}/${models.length} 个模型有正成本。成本中位数 $${formatValue(medianCost, "number")}，得分中位数 ${formatLabel(medianScore)}。压线计入低成本侧、高得分侧。`}>
+    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }} data-export-exclude="true">
+      <select id="studio-quadrant-scale" aria-label="成本轴刻度" value={scale} onChange={event => setScale(event.target.value === "log" ? "log" : "linear")}
+        style={{ background: tokens.surface, color: tokens.ink, border: `1px solid ${tokens.border}`, borderRadius: 6, padding: "5px 8px" }}>
+        <option value="log">对数成本轴</option><option value="linear">线性成本轴</option>
+      </select>
+      {active && <span role="status" style={{ background: tokens.subtleSurface, color: tokens.ink, borderRadius: 16, padding: "4px 10px" }}><Mark color={active.color} />{details(active)}</span>}
+    </div>
+    <div style={{ overflowX: "auto" }}><svg role="group" aria-label={`${metric} 与 ${costLabel} 四象限散点图`} viewBox="0 0 924 464" style={{ display: "block", width: "100%", minWidth: 620 }}>
+      <text x={plot.left} y="16" fontSize="12" fill={tokens.ink}>{metric} ↑</text>
       {quadrants.map((q, i) => {
-        const x = i % 2 === 0 ? 8 : middleX, y = i < 2 ? top : middleY;
-        return <g key={q}><rect x={x} y={y} width={plotWidth / 2} height={height / 2} fill={fills[i]} />
-          <text x={x + 8} y={i < 2 ? top + 18 : bottom - 9} fontSize="12" fill={tokens.muted}>{q}</text></g>;
+        const left = i % 2 === 0 ? plot.left : midX, right = i % 2 === 0 ? midX : plot.right;
+        const top = i < 2 ? plot.top : midY, bottom = i < 2 ? midY : plot.bottom;
+        return <g key={q}><rect x={left} y={top} width={roundCoord(right - left)} height={roundCoord(bottom - top)} fill={fills[i]} />
+          {right - left > 100 && <text x={roundCoord(left + 8)} y={i < 2 ? plot.top + 16 : plot.bottom - 8} fontSize="12" fill={tokens.muted}>{q}</text>}</g>;
       })}
-      <path d={`M8 ${middleY}h${plotWidth} M${middleX} ${top}v${height}`} stroke={tokens.grid} strokeDasharray={tokens.gridDash} fill="none" />
-      {points.map(p => <path key={p.i} d={`M${p.x} ${p.y} L${plotWidth + 16} ${p.labelY}`} stroke={tokens.muted} opacity=".45" fill="none" />)}
-      {points.map(p => <g key={p.i}><title>{p.row.name} · {metric} {formatLabel(p.row.score)} · {costLabel} {formatValue(p.row.cost, "number")}</title>
-        <circle cx={p.x} cy={p.y} r="5" fill={p.color} stroke={tokens.ink} strokeWidth="1" />
-        <circle cx={plotWidth + 19} cy={p.labelY} r="3.5" fill={p.color} stroke={tokens.ink} strokeWidth=".6" />
-        <text x={plotWidth + 27} y={p.labelY + 4} fontSize="12" fill={tokens.ink}>{p.row.name}</text></g>)}
-      <text x="8" y={bottom + 22} fontSize="12" fill={tokens.ink}>{costLabel} →</text>
+      <path d={`M${plot.left} ${midY}H${plot.right} M${midX} ${plot.top}V${plot.bottom}`} stroke={tokens.baseline} strokeDasharray={tokens.gridDash} />
+      <path d={`M${plot.left} ${plot.top}V${plot.bottom}H${plot.right}`} stroke={tokens.baseline} fill="none" />
+      {costTicks.map(tick => <g key={tick}><line x1={x(tick)} x2={x(tick)} y1={plot.bottom} y2={plot.bottom + 4} stroke={tokens.baseline} />
+        <text x={x(tick)} y={plot.bottom + 18} textAnchor="middle" fontSize="12" fill={tokens.muted}>${tick}</text></g>)}
+      {axisTicks(lowY, highY).map(tick => <g key={tick}><line x1={plot.left - 4} x2={plot.left} y1={y(tick)} y2={y(tick)} stroke={tokens.baseline} />
+        <text x={plot.left - 8} y={roundCoord(y(tick) + 4)} textAnchor="end" fontSize="12" fill={tokens.muted}>{formatLabel(tick)}</text></g>)}
+      {labels.map(({ point, box }) => <text key={point.i} x={roundCoord(box.x + 4)} y={roundCoord(box.y + 12)} fontSize="11" fill={tokens.ink}
+        onPointerEnter={() => setActiveIndex(point.i)} onPointerLeave={() => setActiveIndex(null)}>{point.row.name}</text>)}
+      {points.map(p => <g key={p.i} tabIndex={0} aria-label={details(p)} onFocus={() => setActiveIndex(p.i)} onBlur={() => setActiveIndex(null)}
+        onPointerEnter={() => setActiveIndex(p.i)} onPointerLeave={() => setActiveIndex(null)}>
+        <title>{details(p)}</title><circle cx={p.x} cy={p.y} r="8" fill="transparent" />
+        <circle cx={p.x} cy={p.y} r={p.i === activeIndex ? 6 : 4.5} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />
+      </g>)}
+      <text x={plot.right} y="454" textAnchor="end" fontSize="12" fill={tokens.ink}>{costLabel}（{scale === "log" ? "对数" : "线性"}） →</text>
     </svg></div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4, marginTop: 9 }}>
       {quadrants.map((q, i) => <div key={q} style={{ padding: "7px 8px", background: fills[i] }}><b>{points.filter(p => p.q === i).length}</b> <small>{q}</small></div>)}

@@ -1200,13 +1200,40 @@
 
 .studioGrid {
   display: grid;
-  grid-template-columns: minmax(430px, 470px) minmax(0, 1fr);
+  grid-template-columns: var(--studio-left-width, 460px) 10px minmax(0, 1fr);
   align-items: stretch;
-  gap: 16px;
+  gap: 0;
 }
 
 .studioGridCollapsed {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.studioResizer {
+  position: relative;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.studioResizer::after {
+  content: "";
+  width: 3px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background-color 140ms ease, height 140ms ease;
+}
+
+.studioResizer:hover::after,
+.studioResizer[data-dragging="true"]::after {
+  background: var(--accent);
+  height: 64px;
 }
 
 .studioModeSwitch {
@@ -1836,13 +1863,15 @@
   min-width: 0;
   max-width: 100%;
   position: static;
-  align-content: start;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
 .studioPreviewPane > .aaCard {
+  flex: 0 0 auto;
+  overflow: visible;
+  border-radius: 8px;
   min-width: 0;
   width: 100%;
   max-width: 100%;
@@ -1993,6 +2022,11 @@
   }
   .studioGrid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .studioResizer {
+    display: none;
   }
 }
 

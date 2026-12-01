@@ -3,7 +3,7 @@
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { useId, useState } from "react";
-import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle, ResponsiveContainer, Tooltip } from "recharts";
+import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle, ResponsiveContainer, Tooltip } from "recharts";
 import { ProviderMark } from "./chart-tooltip";
 import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
 import { providerBrand } from "./model-ranking";
@@ -220,54 +220,98 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
     measure.format === spec.measures[0].format && numericUnit(measure) === numericUnit(spec.measures[0]));
   const [mixedScale, setMixedScale] = useState<"raw" | "normalized">("normalized");
   const normalized = !sameFormat && mixedScale === "normalized";
-  const data = spec.measures.map((measure, col) => {
-    const scores = normalizeColumn(spec.rows, col, measure.better);
-    const cells = spec.rows.map((row, index) => {
-      const raw = row.values[col] ?? null;
-      const score = scores[index];
-      const value = normalized && score !== null ? score * 100 : raw;
-      return { value, label: normalized && value !== null ? formatValue(value, "number") : nativeValue(raw, measure) };
+  const [sort, setSort] = useState<"model" | "desc">("model");
+  const clusters = spec.measures.map((measure, col) => {
+    const scores = normalized ? normalizeColumn(spec.rows, col, measure.better) : null;
+    const bars = order.flatMap(index => {
+      const row = spec.rows[index];
+      const raw = row.values[col];
+      const score = scores ? scores[index] : raw;
+      if (raw == null || score == null) return [];
+      const value = normalized ? score * 100 : raw;
+      const label = normalized ? formatValue(value, "number") : nativeValue(raw, measure);
+      return [{ row, index, raw, value, label }];
     });
-    return { col, cells };
+    if (sort === "desc") bars.sort((a, b) => b.value - a.value);
+    return { measure, bars };
   });
-  const groupWidth = data.reduce((width, datum) => {
-    const slotWidth = Math.max(44, ...datum.cells.map(cell => cell.label.length * 7 + 12));
-    return Math.max(width, spec.measures[datum.col].label.length * 13, Math.ceil((slotWidth + 3) * order.length / 0.82));
-  }, 100);
+
+  const barW = 28;
+  const slot = 36;
+  const clusterGap = 32;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const bars = clusters.flatMap(cluster => cluster.bars);
+  const values = bars.map(bar => bar.value);
+  const min = normalized ? 0 : Math.min(0, ...values);
+  const max = normalized ? 100 : Math.max(0, ...values);
+  const domainMax = max === min ? min + 1 : max;
+  const labelLength = Math.max(0, ...bars.map(bar => bar.label.length));
+  const longValues = labelLength > 6;
+  const plotTop = longValues ? 42 + labelLength * 6 : 54;
+  const baseline = plotTop + 232;
+  const y = (value: number) => round(baseline - (value - min) / (domainMax - min) * (baseline - plotTop));
+  const zero = y(0);
+  const ticks = [0, 1, 2, 3, 4].map(i => {
+    const value = min + (domainMax - min) * i / 4;
+    const label = formatValue(value, sameFormat ? spec.measures[0]?.format ?? "number" : "number");
+    return { y: y(value), label };
+  });
+  const nameWidth = Math.max(0, ...bars.map(({ row }) => Array.from(row.name).reduce(
+    (width, char) => width + (char.charCodeAt(0) > 127 ? 10 : 7), 0)));
+  const left = Math.max(48, Math.ceil(nameWidth * 0.62), ...ticks.map(tick => tick.label.length * 7 + 14));
+  const height = baseline + 40 + Math.ceil(nameWidth * 0.79);
+  const clusterWidth = Math.max(slot, ...clusters.map(({ bars, measure }) =>
+    Math.max(bars.length * slot, measure.label.length * 12 + 20)));
+  const width = left + clusters.length * (clusterWidth + clusterGap) + 16;
 
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-      {!sameFormat && <label data-export-exclude="true">纵轴刻度 <select id="studio-matrix-benchmark-scale" style={controlStyle(tokens)} value={mixedScale}
-        onChange={event => setMixedScale(event.target.value === "raw" ? "raw" : "normalized")}>
-        <option value="raw">原始分值</option><option value="normalized">归一化 0–100</option>
-      </select></label>}
+      <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+        {!sameFormat && <label>纵轴刻度 <select id="studio-matrix-benchmark-scale" style={controlStyle(tokens)} value={mixedScale}
+          onChange={event => setMixedScale(event.target.value === "raw" ? "raw" : "normalized")}>
+          <option value="raw">原始分值</option><option value="normalized">归一化 0–100</option>
+        </select></label>}
+        <label>簇内排序：<select id="studio-matrix-benchmark-sort" style={controlStyle(tokens)} value={sort}
+          onChange={event => setSort(event.target.value === "desc" ? "desc" : "model")}>
+          <option value="model">保持模型顺序</option><option value="desc">按该基准降序</option>
+        </select></label>
+      </div>
       <ModelLegend {...props} order={order} />
       <p style={{ fontSize: 12 }}>{normalized ? "各基准按优劣方向归一化至 0–100，越高越好" : "原始分值 · 按各基准原单位标注"}</p>
-      <div style={{ overflowX: "auto" }}>
-        <div style={{ minWidth: 85 + groupWidth * data.length, height: 330 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 28, right: 16, bottom: 12, left: 8 }} barCategoryGap="9%" barGap={3}>
-              <CartesianGrid vertical={false} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
-              <XAxis dataKey="col" interval={0} tickFormatter={(col: number) => spec.measures[col].label} axisLine={{ stroke: tokens.baseline }} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
-              <YAxis domain={normalized ? [0, 100] : [(low: number) => Math.min(0, low), (high: number) => Math.max(0, high)]} axisLine={{ stroke: tokens.baseline }} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
-              <Tooltip cursor={false} contentStyle={tooltipStyle(tokens)} isAnimationActive={false} content={({ active, label }) => {
-                const col = Number(label);
-                if (!active || !spec.measures[col]) return null;
-                return <div data-export-exclude="true" style={{ ...tooltipStyle(tokens), padding: 10, borderStyle: "solid", borderWidth: 1 }}>
-                  <strong>{spec.measures[col].label}</strong>
-                  {order.map(index => <div key={index}>{spec.rows[index].name} · {nativeValue(spec.rows[index].values[col] ?? null, spec.measures[col])}</div>)}
-                </div>;
-              }} />
-              {order.map(index => (
-                <Bar key={index} name={spec.rows[index].name} dataKey={`cells[${index}].value`} fill={rowColors[index]}
-                  fillOpacity={protagonistIndex === null || index === protagonistIndex ? 1 : 0.76}
-                  radius={[tokens.barRadius, tokens.barRadius, 0, 0]} isAnimationActive={false} maxBarSize={52}>
-                  <LabelList dataKey={`cells[${index}].label`} position="top" fill={tokens.ink} fontSize={11} />
-                </Bar>
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+      <div style={{ overflowX: "auto", scrollbarWidth: "thin" }}>
+        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: "block", minWidth: width }}
+          role="img" aria-label={`按基准并列 · ${spec.title}`}>
+          {ticks.map((tick, i) => <g key={i}>
+            <line x1={left} x2={width - 16} y1={tick.y} y2={tick.y} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+            <text x={left - 8} y={round(tick.y + 4)} textAnchor="end" fontSize={11} fill={tokens.muted}>{tick.label}</text>
+          </g>)}
+          <line x1={left} x2={width - 16} y1={zero} y2={zero} stroke={tokens.baseline} />
+          {clusters.map(({ measure, bars }, col) => {
+            const center = left + col * (clusterWidth + clusterGap) + clusterWidth / 2;
+            const pillWidth = measure.label.length * 12 + 20;
+            const divider = (clusterWidth + clusterGap) / 2;
+            return <g key={col} transform={`translate(${center},0)`}>
+              {col < clusters.length - 1 && <line x1={divider} x2={divider} y1={4} y2={baseline}
+                stroke={tokens.border} strokeDasharray={tokens.gridDash} />}
+              <rect x={-pillWidth / 2} y={3} width={pillWidth} height={24} rx={12} fill={tokens.subtleSurface} stroke={tokens.border} />
+              <text y={19} textAnchor="middle" fill={tokens.ink} fontWeight={700} fontSize={12}>{measure.label}</text>
+              {bars.map(({ row, index, raw, value, label }, position) => {
+                const top = Math.min(zero, y(value));
+                const labelY = round(top - 5);
+                return <g key={index} transform={`translate(${(position + 0.5 - bars.length / 2) * slot},0)`}>
+                  <title>{`${measure.label} · ${row.name} · ${nativeValue(raw, measure)}${normalized ? `（归一化 ${label}）` : ""}`}</title>
+                  <Rectangle x={-barW / 2} y={top} width={barW} height={round(Math.abs(y(value) - zero))}
+                    radius={[tokens.barRadius, tokens.barRadius, 0, 0]} fill={rowColors[index]}
+                    stroke={index === protagonistIndex ? tokens.ink : "none"} strokeWidth={1} />
+                  <text transform={`translate(0,${labelY})${longValues ? " rotate(-60)" : ""}`} textAnchor={longValues ? "start" : "middle"}
+                    fontSize={10} fontWeight={600} fill={tokens.ink}>{label}</text>
+                  <foreignObject x={-8} y={baseline + 6} width={16} height={16}><ProviderMark provider={row.provider} size={16} /></foreignObject>
+                  <text transform={`translate(2,${baseline + 30}) rotate(-52)`} textAnchor="end" fontSize={10} fill={tokens.inkSecondary}>{row.name}</text>
+                </g>;
+              })}
+            </g>;
+          })}
+        </svg>
       </div>
     </div>
   );

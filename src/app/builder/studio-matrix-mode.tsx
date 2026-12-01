@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import {
   Check,
   ClipboardCopy,
@@ -30,6 +30,7 @@ import { computeWeightedRanking, normalizeColumn, toWeightedRankedModels, usesNo
 import { columnLeaders, matrixToMarkdown } from "./markdown-export";
 import { MatrixOverlayGainView } from "./studio-overlay-views";
 import { MatrixWaterfallDeltaView } from "./studio-publishing-views";
+import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 
 interface MatrixPresetOption {
@@ -128,7 +129,7 @@ function MatrixCellInput({
   );
 }
 
-export function StudioMatrixMode({ modeSwitch }: { modeSwitch: ReactNode }) {
+export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth> }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const customProviders = useCustomProviders();
   const [spec, setSpec] = useState<MetricChartSpec>(() => loadSavedMatrix(MATRIX_PRESETS[0].spec));
@@ -466,7 +467,10 @@ export function StudioMatrixMode({ modeSwitch }: { modeSwitch: ReactNode }) {
         </div>
       )}
 
-      <div className={`${styles.studioGrid} ${collapsed ? styles.studioGridCollapsed : ""}`}>
+      <div
+        className={`${styles.studioGrid} ${collapsed ? styles.studioGridCollapsed : ""}`}
+        style={!collapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
+      >
         {!collapsed && (
           <div className={styles.studioEditorPane}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板">
@@ -710,6 +714,24 @@ export function StudioMatrixMode({ modeSwitch }: { modeSwitch: ReactNode }) {
           </div>
         )}
 
+        {!collapsed && (
+          <div
+            id="studio-matrix-split-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整左右分区宽度（双击恢复默认）"
+            aria-valuenow={split.width}
+            aria-valuemin={MIN_SPLIT_WIDTH}
+            aria-valuemax={MAX_SPLIT_WIDTH}
+            tabIndex={0}
+            className={styles.studioResizer}
+            data-dragging={split.isDragging}
+            title="左右拖动调节编辑区宽度，双击恢复默认"
+            onPointerDown={split.handlePointerDown}
+            onDoubleClick={split.handleDoubleClick}
+            onKeyDown={split.handleKeyDown}
+          />
+        )}
         <div className={styles.studioPreviewPane}>
           <section id="studio-matrix-preview" ref={previewRef} className={styles.aaCard} data-theme={theme} aria-label="多基准对比表预览">
             <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>

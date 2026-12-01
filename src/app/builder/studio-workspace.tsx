@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
   ArrowDownWideNarrow,
@@ -67,6 +67,7 @@ import { WorkspaceHeader } from "./workspace-header";
 import { rankingToMarkdown } from "./markdown-export";
 import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
+import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 
 type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "provider" | "multi" | "ci" | "tier" | "podium" | "gap" | "dot";
@@ -179,6 +180,7 @@ function DraftNumericInput({
 }
 
 export function StudioWorkspace({ example }: { example: RankingDataset }) {
+  const split = useStudioSplitWidth();
   const serverSnapshot = useMemo<LeaderboardStoreState>(
     () => ({
       activeId: "default-example",
@@ -531,7 +533,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
       <div className={styles.studioContent}>
         {studioMode === "matrix" ? (
-          <StudioMatrixMode modeSwitch={modeSwitch} />
+          <StudioMatrixMode modeSwitch={modeSwitch} split={split} />
         ) : (
         <>
         <div className={styles.studioTopBar}>
@@ -627,7 +629,10 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
           </div>
         )}
 
-        <div className={`${styles.studioGrid} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}>
+        <div
+          className={`${styles.studioGrid} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
+          style={!editorCollapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
+        >
           {!editorCollapsed && (
           <div className={styles.studioEditorPane}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换">
@@ -1026,6 +1031,24 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
           </div>
           )}
 
+          {!editorCollapsed && (
+            <div
+              id="studio-split-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="拖动调整左右分区宽度（双击恢复默认）"
+              aria-valuenow={split.width}
+              aria-valuemin={MIN_SPLIT_WIDTH}
+              aria-valuemax={MAX_SPLIT_WIDTH}
+              tabIndex={0}
+              className={styles.studioResizer}
+              data-dragging={split.isDragging}
+              title="左右拖动调节编辑区宽度，双击恢复默认"
+              onPointerDown={split.handlePointerDown}
+              onDoubleClick={split.handleDoubleClick}
+              onKeyDown={split.handleKeyDown}
+            />
+          )}
           <div className={styles.studioPreviewPane}>
             <div className={styles.canvasFrame} data-ratio={canvasRatio}>
               <section ref={previewCardRef} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">

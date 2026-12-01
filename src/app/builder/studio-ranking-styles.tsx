@@ -88,31 +88,33 @@ export function TierListRankingView(props: RankingProps) {
   </section>;
 }
 
-const medals = [
-  { name: "金", color: "#b58a28", height: 62 },
-  { name: "银", color: "#8595a7", height: 42 },
-  { name: "铜", color: "#ae7451", height: 28 },
-] as const;
-
 export function PodiumLeaderboardView(props: RankingProps) {
   const tokens = chartSurfaceTokens(props.dark);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
+  const medals = [
+    { name: "金", height: 44, surface: "rgba(217, 119, 6, 0.12)", ink: props.dark ? "#fde68a" : "#92400e" },
+    { name: "银", height: 30, surface: tokens.subtleSurface, ink: tokens.inkSecondary },
+    { name: "铜", height: 20, surface: "rgba(194, 65, 12, 0.10)", ink: props.dark ? "#fdba74" : "#9a3412" },
+  ];
   const order = [1, 0, 2].filter(index => index < rows.length);
   return <section aria-label="领奖台排名" style={{ ...chartStyle, color: tokens.ink }}>
     <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))`, alignItems: "end", gap: 8, textAlign: "center" }}>
       {order.map(i => {
         const row = rows[i];
         const medal = medals[i];
-        return <div key={row.key} style={{ borderTop: `3px solid ${row.color}`, background: tokens.subtleSurface, borderRadius: "4px 4px 0 0" }}>
+        return <div key={row.key} style={{ background: tokens.surface, border: `1px solid ${tokens.border}`, borderTop: `3px solid ${row.color}`,
+          borderRadius: 10, overflow: "hidden", boxShadow: props.dark ? undefined : "0 2px 6px rgba(15, 23, 42, 0.08)" }}>
           <div style={{ display: "grid", justifyItems: "center", gap: 5, padding: "12px 4px" }}>
-            {i === 0 && <Crown size={22} color={medal.color} aria-label="冠军" />}
+            {i === 0 && <Crown size={22} color="#d97706" aria-label="冠军" />}
             <ProviderMark provider={row.provider} size={26} /><ModelName row={row} />
             <small style={{ color: tokens.muted }}>{row.provider}</small>
             <strong aria-label={props.metric} style={{ fontSize: "clamp(18px, 2.6vw, 34px)", lineHeight: 1.2 }}>{props.formatLabel(row.score)}</strong>
           </div>
-          <div aria-label={`${medal.name}牌`} style={{ height: medal.height, background: medal.color, color: "#15110a",
-            fontWeight: 800, fontSize: 20, paddingTop: 2 }}>#{i + 1}</div>
+          <div aria-label={`${medal.name}牌`} style={{ height: medal.height, background: medal.surface, color: medal.ink,
+            display: "grid", placeItems: "center" }}>
+            <b style={{ background: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: 999, paddingInline: 8, fontSize: 12, lineHeight: "16px" }}>#{i + 1}</b>
+          </div>
         </div>;
       })}
     </div>
