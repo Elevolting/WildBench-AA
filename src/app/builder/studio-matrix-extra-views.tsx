@@ -1,0 +1,394 @@
+"use client";
+
+import { chartSurfaceTokens } from "./chart-theme";
+
+import { useId, useState } from "react";
+import { Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle, ResponsiveContainer, Tooltip } from "recharts";
+import { ProviderMark } from "./chart-tooltip";
+import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
+import { providerBrand } from "./model-ranking";
+import { useRowSelection } from "./use-row-selection";
+import { normalizeColumn } from "./weighted-ranking";
+
+interface MatrixViewProps {
+  spec: MetricChartSpec;
+  dark: boolean;
+  rowColors?: readonly string[];
+}
+
+interface ComparisonProps extends MatrixViewProps {
+  rowColors: readonly string[];
+  protagonistIndex: number | null;
+}
+
+const controlStyle = (tokens: ReturnType<typeof chartSurfaceTokens>) => ({
+  border: `1px solid ${tokens.border}`,
+  background: tokens.surface,
+  color: tokens.ink,
+  borderRadius: 6,
+  fontSize: 12,
+});
+
+const tooltipStyle = (tokens: ReturnType<typeof chartSurfaceTokens>) => ({
+  background: tokens.surface,
+  color: tokens.ink,
+  borderColor: tokens.border,
+  borderRadius: 8,
+  fontSize: 12,
+  fontVariantNumeric: "tabular-nums",
+  boxShadow: "0 6px 20px rgba(0,0,0,0.08)",
+});
+
+type StackOrder = "asc" | "desc" | "original";
+
+function stackLabel(value: number, measure: ChartMeasure): string {
+  return /\(k\)/i.test(measure.label) ? `${Math.round(value)}k` : formatValue(value, measure.format);
+}
+
+export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps & { rowColors: readonly string[] }) {
+  const tokens = chartSurfaceTokens(dark);
+  const patternId = useId();
+  const [order, setOrder] = useState<StackOrder>(spec.measures[0]?.better === "lower" ? "asc" : "desc");
+  const first = spec.measures[0];
+  if (!first) return <p>请先添加指标。</p>;
+  if (first.format === "date" || spec.measures.some(measure => measure.format !== first.format)
+    || spec.rows.some(row => row.values.some(value => value !== null && value < 0))) {
+    return <p>原始堆叠需要单位相同的非负数值。</p>;
+  }
+
+  const rows = spec.rows.map((row, index) => {
+    let total = 0;
+    const segments = row.values.map((value, col) => {
+      total += value ?? 0;
+      return { value, col, end: total };
+    });
+    return { row, index, segments, total, complete: row.values.every(value => value !== null) };
+  });
+  if (order !== "original") rows.sort((a, b) => Number(b.complete) - Number(a.complete)
+    || (order === "asc" ? a.total - b.total : b.total - a.total));
+
+  const maximum = Math.max(1, ...rows.map(item => item.total));
+  const plotHeight = 250;
+  const baseline = plotHeight + 25;
+  const slot = 36;
+  const leftOffset = 82;
+  const width = Math.max(360, leftOffset + rows.length * slot + 36);
+  const height = baseline + 175;
+  const barWidth = 27;
+  const hasPrivate = rows.some(({ row }) => row.publicApi === false);
+  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
+    <div data-export-exclude="true" style={{ textAlign: "right" }}>
+      <select id="studio-matrix-raw-stack-sort" style={controlStyle(tokens)} aria-label="堆叠柱排序" value={order}
+        onChange={event => setOrder(event.target.value as StackOrder)}>
+        <option value="asc">升序 · 越低越好</option><option value="desc">降序 · 越高越好</option><option value="original">原顺序</option>
+      </select>
+    </div>
+    <div style={{ fontSize: 12, marginBlock: 8 }}>
+      {hasPrivate && <div style={{ marginBottom: 6 }}><span style={{ display: "inline-block", width: 12, height: 12,
+        background: `repeating-linear-gradient(135deg, ${tokens.muted} 0 1px, ${tokens.subtleSurface} 1px 4px)` }} /> No publicly available API</div>}
+      {spec.measures.map((measure, col) => <span key={col} style={{ marginRight: 12 }}>
+        <span style={{ opacity: col === 0 ? 1 : col === 1 ? 0.72 : 0.52 }}>●</span> {measure.label}
+      </span>)}
+    </div>
+    <div style={{ overflowX: "auto" }}>
+      <svg role="img" aria-label={`AA 原始堆叠柱图 · ${spec.title}`} viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", minWidth: width, display: "block" }}>
+        <defs><pattern id={patternId} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke="#fff" strokeOpacity=".62" strokeWidth="2" />
+        </pattern></defs>
+        {[0, 1, 2, 3, 4].map(tick => <line key={tick} x1={leftOffset - 22} x2={width - 14}
+          y1={baseline - tick * plotHeight / 4} y2={baseline - tick * plotHeight / 4} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />)}
+        {rows.map(({ row, index, segments, total, complete }, position) => {
+          const x = leftOffset + position * slot;
+          const top = baseline - total / maximum * plotHeight;
+          return <g key={index} transform={`translate(${x},0)`} data-stack-model={row.name}>
+            <title>{row.name} · {segments.map(({ value, col }) =>
+              `${spec.measures[col].label}: ${value === null ? "—" : stackLabel(value, spec.measures[col])}`).join(" / ")}</title>
+            <text y={top - 5} fill={tokens.ink} textAnchor="middle" fontSize={11}>{complete ? stackLabel(total, first) : "—"}</text>
+            {segments.map(({ col, value, end }) => {
+              if (value === null) return null;
+              const y = baseline - end / maximum * plotHeight;
+              const h = value / maximum * plotHeight;
+              const radius = end === total ? tokens.barRadius : 0;
+              return <g key={col}>
+                <Rectangle radius={[radius, radius, 0, 0]} x={-barWidth / 2} y={y} width={barWidth} height={h} fill={rowColors[index]} opacity={col === 0 ? 1 : col === 1 ? 0.72 : 0.52} />
+                {row.publicApi === false && <Rectangle radius={[radius, radius, 0, 0]} x={-barWidth / 2} y={y} width={barWidth} height={h} fill={`url(#${patternId})`} />}
+                {h >= 18 && <text y={y + h / 2} dominantBaseline="central" textAnchor="middle" fontSize={10} fill="#ffffff">{stackLabel(value, spec.measures[col])}</text>}
+              </g>;
+            })}
+            <foreignObject x={-9} y={baseline + 6} width={18} height={18}><ProviderMark provider={row.provider} size={18} /></foreignObject>
+            <text transform={`translate(2,${baseline + 32}) rotate(-65)`} textAnchor="end" fontSize={11.5} fill={tokens.muted}>{row.name}</text>
+          </g>;
+        })}
+      </svg>
+    </div>
+  </div>;
+}
+
+export function MatrixRadarView({ spec, dark, rowColors }: MatrixViewProps) {
+  const tokens = chartSurfaceTokens(dark);
+  const [selected, setSelected] = useRowSelection(spec.rows.length, 5, 1);
+  const columns = spec.measures.map((measure, index) => normalizeColumn(spec.rows, index, measure.better));
+  const data = spec.measures.map((measure, col) => ({ axis: measure.label, ...Object.fromEntries(spec.rows.map((_, row) => [`model${row}`, columns[col][row] === null ? null : columns[col][row] * 100])) }));
+  const colors = rowColors ?? spec.rows.map(row => providerBrand(row.provider).color);
+  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{spec.rows.map((row, index) => <button key={`${row.provider}-${row.name}-${index}`} type="button" id={`studio-radar-model-${index}`} aria-pressed={selected.includes(index)} onClick={() => setSelected(current => current.includes(index) ? current.length > 1 ? current.filter(value => value !== index) : current : [...current, index])} style={{ ...controlStyle(tokens), boxShadow: selected.includes(index) ? `inset 0 -2px ${colors[index]}` : undefined, padding: "3px 9px", lineHeight: 1.35, cursor: "pointer" }}>{row.name}</button>)}</div>
+    <div style={{ width: "100%", height: 360 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <RadarChart data={data} margin={{ top: 20, right: 56, bottom: 20, left: 56 }} outerRadius="68%">
+          <PolarGrid stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+          <PolarAngleAxis dataKey="axis" axisLine={false} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+          <PolarRadiusAxis angle={36} tickCount={5} axisLine={false} domain={[0, 100]} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+          <Tooltip contentStyle={tooltipStyle(tokens)} />
+          {selected.map(index => <Radar isAnimationActive={false} key={index} name={spec.rows[index].name} dataKey={`model${index}`}
+            stroke={colors[index]} fill={colors[index]} fillOpacity={0.1} strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />)}
+        </RadarChart>
+      </ResponsiveContainer>
+    </div>
+    <ModelLegend spec={spec} rowColors={colors} protagonistIndex={null} order={selected} dark={dark} />
+    <small style={{ color: tokens.muted }}>各指标按列归一化至 0–100；数值越高表示表现越好。</small>
+  </div>;
+}
+
+export function MatrixSlopeRankView({ spec, dark, rowColors }: MatrixViewProps) {
+  const tokens = chartSurfaceTokens(dark);
+  const [focus, setFocus] = useState<number | null>(null);
+  const ranks = spec.measures.map((measure, col) => spec.rows.map((row, index) => ({ index, value: row.values[col] ?? null })).filter((item): item is { index: number; value: number } => item.value !== null).sort((a, b) => measure.better === "higher" ? b.value - a.value : a.value - b.value).map((item, _index, sorted) => ({ ...item, slot: _index + 1, rank: sorted.findIndex(other => other.value === item.value) + 1 })));
+  const width = Math.max(760, 360 + spec.measures.length * 130); const height = Math.max(180, 100 + spec.rows.length * 35); const left = 180; const right = width - 180;
+  const x = (col: number) => spec.measures.length <= 1 ? (left + right) / 2 : left + (right - left) * col / (spec.measures.length - 1);
+  const y = (rank: number) => 55 + (rank - 1) * 35;
+  return <div style={{ overflowX: "auto", color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><svg viewBox={`0 0 ${width} ${height}`} style={{ display: "block", width: "100%", minWidth: width }} role="img" aria-label="各基准模型排名变化">
+    {spec.measures.map((measure, col) => <g key={`${measure.label}-${col}`}><line x1={x(col)} x2={x(col)} y1={42} y2={height - 20} stroke={tokens.grid} strokeDasharray={tokens.gridDash} /><text x={x(col)} y={22} textAnchor="middle" fill={tokens.muted} fontSize={11.5}>{measure.label}</text></g>)}
+    {spec.rows.map((row, index) => { const points = ranks.map((column, col) => ({ col, ...column.find(item => item.index === index) })); const color = (rowColors?.[index] ?? providerBrand(row.provider).color); const opacity = focus === null || !spec.rows[focus] || focus === index ? 1 : 0.14; return <g key={`${row.provider}-${row.name}-${index}`} opacity={opacity} onMouseEnter={() => setFocus(index)} onMouseLeave={() => setFocus(null)} onClick={() => setFocus(focus === index ? null : index)} style={{ cursor: "pointer" }}>
+      {points.slice(1).map((point, i) => point.slot !== undefined && points[i].slot !== undefined ? <line key={`line-${i}`} x1={x(i)} y1={y(points[i].slot)} x2={x(point.col)} y2={y(point.slot)} stroke={color} strokeWidth={2} /> : null)}
+      {points.map(point => point.slot !== undefined && <g key={`point-${point.col}`}><circle cx={x(point.col)} cy={y(point.slot)} r={12} fill={tokens.surface} stroke={color} strokeWidth={2} /><text x={x(point.col)} y={y(point.slot) + 4} textAnchor="middle" fill={tokens.ink} fontSize={10}>#{point.rank}</text></g>)}
+      {points[0]?.slot !== undefined && <foreignObject x={0} y={y(points[0].slot) - 13} width={left - 16} height={26}><div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ProviderMark provider={row.provider} size={18} />{row.name}</div></foreignObject>}
+      {points.at(-1)?.slot !== undefined && <foreignObject x={right + 16} y={y(points.at(-1)!.slot as number) - 13} width={width - right - 16} height={26}><div style={{ display: "flex", alignItems: "center", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ProviderMark provider={row.provider} size={18} />{row.name}</div></foreignObject>}
+    </g>; })}</svg></div>;
+}
+
+export function MatrixDeltaBaselineView({ spec, dark, rowColors }: MatrixViewProps) {
+  const tokens = chartSurfaceTokens(dark);
+  const [selectedBaseline, setBaselineIndex] = useState(0);
+  const baselineIndex = Math.min(selectedBaseline, spec.rows.length - 1);
+  if (baselineIndex >= 0 && baselineIndex !== selectedBaseline) setBaselineIndex(baselineIndex);
+  const baseline = spec.rows[baselineIndex];
+  if (!baseline) return <p>没有可比较的模型。</p>;
+  const deltas = spec.rows.map(row => spec.measures.map((measure, col) => { const a = row.values[col]; const b = baseline.values[col]; return a == null || b == null ? null : (a - b) * (measure.better === "higher" ? 1 : -1); }));
+  const maxima = spec.measures.map((_, col) => Math.max(0, ...deltas.map(row => Math.abs(row[col] ?? 0))));
+  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><label data-export-exclude="true" style={{ display: "block", marginBottom: 14 }}>Baseline / 对照模型 <select id="studio-matrix-baseline" value={baselineIndex} onChange={event => setBaselineIndex(Number(event.target.value))} style={{ ...controlStyle(tokens), marginLeft: 8, padding: 6 }}>{spec.rows.map((row, index) => <option key={`${row.provider}-${row.name}-${index}`} value={index}>{row.name}</option>)}</select></label><p>对照模型：<strong>{baseline.name}</strong> · 正值表示更优</p><div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", minWidth: 600, textAlign: "left", fontVariantNumeric: "tabular-nums" }}><thead><tr><th>模型</th>{spec.measures.map((measure, col) => <th key={`${measure.label}-${col}`} style={{ padding: 10 }}>{measure.label}</th>)}<th>胜出项数 (Win / Tie / Loss)</th></tr></thead><tbody>{spec.rows.map((row, index) => { if (index === baselineIndex) return null; const values = deltas[index]; const win = values.filter(value => value !== null && value > 0).length; const tie = values.filter(value => value === 0).length; const loss = values.filter(value => value !== null && value < 0).length; return <tr key={`${row.provider}-${row.name}-${index}`} style={{ borderTop: `1px solid ${tokens.border}` }}><th style={{ padding: 10, borderInlineStart: `4px solid ${rowColors?.[index] ?? providerBrand(row.provider).color}` }}><span style={{ display: "flex", gap: 6, alignItems: "center" }}><ProviderMark provider={row.provider} size={20} />{row.name}</span></th>{values.map((value, col) => { const color = value === null || value === 0 ? (tokens.inkSecondary) : value > 0 ? (tokens.positive) : (tokens.negative); return <td key={col} style={{ padding: 10, minWidth: 125 }}><span style={{ color, fontWeight: 700, borderRadius: 999, background: value === null || value === 0 ? "transparent" : value > 0 ? tokens.positiveBg : tokens.negativeBg, padding: "3px 6px" }} title={value === null ? "缺少数据" : value.toString()}>{value === null ? "—" : `${value > 0 ? "+" : ""}${formatValue(value, spec.measures[col].format === "date" ? "number" : spec.measures[col].format)}`}</span><div style={{ position: "relative", height: 6, marginTop: 7, background: tokens.subtleSurface }}><span style={{ position: "absolute", left: "50%", height: "100%", borderLeft: `1px solid ${tokens.baseline}` }} />{value !== null && maxima[col] > 0 && <span style={{ position: "absolute", left: value < 0 ? `${50 - Math.abs(value) / maxima[col] * 50}%` : "50%", width: `${Math.abs(value) / maxima[col] * 50}%`, height: "100%", background: color, borderRadius: value < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0` }} />}</div></td>; })}<td style={{ padding: 10 }}>{win} / {tie} / {loss}</td></tr>; })}</tbody></table></div></div>;
+}
+
+function modelOrder(spec: MetricChartSpec, protagonist: number | null): number[] {
+  const indices = spec.rows.map((_, index) => index);
+  return protagonist !== null && spec.rows[protagonist]
+    ? [protagonist, ...indices.filter(index => index !== protagonist)]
+    : indices;
+}
+
+function ModelLegend({ spec, rowColors, protagonistIndex, order, dark }: ComparisonProps & { order: readonly number[] }) {
+  const tokens = chartSurfaceTokens(dark);
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 12, marginTop: 4, borderBottom: `1px solid ${tokens.border}` }}>
+      {order.map(index => (
+        <span key={index} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+          <i style={{ width: 9, height: 9, borderRadius: "50%", background: rowColors[index] }} />
+          <ProviderMark provider={spec.rows[index].provider} size={16} />
+          {spec.rows[index].name}
+          {index === protagonistIndex && <strong style={{ border: `1px solid ${tokens.border}`, borderRadius: 10, padding: "1px 6px", fontSize: 10 }}>★ 主角</strong>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function numericUnit(measure: ChartMeasure): string {
+  if (measure.format !== "number") return "";
+  return measure.label.match(/[（(]\s*(tok\/s|tokens?\/s|ms|s|秒|毫秒)\s*[)）]/i)?.[1] ?? "";
+}
+
+function nativeValue(value: number | null, measure: ChartMeasure): string {
+  if (value === null) return "—";
+  const unit = numericUnit(measure);
+  return formatValue(value, measure.format) + (unit ? ` ${unit}` : "");
+}
+
+export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
+  const { spec, dark, rowColors, protagonistIndex } = props;
+  const tokens = chartSurfaceTokens(dark);
+  const order = modelOrder(spec, protagonistIndex);
+  const sameFormat = spec.measures.every(measure =>
+    measure.format === spec.measures[0].format && numericUnit(measure) === numericUnit(spec.measures[0]));
+  const [mixedScale, setMixedScale] = useState<"raw" | "normalized">("normalized");
+  const normalized = !sameFormat && mixedScale === "normalized";
+  const data = spec.measures.map((measure, col) => {
+    const scores = normalizeColumn(spec.rows, col, measure.better);
+    const cells = spec.rows.map((row, index) => {
+      const raw = row.values[col] ?? null;
+      const score = scores[index];
+      const value = normalized && score !== null ? score * 100 : raw;
+      return { value, label: normalized && value !== null ? formatValue(value, "number") : nativeValue(raw, measure) };
+    });
+    return { col, cells };
+  });
+  const groupWidth = data.reduce((width, datum) => {
+    const slotWidth = Math.max(44, ...datum.cells.map(cell => cell.label.length * 7 + 12));
+    return Math.max(width, spec.measures[datum.col].label.length * 13, Math.ceil((slotWidth + 3) * order.length / 0.82));
+  }, 100);
+
+  return (
+    <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
+      {!sameFormat && <label data-export-exclude="true">纵轴刻度 <select id="studio-matrix-benchmark-scale" style={controlStyle(tokens)} value={mixedScale}
+        onChange={event => setMixedScale(event.target.value === "raw" ? "raw" : "normalized")}>
+        <option value="raw">原始分值</option><option value="normalized">归一化 0–100</option>
+      </select></label>}
+      <ModelLegend {...props} order={order} />
+      <p style={{ fontSize: 12 }}>{normalized ? "各基准按优劣方向归一化至 0–100，越高越好" : "原始分值 · 按各基准原单位标注"}</p>
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ minWidth: 85 + groupWidth * data.length, height: 330 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 28, right: 16, bottom: 12, left: 8 }} barCategoryGap="9%" barGap={3}>
+              <CartesianGrid vertical={false} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+              <XAxis dataKey="col" interval={0} tickFormatter={(col: number) => spec.measures[col].label} axisLine={{ stroke: tokens.baseline }} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+              <YAxis domain={normalized ? [0, 100] : [(low: number) => Math.min(0, low), (high: number) => Math.max(0, high)]} axisLine={{ stroke: tokens.baseline }} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+              <Tooltip cursor={false} contentStyle={tooltipStyle(tokens)} isAnimationActive={false} content={({ active, label }) => {
+                const col = Number(label);
+                if (!active || !spec.measures[col]) return null;
+                return <div data-export-exclude="true" style={{ ...tooltipStyle(tokens), padding: 10, borderStyle: "solid", borderWidth: 1 }}>
+                  <strong>{spec.measures[col].label}</strong>
+                  {order.map(index => <div key={index}>{spec.rows[index].name} · {nativeValue(spec.rows[index].values[col] ?? null, spec.measures[col])}</div>)}
+                </div>;
+              }} />
+              {order.map(index => (
+                <Bar key={index} name={spec.rows[index].name} dataKey={`cells[${index}].value`} fill={rowColors[index]}
+                  fillOpacity={protagonistIndex === null || index === protagonistIndex ? 1 : 0.76}
+                  radius={[tokens.barRadius, tokens.barRadius, 0, 0]} isAnimationActive={false} maxBarSize={52}>
+                  <LabelList dataKey={`cells[${index}].label`} position="top" fill={tokens.ink} fontSize={11} />
+                </Bar>
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function MatrixMultiPanelPosterView(props: ComparisonProps) {
+  const { spec, dark, rowColors, protagonistIndex } = props;
+  const tokens = chartSurfaceTokens(dark);
+  const order = modelOrder(spec, protagonistIndex);
+  const [facetBy, setFacetBy] = useState<"benchmark" | "model">("benchmark");
+  const [columns, setColumns] = useState<2 | 3>(2);
+  const [vertical, setVertical] = useState(false);
+  const barCorners = vertical ? `${tokens.barRadius}px ${tokens.barRadius}px 0 0` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0`;
+  const panelWidth = facetBy === "model"
+    ? (vertical ? Math.max(240, spec.measures.length * 76 + 24) : 290)
+    : (vertical ? Math.max(240, order.length * 78 + 24) : 290);
+  const normalizedCols = spec.measures.map((measure, col) => normalizeColumn(spec.rows, col, measure.better));
+  const ranksByCol = spec.measures.map((measure, col) => {
+    const valid = [...new Set(spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]))];
+    valid.sort((a, b) => (measure.better === "higher" ? b - a : a - b));
+    return valid;
+  });
+
+  return (
+    <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
+      <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+        <label>分面维度 <select id="studio-matrix-poster-facet" style={controlStyle(tokens)} value={facetBy} onChange={event => setFacetBy(event.target.value === "model" ? "model" : "benchmark")}>
+          <option value="benchmark">按测评榜单（每卡=1 榜单）</option>
+          <option value="model">按模型档案（每卡=1 模型）</option>
+        </select></label>
+        <label>海报布局 <select id="studio-matrix-poster-columns" style={controlStyle(tokens)} value={columns} onChange={event => setColumns(event.target.value === "3" ? 3 : 2)}>
+          <option value={2}>2 列</option><option value={3}>3 列</option>
+        </select></label>
+        <label>图形 <select id="studio-matrix-poster-orientation" style={controlStyle(tokens)} value={vertical ? "vertical" : "horizontal"} onChange={event => setVertical(event.target.value === "vertical")}>
+          <option value="horizontal">横向条形</option><option value="vertical">竖向柱图</option>
+        </select></label>
+      </div>
+      {facetBy === "benchmark" && <ModelLegend {...props} order={order} />}
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, minWidth: panelWidth * columns + 12 * (columns - 1), gap: 12, paddingBlock: 12 }}>
+          {facetBy === "model" ? order.map(rowIndex => {
+            const row = spec.rows[rowIndex];
+            const color = rowColors[rowIndex];
+            const isHero = rowIndex === protagonistIndex;
+            return (
+              <section key={rowIndex} style={{ border: `1px solid ${isHero ? color : tokens.border}`, borderTop: `3px solid ${color}`, borderRadius: 8, padding: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 10 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 14 }}>
+                    <ProviderMark provider={row.provider} size={18} />
+                    <span>{row.name}</span>
+                  </span>
+                  <span style={{ fontSize: 11, color: tokens.muted }}>{isHero ? "★ 主角" : row.provider}</span>
+                </div>
+                <div style={{ display: "grid", gap: 8, gridTemplateColumns: vertical ? `repeat(${spec.measures.length}, minmax(0, 1fr))` : "1fr" }}>
+                  {spec.measures.map((measure, col) => {
+                    const value = row.values[col] ?? null;
+                    const norm = normalizedCols[col][rowIndex] ?? null;
+                    const pct = norm === null ? 0 : Math.max(8, Math.round(norm * 100));
+                    const rankIdx = value === null ? -1 : ranksByCol[col].indexOf(value);
+                    const rankTag = rankIdx >= 0 ? `#${rankIdx + 1}` : "—";
+                    const bar = (
+                      <div style={{ position: "relative", height: vertical ? 92 : 8, background: tokens.subtleSurface, borderRadius: barCorners, margin: vertical ? "0 auto" : "4px 0", width: vertical ? 28 : "100%", overflow: "hidden" }}>
+                        {value !== null && (
+                          <span style={{ position: "absolute", background: color, borderRadius: barCorners, ...(vertical ? { left: 0, bottom: 0, width: "100%", height: `${pct}%` } : { left: 0, top: 0, height: "100%", width: `${pct}%` }) }} />
+                        )}
+                      </div>
+                    );
+                    const amount = <strong>{nativeValue(value, measure)} <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small></strong>;
+                    return (
+                      <div key={col} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
+                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div>{measure.label}</div></>
+                          : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}><span>{measure.label}</span>{amount}</div>{bar}</>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          }) : spec.measures.map((measure, col) => {
+            const values = spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]);
+            const min = Math.min(0, ...values);
+            const max = Math.max(0, ...values);
+            const span = max - min || 1;
+            const zero = -min / span * 100;
+            return (
+              <section key={col} style={{ border: `1px solid ${tokens.border}`, borderRadius: 8, padding: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 15 }}>{measure.label}</h3>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11, margin: "6px 0 14px" }}>
+                  <span style={{ background: tokens.subtleSurface, padding: "2px 6px", borderRadius: 4 }}>{measure.better === "higher" ? "↑ 越高越好" : "↓ 越低越好"}</span>
+                  <span>{values.length ? `${nativeValue(min, measure)} – ${nativeValue(max, measure)}` : "暂无数据"}</span>
+                </div>
+                <div style={{ display: "grid", gap: 8, gridTemplateColumns: vertical ? `repeat(${order.length}, minmax(0, 1fr))` : "1fr" }}>
+                  {order.map(index => {
+                    const row = spec.rows[index];
+                    const value = row.values[col] ?? null;
+                    const start = Math.min(zero, ((value ?? 0) - min) / span * 100);
+                    const length = Math.abs(value ?? 0) / span * 100;
+                    const bar = <div style={{ position: "relative", height: vertical ? 100 : 8, background: tokens.subtleSurface, margin: vertical ? "0 auto" : "4px 0", width: vertical ? 32 : "100%" }}>
+                      {value !== null && <span style={{ position: "absolute", background: rowColors[index], borderRadius: barCorners, boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined, ...(vertical
+                        ? { left: 0, bottom: `${start}%`, height: `${length}%`, width: "100%" }
+                        : { left: `${start}%`, width: `${length}%`, height: "100%" }) }} />}
+                      <span style={{ position: "absolute", background: tokens.baseline, ...(vertical
+                        ? { left: 0, bottom: `${zero}%`, height: 1, width: "100%" }
+                        : { left: `${zero}%`, width: 1, height: "100%" }) }} />
+                      {value !== null && <i style={{ position: "absolute", background: rowColors[index], border: `1px solid ${tokens.ink}`, borderRadius: "50%", width: 6, height: 6, ...(vertical ? { left: "50%", bottom: `${(value - min) / span * 100}%`, transform: "translate(-50%,50%)" } : { top: "50%", left: `${(value - min) / span * 100}%`, transform: "translate(-50%,-50%)" }) }} />}
+                    </div>;
+                    const identity = <span style={{ display: "inline-flex", alignItems: "center", justifyContent: vertical ? "center" : "start", gap: 4, overflowWrap: "anywhere" }}>
+                      <ProviderMark provider={row.provider} size={15} />{row.name}
+                    </span>;
+                    const amount = <strong>{nativeValue(value, measure)}</strong>;
+                    return <div key={index} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
+                      {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}{identity}</>
+                        : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>{identity}{amount}</div>{bar}</>}
+                    </div>;
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

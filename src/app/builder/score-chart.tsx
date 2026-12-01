@@ -1,0 +1,261 @@
+import { useId } from "react";
+import { Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
+
+import { chartTheme } from "./chart-theme";
+import { ChartTooltip } from "./chart-tooltip";
+import { ModelAxisTick, type AxisTickPosition } from "./model-axis-tick";
+import { providerBrand, scoreAxis, type RankedModel } from "./model-ranking";
+import styles from "./builder.module.css";
+
+interface ScoreRect {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  background?: unknown;
+  payload?: ColumnModel;
+}
+
+export type ColumnModel = RankedModel & { color?: string; faded?: boolean };
+export interface ColumnAxis { maximum: number; ticks: number[] }
+
+export function ApiPattern({ id }: { id: string }) {
+  return <pattern id={id} width={12} height={12} patternUnits="userSpaceOnUse"><path d="M0 0h6v6H0zm6 6h6v6H6z" fill="#fff" opacity={0.3} /></pattern>;
+}
+
+function insideLabelColor(fill: string): string {
+  const channels = [1, 3, 5].map(start => Number.parseInt(fill.slice(start, start + 2), 16) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  return luminance > 0.62 ? "#111214" : "#ffffff";
+}
+
+export interface ScoreChartStyleOptions {
+  orientation?: "vertical" | "horizontal";
+  labelPosition?: "auto" | "top" | "inside";
+  barRadius?: number;
+  dark?: boolean;
+  showGrid?: boolean;
+  referenceLine?: { value: number; label: string } | null;
+  highlightNames?: readonly string[];
+}
+
+export function ScoreChart({
+  models,
+  metric,
+  selectedProvider,
+  plotId,
+  formatLabel,
+  valueAxis,
+  layout,
+  customColors,
+  styleOptions,
+}: {
+  models: ColumnModel[];
+  metric: string;
+  selectedProvider: string | null;
+  plotId: string;
+  formatLabel: (value: number) => string;
+  valueAxis?: ColumnAxis;
+  layout?: "category";
+  customColors?: Record<string, string>;
+  styleOptions?: ScoreChartStyleOptions;
+}) {
+  const texture = useId();
+  const isDark = Boolean(styleOptions?.dark);
+  const showGrid = styleOptions?.showGrid !== false;
+  const barRadius = styleOptions?.barRadius ?? 4;
+  const refLine = styleOptions?.referenceLine ?? null;
+  const highlightSet = new Set(styleOptions?.highlightNames ?? []);
+  const hasHighlight = highlightSet.size > 0;
+  const inkColor = isDark ? "#f8fafc" : chartTheme.ink;
+  const mutedColor = isDark ? "#94a3b8" : chartTheme.tick.fill;
+  const gridColor = isDark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid;
+
+  const scores = models.map((model) => model.score);
+  const minVal = scores.length ? Math.min(...scores, refLine?.value ?? Infinity) : 0;
+  const maxVal = scores.length ? Math.max(...scores, refLine ? refLine.value : -Infinity) : 1;
+  const minimum = Math.min(0, minVal);
+  const isEloRange = !valueAxis && minVal > 200 && maxVal > 0 && minVal / maxVal > 0.7;
+  const spread = Math.max(10, maxVal - minVal);
+  const eloLower = Math.max(0, Math.floor((minVal - spread * 0.45) / 50) * 50);
+  const eloUpper = Math.ceil((maxVal + spread * 0.22) / 25) * 25;
+  const axis = valueAxis ?? scoreAxis(Math.max(0, maxVal) * 1.12);
+  const lower = isEloRange ? eloLower : minimum < 0 ? -scoreAxis(-minimum).maximum : 0;
+  const upper = isEloRange ? eloUpper : axis.maximum;
+  const ticks = isEloRange
+    ? undefined
+    : lower < 0
+      ? [...scoreAxis(-minimum).ticks.slice(1).reverse().map((tick) => -tick), ...axis.ticks]
+      : axis.ticks;
+
+  if (styleOptions?.orientation === "horizontal") {
+    const rangeSpan = Math.max(upper - lower, 1e-6);
+    const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
+    return (
+      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}>
+        {refPercent !== null && refLine && (
+          <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
+            参考线：{refLine.label}（{formatLabel(refLine.value)}）
+          </div>
+        )}
+        {models.map((model, index) => {
+          const brand = providerBrand(model.provider);
+          const baseColor = model.color ?? customColors?.[model.provider] ?? brand.color;
+          const isFocused = !hasHighlight || highlightSet.has(model.name);
+          const dimmed = Boolean(
+            model.faded ||
+            (selectedProvider && selectedProvider !== model.provider) ||
+            !isFocused,
+          );
+          const zero = Math.max(0, -lower / rangeSpan * 100);
+          const end = (model.score - lower) / rangeSpan * 100;
+          const barFill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : baseColor;
+          return (
+            <div key={`${model.name}-${index}`} className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
+              <span className={styles.hbarRank} style={{ color: mutedColor }}>
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className={styles.hbarLogo}>
+                {brand.logo ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={brand.logo} alt="" width={16} height={16} />
+                ) : (
+                  <span style={{ backgroundColor: baseColor }} className={styles.hbarMono}>
+                    {model.provider.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className={styles.hbarName} style={{ color: inkColor }} title={`${model.name} (${model.provider})`}>
+                {hasHighlight && highlightSet.has(model.name) ? `★ ${model.name}` : model.name}
+              </span>
+              <div className={styles.hbarTrack} style={{ backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#f0f1f3" }}>
+                <span
+                  className={styles.hbarFill}
+                  data-texture={model.publicApi === false}
+                  style={{
+                    marginLeft: `${Math.min(zero, end)}%`,
+                    width: `${Math.abs(end - zero)}%`,
+                    backgroundColor: barFill,
+                    borderRadius: barRadius,
+                    boxShadow: isDark ? "inset 0 0 0 1px rgba(255,255,255,0.22)" : undefined,
+                  }}
+                />
+                {refPercent !== null && (
+                  <span
+                    className={styles.hbarRefLine}
+                    style={{ left: `${refPercent}%`, borderColor: isDark ? "#38bdf8" : "#741a66" }}
+                  />
+                )}
+              </div>
+              <strong className={styles.hbarValue} style={{ color: inkColor }}>
+                {formatLabel(model.score)}
+              </strong>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const longestLabel = Math.max(0, ...scores.map((score) => formatLabel(score).length));
+  const baseline = Math.min(upper, Math.max(lower, 0));
+  const shortestFraction = upper > lower
+    ? Math.min(...scores.map((score) => Math.abs(score - baseline) / (upper - lower)))
+    : 0;
+  const isCategory = layout === "category";
+  const minPlotWidth = isCategory
+    ? Math.max(320, models.length * 38 + 56)
+    : Math.max(320, models.length * 40 + 68);
+  return (
+    <div className={styles.chartScroll}>
+      <div
+        id={plotId}
+        className={styles.scorePlot}
+        style={{ minWidth: minPlotWidth, height: isCategory ? 336 : 368 }}
+        aria-label={`${metric} 模型排名柱状图`}
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={models}
+            margin={isCategory ? { top: 34, right: 26, bottom: 0, left: 48 } : { top: 34, right: 24, bottom: 0, left: 46 }}
+            barCategoryGap={isCategory ? "20%" : "22%"}
+          >
+            <defs><ApiPattern id={texture} /></defs>
+            {showGrid && <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray={chartTheme.gridDash} />}
+            <XAxis
+              dataKey="name" interval={0} height={isCategory ? 114 : 118} axisLine={false} tickLine={false}
+              tick={(tick: AxisTickPosition) => {
+                const item = models[tick.index ?? 0];
+                return <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+              }}
+            />
+            <YAxis domain={[lower, upper]} ticks={ticks} hide allowDataOverflow />
+            {lower < 0 && <ReferenceLine y={0} stroke={mutedColor} />}
+            {refLine && (
+              <ReferenceLine
+                y={refLine.value}
+                stroke={isDark ? "#38bdf8" : "#741a66"}
+                strokeDasharray="4 4"
+                strokeWidth={1.6}
+                label={{
+                  value: `${refLine.label} (${formatLabel(refLine.value)})`,
+                  position: "insideTopRight",
+                  fill: isDark ? "#38bdf8" : "#741a66",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                }}
+              />
+            )}
+            <Bar
+              dataKey="score" maxBarSize={isCategory ? 26 : 36} isAnimationActive={false}
+              shape={(raw: unknown) => {
+                const { x, y, width, height, background, payload } = raw as ScoreRect;
+                if (x === undefined || y === undefined || width === undefined || height === undefined || !payload) return <g />;
+                const negative = payload.score < 0;
+                const radius: [number, number, number, number] = negative ? [0, 0, barRadius, barRadius] : [barRadius, barRadius, 0, 0];
+                const dims = { x, y, width, height, radius };
+                const isFocused = !hasHighlight || highlightSet.has(payload.name);
+                const rawFill = payload.color ?? customColors?.[payload.provider] ?? providerBrand(payload.provider).color;
+                const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
+                const formatted = formatLabel(payload.score);
+                const plotHeight = background && typeof background === "object" && "height" in background &&
+                  typeof background.height === "number" ? background.height : 0;
+                const inBar = styleOptions?.labelPosition === "inside" || (
+                  styleOptions?.labelPosition !== "top" && longestLabel <= 4 &&
+                  shortestFraction * plotHeight >= 26 && width >= longestLabel * 6.5 + 6
+                );
+                const labelFill = inBar && height !== 0 ? insideLabelColor(fill) : inkColor;
+                return (
+                  <g data-model-column={payload.provider} opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
+                    <Rectangle
+                      {...dims}
+                      fill={fill}
+                      stroke={isDark ? "rgba(255,255,255,0.24)" : undefined}
+                      strokeWidth={isDark ? 1 : 0}
+                    />
+                    {payload.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
+                    <text
+                      x={x + width / 2} y={inBar ? y + height / 2 : negative ? Math.max(y, y + height) + 12 : Math.min(y, y + height) - 11}
+                      textAnchor="middle" dominantBaseline="central" fontSize={width >= 30 ? 13 : 12} fontWeight={500}
+                      fill={labelFill} pointerEvents="none"
+                    >
+                      {formatted}
+                    </text>
+                  </g>
+                );
+              }}
+            />
+            <Tooltip
+              cursor={false} isAnimationActive={false}
+              content={({ active, payload }) => {
+                const model: RankedModel | undefined = payload?.[0]?.payload;
+                return active && model ? <ChartTooltip model={model} metric={metric} formatLabel={formatLabel} /> : null;
+              }}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}

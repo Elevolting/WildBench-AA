@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="128" viewBox="0 0 512 128" role="img" aria-labelledby="name">
+  <title id="name">WildBench-AA · 野榜工作台</title>
+  <rect width="512" height="128" rx="18" fill="#faf9fc"/>
+  <g transform="translate(18 16) scale(1.5)"><rect width="64" height="64" rx="14" fill="#111214"/>
+  <rect x="10" y="40" width="10" height="14" rx="2" fill="#fff"/>
+  <rect x="25" y="32" width="10" height="22" rx="2" fill="#fff"/>
+  <rect x="40" y="23" width="10" height="31" rx="2" fill="#8842fd"/>
+  <path d="m46 3 2.7 7.3L56 13l-7.3 2.7L46 23l-2.7-7.3L36 13l7.3-2.7Z" fill="#8842fd"/></g>
+  <text x="136" y="72" font-family="Segoe UI,Arial,sans-serif" font-size="58" font-weight="700" letter-spacing="-2.3" fill="#111214">WildBench-AA</text>
+  <text x="140" y="103" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="18" letter-spacing="4" fill="#50465e">野榜工作台</text>
+</svg>

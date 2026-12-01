@@ -1,0 +1,325 @@
+"use client";
+
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
+
+import builderStyles from "../builder.module.css";
+import { useCustomProviders } from "../custom-logos";
+import { downloadJson } from "../download-json";
+import { ProviderLibraryModal } from "../provider-library-modal";
+import { WorkspaceHeader } from "../workspace-header";
+import { chartExamples as existingExamples, type ChartExample } from "./chart-examples";
+import { ChartVisualEditor } from "./chart-visual-editor";
+import { comparisonExamples } from "./comparison-examples";
+import { personalityExamples } from "./personality-examples";
+import { releasePresets } from "./release-presets";
+import { BaselineView, PairedView, QuarterView } from "./comparison-views";
+import { PersonalityView } from "./personality-views";
+import { copyChartPng, exportChartPng } from "./export-chart-png";
+import { chartLabels, readChartSpec, type ChartKind, type ChartSpec } from "./chart-spec";
+import { BoxView, IntervalView } from "./interval-views";
+import { MetricView, type MetricAppearance } from "./metric-views";
+import { ModelSelection } from "./model-selection";
+import { XYView } from "./xy-view";
+import styles from "./library.module.css";
+
+const chartExamples: ChartExample[] = [...existingExamples, ...comparisonExamples, ...personalityExamples];
+const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
+
+const collections: { label: string; kinds: ChartKind[] }[] = [
+  { label: "排名与构成", kinds: ["column", "category", "group", "stack", "share", "baseline"] },
+  { label: "能力与基准", kinds: ["matrix", "multiples", "heatmap", "radar"] },
+  { label: "个性与特质", kinds: ["personality-tree", "personality-ranking", "fingerprint", "trait-elo"] },
+  { label: "指标关系", kinds: ["scatter", "frontier", "linked", "paired", "calibration"] },
+  { label: "趋势与分布", kinds: ["line", "step", "quarter", "box", "interval"] },
+];
+
+function ChartView({ spec, onWeightsChange, onSelect, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void }) {
+  if (spec.kind === "quarter") return <QuarterView spec={spec} />;
+  if (spec.kind === "paired") return <PairedView spec={spec} />;
+  if (spec.kind === "baseline") return <BaselineView spec={spec} />;
+  if (spec.kind === "heatmap" || spec.kind === "personality-tree" || spec.kind === "personality-ranking" || spec.kind === "fingerprint" || spec.kind === "trait-elo") {
+    return <PersonalityView spec={spec} onWeightsChange={onWeightsChange} />;
+  }
+  if ("points" in spec && !spec.points.length) {
+    return <p className={styles.empty}>{spec.kind === "calibration" ? "当前观测中没有达到 20 个有效回答的分箱。" : "当前观测中没有达到所设能力门槛的对象。"}</p>;
+  }
+  if (spec.kind === "box") return <BoxView spec={spec} />;
+  if (spec.kind === "interval") return <IntervalView spec={spec} />;
+  if ("points" in spec) return <XYView spec={spec} />;
+  return <><ModelSelection spec={spec} onSelect={onSelect} /><MetricView {...appearance} spec={spec} selection={spec.selection} /></>;
+}
+
+export function ChartLibrary() {
+  const [current, setCurrent] = useState<ChartExample>(chartExamples[0]);
+  const [custom, setCustom] = useState<ChartExample | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const latestImport = useRef(0);
+  const card = useRef<HTMLElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const [copiedPng, setCopiedPng] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [providerLibOpen, setProviderLibOpen] = useState(false);
+  const [cardTheme, setCardTheme] = useState<"aa" | "dark" | "warm" | "academic">("aa");
+  const [paletteMode, setPaletteMode] = useState<NonNullable<MetricAppearance["paletteMode"]>>("provider");
+  const [labelPosition, setLabelPosition] = useState<NonNullable<MetricAppearance["labelPosition"]>>("auto");
+  // Subscribe so custom provider colors/logos re-render all 24 charts live.
+  useCustomProviders();
+  const themeBg = cardTheme === "dark" ? "#0f172a" : cardTheme === "warm" ? "#faf7f2" : "#ffffff";
+
+  useEffect(() => {
+    function openLinkedChart() {
+      const hash = window.location.hash.slice(1);
+      const linked =
+        allBuiltInCharts.find((example) => example.id === hash) ??
+        chartExamples.find((example) => example.spec.kind === hash);
+      if (linked) {
+        latestImport.current += 1;
+        setCurrent(linked);
+        setEditorOpen(false);
+        setError("");
+      }
+    }
+    openLinkedChart();
+    window.addEventListener("hashchange", openLinkedChart);
+    return () => window.removeEventListener("hashchange", openLinkedChart);
+  }, []);
+
+  async function savePng() {
+    if (!card.current || exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      await exportChartPng(card.current, `chart-${current.spec.kind}-${cardTheme}.png`, themeBg);
+    } catch (issue) {
+      setError(`图片导出失败 · ${issue instanceof Error ? issue.message : String(issue)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleCopyPng() {
+    if (!card.current || exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      await copyChartPng(card.current, themeBg);
+      setCopiedPng(true);
+      setTimeout(() => setCopiedPng(false), 2200);
+    } catch (issue) {
+      setError(`复制图片失败 · ${issue instanceof Error ? issue.message : String(issue)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function setSelection(selection: number[]) {
+    if (!("measures" in current.spec)) return;
+    const next = { ...current, spec: { ...current.spec, selection } };
+    setCurrent(next);
+    if (current.id === custom?.id) setCustom(next);
+  }
+
+  function setWeights(weights: number[]) {
+    if (current.spec.kind !== "personality-ranking") return;
+    const next = { ...current, spec: { ...current.spec, weights } };
+    setCurrent(next);
+    if (current.id === custom?.id) setCustom(next);
+  }
+
+  async function loadFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const revision = ++latestImport.current;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new RangeError("文件须小于或等于 2 MB。");
+      const next = { id: `imported-${revision}`, spec: readChartSpec(await file.text()) };
+      if (revision !== latestImport.current) return;
+      setCurrent(next);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setCustom(next);
+      setFileName(file.name);
+      setEditorOpen(false);
+      setError("");
+    } catch (issue) {
+      if (revision !== latestImport.current) return;
+      setError(`${file.name} · ${issue instanceof Error ? issue.message : String(issue)}`);
+    }
+  }
+
+  function selectChart(chart: ChartExample) {
+    latestImport.current += 1;
+    setCurrent(chart);
+    const isRelease = releasePresets.some((item) => item.id === chart.id);
+    const fragment = chart.id === custom?.id ? "" : isRelease ? `#${chart.id}` : `#${chart.spec.kind}`;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + fragment);
+    setEditorOpen(false);
+    setError("");
+  }
+
+  function applyEditedSpec(nextSpec: ChartSpec) {
+    const next = { id: `edited-${++latestImport.current}`, spec: nextSpec };
+    setCurrent(next);
+    setCustom(next);
+    setFileName("可视化编辑");
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setEditorOpen(false);
+    setError("");
+  }
+
+  const spec = current.spec;
+  const isReleaseActive = releasePresets.some((item) => item.id === current.id);
+  const activeCollection =
+    current.id === custom?.id
+      ? "custom"
+      : isReleaseActive
+        ? "release"
+        : collections.findIndex((item) => item.kinds.includes(spec.kind));
+  return (
+    <main className={`${builderStyles.workspace} ${styles.workspace}`} lang="zh-CN">
+      <WorkspaceHeader current="charts" actions={<>
+        <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
+        <button id="library-png" disabled={exporting} onClick={savePng}><Download size={16} /> {exporting ? "正在生成图片…" : "导出 PNG"}</button>
+        <button id="library-export" onClick={() => downloadJson(JSON.stringify(spec, null, 2), `chart-${spec.kind}.json`)}><Download size={16} /> 下载图表 JSON</button>
+        <button id="library-import" className={builderStyles.primary} onClick={() => input.current?.click()}><FileUp size={16} /> 导入图表 JSON</button>
+        <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
+      </>} />
+      <div className={builderStyles.headingBand}>
+        <div className={builderStyles.heading}>
+          <div>
+            <div className={builderStyles.sectionTitleRow}>
+              <span className={builderStyles.sectionSquare} aria-hidden="true" />
+              <h1>24 类榜单图表库</h1>
+            </div>
+            <p>{chartExamples.length} 种 AA 风格图型 · 支持在线直接编辑数据、导入 JSON 与高分辨率 PNG 导出</p>
+          </div>
+        </div>
+      </div>
+      <div className={styles.content}>
+        {error && <p className={builderStyles.error} id="library-import-error" role="alert">{error}</p>}
+        <div className={styles.dashboard}>
+          <nav className={styles.navigation} aria-label="图表类型">
+            <div className={styles.groupPicker} aria-label="图型分类">
+              {collections.map((collection, index) => (
+                <button key={collection.label} type="button" data-testid={`chart-collection-${index}`}
+                  aria-pressed={activeCollection === index}
+                  onClick={() => {
+                    const first = chartExamples.find((item) => collection.kinds.includes(item.spec.kind));
+                    if (first && activeCollection !== index) selectChart(first);
+                  }}>{collection.label}</button>
+              ))}
+              <button
+                type="button"
+                data-testid="chart-collection-release"
+                aria-pressed={activeCollection === "release"}
+                onClick={() => {
+                  if (activeCollection !== "release") selectChart(releasePresets[0]);
+                }}
+              >
+                发布对比预设（{releasePresets.length}）
+              </button>
+              {custom && <button type="button" data-testid="chart-collection-custom"
+                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>当前导入</button>}
+            </div>
+            <div className={styles.navGroup} data-active={activeCollection === "release"}>
+              <h2>模型发布对比预设</h2>
+              {releasePresets.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`library-${item.id}`}
+                  aria-current={current.id === item.id ? "true" : undefined}
+                  onClick={() => selectChart(item)}
+                >
+                  {item.shortLabel}
+                </button>
+              ))}
+            </div>
+            {custom && (
+              <div className={styles.navGroup} data-active={activeCollection === "custom"}>
+                <h2>当前导入</h2>
+                <button type="button" data-testid="library-custom" aria-current={current.id === custom.id ? "true" : undefined} onClick={() => selectChart(custom)} title={fileName}>{custom.spec.title}</button>
+              </div>
+            )}
+            {collections.map((collection, index) => (
+              <div key={collection.label} className={styles.navGroup} data-active={activeCollection === index}>
+                <h2>{collection.label}</h2>
+                {chartExamples.filter((item) => collection.kinds.includes(item.spec.kind)).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`library-${item.id}`}
+                    aria-current={current.id === item.id ? "true" : undefined}
+                    onClick={() => selectChart(item)}
+                  >
+                    {chartLabels[item.spec.kind]}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <section ref={card} className={`${styles.card} ${builderStyles.aaCard}`} data-theme={cardTheme} aria-labelledby="library-chart-title" data-chart-kind={spec.kind}>
+            <header className={styles.cardHead}>
+              <div>
+                <h2 id="library-chart-title"><span aria-hidden="true" />{spec.title}</h2>
+                <p>{spec.description}</p>
+              </div>
+              <div className={styles.cardHeadTools} data-export-exclude="true">
+                <select
+                  id="library-theme-select"
+                  aria-label="图卡皮肤"
+                  className={builderStyles.toolSelect}
+                  value={cardTheme}
+                  onChange={(e) => setCardTheme(e.target.value as "aa" | "dark" | "warm" | "academic")}
+                >
+                  <option value="aa">AA 经典白</option>
+                  <option value="dark">极客暗黑</option>
+                  <option value="warm">暖纸编辑</option>
+                  <option value="academic">学术极简</option>
+                </select>
+                <select id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={paletteMode}
+                  disabled={!["column", "category", "group", "stack", "share", "radar", "matrix", "multiples"].includes(spec.kind)}
+                  onChange={event => setPaletteMode(event.target.value === "distinct" ? "distinct" : "provider")}>
+                  <option value="provider">配色：按厂商色</option>
+                  <option value="distinct">配色：高区分度多彩</option>
+                </select>
+                {(spec.kind === "column" || spec.kind === "category") && <select id="library-label-pos-select" aria-label="柱值位置" className={builderStyles.toolSelect} value={labelPosition}
+                  onChange={event => setLabelPosition(event.target.value as NonNullable<MetricAppearance["labelPosition"]>)}>
+                  <option value="auto">柱值：自动</option>
+                  <option value="top">柱值：全部柱顶</option>
+                  <option value="inside">柱值：全部柱内</option>
+                </select>}
+                <button type="button" id="library-toggle-editor" className={builderStyles.iconBtn} onClick={() => setEditorOpen((open) => !open)}>
+                  <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : "可视化编辑 / 坐标轴"}
+                </button>
+                <button type="button" className={builderStyles.iconBtn} disabled={exporting} onClick={handleCopyPng}>
+                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copiedPng ? "已复制" : "复制图片"}
+                </button>
+                <button type="button" className={builderStyles.iconBtn} disabled={exporting} onClick={savePng}>
+                  <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
+                </button>
+              </div>
+            </header>
+            {editorOpen && (
+              <ChartVisualEditor
+                key={`editor-${current.id}`}
+                spec={spec}
+                onApply={applyEditedSpec}
+                onClose={() => setEditorOpen(false)}
+              />
+            )}
+            <div className={styles.cardBody} key={`body-${current.id}`} id="library-chart-body"><ChartView paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
+            <footer className={styles.source}>
+              <span>{spec.source}</span>
+              {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}
+            </footer>
+          </section>
+        </div>
+      </div>
+      {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
+    </main>
+  );
+}

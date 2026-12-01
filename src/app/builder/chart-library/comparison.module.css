@@ -1,0 +1,30 @@
+.scroll { overflow-x: auto; max-width: 100%; }
+.table { min-width: 650px; padding: 5px 20px 16px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; padding: 6px 20px 12px; color: var(--muted); font-size: 12px; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.table .legend { padding-inline: 0; }
+.row, .axis { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(240px, 2.4fr) minmax(180px, 1fr); align-items: center; gap: 16px; }
+.row { min-height: 53px; border-top: 1px solid var(--line); font-size: 12px; }
+.row strong { display: flex; align-items: center; gap: 7px; font-size: 13px; overflow-wrap: anywhere; }
+.row > svg { width: 100%; height: 26px; overflow: visible; }
+.track { height: 28px; position: relative; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: 25% 100%; }
+.bar { position: absolute; top: 8px; height: 12px; background: #8842fd; border-radius: 2px; }
+.zero, .referenceLine { position: absolute; top: 2px; bottom: 2px; border-left: 1px solid var(--muted); }
+.referenceLine { border-left: 2px dashed var(--ink); }
+.axis { border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; padding-top: 6px; }
+.axis > div { display: flex; justify-content: space-between; }
+.reference { margin: 5px 20px 10px; color: var(--muted); font-size: 12px; }
+.table .reference { margin-inline: 0; }
+.quarterPlot { min-width: 600px; height: 365px; }
+.empty { padding: 40px 20px; color: var(--muted); }
+
+.pairedTrack { position: relative; height: 26px; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: 25% 100%; }
+.connector { position: absolute; top: 12px; border-top: 1px solid var(--muted); }
+.dot { position: absolute; top: 8px; width: 9px; height: 9px; border: 1px solid var(--surface); border-radius: 50%; transform: translateX(-50%); }
+
+.firstDot, .secondDot { position: absolute; border-radius: 50%; transform: translateX(-50%); box-sizing: border-box; }
+.firstDot { top: 6px; width: 14px; height: 14px; background: var(--surface); border: 2px solid; }
+.secondDot { top: 10px; width: 6px; height: 6px; }
+.legend .hollowKey { width: 11px; height: 11px; background: var(--surface); border: 2px solid var(--ink); }
+.legend .filledKey { width: 8px; height: 8px; background: var(--ink); }

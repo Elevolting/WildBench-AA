@@ -1,0 +1,30 @@
+.note { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 10px 0; }
+.empty { padding: 24px; color: var(--muted); }
+.scroll { overflow-x: auto; }
+.heatmap { border-collapse: separate; border-spacing: 3px; min-width: 650px; font-size: 12px; text-align: center; }
+.heatmap th { padding: 8px; font-weight: 500; min-width: 95px; }.heatmap tbody th { text-align: left; }.heatmap td { padding: 12px 8px; border-radius: 3px; }.missing { background: var(--control); color: var(--muted); }
+.tree { min-width: 700px; width: 100%; font: 12px sans-serif; }
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }.buttons button, .buttons select, .select select, .weights select { color: var(--ink); border: 1px solid var(--line); border-radius: 4px; background: var(--surface); padding: 5px; }.weights { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 8px; max-height: 200px; overflow: auto; }.weights label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }.weights input { width: 64px; }
+.ranking { list-style: decimal; padding-left: 28px; }.ranking li { display: grid; grid-template-columns: minmax(110px, 1fr) 2fr 90px 100px; gap: 10px; align-items: center; padding: 7px 0; font-size: 12px; }.track { height: 12px; background: var(--control); }.track span { display: block; height: 100%; background: #755096; }.ranking small { color: var(--muted); }
+.fingerprints { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 24px; }.fingerprints h4 { margin-bottom: 6px; }.fingerprint { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--control); font-size: 13px; }.fingerprint strong { color: var(--ink-secondary); white-space: nowrap; }
+.pairs { display: grid; gap: 16px; margin: 18px 0; }.pairLabel { overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }.pairTrack { position: relative; background: #43a0a3; height: 16px; margin-top: 6px; }.pairTrack > span { display: block; height: 100%; background: #755096; }.pairTrack i { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink); }
+.modelIdentity { min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+.modelIdentity > i { display: inline-block; flex: 0 0 4px; width: 4px; height: 22px; border-radius: 2px; }
+.pairModels { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0; font-size: 13px; font-weight: 600; }
+.pairTrack { display: flex; background: none; }
+.pairTrack > span { flex: none; }
+.pairTrack > span + span { border-left: 2px solid var(--surface); }
+.heatLegend { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.heatLegend span[aria-hidden] { width: 52px; height: 12px; border: 1px solid var(--line); }
+.heatLegend span[aria-hidden]:nth-child(2) { background: linear-gradient(to right, var(--heat-low), var(--heat-mid)); }
+.heatLegend span[aria-hidden]:nth-child(4) { background: linear-gradient(to right, var(--heat-mid), var(--heat-high)); }
+
+@media (max-width: 600px) {
+  .ranking li { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+.heatPalette {
+  --heat-mid: color-mix(in srgb, var(--surface) 95%, #b4ac64);
+  --heat-low: color-mix(in srgb, var(--surface) 66%, #d86e66);
+  --heat-high: color-mix(in srgb, var(--surface) 62%, #459957);
+}

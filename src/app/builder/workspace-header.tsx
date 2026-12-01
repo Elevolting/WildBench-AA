@@ -1,0 +1,36 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import styles from "./builder.module.css";
+
+export function WorkspaceHeader({
+  current,
+  actions,
+}: {
+  current: "builder" | "charts" | "studio";
+  actions: ReactNode;
+}) {
+  return (
+    <header className={styles.header}>
+      <div className={styles.headerInner}>
+        <Link href="/builder" className={styles.identity}>
+          <span className={styles.brandGlyph} aria-hidden="true">
+            <svg viewBox="6 0 52 60">
+              <rect x="10" y="40" width="10" height="14" rx="2" fill="#fff" />
+              <rect x="25" y="32" width="10" height="22" rx="2" fill="#fff" />
+              <rect x="40" y="23" width="10" height="31" rx="2" fill="#8842fd" />
+              <path d="m46 3 2.7 7.3L56 13l-7.3 2.7L46 23l-2.7-7.3L36 13l7.3-2.7Z" fill="#8842fd" />
+            </svg>
+          </span>
+          <span>WildBench-AA · 野榜</span>
+        </Link>
+        <nav className={styles.workspaceNav} aria-label="工作台导航">
+          <Link href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}>榜单总览</Link>
+          <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>24 类图表库</Link>
+          <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
+        </nav>
+        <div className={styles.actions}>{actions}</div>
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,345 @@
+import { type ReactNode, useMemo, useState } from "react";
+import { ProviderMark } from "../chart-tooltip";
+import { providerBrand, providerMonogram } from "../model-ranking";
+import { formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import styles from "./personality.module.css";
+
+interface ZPool {
+  values: (number | null)[][];
+  invalid: string[];
+}
+
+interface Tree {
+  members: number[];
+  left: Tree | null;
+  right: Tree | null;
+  height: number;
+  label: string;
+  provider: string;
+}
+
+interface Trait {
+  label: string;
+  value: number;
+  index: number;
+}
+
+interface ScoredRow {
+  row: MetricRow;
+  score: number;
+}
+
+interface PersonalityProps {
+  spec: MetricChartSpec;
+  onWeightsChange?: (weights: number[]) => void;
+}
+
+function standardize(measures: MetricChartSpec["measures"], rows: MetricRow[]): ZPool {
+  const invalid: string[] = [];
+  const columns = measures.map((measure, column) => {
+    const values = rows.flatMap((row) => {
+      const value = row.values[column];
+      return value === null ? [] : [value];
+    });
+    if (!values.length) {
+      invalid.push(measure.label);
+      return rows.map(() => null);
+    }
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+    if (!sd) {
+      invalid.push(measure.label);
+      return rows.map(() => null);
+    }
+    return rows.map((row) => {
+      const value = row.values[column];
+      return value === null ? null : (value - mean) / sd;
+    });
+  });
+  return { values: rows.map((_, row) => columns.map((column) => column[row])), invalid };
+}
+
+function heatColor(value: number): string {
+  const tone = value <= 0.5 ? "var(--heat-low)" : "var(--heat-high)";
+  return `color-mix(in srgb, ${tone} ${Math.abs(value - 0.5) * 200}%, var(--heat-mid))`;
+}
+
+function Heatmap({ spec }: { spec: MetricChartSpec }) {
+  const ranges = spec.measures.map((_, index) => {
+    const values = spec.rows.flatMap((row) => {
+      const value = row.values[index];
+      return value === null ? [] : [value];
+    });
+    return values.length ? [Math.min(...values), Math.max(...values)] : null;
+  });
+  return (
+    <>
+      <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。相同值的列记为 0.5；悬停可查看原值。</p>
+      <div className={styles.heatPalette}><div className={styles.scroll}>
+        <table className={styles.heatmap}>
+          <thead><tr><th>模型</th>{spec.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}</tr></thead>
+          <tbody>{spec.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: providerBrand(row.provider).color }} /><ProviderMark provider={row.provider} size={18} />{row.name}</span></th>
+              {spec.measures.map((measure, index) => {
+                const value = row.values[index];
+                const range = ranges[index];
+                if (value === null || !range) return <td key={index} className={styles.missing}>缺测</td>;
+                const normalized = range[0] === range[1] ? 0.5 : (value - range[0]) / (range[1] - range[0]);
+                return (
+                  <td key={index} title={`${row.name} · ${measure.label}：原值 ${formatValue(value, measure.format)}；归一化 ${normalized.toFixed(2)}`}
+                    style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
+                    {normalized.toFixed(2)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格数字为归一化值；红到绿表示列内由低到高，不表示跨指标原值相同。</p>
+    </>
+  );
+}
+
+function correlationDistance(a: number[], b: number[]): number | null {
+  const am = a.reduce((x, y) => x + y, 0) / a.length;
+  const bm = b.reduce((x, y) => x + y, 0) / b.length;
+  const numerator = a.reduce((sum, x, index) => sum + (x - am) * (b[index] - bm), 0);
+  const denominator = Math.sqrt(a.reduce((sum, x) => sum + (x - am) ** 2, 0) * b.reduce((sum, x) => sum + (x - bm) ** 2, 0));
+  return denominator ? Math.max(0, Math.min(2, 1 - numerator / denominator)) : null;
+}
+
+function cluster(rows: MetricRow[], values: number[][]): Tree | null {
+  const distances = values.map((a) => values.map((b) => correlationDistance(a, b)));
+  if (distances.some((row) => row.some((distance) => distance === null))) return null;
+  const trees: Tree[] = rows.map((row, index) => ({ members: [index], left: null, right: null, height: 0, label: row.name, provider: row.provider }));
+  while (trees.length > 1) {
+    let best = Infinity;
+    let pair: [number, number] = [0, 1];
+    for (let i = 0; i < trees.length; i++) {
+      for (let j = i + 1; j < trees.length; j++) {
+        const between = trees[i].members.flatMap((a) => trees[j].members.map((b) => distances[a][b]));
+        const mean = between.reduce<number>((sum, value) => {
+          if (value === null) throw new Error("Correlation distance is undefined.");
+          return sum + value;
+        }, 0) / between.length;
+        if (mean < best) { best = mean; pair = [i, j]; }
+      }
+    }
+    const [i, j] = pair;
+    const left = trees[i];
+    const right = trees[j];
+    trees.splice(j, 1);
+    trees.splice(i, 1);
+    trees.push({ members: [...left.members, ...right.members], left, right, height: best, label: "", provider: "" });
+  }
+  return trees[0] ?? null;
+}
+
+function createTree(spec: MetricChartSpec, pool: ZPool): Tree | null {
+  if (spec.measures.length !== 30 || spec.rows.length < 2 || pool.invalid.length) return null;
+  const values: number[][] = [];
+  for (const row of pool.values) {
+    const complete = row.filter((value): value is number => value !== null);
+    if (complete.length !== row.length) return null;
+    values.push(complete);
+  }
+  return cluster(spec.rows, values);
+}
+
+function TreeGraphic({ tree }: { tree: Tree }) {
+  const leaves: Tree[] = [];
+  function gather(node: Tree): void {
+    if (!node.left || !node.right) { leaves.push(node); return; }
+    gather(node.left);
+    gather(node.right);
+  }
+  gather(tree);
+  const height = Math.max(160, leaves.length * 34 + 30);
+  const width = Math.max(700, ...leaves.map(leaf => 445 + Array.from(leaf.label).length * 12));
+  const max = Math.max(tree.height, 0.01);
+  const elements: ReactNode[] = [];
+  function draw(node: Tree): { x: number; y: number } {
+    const x = 390 - node.height / max * 350;
+    if (!node.left || !node.right) {
+      const y = 20 + leaves.indexOf(node) * 34;
+      const brand = providerBrand(node.provider);
+      elements.push(
+        <g key={`label-${y}`}>
+          <rect x={404} y={y - 8} width={3} height={16} fill={brand.color} />
+          {brand.logo ? <image href={brand.logo} x={412} y={y - 8} width={16} height={16} /> : <text x={412} y={y + 4} fill={brand.color}>{providerMonogram(node.provider)}</text>}
+          <text fill="var(--ink)" x={433} y={y + 4}>{node.label}</text>
+        </g>,
+      );
+      return { x, y };
+    }
+    const a = draw(node.left);
+    const b = draw(node.right);
+    const y = (a.y + b.y) / 2;
+    elements.push(<path key={`node-${node.members.join("-")}`} d={`M ${a.x} ${a.y} H ${x} V ${b.y} H ${b.x}`} fill="none" stroke="#755096" strokeWidth="2"><title>平均相关距离 {node.height.toFixed(3)}</title></path>);
+    return { x, y };
+  }
+  draw(tree);
+  return <div className={styles.scroll}><svg className={styles.tree} style={{ minWidth: width }} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="人格特质层次聚类树">{elements}</svg></div>;
+}
+
+function Dendrogram({ spec }: { spec: MetricChartSpec }) {
+  const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
+  const tree = useMemo(() => createTree(spec, pool), [spec, pool]);
+  if (!tree) return <p className={styles.empty}>聚类需要至少两个模型、恰好 30 个完整且有变化的特质，每个模型的标准分轮廓也不能为常数。</p>;
+  return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类；切换输入池会重算树。枝长表示距离，并非时间。</p><TreeGraphic tree={tree} /></>;
+}
+
+function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): ScoredRow[] {
+  const active = weights.map((weight, index) => ({ weight, index })).filter((item) => item.weight !== 0);
+  const total = active.reduce((sum, item) => sum + Math.abs(item.weight), 0);
+  if (!total) return [];
+  return rows.flatMap((row, index) => {
+    let score = 0;
+    for (const item of active) {
+      const value = pool.values[index][item.index];
+      if (value === null) return [];
+      score += item.weight * value;
+    }
+    return [{ row, score: score / total }];
+  });
+}
+
+function percentile(score: number, scores: ScoredRow[]): number {
+  if (scores.length === 1) return 50.5;
+  const below = scores.filter((item) => item.score < score).length;
+  const equal = scores.filter((item) => item.score === score).length;
+  const middleIndex = below + (equal - 1) / 2;
+  return 1 + 99 * middleIndex / (scores.length - 1);
+}
+
+function Ranking({ spec, onWeightsChange }: PersonalityProps) {
+  const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
+  const [localWeights, setLocalWeights] = useState(() => spec.weights ?? spec.measures.map(() => 1));
+  const weights = spec.weights ?? localWeights;
+  function updateWeights(next: number[]): void {
+    setLocalWeights(next);
+    onWeightsChange?.(next);
+  }
+  const scores = weightedScores(spec.rows, pool, weights);
+  const ordered = [...scores].sort((a, b) => b.score - a.score);
+  const active = weights.some((weight) => weight !== 0);
+  return (
+    <>
+      <p className={styles.note}>特质 Elo 按完整输入池逐列转换为 z 分数，加权和除以权重绝对值之和。缺测或所选常量列的模型不参与排名。本工具将可计算池的升序中秩线性映射至 1–100：最低 1、最高 100，同分取中秩；仅一个可计算模型为 50.5。</p>
+      <div className={styles.buttons}>
+        <button id="personality-weights-all" type="button" onClick={() => updateWeights(spec.measures.map(() => 1))}>全部设为 1</button>
+        <button id="personality-weights-reset" type="button" onClick={() => updateWeights(spec.measures.map(() => 0))}>全部归零</button>
+      </div>
+      <div className={styles.weights}>
+        {spec.measures.map((measure, index) => (
+          <label key={index} htmlFor={`personality-weight-${index}`}>
+            {measure.label}
+            <select id={`personality-weight-${index}`} value={weights[index]} onChange={(event) => updateWeights(weights.map((weight, i) => i === index ? Number(event.target.value) : weight))}>
+              {[-2, -1, 0, 1, 2].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      {!active ? <p className={styles.empty}>请至少设置一个非零权重。</p> : !ordered.length ? <p className={styles.empty}>没有完整数据可用于计算；所选特质也必须在输入池中有变化。</p> : (
+        <>
+          <p className={styles.note}>纳入 {scores.length} / {spec.rows.length} 个模型</p>
+          <ol className={styles.ranking}>
+            {ordered.map(({ row, score }, index) => {
+              const rank = percentile(score, scores);
+              return <li key={index}><span className={styles.modelIdentity}><ProviderMark provider={row.provider} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: providerBrand(row.provider).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
+            })}
+          </ol>
+        </>
+      )}
+    </>
+  );
+}
+
+function TraitList({ title, items }: { title: string; items: Trait[] }) {
+  return <section><h4>{title}</h4>{items.length ? items.map((item) => <div key={item.index} className={styles.fingerprint}><span>{item.label}</span><strong>{item.value > 0 ? "+" : ""}{item.value.toFixed(2)} σ</strong></div>) : <p className={styles.note}>无符合方向的特质。</p>}</section>;
+}
+
+function Fingerprint({ spec }: { spec: MetricChartSpec }) {
+  const [selected, setSelected] = useState(0);
+  const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
+  const ranked = spec.measures.flatMap((measure, index) => {
+    const value = pool.values[selected]?.[index];
+    return value === null || value === undefined ? [] : [{ label: measure.label, value, index }];
+  }).sort((a, b) => b.value - a.value);
+  const top = ranked.filter((item) => item.value > 0).slice(0, 5);
+  const bottom = ranked.filter((item) => item.value < 0).reverse().slice(0, 5);
+  return (
+    <>
+      <p className={styles.note}>相对完整输入池的特质均值和总体标准差，展示正向最高和负向最低各至多五项；正负只表示相对均值的方向。</p>
+      <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
+      <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + providerBrand(spec.rows[selected].provider).color, paddingInlineStart: 8 }}><ProviderMark provider={spec.rows[selected].provider} size={20} />{spec.rows[selected].name}</p>
+      <div className={styles.fingerprints}><TraitList title="高于均值" items={top} /><TraitList title="低于均值" items={bottom} /></div>
+      {pool.invalid.length > 0 && <p className={styles.note}>缺测或无方差的特质无法标准化：{pool.invalid.join("、")}</p>}
+    </>
+  );
+}
+
+function TraitElo({ spec }: { spec: MetricChartSpec }) {
+  const [first, setFirst] = useState(0);
+  const [second, setSecond] = useState(1);
+  if (spec.rows.length < 2) return <p className={styles.empty}>配对比较需要至少两个模型。</p>;
+  function chooseFirst(value: number): void {
+    if (value === second) setSecond(first);
+    setFirst(value);
+  }
+  function chooseSecond(value: number): void {
+    if (value === first) setFirst(second);
+    setSecond(value);
+  }
+  return (
+    <>
+      <p className={styles.note}>各特质的预测胜率 = 1 / (1 + 10^((对手 Elo − 本方 Elo) / 400))。50% 表示双方相当；这不是全池百分位，也不能将各特质胜率相加。</p>
+      <div className={styles.buttons}>
+        <label htmlFor="personality-elo-first">模型 A <select id="personality-elo-first" value={first} onChange={(event) => chooseFirst(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
+        <label htmlFor="personality-elo-second">模型 B <select id="personality-elo-second" value={second} onChange={(event) => chooseSecond(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
+      </div>
+      <div className={styles.pairModels}>
+        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[first].provider} size={20} />{spec.rows[first].name}</span>
+        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[second].provider} size={20} />{spec.rows[second].name}</span>
+      </div>
+      {spec.rows[first].provider === spec.rows[second].provider && <p className={styles.note}>同一厂商：{spec.rows[Math.min(first, second)].name} 使用斜纹，{spec.rows[Math.max(first, second)].name} 使用点纹，交换左右位置时纹理随模型保持。</p>}
+      <div className={styles.pairs}>
+        {spec.measures.map((measure, index) => {
+          const a = spec.rows[first].values[index];
+          const b = spec.rows[second].values[index];
+          if (a === null || b === null) return <div key={index}>{measure.label}：缺测</div>;
+          const p = 100 / (1 + 10 ** ((b - a) / 400));
+          const sameProvider = spec.rows[first].provider === spec.rows[second].provider;
+          const stripe = "repeating-linear-gradient(135deg, transparent 0 4px, #ffffff99 4px 6px)";
+          const dots = "radial-gradient(#ffffffbb 1px, transparent 1.5px)";
+          const leftPattern = sameProvider ? (first < second ? stripe : dots) : "none";
+          const rightPattern = sameProvider ? (second < first ? stripe : dots) : "none";
+          return (
+            <div key={index}>
+              <div className={styles.pairLabel}><span>{spec.rows[first].name} {p.toFixed(1)}%</span><strong>{measure.label}</strong><span>{(100 - p).toFixed(1)}% {spec.rows[second].name}</span></div>
+              <div className={styles.pairTrack}>
+                <span style={{ width: `${p}%`, backgroundColor: providerBrand(spec.rows[first].provider).color, backgroundImage: leftPattern, backgroundSize: sameProvider && first > second ? "6px 6px" : undefined }} />
+                <span style={{ width: `${100 - p}%`, backgroundColor: providerBrand(spec.rows[second].provider).color, backgroundImage: rightPattern, backgroundSize: sameProvider && second > first ? "6px 6px" : undefined }} />
+                <i />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function PersonalityView({ spec, onWeightsChange }: PersonalityProps) {
+  switch (spec.kind) {
+    case "heatmap": return <Heatmap spec={spec} />;
+    case "personality-tree": return <Dendrogram spec={spec} />;
+    case "personality-ranking": return <Ranking spec={spec} onWeightsChange={onWeightsChange} />;
+    case "fingerprint": return <Fingerprint spec={spec} />;
+    case "trait-elo": return <TraitElo spec={spec} />;
+    default: return <p className={styles.empty}>不支持的人格图类型。</p>;
+  }
+}
+

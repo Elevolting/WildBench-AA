@@ -1,0 +1,280 @@
+import { useState } from "react";
+import { CartesianGrid, Customized, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+
+import { ChartReadout } from "../chart-tooltip";
+import { chartTheme } from "../chart-theme";
+import { providerBrand } from "../model-ranking";
+import { PointLabels, type PlotGeometry } from "../point-labels";
+import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
+import { SeriesLegend } from "./series-legend";
+import { modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";
+import styles from "./library.module.css";
+
+interface PointShape {
+  cx?: number;
+  cy?: number;
+  payload?: RenderPoint;
+}
+
+interface RenderPoint extends PlotPoint {
+  synthetic?: boolean;
+}
+
+function splitSegments(points: PlotPoint[]): PlotPoint[][] {
+  const segments: PlotPoint[][] = [];
+  for (const point of points) {
+    if (!segments.length || point.breakBefore) segments.push([]);
+    segments[segments.length - 1].push(point);
+  }
+  return segments;
+}
+
+function stepWindow(points: PlotPoint[], start: number, end: number): RenderPoint[][] {
+  const segments = splitSegments(points);
+  return segments.flatMap((segment, index) => {
+    const first = segment[0];
+    const last = segment[segment.length - 1];
+    const segmentEnd = index === segments.length - 1 ? end : last.x;
+    const from = Math.max(start, first.x);
+    const to = Math.min(end, segmentEnd);
+    if (from > to) return [];
+    const prior = [...segment].reverse().find((point) => point.x <= from);
+    if (!prior) return [];
+    const visible: RenderPoint[] = segment.filter((point) => point.x >= from && point.x <= to);
+    if (prior.x < from) visible.unshift({ ...prior, x: from, synthetic: true });
+    const current = visible[visible.length - 1];
+    if (current && current.x < to) visible.push({ ...current, x: to, synthetic: true });
+    return [visible];
+  });
+}
+
+function orderedPoints(items: PlotPoint[], kind: XYChartSpec["kind"]): PlotPoint[] {
+  if (kind === "linked") {
+    if (items.every((point) => point.order !== undefined)) {
+      return [...items].sort((a, b) => a.order! - b.order!);
+    }
+    return items;
+  }
+  return [...items].sort((a, b) => a.x - b.x);
+}
+
+const percentageTicks = [0, 20, 40, 60, 80, 100];
+const dayTicks = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", timeZone: "UTC" });
+const monthTicks = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", timeZone: "UTC" });
+
+
+
+function axisTitle(measure: ChartMeasure): string {
+  return measure.scale === "log" && !/对数|log/i.test(measure.label) ? `${measure.label}（对数尺度）` : measure.label;
+}
+
+function bounds(values: number[], measure: ChartMeasure): [number, number] {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  if (measure.scale === "log") return [low / 1.3, high * 1.35];
+  const margin = (high - low) * 0.08 || (measure.format === "date" ? 86400000 : Math.max(1, Math.abs(high) * 0.08));
+  return [low - margin, high + margin];
+}
+
+function middle([low, high]: [number, number], measure: ChartMeasure): number {
+  return measure.scale === "log" ? Math.sqrt(low * high) : (low + high) / 2;
+}
+
+function nondominated(points: PlotPoint[], x: ChartMeasure, y: ChartMeasure): PlotPoint[] {
+  const xOrder = x.better === "higher" ? -1 : 1;
+  const yOrder = y.better === "higher" ? -1 : 1;
+  const ordered = [...points].sort((a, b) => xOrder * (a.x - b.x) || yOrder * (a.y - b.y));
+  const efficient: PlotPoint[] = [];
+  let best = Infinity;
+  for (const point of ordered) {
+    if (yOrder * point.y < best) {
+      efficient.push(point);
+      best = yOrder * point.y;
+    }
+  }
+  return efficient;
+}
+
+function axisTicks(domain: [number, number], measure: ChartMeasure): number[] | undefined {
+  if (measure.scale === "linear") return undefined;
+  const [low, high] = domain;
+  const start = Math.floor(Math.log10(low));
+  const count = Math.ceil(Math.log10(high)) - start + 1;
+  const factors = count <= 5 ? [1, 2, 5] : [1];
+  const stride = Math.max(1, Math.ceil(count / 10));
+  const ticks = Array.from({ length: count }, (_, i) => i).filter((i) => i % stride === 0)
+    .flatMap((i) => factors.map((factor) => factor * 10 ** (start + i)))
+    .filter((tick) => tick >= low && tick <= high);
+  return ticks.length >= 2 ? ticks : [low, middle(domain, measure), high];
+}
+
+function PlotTooltip({ point, spec }: { point: PlotPoint; spec: XYChartSpec }) {
+  const values = [
+    { label: spec.x.label, value: formatValue(point.x, spec.x.format) },
+    { label: spec.y.label, value: formatValue(point.y, spec.y.format) },
+  ];
+  if (point.samples !== undefined) values.push({ label: "样本量", value: formatValue(point.samples, "number") });
+  return <ChartReadout name={point.name} provider={point.provider} values={values} note={point.series !== point.name && spec.kind === "linked" ? point.series : null} />;
+}
+
+function TimeRange({ dates, start, end, setStart, setEnd }: {
+  dates: number[]; start: number; end: number; setStart: (v: number) => void; setEnd: (v: number) => void;
+}) {
+  const minimum = dates[0];
+  const maximum = dates[dates.length - 1];
+  const from = (start - minimum) / (maximum - minimum) * 100;
+  const to = (end - minimum) / (maximum - minimum) * 100;
+  return (
+    <div className={styles.timeRange}>
+      <output htmlFor="chart-range-start">{formatValue(start, "date")}</output>
+      <div className={styles.timeTrack}>
+        <span style={{ left: `${from}%`, right: `${100 - to}%` }} />
+        <input id="chart-range-start" data-testid="chart-range-start" type="range" min={minimum} max={maximum} step="any" value={start} aria-label="开始日期"
+          aria-valuetext={formatValue(start, "date")} onChange={(event) => setStart(Math.min(end, Number(event.target.value)))} />
+        <input id="chart-range-end" data-testid="chart-range-end" type="range" min={minimum} max={maximum} step="any" value={end} aria-label="结束日期"
+          aria-valuetext={formatValue(end, "date")} onChange={(event) => setEnd(Math.max(start, Number(event.target.value)))} />
+      </div>
+      <output htmlFor="chart-range-end">{formatValue(end, "date")}</output>
+    </div>
+  );
+}
+
+export function XYView({ spec }: { spec: XYChartSpec }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
+  const [range, setRange] = useState<{ dates: string; start: number; end: number } | null>(null);
+  if (!spec.points.length) return <p className={styles.empty}>没有可显示的数据点。</p>;
+  const dateKey = dates.join(",");
+  const start = range?.dates === dateKey ? range.start : dates[0];
+  const end = range?.dates === dateKey ? range.end : dates[dates.length - 1];
+  const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
+  const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
+  const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
+  const linked = ["linked", "line", "step", "calibration"].includes(spec.kind);
+  const labelled = ["scatter", "frontier", "linked"].includes(spec.kind);
+  const calibration = spec.kind === "calibration";
+  const tradeoff = spec.kind === "frontier" || spec.kind === "linked";
+  const points = timeline ? spec.points.filter((point) => point.x >= start && point.x <= end) : spec.points;
+  const groupKey = (point: PlotPoint) => linked ? point.series : point.provider;
+  const groups = new Map<string, PlotPoint[]>();
+  for (const point of spec.points) {
+    const key = groupKey(point);
+    const items = groups.get(key);
+    if (items) items.push(point);
+    else groups.set(key, [point]);
+  }
+  const modelSeries = spec.kind !== "step" && spec.seriesRole !== "metric";
+  const sortedLabels = [...groups.keys()].sort();
+  const series = [...groups].map(([label, items]) => {
+    const ordered = orderedPoints(items, spec.kind);
+    let segments: RenderPoint[][];
+    if (timeline && spec.kind === "step") {
+      segments = stepWindow(ordered, start, end);
+    } else if (timeline) {
+      segments = splitSegments(ordered).map((segment) => segment.filter((point) => point.x >= start && point.x <= end));
+    } else {
+      segments = [ordered];
+    }
+    const providers = [...new Set(items.map((point) => point.provider))];
+    const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(providerBrand(providers[0]).logo);
+    const provider = modelSeries && providers.length === 1 && (spec.seriesRole === "model" || inferredModel) ? providers[0] : undefined;
+    const siblings = provider ? [...groups].filter(([, points]) => points.every((point) => point.provider === provider)).map(([name]) => name).sort() : [];
+    const thresholdColor = spec.kind === "step" ? progressThresholdColor(label) : undefined;
+    const style = thresholdColor ? { dash: "solid", symbol: "square" as const } : modelSeriesStyle(label, provider ? siblings : sortedLabels);
+    return {
+      label,
+      provider,
+      thresholdColor,
+      dash: linked && !thresholdColor ? style.dash : undefined,
+      symbol: style.symbol,
+      points: segments.flat(),
+      segments,
+      color: provider ? providerBrand(provider).color : thresholdColor ?? statisticalColor(label),
+    };
+  });
+  const visiblePoints = timeline ? series.flatMap((item) => item.points) : points;
+  const domainPoints = visiblePoints.length ? visiblePoints : spec.points;
+  const xDomain: [number, number] = calibration ? [0, 100]
+    : timeline ? bounds([start, end], spec.x) : bounds(points.map((point) => point.x), spec.x);
+  const yDomain: [number, number] = calibration ? [0, 100] : bounds(domainPoints.map((point) => point.y), spec.y);
+  const xMid = middle(xDomain, spec.x);
+  const yMid = middle(yDomain, spec.y);
+  const attractiveX: [number, number] = spec.x.better === "lower" ? [xDomain[0], xMid] : [xMid, xDomain[1]];
+  const attractiveY: [number, number] = spec.y.better === "lower" ? [yDomain[0], yMid] : [yMid, yDomain[1]];
+  const opposedX = spec.x.better === "lower" ? [xMid, xDomain[1]] : [xDomain[0], xMid];
+  const opposedY = spec.y.better === "lower" ? [yMid, yDomain[1]] : [yDomain[0], yMid];
+  const frontier = tradeoff ? nondominated(points, spec.x, spec.y) : [];
+  const endLabels = spec.kind === "step" ? series.flatMap((item) => item.points.slice(-1).map((point) => ({
+    ...point, name: `${item.label} · ${formatValue(point.y, spec.y.format)}`,
+  }))) : [];
+  const displayPoints = labelled ? points : endLabels;
+  const dateFormatter = end - start < 110 * 86400000 ? dayTicks : monthTicks;
+
+  return (
+    <>
+      <SeriesLegend items={series} selected={selected} onSelect={setSelected} />
+      {tradeoff && <p className={styles.plotKey}><span className={styles.areaKey} /> 优势区域（轴范围中点划分） <span className={styles.lineKey} /> 当前全部数据的帕累托前沿；图例仅高亮</p>}
+      {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : "输入数据为已汇总的置信度分箱"}</p>}
+      <div className={styles.scrollChart}>
+        <div className={styles.plot} style={{ minWidth: 600 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <ScatterChart margin={{ top: 16, bottom: 35, right: 28, left: 36 }}>
+              <CartesianGrid vertical={calibration} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
+              {tradeoff && <ReferenceArea x1={attractiveX[0]} x2={attractiveX[1]} y1={attractiveY[0]} y2={attractiveY[1]} fill={chartTheme.focusArea} fillOpacity={1} ifOverflow="hidden" stroke="none" />}
+              {tradeoff && <ReferenceArea x1={opposedX[0]} x2={opposedX[1]} y1={opposedY[0]} y2={opposedY[1]} fill="var(--control)" ifOverflow="hidden" stroke="none" />}
+              {calibration && (
+                <ReferenceLine segment={[{ x: 0, y: 0 }, { x: 100, y: 100 }]} stroke="var(--ink-secondary)" strokeDasharray="4 5" />
+              )}
+              <XAxis
+                type="number" dataKey="x" scale={spec.x.scale} domain={xDomain} reversed={spec.x.reversed}
+                ticks={calibration ? percentageTicks : axisTicks(xDomain, spec.x)} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} minTickGap={17}
+                tickLine={false} axisLine={false}
+                tickFormatter={(value: number) => spec.x.format === "date" ? dateFormatter.format(value) : formatValue(value, spec.x.format)}
+                label={{ value: axisTitle(spec.x), position: "bottom", offset: 13, fill: "var(--ink-secondary)", fontSize: 12 }}
+              />
+              <YAxis
+                type="number" dataKey="y" scale={spec.y.scale} domain={yDomain} reversed={spec.y.reversed}
+                ticks={calibration ? percentageTicks : axisTicks(yDomain, spec.y)} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={63}
+                tickLine={false} axisLine={false}
+                tickFormatter={(value: number) => formatValue(value, spec.y.format)}
+                label={{ value: axisTitle(spec.y), angle: -90, position: "left", fill: "var(--ink-secondary)", fontSize: 12 }}
+              />
+              {frontier.length > 0 && (
+                <Scatter data={frontier} line={{ stroke: "var(--ink-secondary)", strokeDasharray: "0.1 6", strokeLinecap: "round", strokeWidth: 2.5 }} shape={() => <g />} isAnimationActive={false} />
+              )}
+              {series.flatMap((item) => {
+                const opacity = selected && selected !== item.label ? 0.19 : 1;
+                const squareRadius = item.thresholdColor ? 4 : 4.8;
+                return item.segments.map((segment, index) => (
+                  <Scatter
+                    key={`${item.label}-${index}`} name={item.label} data={segment}
+                    line={linked ? { stroke: item.color, strokeOpacity: opacity, strokeWidth: item.thresholdColor ? 1 : 2, strokeDasharray: item.dash === "solid" ? undefined : item.dash } : undefined}
+                    lineJointType={spec.kind === "step" ? "stepAfter" : "linear"}
+                    isAnimationActive={false}
+                    shape={({ cx, cy, payload }: PointShape) => payload?.synthetic ? <g /> : (
+                      <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.thresholdColor ? "none" : "white"} strokeWidth={1.2} data-point-name={payload?.name}>
+                        {item.symbol === "square" ? <rect x={-squareRadius} y={-squareRadius} width={2 * squareRadius} height={2 * squareRadius} />
+                          : item.symbol === "diamond" ? <path d="M0 -6 L6 0 L0 6 L-6 0 Z" />
+                          : <circle r={linked ? 4.8 : 6.2} />}
+                      </g>
+                    )}
+                  />
+                ));
+              })}
+              {displayPoints.length > 0 && (
+                <Customized component={(geometry: PlotGeometry) => (
+                  <PointLabels models={displayPoints.map((point) => ({ ...point, provider: groupKey(point) }))} selectedProvider={selected} geometry={geometry} />
+                )} />
+              )}
+              <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
+                const point: PlotPoint | undefined = payload?.[0]?.payload;
+                return active && point ? <PlotTooltip point={point} spec={spec} /> : null;
+              }} />
+            </ScatterChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      {timeline && dates.length > 1 && <TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />}
+    </>
+  );
+}

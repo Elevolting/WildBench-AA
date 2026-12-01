@@ -1,0 +1,31 @@
+{
+  "name": "wildbench-aa",
+  "version": "1.0.0",
+  "license": "MIT",
+  "private": false,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node .next/standalone/server.js",
+    "lint": "eslint . --max-warnings=0",
+    "postbuild": "node --input-type=module -e \"import { cpSync } from 'node:fs'; cpSync('public', '.next/standalone/public', { recursive: true }); cpSync('.next/static', '.next/standalone/.next/static', { recursive: true })\""
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "recharts": "2.15.4",
+    "next": "16.4.6",
+    "lucide-react": "1.28.0",
+    "react-dom": "19.2.4",
+    "html-to-image": "1.11.13"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "20.19.43",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3"
+  }
+}
