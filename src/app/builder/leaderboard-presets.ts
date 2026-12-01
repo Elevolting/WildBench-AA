@@ -1,7 +1,7 @@
 import { aaTaskSnapshot } from "./aa-task-snapshot";
 import type { RankingDataset } from "./model-ranking";
 
-export type PresetCategory = "aa-multimodal" | "lmarena" | "benchmarks" | "general";
+export type PresetCategory = "aa-multimodal" | "lmarena" | "benchmarks" | "creative" | "general";
 
 export interface LeaderboardPreset {
   id: string;
@@ -19,6 +19,7 @@ export const PRESET_CATEGORIES: readonly { id: "all" | PresetCategory; label: st
   { id: "aa-multimodal", label: "AA 全模态榜单" },
   { id: "lmarena", label: "LMArena 盲测榜" },
   { id: "benchmarks", label: "主流基准榜" },
+  { id: "creative", label: "图像生成" },
   { id: "general", label: "通用跨界榜单" },
 ];
 
@@ -164,6 +165,34 @@ export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
         { name: "Nano Banana 2.1", provider: "Google", score: 1174, cost: 33.6, publicApi: null, featured: true, ci: 11, votes: 7090 },
         { name: "Grok Imagine Image 2.0", provider: "SpaceXAI", score: 1169, cost: 60.0, publicApi: null, featured: true, ci: 12, votes: 8328 },
         { name: "MAI-Image-2.6", provider: "Microsoft AI", score: 1166, cost: 38.91, publicApi: null, featured: true, ci: 11, votes: 9329 },
+      ],
+    },
+    customColors: {},
+  },
+  {
+    id: "anime-nibbles-vs-novelai5",
+    category: "creative",
+    badge: "二次元图像生成",
+    accent: "#7C3AED",
+    summary: "11 款二次元图像模型（NAI 5.5 / Noob2 / MOSS Anime / Nibbles EP10 / MOSS / NAI 5 / Krea 2 / NAI 4.5 / Anima / Illustrious / NAI 4），按 11–1 倒序占位供微调。",
+    dataset: {
+      title: "二次元图像生成野榜（NAI 5.5 / Noob2 / MOSS Anime / Nibbles EP10）",
+      metric: "野榜评分",
+      source: "二次元图像野榜测试模板（11–1 占位分，待实测微调）",
+      sourceUrl: "#",
+      costLabel: "单图成本（USD）",
+      models: [
+        { name: "NovelAI 5.5", provider: "Anlatan", score: 11, cost: null, publicApi: null, featured: true },
+        { name: "Noob2", provider: "DeepGHS", score: 10, cost: null, publicApi: null, featured: true },
+        { name: "MOSS Anime", provider: "OpenMOSS", score: 9, cost: null, publicApi: null, featured: true },
+        { name: "Nibbles EP10", provider: "DeepGHS", score: 8, cost: null, publicApi: null, featured: true },
+        { name: "MOSS", provider: "OpenMOSS", score: 7, cost: null, publicApi: null, featured: true },
+        { name: "NovelAI 5", provider: "Anlatan", score: 6, cost: null, publicApi: null, featured: true },
+        { name: "Krea 2", provider: "Krea", score: 5, cost: null, publicApi: null, featured: true },
+        { name: "NovelAI 4.5", provider: "Anlatan", score: 4, cost: null, publicApi: null, featured: true },
+        { name: "Anima", provider: "Anima", score: 3, cost: null, publicApi: null, featured: true },
+        { name: "Illustrious", provider: "Civitai", score: 2, cost: null, publicApi: null, featured: true },
+        { name: "NovelAI 4", provider: "Anlatan", score: 1, cost: null, publicApi: null, featured: true },
       ],
     },
     customColors: {},

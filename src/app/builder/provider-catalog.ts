@@ -31,7 +31,7 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
   { name: "JD", alias: "京东 / JoyAI / 言犀", category: "foundation", color: "#E1251B", logoFile: "jd.svg" },
   { name: "ModelBest", alias: "面壁智能 / MiniCPM / OpenBMB", category: "foundation", color: "#1D4ED8", logoFile: "modelbest.svg" },
   { name: "NetEase", alias: "网易 / 有道子曰 / Youdao", category: "foundation", color: "#C20C0C", logoFile: "netease.svg" },
-  { name: "OpenMOSS", alias: "MOSS / 复旦大学 NLP 实验室", category: "foundation", color: "#0F766E", logoFile: "openmoss.svg" },
+  { name: "OpenMOSS", alias: "MOSS / 复旦大学 NLP 实验室 / 模思智能", category: "foundation", color: "#3B7FE0", logoFile: "openmoss.svg" },
   { name: "Shanghai AI Lab", alias: "上海人工智能实验室 / 书生 InternLM", category: "foundation", color: "#0369A1", logoFile: "shanghai-ai-lab.svg" },
   { name: "Tsinghua THUDM", alias: "清华大学 / KEG / THUDM", category: "foundation", color: "#660874", logoFile: "tsinghua-thudm.svg" },
   { name: "PKU", alias: "北京大学 / PKU AI", category: "foundation", color: "#8B0012", logoFile: "pku.svg" },
@@ -80,7 +80,9 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
 
   // Creative models (Image & Video)
   { name: "NovelAI", alias: "Anlatan / NovelAI 二次元生成", category: "creative", color: "#2D2B55", logoFile: "lobe-novelai.svg" },
-  { name: "Anlatan", alias: "NovelAI 母公司", category: "creative", color: "#4F46E5", logoFile: "anlatan.svg" },
+  { name: "Anlatan", alias: "NovelAI 母公司", category: "creative", color: "#4F46E5", logoFile: "lobe-novelai.svg" },
+  { name: "DeepGHS", alias: "DeepGHS / Nibbles / Noob2 / 二次元开源社区", category: "creative", color: "#18181B", logoFile: "deepghs.svg" },
+  { name: "Anima", alias: "Anima / CircleStone 二次元生图", category: "creative", color: "#7C3AED", logoFile: "anima.svg" },
   { name: "Reve", alias: "Reve Image / Reve Art / 图像生成", category: "creative", color: "#E11D48", logoFile: "lobe-reve.svg" },
   { name: "Jimeng", alias: "即梦 AI / 字节剪映 / Dreamina", category: "creative", color: "#00C4CC", logoFile: "lobe-jimeng-color.svg" },
   { name: "Shengshu", alias: "生数科技 / Vidu", category: "creative", color: "#2563EB", logoFile: "lobe-vidu.svg" },

@@ -14,6 +14,7 @@ import { ChartReadout } from "./chart-tooltip";
 import { chartTheme } from "./chart-theme";
 import { type CostedModel, formatCost, formatScore, paretoFrontier, providerBrand, scoreAxis } from "./model-ranking";
 import { PointLabels, type PlotGeometry } from "./point-labels";
+import { ChartSubBar, type ChartWatermarkOptions } from "./score-chart";
 import styles from "./builder.module.css";
 
 interface PointShape {
@@ -45,6 +46,7 @@ export function CostChart({
   xScaleMode,
   yBaselineMode,
   dark,
+  styleOptions,
 }: {
   models: CostedModel[];
   metric: string;
@@ -58,9 +60,13 @@ export function CostChart({
   xScaleMode?: "log" | "linear";
   yBaselineMode?: "auto" | "zero";
   dark?: boolean;
+  styleOptions?: ChartWatermarkOptions;
 }) {
   if (!models.length) {
-    return <div className={styles.empty}>填写正数成本后即可绘制散点图。</div>;
+    return <>
+      <ChartSubBar styleOptions={styleOptions} />
+      <div className={styles.empty}>填写正数成本后即可绘制散点图。</div>
+    </>;
   }
 
   const isLinearX = xScaleMode === "linear";
@@ -129,6 +135,7 @@ export function CostChart({
             onClick={() => onConnectEffortsChange(!connectEfforts)}>连线同系多档位</button>}
         </div>
       )}
+      <ChartSubBar styleOptions={styleOptions} />
       {tokenAxis && <div aria-label="厂商图例" style={{ display: "flex", flexWrap: "wrap", gap: "3px 10px", fontSize: 11 }}>
         {[...new Set(models.map(model => model.provider))].map(provider => <span key={provider}>
           <span style={{ color: customColors?.[provider] ?? providerBrand(provider).color }}>●</span> {provider}

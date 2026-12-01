@@ -415,6 +415,37 @@ export const releasePresets: ReleaseChartPreset[] = [
     },
   },
   {
+    id: "release-anime-nibbles-vs-novelai5",
+    shortLabel: "二次元野榜：NAI5.5 / Noob2 / MOSS",
+    spec: {
+      kind: "matrix",
+      title: "二次元图像模型多维野榜（NAI 5.5 / Noob2 / MOSS Anime / Nibbles EP10）",
+      description: "覆盖画风美学、角色一致性、Tag/提示词遵循、手部构图与综合评分（11 款模型按 11–1 倒序占位，供直接微调）。",
+      source: "二次元图像野榜测试模板（11–1 占位分，待实测微调）",
+      referenceUrl: "#",
+      measures: [
+        { label: "画风美学", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "角色一致性", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Tag 遵循", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "手部与构图", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "综合评分", format: "number", better: "higher", scale: "linear", reversed: false },
+      ],
+      rows: [
+        { name: "NovelAI 5.5", provider: "Anlatan", group: "Anlatan", values: [11, 11, 11, 11, 11], publicApi: null },
+        { name: "Noob2", provider: "DeepGHS", group: "DeepGHS", values: [10, 10, 10, 10, 10], publicApi: null },
+        { name: "MOSS Anime", provider: "OpenMOSS", group: "OpenMOSS", values: [9, 9, 9, 9, 9], publicApi: null },
+        { name: "Nibbles EP10", provider: "DeepGHS", group: "DeepGHS", values: [8, 8, 8, 8, 8], publicApi: null },
+        { name: "MOSS", provider: "OpenMOSS", group: "OpenMOSS", values: [7, 7, 7, 7, 7], publicApi: null },
+        { name: "NovelAI 5", provider: "Anlatan", group: "Anlatan", values: [6, 6, 6, 6, 6], publicApi: null },
+        { name: "Krea 2", provider: "Krea", group: "Krea", values: [5, 5, 5, 5, 5], publicApi: null },
+        { name: "NovelAI 4.5", provider: "Anlatan", group: "Anlatan", values: [4, 4, 4, 4, 4], publicApi: null },
+        { name: "Anima", provider: "Anima", group: "Anima", values: [3, 3, 3, 3, 3], publicApi: null },
+        { name: "Illustrious", provider: "Civitai", group: "Civitai", values: [2, 2, 2, 2, 2], publicApi: null },
+        { name: "NovelAI 4", provider: "Anlatan", group: "Anlatan", values: [1, 1, 1, 1, 1], publicApi: null },
+      ],
+    },
+  },
+  {
     id: "release-inference-cloud-comparison",
     shortLabel: "推理云速度与延迟",
     spec: {

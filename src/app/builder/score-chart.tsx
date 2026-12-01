@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
@@ -30,7 +30,33 @@ function insideLabelColor(fill: string): string {
   return luminance > 0.62 ? "#111214" : "#ffffff";
 }
 
-export interface ScoreChartStyleOptions {
+export interface ChartWatermarkOptions {
+  showWatermark?: boolean;
+  watermarkText?: string;
+}
+
+export function ChartSubBar({ styleOptions, legend }: {
+  styleOptions: ChartWatermarkOptions | undefined;
+  legend?: ReactNode;
+}) {
+  const showWatermark = styleOptions?.showWatermark !== false &&
+    (styleOptions?.showWatermark === true || styleOptions?.watermarkText !== undefined);
+  if (!showWatermark && !legend) return null;
+
+  return (
+    <div className={styles.chartSubBar}>
+      {legend}
+      {showWatermark && (
+        <span className={styles.watermark}>
+          <span className={styles.watermarkDot} aria-hidden="true" />
+          {styleOptions?.watermarkText?.trim() || "WildBench-AA"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export interface ScoreChartStyleOptions extends ChartWatermarkOptions {
   orientation?: "vertical" | "horizontal";
   labelPosition?: "auto" | "top" | "inside";
   barRadius?: number;
@@ -50,6 +76,7 @@ export function ScoreChart({
   layout,
   customColors,
   styleOptions,
+  legend,
 }: {
   models: ColumnModel[];
   metric: string;
@@ -60,6 +87,7 @@ export function ScoreChart({
   layout?: "category";
   customColors?: Record<string, string>;
   styleOptions?: ScoreChartStyleOptions;
+  legend?: ReactNode;
 }) {
   const texture = useId();
   const isDark = Boolean(styleOptions?.dark);
@@ -92,7 +120,8 @@ export function ScoreChart({
   if (styleOptions?.orientation === "horizontal") {
     const rangeSpan = Math.max(upper - lower, 1e-6);
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
-    return (
+    return <>
+      <ChartSubBar styleOptions={styleOptions} legend={legend} />
       <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
@@ -155,7 +184,7 @@ export function ScoreChart({
           );
         })}
       </div>
-    );
+    </>;
   }
 
   const longestLabel = Math.max(0, ...scores.map((score) => formatLabel(score).length));
@@ -169,6 +198,7 @@ export function ScoreChart({
     : Math.max(320, models.length * 40 + 68);
   return (
     <div className={styles.chartScroll}>
+      <ChartSubBar styleOptions={styleOptions} legend={legend} />
       <div
         id={plotId}
         className={styles.scorePlot}
