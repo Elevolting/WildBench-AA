@@ -22,8 +22,16 @@ export function normalizeColumn(rows: readonly MetricRow[], colIndex: number, be
 }
 
 export function usesNormalizedWeightedScore(measures: readonly ChartMeasure[], weights: readonly number[]): boolean {
-  return measures.some(measure => measure.format !== measures[0].format)
-    || measures.some((measure, index) => weights[index] > 0 && measure.better === "lower");
+  const active = measures.filter((measure, index) => weights[index] > 0 && isScoreMeasure(measure));
+  return active.some(measure => measure.format !== active[0].format || measure.better === "lower");
+}
+
+export function isScoreMeasure(measure: ChartMeasure): boolean {
+  return measure.role === undefined || measure.role === "score";
+}
+
+export function defaultMeasureWeights(measures: readonly ChartMeasure[]): number[] {
+  return measures.map(measure => isScoreMeasure(measure) ? 50 : 0);
 }
 
 export function computeWeightedRanking(
@@ -32,7 +40,7 @@ export function computeWeightedRanking(
   weights: readonly number[],
   sortByWeighted: boolean,
 ): WeightedRowResult[] {
-  const positiveIndices = measures.flatMap((_, index) => weights[index] > 0 ? [index] : []);
+  const positiveIndices = measures.flatMap((measure, index) => weights[index] > 0 && isScoreMeasure(measure) ? [index] : []);
   const useNormalized = usesNormalizedWeightedScore(measures, weights);
   const normalized = useNormalized ? measures.map((measure, index) => normalizeColumn(rows, index, measure.better)) : [];
   const results = rows.map((row, originalIndex): WeightedRowResult => {

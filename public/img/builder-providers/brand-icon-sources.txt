@@ -1,0 +1,181 @@
+Brand mark and chart color provenance
+
+Geometry: LobeHub icons-static-svg 1.106.0 (upstream color artwork where available) and Simple Icons 16.39.0. Simple Icons uses its published brand hex for the original single-color path. Lobe mark artwork retains its source fills.
+Chart series: Artificial Analysis 2026-11-30 model snapshot for matching model creators; otherwise LobeHub icons 6.21.0 COLOR_PRIMARY, a visible color sampled from the mark when its primary value is a white background, or Simple Icons brand hex.
+https://github.com/lobehub/lobe-icons
+https://github.com/simple-icons/simple-icons
+https://artificialanalysis.ai/leaderboards/models
+
+Brand | local file | chart color | color basis | mark source
+RedNote | si-xiaohongshu.svg | #FF2442 | Simple Icons brand hex | https://pro.xiaohongshu.com
+Anthropic | lobe-anthropic.svg | #CC785C | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/anthropic.svg
+OpenAI | lobe-openai.svg | #1F1F1F | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/openai.svg
+Google | lobe-google.svg | #34A853 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/google-color.svg
+Meta | lobe-meta.svg | #0089F4 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/meta-color.svg
+DeepSeek | lobe-deepseek.svg | #2243E6 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/deepseek-color.svg
+Alibaba | lobe-alibaba.svg | #FF7018 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/alibaba-color.svg
+Qwen | lobe-qwen.svg | #082DFF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/qwen-color.svg
+Kimi | lobe-kimi.svg | #047AFE | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/kimi-color.svg
+Moonshot AI | lobe-moonshot.svg | #047AFE | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/moonshot.svg
+Z AI | lobe-zhipu.svg | #1C7FF8 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/zhipu-color.svg
+Zhipu AI | lobe-zhipu.svg | #3859FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/zhipu-color.svg
+MiniMax | lobe-minimax.svg | #EB3568 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/minimax-color.svg
+ByteDance Seed | lobe-bytedance.svg | #3C8BFF | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/bytedance-color.svg
+Doubao | lobe-doubao.svg | #A569FF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/doubao-color.svg
+Baidu | lobe-baidu.svg | #2436D8 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/baidu-color.svg
+Tencent | lobe-tencent.svg | #5CB9FF | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/tencent-color.svg
+StepFun | lobe-stepfun.svg | #00F5E7 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/stepfun-color.svg
+01.AI | lobe-yi.svg | #003425 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/yi-color.svg
+Baichuan | lobe-baichuan.svg | #FF6933 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/baichuan-color.svg
+SenseTime | lobe-sensenova-color.svg | #5B2AD8 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/sensenova-color.svg
+iFlytek | lobe-spark-color.svg | #0070F0 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/spark-color.svg
+Mistral | lobe-mistral.svg | #F32E02 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/mistral-color.svg
+SpaceXAI | lobe-xai.svg | #736CD3 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/xai.svg
+xAI | lobe-xai.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/xai.svg
+Cohere | lobe-cohere.svg | #D18EE2 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cohere-color.svg
+AI21 Labs | lobe-ai21.svg | #D63864 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ai21.svg
+Perplexity | lobe-perplexity.svg | #1B818E | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/perplexity-color.svg
+Microsoft AI | lobe-microsoft.svg | #00A4EF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/microsoft-color.svg
+IBM | lobe-ibm.svg | #0F62FE | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ibm.svg
+Databricks | si-databricks.svg | #FF3621 | Simple Icons brand hex | https://www.databricks.com
+Snowflake | lobe-snowflake.svg | #249EDC | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/snowflake-color.svg
+Ant Group | lobe-antgroup-color.svg | #1677FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/antgroup-color.svg
+NovelAI | lobe-novelai.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/novelai.svg
+Reve | lobe-reve.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/reve.svg
+Jimeng | lobe-jimeng-color.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/jimeng-color.svg
+Tripo | lobe-tripo-color.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/tripo-color.svg
+Meshy | lobe-meshy-color.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/meshy-color.svg
+Midjourney | lobe-midjourney.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/midjourney.svg
+FLUX | lobe-flux.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/flux.svg
+Runway | lobe-runway.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/runway.svg
+Luma AI | lobe-luma.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/luma-color.svg
+Pika | lobe-pika.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/pika.svg
+KlingAI | lobe-kling.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/kling-color.svg
+Stability AI | lobe-stability.svg | #330066 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/stability-color.svg
+Ideogram | lobe-ideogram.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ideogram.svg
+Recraft | lobe-recraft.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/recraft.svg
+Adobe | lobe-adobe.svg | #EB1000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/adobe-color.svg
+Bilibili | si-bilibili.svg | #00A1D6 | Simple Icons brand hex | https://www.bilibili.com
+ElevenLabs | lobe-elevenlabs.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/elevenlabs.svg
+Suno | lobe-suno.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/suno.svg
+Udio | lobe-udio.svg | #E30A5D | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/udio-color.svg
+Fish Audio | lobe-fishaudio.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/fishaudio.svg
+AssemblyAI | lobe-assemblyai.svg | #2545D3 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/assemblyai-color.svg
+Deepgram | si-deepgram.svg | #13EF93 | Simple Icons brand hex | https://deepgram.com/company/newsroom
+Infinigence | lobe-infinigence-color.svg | #7952EA | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/infinigence-color.svg
+Cerebras | lobe-cerebras.svg | #F15A29 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cerebras-color.svg
+Groq | lobe-groq.svg | #F55036 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/groq.svg
+Fireworks AI | lobe-fireworks.svg | #5019C5 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/fireworks-color.svg
+Together AI | lobe-together.svg | #FC4C02 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/together-color.svg
+DeepInfra | lobe-deepinfra.svg | #2A3275 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/deepinfra-color.svg
+SambaNova | lobe-sambanova.svg | #EE7624 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/sambanova-color.svg
+Lepton AI | lobe-leptonai.svg | #2F80ED | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/leptonai-color.svg
+Novita AI | lobe-novita.svg | #23D57C | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/novita-color.svg
+SiliconFlow | lobe-siliconcloud.svg | #6E29F6 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/siliconcloud-color.svg
+OpenRouter | lobe-openrouter.svg | #C8FF00 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/openrouter-color.svg
+Replicate | lobe-replicate.svg | #EA2805 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/replicate.svg
+fal | lobe-fal.svg | #EC0648 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/fal-color.svg
+Baseten | lobe-baseten.svg | #19E76E | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/baseten.svg
+Nebius | lobe-nebius.svg | #DAFF33 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/nebius.svg
+Hugging Face | lobe-huggingface.svg | #FFD21E | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/huggingface-color.svg
+Cloudflare | lobe-cloudflare.svg | #F38020 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cloudflare-color.svg
+AWS | lobe-aws.svg | #222F3E | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/aws-color.svg
+Google Cloud | lobe-googlecloud.svg | #4285F4 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/googlecloud-color.svg
+Azure | lobe-azure.svg | #2DA0E4 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/azure-color.svg
+Cursor | lobe-cursor.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cursor.svg
+Windsurf | lobe-windsurf.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/windsurf.svg
+Cline | lobe-cline.svg | #323B43 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cline.svg
+Devin | lobe-devin.svg | #21C19A | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/devin-color.svg
+GitHub Copilot | lobe-githubcopilot.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/githubcopilot.svg
+Replit | lobe-replit.svg | #FD5402 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/replit-color.svg
+Lovable | lobe-lovable.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/lovable-color.svg
+v0 | lobe-v0.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/v0.svg
+Manus | lobe-manus.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/manus.svg
+Vercel | lobe-vercel.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/vercel.svg
+StackBlitz | si-stackblitz.svg | #1269D3 | Simple Icons brand hex | https://stackblitz.com
+GitHub | lobe-github.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/github.svg
+NVIDIA | lobe-nvidia.svg | #76B900 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/nvidia-color.svg
+AMD | si-amd.svg | #ED1C24 | Simple Icons brand hex | https://www.amd.com
+Intel | si-intel.svg | #0071C5 | Simple Icons brand hex | https://www.intel.com/content/www/us/en/newsroom/resources/press-kits-intel-overview.html
+Arm | si-arm.svg | #0091BD | Simple Icons brand hex | https://www.arm.com
+Qualcomm | si-qualcomm.svg | #3253DC | Simple Icons brand hex | https://www.qualcomm.com
+Lambda | lobe-lambda.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/lambda.svg
+DigitalOcean | lobe-digitalocean.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/digitalocean.svg
+Apple | lobe-apple.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/apple.svg
+Huawei | lobe-huawei.svg | #C7000B | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/huawei-color.svg
+Xiaomi | si-xiaomi.svg | #FF6900 | AA chart color (2026-11-30 model snapshot) | https://www.mi.com/global
+Samsung | si-samsung.svg | #1428A0 | Simple Icons brand hex | https://www.samsung.com/us/about-us/brand-identity/logo/
+vivo | si-vivo.svg | #415FFF | Simple Icons brand hex | https://www.vivo.com
+OPPO | si-oppo.svg | #2D683D | Simple Icons brand hex | https://www.figma.com/community/file/832815970641696814/OPPO-Media-Kit
+OnePlus | si-oneplus.svg | #F5010C | Simple Icons brand hex | https://www.oneplus.com/ca_en/brand/asset
+AllenAI | lobe-ai2.svg | #F0529C | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ai2-color.svg
+Nous Research | lobe-nousresearch.svg | #006FA8 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/nousresearch.svg
+Liquid AI | lobe-liquid.svg | #7B3AED | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/liquid.svg
+Arcee AI | lobe-arcee.svg | #008C8D | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/arcee-color.svg
+Inception | lobe-inception.svg | #021B30 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/inception.svg
+Upstage | lobe-upstage.svg | #7C59F5 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/upstage-color.svg
+Naver | si-naver.svg | #03C75B | AA chart color (2026-11-30 model snapshot) | https://developers.naver.com/docs/login/bi/bi.md
+LG AI Research | lobe-lg.svg | #DF3B8A | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/lg-color.svg
+Sakana AI | lobe-sakana.svg | #E10600 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/sakana-color.svg
+TII | lobe-tii.svg | #6400FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/tii-color.svg
+Inflection | lobe-inflection.svg | #038247 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/inflection.svg
+RWKV | lobe-rwkv.svg | #3431C3 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/rwkv-color.svg
+Jina AI | lobe-jina.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/jina.svg
+Voyage AI | lobe-voyage.svg | #012E33 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/voyage-color.svg
+BAAI | lobe-baai.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/baai.svg
+InternLM | lobe-internlm.svg | #1B3882 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/internlm-color.svg
+Meituan | si-meituan.svg | #FFD100 | Simple Icons brand hex | https://www.meituan.com/media
+Kuaishou | si-kuaishou.svg | #FF4906 | Simple Icons brand hex | https://www.kuaishou.com/official/material-lib
+360 | lobe-ai360.svg | #006FFB | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ai360-color.svg
+Hyperbolic | lobe-hyperbolic.svg | #594CE9 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/hyperbolic-color.svg
+Parasail | lobe-parasail.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/parasail.svg
+Featherless | lobe-featherless.svg | #FFE184 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/featherless-color.svg
+ModelScope | lobe-modelscope.svg | #624AFF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/modelscope-color.svg
+Ollama | lobe-ollama.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ollama.svg
+vLLM | lobe-vllm.svg | #30A2FF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/vllm-color.svg
+LM Studio | lobe-lmstudio.svg | #4338CA | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/lmstudio.svg
+AWS Bedrock | lobe-bedrock.svg | #222F3E | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/bedrock-color.svg
+Google Vertex AI | lobe-vertexai.svg | #4285F4 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/vertexai-color.svg
+Anyscale | lobe-anyscale.svg | #0163FB | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/anyscale-color.svg
+Modal | si-modal.svg | #7FEE64 | Simple Icons brand hex | https://modal.com
+Crusoe | lobe-crusoe.svg | #EB9B46 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/crusoe-color.svg
+FriendliAI | lobe-friendli.svg | #101723 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/friendli.svg
+Chutes | lobe-chutes.svg | #0D0D0D | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/chutes.svg
+Targon | lobe-targon.svg | #68C3FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/targon-color.svg
+Kluster | lobe-kluster.svg | #6525F7 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/kluster-color.svg
+Poolside | lobe-poolside.svg | #4137FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/poolside-color.svg
+Vidu | lobe-vidu.svg | #22D5FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/vidu-color.svg
+Hailuo | lobe-hailuo.svg | #EB4259 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/hailuo-color.svg
+Civitai | lobe-civitai.svg | #1070EC | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/civitai-color.svg
+Fal.ai | lobe-fal.svg | #EC0648 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/fal-color.svg
+LongCat | lobe-longcat.svg | #2ADB65 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/longcat-color.svg
+Skywork | lobe-skywork.svg | #00FFCE | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/skywork-color.svg
+DeepMind | lobe-deepmind.svg | #4285F4 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/deepmind-color.svg
+Gemini | lobe-gemini.svg | #3186FF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/gemini-color.svg
+Gemma | lobe-gemma.svg | #2E96FF | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/gemma-color.svg
+Reka AI | lobe-reka.svg | #172136 | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/reka.svg
+Essential AI | lobe-essentialai.svg | #111322 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/essentialai-color.svg
+Deep Cogito | lobe-deepcogito.svg | #5080EC | AA chart color (2026-11-30 model snapshot) | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/deepcogito-color.svg
+Aleph Alpha | lobe-alephalpha.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/alephalpha.svg
+NVIDIA NIM | lobe-nvidia.svg | #74B71B | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/nvidia-color.svg
+Alibaba Cloud | lobe-alibabacloud.svg | #FF6A00 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/alibabacloud-color.svg
+Tencent Cloud | lobe-tencentcloud.svg | #2151D1 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/tencentcloud-color.svg
+Huawei Cloud | lobe-huaweicloud.svg | #C7000B | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/huaweicloud-color.svg
+Baidu AI Cloud | lobe-baiducloud.svg | #2468F2 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/baiducloud-color.svg
+Volcengine | lobe-volcengine.svg | #006EFF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/volcengine-color.svg
+GMI Cloud | lobe-gmicloud.svg | #0A0A0A | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/gmicloud.svg
+AtlasCloud | lobe-atlascloud.svg | #7036F0 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/atlascloud.svg
+AIHubMix | lobe-aihubmix.svg | #006FFB | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/aihubmix-color.svg
+OpenHands | lobe-openhands.svg | #FFFF8B | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/openhands-color.svg
+Roo Code | lobe-roocode.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/roocode.svg
+OpenCode | lobe-opencode.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/opencode.svg
+Claude Code | lobe-claudecode.svg | #D97757 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/claudecode-color.svg
+Codex | lobe-codex.svg | #7F9EFF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/codex-color.svg
+Gemini CLI | lobe-geminicli.svg | #1E1E2E | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/geminicli-color.svg
+Qoder | lobe-qoder.svg | #2ADB5C | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/qoder-color.svg
+Trae | lobe-trae.svg | #32F08C | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/trae-color.svg
+ComfyUI | lobe-comfyui.svg | #F0FF41 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/comfyui-color.svg
+PixVerse | lobe-pixverse.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/pixverse-color.svg
+Krea | lobe-krea.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/krea.svg
+Ideogram AI | lobe-ideogram.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ideogram.svg
+Broadcom | si-broadcom.svg | #E31837 | Simple Icons brand hex | https://www.broadcom.com/support

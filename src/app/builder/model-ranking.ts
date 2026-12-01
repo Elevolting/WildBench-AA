@@ -1,4 +1,5 @@
 import { getCustomProvider } from "./custom-logos";
+import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { findCatalogProvider } from "./provider-catalog";
 
 export interface RankedModel {
@@ -18,61 +19,50 @@ export interface RankingDataset {
   source: string;
   sourceUrl: string;
   costLabel?: string;
+  sortDirection?: SortDirection;
+  studioSubtitle?: StudioSubtitle;
   models: RankedModel[];
 }
 
+export const STUDIO_SUBTITLE_PRESETS = ["auto", "metric", "count-zh", "count-en", "source", "highlight", "custom", "hidden"] as const;
+export const STUDIO_SUBTITLE_TEXT_LIMIT = 160;
+
+export type StudioSubtitlePreset = (typeof STUDIO_SUBTITLE_PRESETS)[number];
+export type StudioSubtitlePosition = "primary" | "secondary";
+
+interface StudioSubtitlePart {
+  preset: StudioSubtitlePreset;
+  text?: string;
+}
+
+export type StudioSubtitle = Partial<Record<StudioSubtitlePosition, StudioSubtitlePart>>;
+
 export type CostedModel = RankedModel & { cost: number };
+export type SortDirection = "asc" | "desc";
 
 type JsonValue = string | number | boolean | null | JsonObject | JsonValue[];
 interface JsonObject {
   [key: string]: JsonValue | undefined;
 }
 
-const extraProviders = new Map([
-  ["Alibaba", ["#FF7018", "alibaba.svg"]],
-  ["Tencent", ["#5CB9FF", "tencent.svg"]],
-  ["InclusionAI", ["#4FB5FF", "inclusionai.jpg"]],
-  ["Thinking Machines", ["#676767", "thinking-machines.svg"]],
-  ["Xiaomi", ["#FF6900", "xiaomi.svg"]],
-  ["Reflection", ["#195428", "reflection.svg"]],
-  ["NVIDIA", ["#76B900", "nvidia.svg"]],
-  ["Mistral", ["#F32E02", "mistral.svg"]],
-  ["Microsoft AI", ["#4252aa", "microsoft-ai.svg"]],
-  ["KlingAI", ["#6e4192", "kling.svg"]],
-  ["Institute of Foundation Models", ["#475569", "ifm.svg"]],
-]);
-
-const builderColors: Record<string, string> = {
-  Anthropic: "#CC785C", OpenAI: "#1F1F1F", Google: "#34A853", DeepSeek: "#2243E6",
-  "Moonshot AI": "#047AFE", "Z AI": "#1C7FF8",
-};
-
 const providerAliases = new Map([
-  ["Kimi", "Moonshot AI"],
-  ["SpaceXAI", "xAI"],
   ["Z.ai", "Z AI"],
 ]);
 
 const palette = ["#336b90", "#a25155", "#497642", "#78519e", "#9a601f", "#2a7772"];
 const scoreFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const costFormatter = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
+const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
 
 export function providerBrand(provider: string) {
   const custom = getCustomProvider(provider);
-  const extra = extraProviders.get(provider);
-  if (extra) {
-    return {
-      color: custom ? custom.color : extra[0],
-      logo: custom?.logo ?? `/img/builder-providers/${extra[1]}`,
-    };
-  }
-
   const canonical = providerAliases.get(provider) ?? provider;
   const catalog = findCatalogProvider(canonical);
   if (catalog) {
+    const logoFile = catalog.logoVariants?.find((variant) => variant.file === custom?.logoVariant)?.file ?? catalog.logoFile;
     return {
-      color: custom?.color ?? builderColors[canonical] ?? catalog.color,
-      logo: custom?.logo ?? (catalog.logoFile ? `/img/builder-providers/${catalog.logoFile}` : null),
+      color: custom?.color ?? catalog.color,
+      logo: custom?.logo ?? (logoFile ? `/img/builder-providers/${logoFile}` : null),
     };
   }
 
@@ -98,6 +88,41 @@ export function formatCost(cost: number | null): string {
   return cost === null ? "—" : `$${costFormatter.format(cost)}`;
 }
 
+export function secondaryMeasure(label: string | undefined): { kind: "currency" | "token" | "other"; unit: string } {
+  // The final parenthetical unit is part of the saved axis label.
+  const name = label?.trim() ?? "";
+  const unit = name.match(/[（(]([^()（）]+)[）)]$/)?.[1].trim() ?? "";
+  const explicitUnit = unit || name;
+  if (!name || /^(?:USD|US\$|\$|美元)$/i.test(explicitUnit)) return { kind: "currency", unit: "USD" };
+  if (explicitUnit === "€") return { kind: "currency", unit: "EUR" };
+  if (explicitUnit === "£") return { kind: "currency", unit: "GBP" };
+  if (explicitUnit === "人民币") return { kind: "currency", unit: "CNY" };
+  if (currencyCodes.has(explicitUnit.toUpperCase())) return { kind: "currency", unit: explicitUnit.toUpperCase() };
+  const tokenLabel = /\btokens?\b|词元/i.test(name) && !/价格|成本|费用|price|cost/i.test(name);
+  if (/^(?:k\s*)?tokens?$|^千?词元$/i.test(unit) || tokenLabel && (!unit || /^k$/i.test(unit))) {
+    return { kind: "token", unit: /^k|^千/i.test(unit) || /千词元/.test(name) ? "k Token" : "Token" };
+  }
+  return { kind: "other", unit };
+}
+
+export function isTokenVolume(label: string | undefined): boolean {
+  return secondaryMeasure(label).kind === "token";
+}
+
+export function formatSecondaryValue(value: number | null, label: string | undefined): string {
+  if (value === null) return "—";
+  const { kind, unit } = secondaryMeasure(label);
+  if (kind === "currency" && unit === "USD") return formatCost(value);
+  if (unit === "k Token") return `${formatScore(value)}k`;
+  return [formatScore(value), unit].filter(Boolean).join(" ");
+}
+
+export function formatSecondaryEfficiency(score: number, value: number | null, unit: string): string {
+  if (value === null || value <= 0 || !unit) return "—";
+  const efficiency = score / value;
+  return Number.isFinite(efficiency) ? `${costFormatter.format(efficiency)} / ${unit}` : "—";
+}
+
 function requireObject(value: JsonValue | undefined, field: string): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${field} 必须是对象。`);
@@ -119,9 +144,32 @@ function requireNumber(value: JsonValue | undefined, field: string, minimum: num
   return value;
 }
 
+function readStudioSubtitlePart(value: JsonValue | undefined, position: StudioSubtitlePosition): StudioSubtitlePart | undefined {
+  if (value === undefined) return undefined;
+  const field = `studioSubtitle.${position}`;
+  const { preset, text } = requireObject(value, field);
+  const parsedPreset = STUDIO_SUBTITLE_PRESETS.find((option) => option === preset);
+  if (parsedPreset === undefined) throw new TypeError(`${field}.preset 不是有效的副标题预设。`);
+  if (text !== undefined && (typeof text !== "string" || text.length > STUDIO_SUBTITLE_TEXT_LIMIT)) {
+    throw new TypeError(`${field}.text 必须是最多 ${STUDIO_SUBTITLE_TEXT_LIMIT} 个字符的文本。`);
+  }
+  return { preset: parsedPreset, ...(text === undefined ? {} : { text }) };
+}
+
+function readStudioSubtitle(value: JsonValue | undefined): StudioSubtitle | undefined {
+  if (value === undefined) return undefined;
+  const { primary, secondary } = requireObject(value, "studioSubtitle");
+  const parsedPrimary = readStudioSubtitlePart(primary, "primary");
+  const parsedSecondary = readStudioSubtitlePart(secondary, "secondary");
+  return {
+    ...(parsedPrimary === undefined ? {} : { primary: parsedPrimary }),
+    ...(parsedSecondary === undefined ? {} : { secondary: parsedSecondary }),
+  };
+}
+
 export function readDataset(text: string): RankingDataset {
   const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
-  const { title, metric, source, sourceUrl, costLabel, models } = requireObject(input, "榜单");
+  const { title, metric, source, sourceUrl, costLabel, sortDirection, studioSubtitle, models } = requireObject(input, "榜单");
   if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
     throw new RangeError("models 必须包含 1 到 500 条模型。");
   }
@@ -133,13 +181,24 @@ export function readDataset(text: string): RankingDataset {
   if (url !== "#") new URL(url);
 
   const parsedCostLabel = costLabel === undefined ? undefined : requireText(costLabel, "costLabel", 60);
+  const parsedStudioSubtitle = readStudioSubtitle(studioSubtitle);
+  if (sortDirection !== undefined && sortDirection !== "asc" && sortDirection !== "desc") {
+    throw new TypeError("sortDirection 必须是 asc（越低越好）或 desc（越高越好）。");
+  }
+  const parsedTitle = requireText(title, "title", 100);
+  const parsedMetric = requireText(metric, "metric", 50);
+  const legacyLowMetric =
+    (parsedTitle === "AA 任务耗时榜 (Time per Task · 分钟)" && parsedMetric === "分钟 / 任务") ||
+    (parsedTitle === "前沿模型首 Token 延迟" && parsedMetric === "TTFT (秒)");
 
   return {
-    title: requireText(title, "title", 100),
-    metric: requireText(metric, "metric", 50),
+    title: parsedTitle,
+    metric: parsedMetric,
     source: requireText(source, "source", 160),
     sourceUrl: url,
     ...(parsedCostLabel === undefined ? {} : { costLabel: parsedCostLabel }),
+    ...(parsedStudioSubtitle === undefined ? {} : { studioSubtitle: parsedStudioSubtitle }),
+    sortDirection: sortDirection ?? (legacyLowMetric ? "asc" : "desc"),
     models: models.map((value, index) => {
       const field = `models[${index}]`;
       const row = requireObject(value, field);
@@ -158,7 +217,7 @@ export function readDataset(text: string): RankingDataset {
         throw new TypeError(`${field}.votes 必须是非负整数。`);
       }
       return {
-        name: requireText(row.name, `${field}.name`, 120),
+        name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
         provider: requireText(row.provider, `${field}.provider`, 60),
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
@@ -187,15 +246,30 @@ export function scoreAxis(highest: number): { maximum: number; ticks: number[] }
   return { maximum: ticks[ticks.length - 1], ticks };
 }
 
-export function positiveCostModels(models: RankedModel[]): CostedModel[] {
-  return models.filter((row): row is CostedModel => row.cost !== null && row.cost > 0);
+export function compareMetric(a: number, b: number, direction: SortDirection): number {
+  return direction === "asc" ? a - b : b - a;
 }
 
-export function paretoFrontier(models: CostedModel[]): CostedModel[] {
-  const byCost = [...models].sort((a, b) => a.cost - b.cost || b.score - a.score);
+export function competitionRanks(models: readonly RankedModel[], direction: SortDirection): ReadonlyMap<number, number> {
+  const scores = models.map(({ score }) => score).sort((a, b) => compareMetric(a, b, direction));
+  const ranks = new Map<number, number>();
+  scores.forEach((score, index) => {
+    if (!ranks.has(score)) ranks.set(score, index + 1);
+  });
+  return ranks;
+}
+
+export function knownCostModels(models: readonly RankedModel[]): CostedModel[] {
+  return models.filter((row): row is CostedModel => row.cost !== null);
+}
+
+export function paretoFrontier(models: readonly CostedModel[], scoreDirection: SortDirection, costDirection: SortDirection): CostedModel[] {
+  const byCost = [...models].sort((a, b) => compareMetric(a.cost, b.cost, costDirection) || compareMetric(a.score, b.score, scoreDirection));
   const frontier: CostedModel[] = [];
   for (const model of byCost) {
-    if (model.score > (frontier.at(-1)?.score ?? -Infinity)) frontier.push(model);
+    const leader = frontier.at(-1);
+    if (!leader || compareMetric(model.score, leader.score, scoreDirection) < 0
+      || (model.score === leader.score && model.cost === leader.cost)) frontier.push(model);
   }
   return frontier;
 }

@@ -6,7 +6,9 @@ export function ProviderMark({ provider, size }: { provider: string; size: numbe
   return (
     <span className={styles.mark} aria-hidden="true" style={{ width: size, height: size }}>
       {logo
-        ? <svg viewBox="0 0 22 22"><image href={logo} width={22} height={22} /></svg>
+        ? <svg width={size * 0.85} height={size * 0.85} viewBox="0 0 22 22">
+            <image href={logo} width={22} height={22} preserveAspectRatio="xMidYMid meet" />
+          </svg>
         : <span style={{ color }}>{providerMonogram(provider)}</span>}
     </span>
   );

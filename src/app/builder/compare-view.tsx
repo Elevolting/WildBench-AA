@@ -4,31 +4,27 @@ import { useState } from "react";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ProviderMark } from "./chart-tooltip";
-import { formatCost, formatScore, scoreScale, providerBrand, type RankedModel } from "./model-ranking";
+import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, scoreScale, providerBrand, type RankedModel, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
-function rankOf(sorted: readonly RankedModel[], target: RankedModel): number {
-  return sorted.findIndex((item) => item.score === target.score) + 1;
-}
-
-function formatRatio(a: number | null, b: number | null): string {
-  if (a === null || b === null || a <= 0 || b <= 0) return "—";
-  if (Math.abs(a - b) < 1e-6) return "成本持平";
-  if (a < b) {
-    const savings = ((1 - a / b) * 100).toFixed(1);
-    return `便宜 ${savings}%（${(b / a).toFixed(2)}×）`;
-  }
-  return `贵 ${(a / b).toFixed(2)}×`;
+function formatRatio(a: number | null, b: number | null, label: string): string {
+  if (a === null || b === null) return "—";
+  if (a === b) return "持平";
+  if (a === 0 || b === 0) return `${formatSecondaryValue(a, label)} 对 ${formatSecondaryValue(b, label)}`;
+  if (a < b) return `低 ${((1 - a / b) * 100).toFixed(1)}%`;
+  return `为其 ${(a / b).toFixed(2)} 倍`;
 }
 
 export function CompareView({
   sorted,
   metric,
+  sortDirection,
   costLabel,
   customColors,
 }: {
   sorted: RankedModel[];
   metric: string;
+  sortDirection: SortDirection;
   costLabel: string;
   customColors: Record<string, string>;
 }) {
@@ -43,15 +39,16 @@ export function CompareView({
   const safeRight = Math.min(rightIndex, sorted.length - 1);
   const left = sorted[safeLeft];
   const right = sorted[safeRight];
-  const leftRank = rankOf(sorted, left);
-  const rightRank = rankOf(sorted, right);
+  const ranks = competitionRanks(sorted, sortDirection);
+  const { kind, unit } = secondaryMeasure(costLabel);
+  const ratioLabel = { currency: "相对成本", token: "相对用量", other: "副轴相对值" }[kind];
   const leftColor = customColors[left.provider] ?? providerBrand(left.provider).color;
   const rightColor = customColors[right.provider] ?? providerBrand(right.provider).color;
 
   const scoreDiff = left.score - right.score;
+  const winningSide = compareMetric(left.score, right.score, sortDirection) < 0 ? "A" : "B";
+  const trailingScore = winningSide === "A" ? right.score : left.score;
   const position = scoreScale([left.score, right.score]);
-  const leftEfficiency = left.cost && left.cost > 0 ? left.score / left.cost : null;
-  const rightEfficiency = right.cost && right.cost > 0 ? right.score / right.cost : null;
 
   function swapSides() {
     setLeftIndex(safeRight);
@@ -70,7 +67,7 @@ export function CompareView({
           >
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{rankOf(sorted, model)} {model.name}（{formatScore(model.score)}）
+                #{ranks.get(model.score)} {model.name}（{formatScore(model.score)}）
               </option>
             ))}
           </select>
@@ -89,7 +86,7 @@ export function CompareView({
           >
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{rankOf(sorted, model)} {model.name}（{formatScore(model.score)}）
+                #{ranks.get(model.score)} {model.name}（{formatScore(model.score)}）
               </option>
             ))}
           </select>
@@ -98,17 +95,17 @@ export function CompareView({
 
       <div className={styles.compareGrid}>
         {[
-          { side: "A", model: left, rank: leftRank, color: leftColor, other: right, eff: leftEfficiency },
-          { side: "B", model: right, rank: rightRank, color: rightColor, other: left, eff: rightEfficiency },
-        ].map(({ side, model, rank, color, other, eff }) => {
-          const isWinner = model.score > other.score;
+          { side: "A", model: left, color: leftColor, other: right },
+          { side: "B", model: right, color: rightColor, other: left },
+        ].map(({ side, model, color, other }) => {
+          const isWinner = scoreDiff !== 0 && side === winningSide;
           return (
             <article key={side} className={styles.compareCard} style={{ borderTopColor: color }}>
               <div className={styles.compareCardHead}>
-                <span className={styles.compareRank}>#{String(rank).padStart(2, "0")}</span>
+                <span className={styles.compareRank}>#{String(ranks.get(model.score)).padStart(2, "0")}</span>
                 {isWinner && (
-                  <span className={styles.compareWinner}>
-                    <Trophy size={12} /> 分数领先
+                  <span className={styles.compareWinner} data-testid="compare-winner">
+                    <Trophy size={12} /> {sortDirection === "asc" ? "数值更低" : "分数领先"}
                   </span>
                 )}
               </div>
@@ -129,16 +126,16 @@ export function CompareView({
               <dl className={styles.compareStats}>
                 <div>
                   <dt>{costLabel}</dt>
-                  <dd>{formatCost(model.cost)}</dd>
+                  <dd>{formatSecondaryValue(model.cost, costLabel)}</dd>
                 </div>
                 <div>
-                  <dt>相对成本</dt>
-                  <dd>{formatRatio(model.cost, other.cost)}</dd>
+                  <dt>{ratioLabel}</dt>
+                  <dd>{formatRatio(model.cost, other.cost, costLabel)}</dd>
                 </div>
-                <div>
-                  <dt>单位成本得分</dt>
-                  <dd>{eff !== null ? `${eff.toFixed(1)} / $` : "—"}</dd>
-                </div>
+                {sortDirection === "desc" && unit && <div>
+                  <dt>单位{kind === "currency" ? "成本" : kind === "token" ? "用量" : "副轴值"}得分</dt>
+                  <dd>{formatSecondaryEfficiency(model.score, model.cost, unit)}</dd>
+                </div>}
                 <div>
                   <dt>API 状态</dt>
                   <dd>{model.publicApi === false ? "无公开 API" : model.publicApi === true ? "公开 API" : "—"}</dd>
@@ -149,19 +146,17 @@ export function CompareView({
         })}
       </div>
 
-      <div className={styles.compareVerdict}>
+      <div id="compare-verdict" className={styles.compareVerdict}>
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>
-            <b>{left.name}</b> 与 <b>{right.name}</b> 在 {metric} 上分数持平（{formatScore(left.score)}）
-            {left.cost && right.cost && left.cost !== right.cost ? `；成本方面 ${left.cost < right.cost ? left.name : right.name} 更具优势。` : "。"}
+            <b>{left.name}</b> 与 <b>{right.name}</b> 在 {metric} 上持平（{formatScore(left.score)}）。
           </span>
         ) : (
           <span>
-            <b>{scoreDiff > 0 ? left.name : right.name}</b> 在 {metric} 上领先{" "}
-            <b>+{formatScore(Math.abs(scoreDiff))}</b> 分（
-            {Math.min(left.score, right.score) === 0 ? "—" : `${(Math.abs(scoreDiff / Math.min(left.score, right.score)) * 100).toFixed(1)}%`}）；
-            成本对比：{left.name} 相对 {right.name} {formatRatio(left.cost, right.cost)}。
+            <b>{winningSide === "A" ? left.name : right.name}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
+            <b>{formatScore(Math.abs(scoreDiff))}</b>
+            {trailingScore === 0 ? "。" : `（${(Math.abs(scoreDiff / trailingScore) * 100).toFixed(1)}%）。`}
           </span>
         )}
       </div>

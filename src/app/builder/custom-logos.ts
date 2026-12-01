@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { findCatalogProvider } from "./provider-catalog";
 
 export interface CustomProviderEntry {
   name: string;
   color: string;
   logo: string | null;
+  logoVariant?: string;
 }
 
 const CUSTOM_PROVIDERS_KEY = "aa-builder-custom-providers-v1";
@@ -11,75 +13,104 @@ const LEGACY_LOGOS_KEY = "aa-builder-custom-logos-v1";
 const EMPTY_PROVIDERS: Record<string, CustomProviderEntry> = {};
 
 const listeners = new Set<() => void>();
-let cachedRaw: string | null | undefined;
-let cachedLegacy: string | null = null;
-let cachedProviders: Record<string, CustomProviderEntry> = EMPTY_PROVIDERS;
+interface ProviderLibrary {
+  entries: Record<string, CustomProviderEntry>;
+  error: string;
+  raw: string | null;
+}
 
-function readStorage(): Record<string, CustomProviderEntry> {
-  if (typeof window === "undefined") return EMPTY_PROVIDERS;
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_PROVIDERS_KEY);
-    const legacyRaw = raw ? null : window.localStorage.getItem(LEGACY_LOGOS_KEY);
-    if (raw === cachedRaw && legacyRaw === cachedLegacy) return cachedProviders;
-    cachedRaw = raw;
-    cachedLegacy = legacyRaw;
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const clean: Record<string, CustomProviderEntry> = {};
-        for (const [key, value] of Object.entries(parsed)) {
-          if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-            const record = value as Record<string, unknown>;
-            const color = typeof record.color === "string" && /^#[0-9a-fA-F]{6}$/.test(record.color) ? record.color : "#475569";
-            const logo = typeof record.logo === "string" && record.logo.startsWith("data:image/") ? record.logo : null;
-            clean[key] = { name: key, color, logo };
-          }
-        }
-        cachedProviders = clean;
-        return cachedProviders;
-      }
+const emptyLibrary: ProviderLibrary = { entries: EMPTY_PROVIDERS, error: "", raw: null };
+let cached: ProviderLibrary = emptyLibrary;
+let cachedKey: string | undefined;
+let cachedText: string | null | undefined;
+
+function storageProviderName(name: string): string {
+  const catalog = findCatalogProvider(name);
+  return catalog?.name === "奶蛙" || catalog?.name === "滚木" ? catalog.name : name;
+}
+
+function storeLoadedEntry(
+  entries: Record<string, CustomProviderEntry>,
+  key: string,
+  color: string,
+  logo: string | null,
+  logoVariant: string | null,
+): void {
+  const name = storageProviderName(key);
+  if (name !== key && Object.hasOwn(entries, name)) return;
+  entries[name] = { name, color, logo, ...(logoVariant ? { logoVariant } : {}) };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseProviderEntries(raw: string, key: string): Record<string, CustomProviderEntry> {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) throw new TypeError("图标库须为按厂商名称保存的对象。");
+  const entries: Record<string, CustomProviderEntry> = Object.create(null);
+  for (const [name, value] of Object.entries(parsed)) {
+    if (key === LEGACY_LOGOS_KEY) {
+      if (typeof value !== "string" || !value.startsWith("data:image/")) throw new TypeError(`「${name}」的旧版图片数据无效。`);
+      storeLoadedEntry(entries, name, "#475569", value, null);
+      continue;
     }
-
-    // Migrate legacy logo-only entries if present.
-    if (legacyRaw) {
-      const legacyParsed: unknown = JSON.parse(legacyRaw);
-      if (legacyParsed !== null && typeof legacyParsed === "object" && !Array.isArray(legacyParsed)) {
-        const migrated: Record<string, CustomProviderEntry> = {};
-        for (const [key, value] of Object.entries(legacyParsed)) {
-          if (typeof value === "string" && value.startsWith("data:image/")) {
-            migrated[key] = { name: key, color: "#475569", logo: value };
-          }
-        }
-        cachedProviders = migrated;
-        return cachedProviders;
-      }
+    if (!isRecord(value)
+      || typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color)
+      || !(value.logo === null || (typeof value.logo === "string" && value.logo.startsWith("data:image/")))
+      || (value.logoVariant !== undefined && typeof value.logoVariant !== "string")) {
+      throw new TypeError(`「${name}」的颜色或图标数据无效。`);
     }
-
-    cachedRaw = raw;
-    cachedProviders = EMPTY_PROVIDERS;
-    return cachedProviders;
-  } catch {
-    cachedProviders = EMPTY_PROVIDERS;
-    return cachedProviders;
+    storeLoadedEntry(entries, name, value.color, value.logo, value.logoVariant ?? null);
   }
+  return entries;
+}
+
+function readLibrary(): ProviderLibrary {
+  if (typeof window === "undefined") return emptyLibrary;
+  let key = CUSTOM_PROVIDERS_KEY;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(key);
+    if (raw === null) {
+      key = LEGACY_LOGOS_KEY;
+      raw = window.localStorage.getItem(key);
+    }
+    if (cachedKey === key && cachedText === raw) return cached;
+    cachedKey = key;
+    cachedText = raw;
+    cached = raw === null ? emptyLibrary : { entries: parseProviderEntries(raw, key), error: "", raw: null };
+  } catch (issue) {
+    const error = `读取图标库失败，已暂停保存。请检查浏览器存储或修复原稿。${issue instanceof Error ? issue.message : String(issue)}`;
+    if (raw === null) cachedKey = undefined;
+    if (error !== cached.error || raw !== cached.raw) cached = { entries: EMPTY_PROVIDERS, error, raw };
+  }
+  return cached;
+}
+
+function editableProviders(): Record<string, CustomProviderEntry> {
+  const library = readLibrary();
+  if (library.error) throw new Error(library.error);
+  return library.entries;
 }
 
 function writeStorage(next: Record<string, CustomProviderEntry>): void {
-  if (typeof window === "undefined") return;
   try {
     const serialized = JSON.stringify(next);
     window.localStorage.setItem(CUSTOM_PROVIDERS_KEY, serialized);
-    cachedRaw = serialized;
-    cachedProviders = next;
-  } catch {
-    throw new Error("自定义厂商库保存失败，可能是浏览器本地存储空间已满，请压缩 Logo 图片后重试。");
+    cachedKey = CUSTOM_PROVIDERS_KEY;
+    cachedText = serialized;
+    cached = { entries: next, error: "", raw: null };
+  } catch (issue) {
+    throw new Error(`自定义图标库写入失败。请检查浏览器存储空间或压缩图片后重试。${issue instanceof Error ? issue.message : String(issue)}`, { cause: issue });
   }
   listeners.forEach((listener) => listener());
 }
 
 export function getCustomProvider(provider: string): CustomProviderEntry | null {
-  const entries = readStorage();
-  return entries[provider] ?? null;
+  const entries = readLibrary().entries;
+  const key = storageProviderName(provider);
+  return Object.hasOwn(entries, key) ? entries[key] : null;
 }
 
 export function getCustomLogo(provider: string): string | null {
@@ -91,16 +122,16 @@ export function upsertCustomProvider(
   color: string,
   logo: string | null,
 ): Record<string, CustomProviderEntry> {
-  const key = name.trim();
+  const key = storageProviderName(name.trim());
   if (!key || key.length > 60) throw new Error("厂商名称需为 1 到 60 个字符。");
   const cleanColor = /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : "#475569";
   if (logo !== null && !logo.startsWith("data:image/")) {
     throw new Error("Logo 必须是有效的图片数据。");
   }
-  const current = readStorage();
+  const current = editableProviders();
   const next: Record<string, CustomProviderEntry> = {
     ...current,
-    [key]: { name: key, color: cleanColor, logo },
+    [key]: { ...current[key], name: key, color: cleanColor, logo },
   };
   writeStorage(next);
   return next;
@@ -112,24 +143,48 @@ export function setCustomLogo(provider: string, dataUrl: string): Record<string,
 }
 
 export function removeCustomLogo(provider: string): Record<string, CustomProviderEntry> {
-  const current = readStorage();
-  const existing = current[provider];
+  const current = editableProviders();
+  const key = storageProviderName(provider);
+  const existing = Object.hasOwn(current, key) ? current[key] : null;
   if (!existing) return current;
   const next: Record<string, CustomProviderEntry> = {
     ...current,
-    [provider]: { ...existing, logo: null },
+    [key]: { ...existing, logo: null },
   };
   writeStorage(next);
   return next;
 }
 
 export function removeCustomProvider(provider: string): Record<string, CustomProviderEntry> {
-  const current = readStorage();
-  if (!Object.hasOwn(current, provider)) return current;
+  const current = editableProviders();
+  const key = storageProviderName(provider);
+  if (!Object.hasOwn(current, key)) return current;
   const next = { ...current };
-  delete next[provider];
+  delete next[key];
   writeStorage(next);
   return next;
+}
+
+export function setBuiltinLogoVariant(provider: string, file: string): void {
+  const catalog = findCatalogProvider(provider);
+  if (!catalog?.logoVariants?.some((variant) => variant.file === file)) {
+    throw new RangeError(`「${provider}」没有这个内置图标版本。`);
+  }
+  const current = editableProviders();
+  const next = { ...current };
+  const existing = getCustomProvider(catalog.name);
+  const color = existing?.color ?? catalog.color;
+  if (file === catalog.logoFile && color === catalog.color) {
+    delete next[catalog.name];
+  } else {
+    next[catalog.name] = {
+      name: catalog.name,
+      color,
+      logo: null,
+      ...(file === catalog.logoFile ? {} : { logoVariant: file }),
+    };
+  }
+  writeStorage(next);
 }
 
 export function subscribeCustomProviders(listener: () => void): () => void {
@@ -145,21 +200,12 @@ export function subscribeCustomProviders(listener: () => void): () => void {
   };
 }
 
-export function useCustomProviders(): Record<string, CustomProviderEntry> {
-  return useSyncExternalStore(
-    subscribeCustomProviders,
-    readStorage,
-    () => EMPTY_PROVIDERS,
-  );
+export function useProviderLibrary(): ProviderLibrary {
+  return useSyncExternalStore(subscribeCustomProviders, readLibrary, () => emptyLibrary);
 }
 
-export function useCustomLogos(): Record<string, string> {
-  const providers = useCustomProviders();
-  const logos: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(providers)) {
-    if (entry.logo) logos[key] = entry.logo;
-  }
-  return logos;
+export function useCustomProviders(): Record<string, CustomProviderEntry> {
+  return useProviderLibrary().entries;
 }
 
 export function fileToLogoDataUrl(file: File): Promise<string> {

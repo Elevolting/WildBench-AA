@@ -3,7 +3,9 @@ import { Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, 
 
 import { chartTheme } from "./chart-theme";
 import { ChartTooltip } from "./chart-tooltip";
-import { ModelAxisTick, type AxisTickPosition } from "./model-axis-tick";
+import type { WatermarkPosition } from "./leaderboard-store";
+import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
+import { splitModelLabel } from "./model-label";
 import { providerBrand, scoreAxis, type RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
 
@@ -33,21 +35,24 @@ function insideLabelColor(fill: string): string {
 export interface ChartWatermarkOptions {
   showWatermark?: boolean;
   watermarkText?: string;
+  watermarkPosition?: WatermarkPosition;
 }
 
-export function ChartSubBar({ styleOptions, legend }: {
+export function ChartSubBar({ styleOptions, legend, minWidth }: {
   styleOptions: ChartWatermarkOptions | undefined;
   legend?: ReactNode;
+  minWidth?: number;
 }) {
   const showWatermark = styleOptions?.showWatermark !== false &&
     (styleOptions?.showWatermark === true || styleOptions?.watermarkText !== undefined);
   if (!showWatermark && !legend) return null;
 
   return (
-    <div className={styles.chartSubBar}>
-      {legend}
+    <div className={styles.chartSubBar} style={minWidth === undefined ? undefined : { minWidth }}>
+      {legend && <div className={styles.chartSubBarLegend}>{legend}</div>}
       {showWatermark && (
-        <span className={styles.watermark}>
+        <span className={styles.watermark} data-testid="studio-chart-watermark"
+          data-watermark-position={styleOptions?.watermarkPosition ?? "right"}>
           <span className={styles.watermarkDot} aria-hidden="true" />
           {styleOptions?.watermarkText?.trim() || "WildBench-AA"}
         </span>
@@ -130,6 +135,7 @@ export function ScoreChart({
         )}
         {models.map((model, index) => {
           const brand = providerBrand(model.provider);
+          const { name, effort } = splitModelLabel(model.name);
           const baseColor = model.color ?? customColors?.[model.provider] ?? brand.color;
           const isFocused = !hasHighlight || highlightSet.has(model.name);
           const dimmed = Boolean(
@@ -155,8 +161,9 @@ export function ScoreChart({
                   </span>
                 )}
               </span>
-              <span className={styles.hbarName} style={{ color: inkColor }} title={`${model.name} (${model.provider})`}>
-                {hasHighlight && highlightSet.has(model.name) ? `★ ${model.name}` : model.name}
+              <span className={styles.hbarName} style={{ color: inkColor }} title={`${model.name} (${model.provider})`} data-model-axis-tick={model.name}>
+                <span data-model-label-part="name">{isFocused && hasHighlight ? `★ ${name}` : name}</span>
+                {effort && <span className={styles.hbarEffort} style={{ color: mutedColor }} data-model-label-part="effort">({effort})</span>}
               </span>
               <div className={styles.hbarTrack} style={{ backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#f0f1f3" }}>
                 <span
@@ -193,28 +200,32 @@ export function ScoreChart({
     ? Math.min(...scores.map((score) => Math.abs(score - baseline) / (upper - lower)))
     : 0;
   const isCategory = layout === "category";
-  const minPlotWidth = isCategory
-    ? Math.max(320, models.length * 38 + 56)
-    : Math.max(320, models.length * 40 + 68);
+  const labels = modelAxisLayout(models);
+  const axisHeight = Math.max(isCategory ? 114 : 118, labels.height);
+  const margin = {
+    top: 34, left: Math.max(isCategory ? 48 : 46, labels.left),
+    right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
+  };
+  const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch) + margin.left + margin.right);
   return (
     <div className={styles.chartScroll}>
-      <ChartSubBar styleOptions={styleOptions} legend={legend} />
+      <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
       <div
         id={plotId}
         className={styles.scorePlot}
-        style={{ minWidth: minPlotWidth, height: isCategory ? 336 : 368 }}
+        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight }}
         aria-label={`${metric} 模型排名柱状图`}
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={models}
-            margin={isCategory ? { top: 34, right: 26, bottom: 0, left: 48 } : { top: 34, right: 24, bottom: 0, left: 46 }}
+            margin={margin}
             barCategoryGap={isCategory ? "20%" : "22%"}
           >
             <defs><ApiPattern id={texture} /></defs>
             {showGrid && <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray={chartTheme.gridDash} />}
             <XAxis
-              dataKey="name" interval={0} height={isCategory ? 114 : 118} axisLine={false} tickLine={false}
+              dataKey="name" interval={0} height={axisHeight} axisLine={false} tickLine={false}
               tick={(tick: AxisTickPosition) => {
                 const item = models[tick.index ?? 0];
                 return <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;

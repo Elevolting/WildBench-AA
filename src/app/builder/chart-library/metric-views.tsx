@@ -7,7 +7,7 @@ import {
 import { resolveModelColorList } from "../color-palette";
 import { ChartReadout } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
-import { ModelAxisTick, type AxisTickPosition } from "../model-axis-tick";
+import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "../model-axis-tick";
 import { scoreAxis } from "../model-ranking";
 import { ApiPattern, ScoreChart, type ColumnAxis } from "../score-chart";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
@@ -148,6 +148,10 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
     color: rowColors[index],
     total: row.values.some((value) => value === null) ? null : row.values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
   }));
+  const labels = modelAxisLayout(rows);
+  const axisHeight = Math.max(115, labels.height);
+  const right = Math.max(24, labels.right);
+  const minPlotWidth = Math.max(490, rows.length * Math.max(stacked ? 57 : 92, labels.pitch) + 80 + right);
   const tones = spec.measures.map((_, index) => 0.39 + 0.61 * (index + 1) / spec.measures.length);
   const extraLabels = spec.measures.map(measure => measure.label).filter(label => !Object.hasOwn(benchmarkColors, label)).sort();
   const benchmarkColor = (label: string) => Object.hasOwn(benchmarkColors, label)
@@ -175,13 +179,13 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
       {percentage && rows.some((row) => row.total === 0 || row.total === null) && <p className={styles.inlineNote}>总量为零或成分缺失的项目没有可定义的占比。</p>}
       {stacked && !percentage && rows.some((row) => row.total === null) && <p className={styles.inlineNote}>成分缺失的项目不绘制总量。</p>}
       <div className={styles.scrollChart}>
-        <div className={styles.plot} style={{ minWidth: Math.max(490, rows.length * (stacked ? 57 : 92)) }}>
+        <div className={styles.plot} style={{ minWidth: minPlotWidth, minHeight: 235 + axisHeight }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={rows} margin={{ top: 30, left: 18, right: 24, bottom: 5 }} barCategoryGap="22%" barGap={3}>
+            <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap="22%" barGap={3}>
               <defs><ApiPattern id={texture} /></defs>
               <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
               <XAxis
-                dataKey="name" interval={0} height={115} tickLine={false} axisLine={false}
+                dataKey="name" interval={0} height={axisHeight} tickLine={false} axisLine={false}
                 tick={(tick: AxisTickPosition) => <ModelAxisTick {...tick} model={rows[tick.index ?? 0]} />}
               />
               <YAxis domain={axis.domain} ticks={axis.ticks} allowDataOverflow tickFormatter={(value: number) => formatValue(value, unit)} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={62} tickLine={false} axisLine={false} />

@@ -24,9 +24,15 @@ import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixMultiPanelPoste
 import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView } from "./studio-advanced-comparisons";
 import { useCustomProviders } from "./custom-logos";
 import { KNOWN_PROVIDERS } from "./leaderboard-store";
-import { exportMatrixCsv, loadSavedMatrix, parsePastedMatrix, saveSavedMatrix } from "./matrix-store";
+import {
+  MatrixDraftConflict, exportMatrixCsv, loadSavedMatrix, parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
+  type MatrixDraft, type SavedMatrix,
+} from "./matrix-store";
+import { downloadJson } from "./download-json";
+import { ModelLibraryPicker } from "./model-library-picker";
+import type { ModelPreset } from "./model-preset-entries";
 import { ScoreChart } from "./score-chart";
-import { computeWeightedRanking, normalizeColumn, toWeightedRankedModels, usesNormalizedWeightedScore } from "./weighted-ranking";
+import { defaultMeasureWeights, isScoreMeasure, computeWeightedRanking, normalizeColumn, toWeightedRankedModels, usesNormalizedWeightedScore } from "./weighted-ranking";
 import { columnLeaders, matrixToMarkdown } from "./markdown-export";
 import { MatrixOverlayGainView } from "./studio-overlay-views";
 import { MatrixWaterfallDeltaView } from "./studio-publishing-views";
@@ -37,6 +43,7 @@ interface MatrixPresetOption {
   id: string;
   label: string;
   spec: MetricChartSpec;
+  separateDraft: boolean;
 }
 
 type MatrixTheme = "aa" | "dark" | "warm" | "academic";
@@ -65,7 +72,36 @@ const MATRIX_PRESETS: readonly MatrixPresetOption[] = releasePresets
     id: item.id,
     label: item.shortLabel,
     spec: item.spec,
+    separateDraft: item.separateDraft === true,
   }));
+
+function createDraft(spec: MetricChartSpec, presetId: string): MatrixDraft {
+  return { spec: { ...spec, kind: "matrix" }, presetId, weights: defaultMeasureWeights(spec.measures), sortByWeighted: false };
+}
+
+function migrateLegacyDraft(spec: MetricChartSpec, draftId: string | null): MatrixDraft {
+  const matches = MATRIX_PRESETS.filter((item) => (draftId === null ? !item.separateDraft : item.id === draftId) &&
+    item.spec.title === spec.title && item.spec.source === spec.source &&
+    item.spec.referenceUrl === spec.referenceUrl &&
+    item.spec.measures.length === spec.measures.length &&
+    item.spec.measures.every((measure, index) => measure.label === spec.measures[index].label));
+  const preset = matches.length === 1 ? matches[0] : undefined;
+  const measures = spec.measures.map((measure, index) => {
+    const role = preset?.spec.measures[index].role;
+    return measure.role === undefined && role !== undefined ? { ...measure, role } : measure;
+  });
+  return createDraft({ ...spec, measures }, preset?.id ?? draftId ?? "custom-saved");
+}
+
+function readMatrixSlot(draftId: string | null): SavedMatrix {
+  const fallback = MATRIX_PRESETS.find((item) => item.id === draftId) ?? MATRIX_PRESETS[0];
+  return loadSavedMatrix(createDraft(fallback.spec, fallback.id), draftId, (spec) => migrateLegacyDraft(spec, draftId));
+}
+
+interface MatrixWrite {
+  draft: MatrixDraft;
+  result: Promise<SavedMatrix>;
+}
 
 function formatCell(value: number | null, format: ValueFormat): string {
   return value === null ? "—" : formatValue(value, format);
@@ -81,49 +117,62 @@ function heatmapCellStyle(norm: number | null, isDark: boolean): { backgroundCol
   };
 }
 
+function MatrixTextInput({ id, label, list, value, onCommit }: {
+  id: string;
+  label: string;
+  list?: string;
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      aria-label={label}
+      type="text"
+      list={list}
+      value={draft ?? value}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft === null) return;
+        setDraft(null);
+        if (draft.trim() !== value) onCommit(draft.trim());
+      }}
+    />
+  );
+}
+
 function MatrixCellInput({
+  id,
+  label,
   value,
   onCommit,
 }: {
+  id: string;
+  label: string;
   value: number | null | undefined;
   onCommit: (next: number | null) => void;
 }) {
   const normalized = value === undefined ? null : value;
-  const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState(normalized === null ? "" : String(normalized));
-  const displayed = focused ? draft : normalized === null ? "" : String(normalized);
+  const [draft, setDraft] = useState<string | null>(null);
 
   return (
     <input
+      id={id}
+      aria-label={label}
       type="text"
       inputMode="decimal"
-      value={displayed}
+      value={draft ?? (normalized === null ? "" : String(normalized))}
       placeholder="—"
-      onFocus={() => {
-        setFocused(true);
-        setDraft(normalized === null ? "" : String(normalized));
-      }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        setDraft(raw);
-        const trimmed = raw.trim().replace(/[%$,]/g, "");
-        if (trimmed === "") {
-          onCommit(null);
-          return;
-        }
-        if (trimmed === "-" || trimmed === "." || trimmed === "-." || trimmed.endsWith(".")) return;
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed)) onCommit(parsed);
-      }}
+      onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
-        setFocused(false);
+        if (draft === null) return;
         const trimmed = draft.trim().replace(/[%$,]/g, "");
-        if (trimmed === "") {
-          onCommit(null);
-          return;
+        const parsed = trimmed === "" ? null : Number(trimmed);
+        if (parsed === null || Number.isFinite(parsed)) {
+          setDraft(null);
+          if (parsed !== normalized) onCommit(parsed);
         }
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed)) onCommit(parsed);
       }}
     />
   );
@@ -132,21 +181,26 @@ function MatrixCellInput({
 export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth> }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const customProviders = useCustomProviders();
-  const [spec, setSpec] = useState<MetricChartSpec>(() => loadSavedMatrix(MATRIX_PRESETS[0].spec));
-  const [presetId, setPresetId] = useState(() => MATRIX_PRESETS.find((item) => item.spec.title === spec.title)?.id ?? "custom-saved");
+  const [saved, setSaved] = useState(() => readMatrixSlot(null));
+  const savedRef = useRef(saved);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const activeDraftId = useRef<string | null>(null);
+  const writes = useRef(new Map<string | null, MatrixWrite>());
+  const [unsaved, setUnsaved] = useState<MatrixDraft[]>([]);
+  const { spec, presetId, weights, sortByWeighted } = saved.draft;
+  const [conflict, setConflict] = useState(false);
   const [viewMode, setViewMode] = useState<typeof MATRIX_TABS[number][0]>("table");
   const [theme, setTheme] = useState<MatrixTheme>("aa");
   const [paletteMode, setPaletteMode] = useState<ColorPaletteMode>("provider");
   const [protagonistIndex, setProtagonistIndex] = useState<number | null>(null);
   const [rowColorOverrides, setRowColorOverrides] = useState<Record<string, string>>({});
   const [cellStyle, setCellStyle] = useState<CellStyleMode>("academic");
-  const [weights, setWeights] = useState<number[]>(() => spec.measures.map(() => 50));
-  const [sortByWeighted, setSortByWeighted] = useState(false);
   const [showAverage, setShowAverage] = useState(true);
   const [footerMode, setFooterMode] = useState<"export-hide" | "hidden" | "show">("export-hide");
   const [showSubtitle, setShowSubtitle] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [modelLibOpen, setModelLibOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
@@ -155,6 +209,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLElement>(null);
 
+  const activeTemplate = MATRIX_PRESETS.find((item) => item.id === draftId && item.separateDraft);
   const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
   // The palette resolver uses names as keys. Positional keys keep duplicate and editable names independent.
@@ -163,17 +218,56 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
   const rowColors = resolveModelColorList(colorTargets, paletteMode, rowColorOverrides, providerColors, protagonistName ? [protagonistName] : [], theme === "dark");
   const comparisonProps = { spec, dark: theme === "dark", rowColors, protagonistIndex };
-  const effectiveWeights = spec.measures.map((_, idx) => weights[idx] ?? 50);
+  const effectiveWeights = spec.measures.map((measure, idx) => isScoreMeasure(measure) ? (weights[idx] ?? 50) : 0);
+  const hasMetadata = spec.measures.some(measure => !isScoreMeasure(measure));
+  const displayAverage = showAverage && !hasMetadata;
   const totalWeight = effectiveWeights.reduce((sum, value) => sum + value, 0);
   const isNormalizedWeighted = usesNormalizedWeightedScore(spec.measures, effectiveWeights);
-  const weightedFormat: ValueFormat = isNormalizedWeighted ? "number" : (spec.measures[0]?.format ?? "number");
+  const weightedFormat: ValueFormat = isNormalizedWeighted ? "number" : (spec.measures.find((_, idx) => effectiveWeights[idx] > 0)?.format ?? "number");
+
+  function displaySaved(next: SavedMatrix) {
+    savedRef.current = next;
+    setSaved(next);
+  }
+
+  function currentDraft() {
+    return writes.current.get(activeDraftId.current)?.draft ?? savedRef.current.draft;
+  }
+
+  async function commitDraft(next: MatrixDraft) {
+    const slot = activeDraftId.current;
+    const base = writes.current.get(slot)?.result ?? Promise.resolve(savedRef.current);
+    const result = base.then((current) => {
+      if (current.issue !== null) throw new Error(current.issue);
+      return saveSavedMatrix(next, slot, current.raw);
+    });
+    writes.current.set(slot, { draft: next, result });
+    try {
+      const stored = await result;
+      if (activeDraftId.current !== slot) return false;
+      displaySaved(stored);
+      if (writes.current.get(slot)?.result === result) {
+        setError("");
+        setConflict(false);
+      }
+      return true;
+    } catch (issue) {
+      if (writes.current.get(slot)?.result === result) {
+        setUnsaved((drafts) => [...drafts, next]);
+        if (activeDraftId.current === slot) {
+          setConflict(issue instanceof MatrixDraftConflict);
+          setError(issue instanceof Error ? issue.message : String(issue));
+        }
+      }
+      return false;
+    } finally {
+      if (writes.current.get(slot)?.result === result) writes.current.delete(slot);
+    }
+  }
 
   function commitSpec(updater: (current: MetricChartSpec) => MetricChartSpec) {
-    setSpec((current) => {
-      const next = updater(current);
-      saveSavedMatrix(next);
-      return next;
-    });
+    const current = currentDraft();
+    return commitDraft({ ...current, spec: updater(current.spec) });
   }
 
   function resetRowAppearance() {
@@ -190,27 +284,42 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
     });
   }
 
-  function loadPreset(id: string) {
-    const found = MATRIX_PRESETS.find((item) => item.id === id);
-    if (!found) return;
+  function openMatrix(id: string | null) {
     resetRowAppearance();
-    setPresetId(id);
-    if (found.id === "release-pass1-vs-cons") setViewMode("overlay-gain");
-    if (found.spec.kind === "stack") setViewMode("raw-stack");
-    setWeights(found.spec.measures.map(() => 50));
-    commitSpec(() => ({
-      ...found.spec,
-      measures: found.spec.measures.map((m) => ({ ...m })),
-      rows: found.spec.rows.map((r) => ({ ...r, values: [...r.values] })),
-    }));
+    activeDraftId.current = id;
+    setDraftId(id);
+    displaySaved(readMatrixSlot(id));
     setError("");
+    setConflict(false);
+    setNotice("");
+    setViewMode("table");
   }
 
-  function createBlankTable() {
+  async function applyMatrixPreset(id: string) {
+    const found = MATRIX_PRESETS.find((item) => item.id === id);
+    if (!found || !await commitDraft(createDraft(found.spec, found.id))) return;
     resetRowAppearance();
-    setPresetId("custom-blank");
-    setWeights([50, 50, 50]);
-    commitSpec(() => ({
+    setNotice("");
+    if (found.separateDraft) setViewMode("table");
+    if (found.id === "release-pass1-vs-cons") setViewMode("overlay-gain");
+    if (found.spec.kind === "stack") setViewMode("raw-stack");
+  }
+
+  function loadPreset(id: string) {
+    if (id === "return-to-main") {
+      openMatrix(null);
+      return;
+    }
+    const template = MATRIX_PRESETS.find((item) => item.id === id && item.separateDraft);
+    if (template) {
+      openMatrix(template.id);
+      return;
+    }
+    applyMatrixPreset(id);
+  }
+
+  async function createBlankTable() {
+    const next: MetricChartSpec = {
       kind: "matrix",
       title: "自定义多基准模型对比表",
       description: "自由增删基准列与模型行，每列最优成绩自动加粗高亮。",
@@ -226,22 +335,29 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
         { name: "Model Beta", provider: "OpenAI", group: "OpenAI", values: [86.2, 85.4, 89.0], publicApi: true },
         { name: "Model Gamma", provider: "Google", group: "Google", values: [84.9, 83.8, 92.4], publicApi: true },
       ],
-    }));
-    setError("");
+    };
+    if (!await commitDraft(createDraft(next, "custom-blank"))) return;
+    resetRowAppearance();
+    setViewMode("table");
   }
 
-  function applyPaste() {
+  async function applyPaste() {
     setError("");
     setNotice("");
     try {
       const parsed = parsePastedMatrix(pasteText);
-      resetRowAppearance();
-      setWeights(parsed.measures.map(() => 50));
-      commitSpec((current) => ({
-        ...current,
+      const next: MetricChartSpec = {
+        kind: "matrix",
+        title: "自定义多指标模型对比表",
+        description: "来自本次粘贴的数据。",
+        source: "用户导入数据",
+        referenceUrl: "#",
         measures: parsed.measures,
         rows: parsed.rows,
-      }));
+      };
+      if (!await commitDraft(createDraft(next, "custom-saved"))) return;
+      resetRowAppearance();
+      setViewMode("table");
       const warn = parsed.warnings.length ? `（${parsed.warnings.length} 条提示）` : "";
       setNotice(`已解析 ${parsed.rows.length} 行 × ${parsed.measures.length} 列基准数据${warn}，并自动保存到本地。`);
       setPasteText("");
@@ -259,37 +375,47 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   }
 
   function addMeasure() {
-    setWeights((current) => [...spec.measures.map((_, idx) => current[idx] ?? 50), 50]);
-    commitSpec((current) => ({
+    const current = currentDraft();
+    const labels = new Set(current.spec.measures.map(({ label }) => label));
+    let index = current.spec.measures.length + 1;
+    while (labels.has(`新基准 ${index}`)) index += 1;
+    const measure: ChartMeasure = { label: `新基准 ${index}`, format: "percent", better: "higher", scale: "linear", reversed: false };
+    commitDraft({
       ...current,
-      measures: [
-        ...current.measures,
-        { label: `新基准 ${current.measures.length + 1}`, format: "percent", better: "higher", scale: "linear", reversed: false },
-      ],
-      rows: current.rows.map((row) => ({ ...row, values: [...row.values, null] })),
-    }));
+      spec: {
+        ...current.spec,
+        measures: [...current.spec.measures, measure],
+        rows: current.spec.rows.map((row) => ({ ...row, values: [...row.values, null] })),
+      },
+      weights: [...current.weights, ...defaultMeasureWeights([measure])],
+    });
   }
 
   function removeMeasure(index: number) {
-    if (spec.measures.length <= 1) {
+    const current = currentDraft();
+    if (current.spec.measures.length <= 1) {
       setError("对比表至少需要保留 1 列基准。");
       return;
     }
-    setError("");
-    setWeights((current) => spec.measures.map((_, idx) => current[idx] ?? 50).filter((_, idx) => idx !== index));
-    commitSpec((current) => ({
+    commitDraft({
       ...current,
-      measures: current.measures.filter((_, idx) => idx !== index),
-      rows: current.rows.map((row) => ({ ...row, values: row.values.filter((_, idx) => idx !== index) })),
-    }));
+      spec: {
+        ...current.spec,
+        measures: current.spec.measures.filter((_, idx) => idx !== index),
+        rows: current.spec.rows.map((row) => ({ ...row, values: row.values.filter((_, idx) => idx !== index) })),
+      },
+      weights: current.weights.filter((_, idx) => idx !== index),
+    });
   }
 
   function updateWeight(index: number, value: number) {
-    setWeights((current) => spec.measures.map((_, idx) => (idx === index ? value : current[idx] ?? 50)));
+    const current = currentDraft();
+    commitDraft({ ...current, weights: current.weights.map((weight, idx) => idx === index ? value : weight) });
   }
 
   function resetWeights() {
-    setWeights(spec.measures.map(() => 50));
+    const current = currentDraft();
+    commitDraft({ ...current, weights: defaultMeasureWeights(current.spec.measures) });
   }
 
   function updateRow(rowIndex: number, patch: Partial<MetricRow>) {
@@ -326,6 +452,13 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
     }));
   }
 
+  function addPresetModel({ name, provider }: ModelPreset) {
+    commitSpec((current) => ({
+      ...current,
+      rows: [...current.rows, { name, provider, group: provider, values: current.measures.map(() => null), publicApi: null }],
+    }));
+  }
+
   function removeRow(index: number) {
     if (spec.rows.length <= 1) {
       setError("对比表至少需要保留 1 行模型。");
@@ -359,7 +492,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   async function copyMarkdown() {
     setError("");
     try {
-      await navigator.clipboard.writeText(matrixToMarkdown(spec, weightedRows, showAverage, weightedFormat));
+      await navigator.clipboard.writeText(matrixToMarkdown(spec, weightedRows, displayAverage, weightedFormat));
       setCopiedMarkdown(true);
       setTimeout(() => setCopiedMarkdown(false), 2200);
     } catch (issue) {
@@ -428,15 +561,16 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
             onChange={(event) => loadPreset(event.target.value)}
           >
             {MATRIX_PRESETS.map((item) => (
-              <option key={item.id} value={item.id}>
+              <option key={item.id} value={item.id} disabled={activeTemplate !== undefined && !item.separateDraft}>
                 预设：{item.label}（{item.spec.rows.length}×{item.spec.measures.length}）
               </option>
             ))}
+            {activeTemplate && <option value="return-to-main">返回主对比表</option>}
             {presetId === "custom-saved" && <option value="custom-saved">已保存的自定义表</option>}
             {presetId === "custom-blank" && <option value="custom-blank">空白自定义对比表</option>}
           </select>
           <button type="button" id="studio-matrix-reset-preset" className={styles.chipBtn}
-            onClick={() => loadPreset(presetId.startsWith("custom-") ? MATRIX_PRESETS[0].id : presetId)}>
+            onClick={() => applyMatrixPreset(draftId ?? (presetId.startsWith("custom-") ? MATRIX_PRESETS[0].id : presetId))}>
             <RotateCcw size={13} /> 重置
           </button>
           <button type="button" className={styles.chipBtn} onClick={createBlankTable}>
@@ -461,7 +595,34 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
         </div>
       </div>
 
-      {error && <p className={styles.error} role="alert">{error}</p>}
+      {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
+      {conflict && (
+        <button type="button" id="studio-matrix-reload-draft" className={styles.chipBtn} onClick={() => openMatrix(draftId)}>
+          读取最新草稿
+        </button>
+      )}
+      {unsaved.map((draft, index) => (
+        <div key={index} className={styles.error}>
+          <span>「{draft.spec.title}」有待保存的更改。</span>
+          <button type="button" id={`studio-matrix-export-unsaved-${index}`} className={styles.chipBtn}
+            onClick={() => downloadJson(serializeMatrixDraft(draft), "matrix-draft-unsaved.json")}>
+            下载未保存稿
+          </button>
+          <button type="button" className={styles.chipBtn}
+            onClick={() => setUnsaved((drafts) => drafts.filter((_, current) => current !== index))}>
+            清除待保存稿
+          </button>
+        </div>
+      ))}
+      {saved.issue !== null && (
+        <div className={styles.error} role="alert">
+          <p>本地草稿无法读取，原稿已保留。{saved.issue}</p>
+          {saved.raw !== null && <button type="button" id="studio-matrix-export-recovery" className={styles.chipBtn}
+            onClick={() => { if (saved.raw !== null) downloadJson(saved.raw, "matrix-draft-recovery.json"); }}>
+            下载原稿
+          </button>}
+        </div>
+      )}
       {notice && (
         <div className={styles.notice}>
           <span>{notice}</span>
@@ -487,6 +648,9 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                   <span>数据表 · {spec.rows.length} 行</span>
                   <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
                     <Plus size={13} /> 添加模型行
+                  </button>
+                  <button type="button" id="studio-matrix-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
+                    模型库
                   </button>
                   <button type="button" id="studio-matrix-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((o) => !o)}>
                     <ClipboardPaste size={13} /> {pasteOpen ? "收起粘贴" : "批量粘贴"}
@@ -528,15 +692,16 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                       {spec.rows.map((row, rIdx) => (
                         <tr key={rIdx}>
                           <td>
-                            <input type="text" value={row.name} onChange={(e) => updateRow(rIdx, { name: e.target.value })} />
+                            <MatrixTextInput id={`studio-matrix-model-name-${rIdx}`} label={`第 ${rIdx + 1} 行模型名称`}
+                              value={row.name} onCommit={(name) => updateRow(rIdx, { name })} />
                           </td>
                           <td>
-                            <input
-                              type="text"
+                            <MatrixTextInput
+                              id={`studio-matrix-provider-${rIdx}`}
+                              label={`第 ${rIdx + 1} 行厂商`}
                               list="studio-matrix-providers"
-                              title={row.provider}
                               value={row.provider}
-                              onChange={(e) => updateRow(rIdx, { provider: e.target.value, group: e.target.value })}
+                              onCommit={(provider) => updateRow(rIdx, { provider, group: provider })}
                             />
                           </td>
                           <td>
@@ -545,9 +710,11 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                             {rowColorOverrides[`row-${rIdx}`] && <button type="button" id={`studio-matrix-color-reset-${rIdx}`}
                               aria-label={`重置 ${row.name} 颜色`} className={styles.chipBtn} onClick={() => setRowColor(rIdx, null)}><RotateCcw size={12} /></button>}
                           </td>
-                          {spec.measures.map((_, cIdx) => (
+                          {spec.measures.map((measure, cIdx) => (
                             <td key={cIdx}>
                               <MatrixCellInput
+                                id={`studio-matrix-score-${rIdx}-${cIdx}`}
+                                label={`第 ${rIdx + 1} 行 ${measure.label}`}
                                 value={row.values[cIdx]}
                                 onCommit={(next) => updateCellValue(rIdx, cIdx, next)}
                               />
@@ -577,11 +744,11 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                   <div className={styles.matrixColList}>
                     {spec.measures.map((measure, idx) => (
                       <div key={idx} className={styles.matrixColRow}>
-                        <input
-                          type="text"
-                          aria-label={`第 ${idx + 1} 列基准名`}
+                        <MatrixTextInput
+                          id={`studio-matrix-measure-label-${idx}`}
+                          label={`第 ${idx + 1} 列基准名`}
                           value={measure.label}
-                          onChange={(e) => updateMeasure(idx, { label: e.target.value })}
+                          onCommit={(label) => updateMeasure(idx, { label })}
                         />
                         <select
                           aria-label={`第 ${idx + 1} 列单位`}
@@ -615,7 +782,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                         type="checkbox"
                         id="studio-matrix-sort-weighted"
                         checked={sortByWeighted}
-                        onChange={(e) => setSortByWeighted(e.target.checked)}
+                        onChange={(e) => commitDraft({ ...currentDraft(), sortByWeighted: e.target.checked })}
                         style={{ marginRight: 4 }}
                       />
                       按加权分排序
@@ -627,7 +794,8 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                       <input
                         type="checkbox"
                         id="studio-matrix-show-weighted"
-                        checked={showAverage}
+                        checked={displayAverage}
+                        disabled={hasMetadata}
                         onChange={(e) => setShowAverage(e.target.checked)}
                         style={{ marginRight: 4 }}
                       />
@@ -652,6 +820,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                             min={0}
                             max={100}
                             step={5}
+                            disabled={!isScoreMeasure(measure)}
                             value={effectiveWeights[idx]}
                             onChange={(e) => updateWeight(idx, Number(e.target.value))}
                           />
@@ -668,15 +837,18 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                 <h3>对比表标题与来源（自动保存至本机）</h3>
                 <label className={styles.field}>
                   主标题
-                  <input type="text" value={spec.title} onChange={(e) => commitSpec((c) => ({ ...c, title: e.target.value }))} />
+                  <MatrixTextInput id="studio-matrix-title" label="对比表标题" value={spec.title}
+                    onCommit={(title) => commitSpec((c) => ({ ...c, title }))} />
                 </label>
                 <label className={styles.field}>
                   数据来源说明
-                  <input type="text" value={spec.source} onChange={(e) => commitSpec((c) => ({ ...c, source: e.target.value }))} />
+                  <MatrixTextInput id="studio-matrix-source" label="数据来源" value={spec.source}
+                    onCommit={(source) => commitSpec((c) => ({ ...c, source }))} />
                 </label>
                 <label className={styles.field}>
                   副标题 / 口径说明
-                  <input type="text" value={spec.description} onChange={(e) => commitSpec((c) => ({ ...c, description: e.target.value }))} />
+                  <MatrixTextInput id="studio-matrix-description" label="对比表说明" value={spec.description}
+                    onCommit={(description) => commitSpec((c) => ({ ...c, description }))} />
                 </label>
                 <div className={styles.metaGrid}>
                   <select
@@ -781,10 +953,10 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                       {spec.measures.map((m, idx) => (
                         <th key={idx}>
                           <div>{m.label}</div>
-                          <small>{m.better === "higher" ? "↑ 越高越好" : "↓ 越低越好"}</small>
+                          <small>{isScoreMeasure(m) ? (m.better === "higher" ? "↑ 越高越好" : "↓ 越低越好") : "统计信息 · 不计分"}</small>
                         </th>
                       ))}
-                      {showAverage && (
+                      {displayAverage && (
                         <th>
                           <div>加权综合分</div>
                           <small>{!isNormalizedWeighted ? "↑ 同单位加权" : "↑ 归一化加权(0-100)"}</small>
@@ -793,7 +965,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                     </tr>
                   </thead>
                   <tbody>
-                    {weightedRows.map(({ row, originalIndex, weightedScore }) => {
+                    {weightedRows.map(({ row, originalIndex, weightedScore, coverage }) => {
                       const color = rowColors[originalIndex];
                       const isBestWeighted = weightedScore !== null && bestWeighted === weightedScore;
                       const isSecondWeighted = !isBestWeighted && weightedScore !== null && secondWeighted === weightedScore;
@@ -847,9 +1019,10 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                               </td>
                             );
                           })}
-                          {showAverage && (
+                          {displayAverage && (
                             <td className={isBestWeighted ? styles.paperBestCell : isSecondWeighted ? styles.paperSecondCell : undefined}>
                               {formatCell(weightedScore, weightedFormat)}
+                              {coverage > 0 && coverage < 1 && <small> · 覆盖 {Math.round(coverage * 100)}%</small>}
                             </td>
                           )}
                         </tr>
@@ -907,6 +1080,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
           </section>
         </div>
       </div>
+      {modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
     </>
   );
 }

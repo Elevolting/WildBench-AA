@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 
 import { ChartReadout, ProviderMark } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
-import { ModelAxisTick } from "../model-axis-tick";
+import { ModelAxisTick, modelAxisLayout } from "../model-axis-tick";
 import { providerBrand } from "../model-ranking";
 import { formatValue, type BoxChartSpec, type ChartMeasure, type IntervalChartSpec } from "./chart-spec";
 import { usePlotWidth } from "./use-plot-width";
@@ -95,12 +95,15 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
   const upperWhisker = spec.whiskerPercentiles ? `P${spec.whiskerPercentiles[1]}` : "上须";
   const { position, ticks } = scaleFor(measure, spec.rows);
   const rows = [...spec.rows].sort((a, b) => (b.median - a.median) * (measure.better === "higher" ? 1 : -1));
-  const { ref, width } = usePlotWidth(Math.max(600, 87 + rows.length * 80));
-  const left = 64;
-  const gutter = (width - left - 20) / rows.length;
+  const labels = modelAxisLayout(rows);
+  const left = Math.max(64, labels.left);
+  const right = Math.max(20, labels.right);
+  const { ref, width } = usePlotWidth(Math.max(600, left + right + rows.length * Math.max(80, labels.pitch)));
+  const gutter = (width - left - right) / rows.length;
   const glyphWidth = Math.min(52, gutter * 0.63);
   const top = 45;
   const bottom = 288;
+  const height = Math.max(403, bottom + 7 + labels.height);
   const y = (value: number) => bottom - position(value) / 100 * (bottom - top);
   const current = active === null ? null : rows[active];
   return (
@@ -115,11 +118,11 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
       </p>
       <div className={styles.scrollChart} ref={ref}>
         <div className={styles.rankPlot} style={{ minWidth: width }}>
-          <svg width="100%" height={403} viewBox={`0 0 ${width} 403`} data-testid="vertical-box-plot" role="group" aria-label={`${measure.label} 的纵向分位箱线图`}>
+          <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} data-testid="vertical-box-plot" role="group" aria-label={`${measure.label} 的纵向分位箱线图`}>
             <text x={12} y={22} fill="var(--ink)" fontSize={13}>{measure.label}</text>
             {ticks.map((value, index) => (
               <g key={index}>
-                <line x1={left} x2={width - 20} y1={y(value)} y2={y(value)} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
+                <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
                 <text x={left - 8} y={y(value)} textAnchor="end" dominantBaseline="middle" {...chartTheme.tick} fill="var(--muted)">{formatValue(value, measure.format)}</text>
               </g>
             ))}

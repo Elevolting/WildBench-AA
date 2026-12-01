@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { fileToLogoDataUrl, removeCustomLogo, setCustomLogo, useCustomLogos } from "../custom-logos";
+import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "../custom-logos";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
 import { readChartSpec, type ChartMeasure, type ChartSpec, type ValueFormat } from "./chart-spec";
@@ -105,7 +105,7 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
   const [mode, setMode] = useState<Mode>("visual");
   const [json, setJson] = useState(() => JSON.stringify(spec, null, 2));
   const [error, setError] = useState("");
-  const logos = useCustomLogos();
+  useCustomProviders();
   const providers = Array.from(new Set(("points" in draft ? draft.points : draft.rows).map(row => row.provider.trim()).filter(Boolean)));
 
   function changeMode(next: Mode): void {
@@ -244,7 +244,7 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
             {logo && <img src={logo} alt="" width={18} height={18} className={builderStyles.logoPreview} />}
             <span>{provider}</span>
             <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" hidden aria-label={`上传 ${provider} Logo`} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadLogo(provider, file); }} /></label>
-            {Object.hasOwn(logos, provider) && <button type="button" className={builderStyles.logoResetBtn} onClick={() => resetLogo(provider)} aria-label={`重置 ${provider} Logo`}>×</button>}
+            {getCustomLogo(provider) && <button type="button" className={builderStyles.logoResetBtn} onClick={() => resetLogo(provider)} aria-label={`重置 ${provider} Logo`}>×</button>}
           </div>
         );
       })}</div></section>

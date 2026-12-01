@@ -155,7 +155,7 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
                     return (
                       <g key={index}>
                         <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + 12 : iconX} y1={knot.y} y2={textY} stroke={color} strokeOpacity={0.5} />
-                        {logo ? <image href={logo} x={iconX} y={textY - 6} width={12} height={12} /> : <text x={iconX} y={textY} dominantBaseline="central" fontSize={8} fill={color}>{providerMonogram(row.provider)}</text>}
+                        {logo ? <image href={logo} x={iconX} y={textY - 6} width={12} height={12} preserveAspectRatio="xMidYMid meet" /> : <text x={iconX} y={textY} dominantBaseline="central" fontSize={8} fill={color}>{providerMonogram(row.provider)}</text>}
                         <text x={leftSide ? iconX - 5 : iconX + 17} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"} fill="var(--ink)" fontSize={10.5}>{shorten(row.name, 24)}</text>
                       </g>
                     );

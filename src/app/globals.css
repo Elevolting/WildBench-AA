@@ -1,8 +1,25 @@
 @import "tailwindcss";
 
+/* Latin widths calibrated on AA headings, model names and numeric labels. */
+@font-face {
+  font-family: "WildBench Display";
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  size-adjust: 98%;
+}
+
+@font-face {
+  font-family: "WildBench Sans";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 96%;
+}
+
 :root {
-  --font-victor-serif: "Newsreader Variable", Georgia, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --font-suisse-intl: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", ui-sans-serif, system-ui, sans-serif;
+  --font-victor-serif: "WildBench Display", "Noto Serif SC Variable", Georgia, serif;
+  --font-suisse-intl: "WildBench Sans", "Noto Sans SC", system-ui, sans-serif;
 
   --background: 0 0% 100%;
   --foreground: 0 0% 0%;
@@ -57,6 +74,35 @@
   --sidebar-border: 0 0% 91%;
   --sidebar-ring: 0 0% 59.8%;
 }
+
+:root[data-chart-font="editorial"] {
+  --font-victor-serif: "Newsreader Variable", "Noto Serif SC Variable", Georgia, serif;
+  --font-suisse-intl: "Newsreader Variable", "Noto Serif SC Variable", Georgia, serif;
+}
+
+:root[data-chart-font="sans"] {
+  --font-victor-serif: "Inter Variable", "Noto Sans SC", system-ui, sans-serif;
+  --font-suisse-intl: "Inter Variable", "Noto Sans SC", system-ui, sans-serif;
+}
+
+.chartFontControl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 7px;
+  color: #222;
+  background: #fff;
+  white-space: nowrap;
+}
+.chartFontControl > span { font: 500 17px/1 var(--font-victor-serif); }
+.chartFontControl select { font: 500 12px/1.3 "Inter Variable", "Noto Sans SC", sans-serif; min-height: 32px; padding: 0 2px; }
+.chartFontControl small:empty { display: none; }
+.chartFontControl:focus-within { outline: 2px solid #653ab1; outline-offset: 2px; }
+.chartFontControl small { position: absolute; top: 100%; right: 0; white-space: normal; width: 220px; color: #9f1239; background: white; padding: 8px; }
 
 @theme inline {
   --color-background: hsl(var(--background));

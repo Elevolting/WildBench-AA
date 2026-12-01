@@ -1,16 +1,28 @@
+import { parseRows } from "./delimited-table";
+import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { readDataset, type RankedModel, type RankingDataset } from "./model-ranking";
 import { PROVIDER_CATALOG } from "./provider-catalog";
+
+export type WatermarkPosition = "left" | "center" | "right";
+
+function parseWatermarkPosition(value: unknown): WatermarkPosition | undefined {
+  if (value === undefined || value === "left" || value === "center" || value === "right") return value;
+  throw new TypeError("水印位置必须为左侧、居中或右侧。");
+}
 
 export interface StoredLeaderboard {
   id: string;
   updatedAt: string;
   dataset: RankingDataset;
   customColors: Record<string, string>;
+  watermarkPosition?: WatermarkPosition;
 }
 
 export interface LeaderboardStoreState {
   activeId: string;
   boards: StoredLeaderboard[];
+  recovery?: { raw: string; reason: string };
+  readError?: string;
 }
 
 export interface ParsedTableResult {
@@ -22,26 +34,17 @@ export const LEADERBOARD_STORAGE_KEY = "aa-builder-leaderboards-v2";
 
 export const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((entry) => entry.name);
 
-function nextBoardId(existing: readonly StoredLeaderboard[], prefix: string): string {
-  const taken = new Set(existing.map((board) => board.id));
-  let suffix = existing.length + 1;
-  let candidate = `${prefix}-${suffix}`;
-  while (taken.has(candidate)) {
-    suffix += 1;
-    candidate = `${prefix}-${suffix}`;
+function readColors(input: unknown): Record<string, string> {
+  if (input === undefined) return {};
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("榜单配色必须是厂商与颜色的映射。");
   }
-  return candidate;
-}
-
-function sanitizeColors(input: unknown): Record<string, string> {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) return {};
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value.trim())) {
-      result[key] = value.trim();
+  return Object.fromEntries(Object.entries(input).map(([provider, value]) => {
+    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+      throw new TypeError(`厂商「${provider}」的配色必须为六位十六进制颜色。`);
     }
-  }
-  return result;
+    return [provider, value.trim()];
+  }));
 }
 
 export function createBlankDataset(title: string, metric: string): RankingDataset {
@@ -58,89 +61,181 @@ export function createBlankDataset(title: string, metric: string): RankingDatase
   };
 }
 
-function sanitizeDraftDataset(raw: unknown, fallback: RankingDataset): RankingDataset | null {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+function readStoredDataset(raw: unknown): RankingDataset {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("榜单数据必须是对象。");
   const record = raw as Record<string, unknown>;
-  if (!Array.isArray(record.models) || !record.models.length) return null;
-  const sanitizedModels = record.models
-    .filter((item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item))
-    .map((item, idx) => ({
-      ...item,
-      name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : `模型 ${idx + 1}`,
-      provider: typeof item.provider === "string" && item.provider.trim() ? item.provider.trim() : "未标厂商",
-      score: typeof item.score === "number" && Number.isFinite(item.score) ? Math.max(-1e9, Math.min(1e9, item.score)) : 0,
-    }));
-  if (!sanitizedModels.length) return null;
-  const candidate = {
-    ...record,
-    title: typeof record.title === "string" && record.title.trim() ? record.title.trim() : fallback.title,
-    metric: typeof record.metric === "string" && record.metric.trim() ? record.metric.trim() : fallback.metric,
-    source: typeof record.source === "string" && record.source.trim() ? record.source.trim() : "自定义榜单",
-    models: sanitizedModels,
-  };
-  return readDataset(JSON.stringify(candidate));
+  const costLabel = typeof record.costLabel === "string" && record.costLabel.trim() === "" ? undefined : record.costLabel;
+  return readDataset(JSON.stringify({ ...record, costLabel }));
 }
 
-export function loadLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
+function parseLeaderboardStore(example: RankingDataset, nowIso: string, raw: string | null): LeaderboardStoreState {
   const fallback: LeaderboardStoreState = {
     activeId: "default-example",
     boards: [{ id: "default-example", updatedAt: nowIso, dataset: example, customColors: {} }],
   };
-  if (typeof window === "undefined") return fallback;
-
+  if (raw === null) return fallback;
   try {
-    const raw = window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
-    if (!raw) return fallback;
     const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new TypeError("榜单存储必须是对象。");
+    }
     const record = parsed as Record<string, unknown>;
-    if (!Array.isArray(record.boards) || !record.boards.length) return fallback;
+    if (!Array.isArray(record.boards) || !record.boards.length) {
+      throw new TypeError("榜单存储缺少榜单列表。");
+    }
 
     const validBoards: StoredLeaderboard[] = [];
-    for (const item of record.boards) {
-      if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-      const entry = item as Record<string, unknown>;
-      if (typeof entry.id !== "string" || !entry.id.trim()) continue;
+    const damagedBoards: string[] = [];
+    const seenIds = new Set<string>();
+    for (const [index, item] of record.boards.entries()) {
       try {
-        const dataset = sanitizeDraftDataset(entry.dataset, example);
-        if (!dataset) continue;
+        if (item === null || typeof item !== "object" || Array.isArray(item)) throw new TypeError("榜单条目必须是对象。");
+        const entry = item as Record<string, unknown>;
+        if (typeof entry.id !== "string" || !entry.id.trim()) throw new TypeError("榜单 ID 为空。");
+        const id = entry.id.trim();
+        if (seenIds.has(id)) throw new TypeError(`榜单 ID「${id}」重复。`);
+        seenIds.add(id);
+        const dataset = readStoredDataset(entry.dataset);
         validBoards.push({
-          id: entry.id.trim(),
+          id,
           updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : nowIso,
           dataset,
-          customColors: sanitizeColors(entry.customColors),
+          customColors: readColors(entry.customColors),
+          watermarkPosition: parseWatermarkPosition(entry.watermarkPosition),
         });
-      } catch {
-        continue;
+      } catch (issue) {
+        damagedBoards.push(`第 ${index + 1} 张榜单：${issue instanceof Error ? issue.message : String(issue)}`);
       }
     }
-    if (!validBoards.length) return fallback;
 
-    const activeId =
-      typeof record.activeId === "string" && validBoards.some((board) => board.id === record.activeId)
-        ? record.activeId
-        : validBoards[0].id;
-    return { activeId, boards: validBoards };
-  } catch {
-    return fallback;
+    const boards = validBoards.length ? validBoards : fallback.boards;
+    const activeId = typeof record.activeId === "string" && boards.some((board) => board.id === record.activeId)
+      ? record.activeId
+      : boards[0].id;
+    const recovery = damagedBoards.length ? { raw, reason: damagedBoards.join("；") } : undefined;
+    return { activeId, boards, recovery };
+  } catch (issue) {
+    return { ...fallback, recovery: { raw, reason: issue instanceof Error ? issue.message : String(issue) } };
   }
 }
 
-export function saveLeaderboardStore(state: LeaderboardStoreState): void {
-  if (typeof window === "undefined") return;
+let cachedRaw: string | null = null;
+let cachedState: LeaderboardStoreState | undefined;
+const listeners = new Set<() => void>();
+
+export function subscribeLeaderboardStore(listener: () => void): () => void {
+  listeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+export function loadLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
+  let raw: string | null;
   try {
-    window.localStorage.setItem(LEADERBOARD_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota or private mode failures.
+    raw = window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
+  } catch (issue) {
+    const detail = issue instanceof Error ? issue.message : String(issue);
+    const readError = `无法读取本地榜单，当前无法保存。请检查浏览器存储权限。 ${detail}`;
+    if (cachedState?.readError !== readError) {
+      cachedState = { ...(cachedState ?? parseLeaderboardStore(example, nowIso, null)), readError };
+    }
+    return cachedState;
   }
+  if (cachedState && !cachedState.readError && raw === cachedRaw) return cachedState;
+  cachedRaw = raw;
+  cachedState = parseLeaderboardStore(example, nowIso, raw);
+  return cachedState;
+}
+
+function assertLeaderboardWritable(state: LeaderboardStoreState): void {
+  if (state.readError) throw new Error(state.readError);
+  if (state.recovery) throw new Error(`请先下载无法完整读取的原始榜单草稿。 ${state.recovery.reason}`);
+}
+
+function saveLeaderboardStore(state: LeaderboardStoreState): void {
+  for (const board of state.boards) {
+    readDataset(JSON.stringify(board.dataset));
+  }
+  const raw = JSON.stringify(state);
+  window.localStorage.setItem(LEADERBOARD_STORAGE_KEY, raw);
+  cachedRaw = raw;
+  cachedState = state;
+  listeners.forEach((listener) => listener());
+}
+
+export function updateLeaderboardStore(
+  example: RankingDataset,
+  updater: (previous: LeaderboardStoreState) => LeaderboardStoreState,
+): Promise<LeaderboardStoreState> {
+  if (!navigator.locks) return Promise.reject(new Error("浏览器未提供榜单写入锁。请通过 localhost 或 HTTPS 打开工作台。"));
+  return navigator.locks.request(LEADERBOARD_STORAGE_KEY, () => {
+    const current = loadLeaderboardStore(example, "");
+    assertLeaderboardWritable(current);
+    const next = updater(current);
+    if (next !== current) saveLeaderboardStore(next);
+    return next;
+  });
+}
+
+function sameValue<T>(left: T, right: T): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function mergeValue<T>(base: T, draft: T, latest: T, label: string): T {
+  if (sameValue(base, draft)) return latest;
+  if (sameValue(base, latest) || sameValue(draft, latest)) return draft;
+  throw new Error(`${label}已在另一个标签页修改。本次输入已保留，可先下载未保存稿，再打开最新榜单核对。`);
+}
+
+function mergeFields<T extends object>(base: T, draft: T, latest: T, label: string): T {
+  const merged: T = { ...latest };
+  const fields = new Set([...Object.keys(base), ...Object.keys(draft)] as (keyof T)[]);
+  for (const field of fields) {
+    const value = mergeValue(base[field], draft[field], latest[field], label);
+    if (value === undefined) delete merged[field];
+    else merged[field] = value;
+  }
+  return merged;
+}
+
+export function mergeLeaderboardDataset(base: RankingDataset, draft: RankingDataset, latest: RankingDataset): RankingDataset {
+  const { models: baseModels, ...baseFields } = base;
+  const { models: draftModels, ...draftFields } = draft;
+  const { models: latestModels, ...latestFields } = latest;
+  const fields = mergeFields(baseFields, draftFields, latestFields, "榜单信息");
+  const identities = (models: RankedModel[]) => models.map(({ name, provider }) => [name, provider]);
+  const baseIdentities = identities(baseModels);
+  const uniqueRows = new Set(baseIdentities.map((identity) => JSON.stringify(identity))).size === baseModels.length;
+  const canMergeRows = uniqueRows && sameValue(baseIdentities, identities(draftModels)) && sameValue(baseIdentities, identities(latestModels));
+  const models = canMergeRows
+    ? baseModels.map((row, index) => mergeFields(row, draftModels[index], latestModels[index], `第 ${index + 1} 行`))
+    : mergeValue(baseModels, draftModels, latestModels, "模型列表");
+  return { ...fields, models };
+}
+
+export function mergeLeaderboardColors(base: Record<string, string>, draft: Record<string, string>, latest: Record<string, string>): Record<string, string> {
+  return mergeFields(base, draft, latest, "厂商颜色");
+}
+
+export function pastedLeaderboard(dataset: RankingDataset, models: RankedModel[], mode: "replace" | "append"): RankingDataset {
+  return {
+    ...dataset,
+    models: mode === "replace" ? models : [...dataset.models, ...models],
+    title: mode === "replace" && dataset.sourceUrl !== "#" ? "自定义榜单" : dataset.title,
+    source: mode === "replace" ? "用户导入数据" : "原榜数据与用户导入数据",
+    sourceUrl: "#",
+  };
 }
 
 export function createBoard(
   state: LeaderboardStoreState,
   dataset: RankingDataset,
+  id: string,
   nowIso: string,
 ): LeaderboardStoreState {
-  const id = nextBoardId(state.boards, "board");
   const nextBoard: StoredLeaderboard = { id, updatedAt: nowIso, dataset, customColors: {} };
   return {
     activeId: id,
@@ -151,10 +246,11 @@ export function createBoard(
 export function duplicateBoard(
   state: LeaderboardStoreState,
   sourceId: string,
+  id: string,
   nowIso: string,
 ): LeaderboardStoreState {
-  const source = state.boards.find((board) => board.id === sourceId) ?? state.boards[0];
-  const id = nextBoardId(state.boards, "board");
+  const source = state.boards.find((board) => board.id === sourceId);
+  if (!source) throw new Error("要复制的榜单已删除。");
   const copy: StoredLeaderboard = {
     id,
     updatedAt: nowIso,
@@ -164,6 +260,7 @@ export function duplicateBoard(
       models: source.dataset.models.map((model) => ({ ...model })),
     },
     customColors: { ...source.customColors },
+    watermarkPosition: source.watermarkPosition,
   };
   return {
     activeId: id,
@@ -194,7 +291,21 @@ export function updateBoardCustomColors(
   return {
     activeId: state.activeId,
     boards: state.boards.map((board) =>
-      board.id === boardId ? { ...board, customColors: sanitizeColors(customColors), updatedAt: nowIso } : board,
+      board.id === boardId ? { ...board, customColors: readColors(customColors), updatedAt: nowIso } : board,
+    ),
+  };
+}
+
+export function updateBoardWatermarkPosition(
+  state: LeaderboardStoreState,
+  boardId: string,
+  watermarkPosition: WatermarkPosition,
+  nowIso: string,
+): LeaderboardStoreState {
+  return {
+    activeId: state.activeId,
+    boards: state.boards.map((board) =>
+      board.id === boardId ? { ...board, watermarkPosition, updatedAt: nowIso } : board,
     ),
   };
 }
@@ -216,50 +327,6 @@ export function deleteBoard(
   return { activeId, boards: remaining };
 }
 
-function splitCsvLine(line: string): string[] {
-  const cells: string[] = [];
-  let current = "";
-  let inQuotes = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const ch = line[index];
-    if (ch === '"') {
-      if (inQuotes && line[index + 1] === '"') {
-        current += '"';
-        index += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === "," && !inQuotes) {
-      cells.push(current.trim());
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  cells.push(current.trim());
-  return cells;
-}
-
-function splitRow(line: string, delimiter: "tab" | "pipe" | "comma"): string[] {
-  if (delimiter === "tab") return line.split("\t").map((cell) => cell.trim());
-  if (delimiter === "pipe") {
-    const trimmed = line.replace(/^\|/, "").replace(/\|$/, "");
-    return trimmed.split("|").map((cell) => cell.trim());
-  }
-  return splitCsvLine(line);
-}
-
-function detectDelimiter(lines: readonly string[]): "tab" | "pipe" | "comma" {
-  const sample = lines[0] ?? "";
-  if (sample.includes("\t")) return "tab";
-  if (sample.includes("|")) return "pipe";
-  return "comma";
-}
-
-function isMarkdownDivider(cells: readonly string[]): boolean {
-  return cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
-}
-
 interface ColumnMap {
   name: number;
   provider: number;
@@ -270,7 +337,10 @@ interface ColumnMap {
 }
 
 function detectHeader(cells: readonly string[]): ColumnMap | null {
-  // Never treat a row as a header if any cell after the first two looks like a numeric score.
+  // The Studio CSV uses fixed outer columns and editable metric labels.
+  if (cells.length === 5 && cells[0] === "模型" && cells[1] === "厂商" && cells[4] === "公开API") {
+    return { name: 0, provider: 1, score: 2, cost: 3, publicApi: 4, featured: -1 };
+  }
   if (cells.length >= 3 && parseNumeric(cells[2] ?? "") !== null) return null;
 
   const lower = cells.map((cell) => cell.toLowerCase().replace(/\s+/g, ""));
@@ -317,19 +387,9 @@ function parseFeatured(raw: string | undefined): boolean | undefined {
 }
 
 export function parsePastedTable(rawText: string): ParsedTableResult {
-  const lines = rawText
-    .replace(/^\uFEFF/, "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  if (!lines.length) {
-    throw new Error("粘贴内容为空，请粘贴至少 1 行模型数据。");
-  }
-
-  const delimiter = detectDelimiter(lines);
-  const firstCells = splitRow(lines[0], delimiter);
-  const detectedHeader = detectHeader(firstCells);
+  const rows = parseRows(rawText);
+  if (!rows.length) throw new Error("粘贴内容为空，请粘贴至少 1 行模型数据。");
+  const detectedHeader = detectHeader(rows[0]);
   const map: ColumnMap = detectedHeader ?? {
     name: 0,
     provider: 1,
@@ -343,9 +403,8 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
   const models: RankedModel[] = [];
   const warnings: string[] = [];
 
-  for (let index = startIndex; index < lines.length; index += 1) {
-    const cells = splitRow(lines[index], delimiter);
-    if (delimiter === "pipe" && isMarkdownDivider(cells)) continue;
+  for (let index = startIndex; index < rows.length; index += 1) {
+    const cells = rows[index];
 
     const name = (cells[map.name] ?? "").trim();
     const provider = (cells[map.provider] ?? "").trim() || "Custom";
@@ -356,6 +415,9 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
       continue;
     }
 
+    if (name.length > MODEL_LABEL_MAX_LENGTH) {
+      throw new RangeError(`第 ${index + 1} 行模型名称及档位超过 ${MODEL_LABEL_MAX_LENGTH} 字符，请缩短后再导入。`);
+    }
     const rawCost = map.cost >= 0 ? (cells[map.cost] ?? "").trim() : "";
     let cost: number | null = null;
     if (rawCost && !["-", "—", "null", "n/a", "na", "无"].includes(rawCost.toLowerCase())) {
@@ -371,7 +433,7 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
     const featured = map.featured >= 0 ? parseFeatured(cells[map.featured]) : undefined;
 
     models.push({
-      name: name.slice(0, 120),
+      name,
       provider: provider.slice(0, 60),
       score,
       cost,

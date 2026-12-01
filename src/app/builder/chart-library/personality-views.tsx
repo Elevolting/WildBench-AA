@@ -168,7 +168,7 @@ function TreeGraphic({ tree }: { tree: Tree }) {
       elements.push(
         <g key={`label-${y}`}>
           <rect x={404} y={y - 8} width={3} height={16} fill={brand.color} />
-          {brand.logo ? <image href={brand.logo} x={412} y={y - 8} width={16} height={16} /> : <text x={412} y={y + 4} fill={brand.color}>{providerMonogram(node.provider)}</text>}
+          {brand.logo ? <image href={brand.logo} x={412} y={y - 8} width={16} height={16} preserveAspectRatio="xMidYMid meet" /> : <text x={412} y={y + 4} fill={brand.color}>{providerMonogram(node.provider)}</text>}
           <text fill="var(--ink)" x={433} y={y + 4}>{node.label}</text>
         </g>,
       );

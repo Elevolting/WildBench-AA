@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { ChartFontSelect } from "./chart-font-select";
+import { PngAspectSelect } from "./png-aspect-select";
+import { PngQualitySelect } from "./png-quality-select";
 import styles from "./builder.module.css";
 
 export function WorkspaceHeader({
@@ -26,10 +29,10 @@ export function WorkspaceHeader({
         </Link>
         <nav className={styles.workspaceNav} aria-label="工作台导航">
           <Link href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}>榜单总览</Link>
-          <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>24 类图表库</Link>
+          <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>图表库</Link>
           <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
         </nav>
-        <div className={styles.actions}>{actions}</div>
+        <div className={styles.actions}><ChartFontSelect /><PngQualitySelect /><PngAspectSelect />{actions}</div>
       </div>
     </header>
   );

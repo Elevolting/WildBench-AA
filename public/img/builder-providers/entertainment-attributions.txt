@@ -1,0 +1,19 @@
+二次元游戏与 Meme 图标来源
+
+二次元游戏的官方应用 ID、商店条目、512px 官方图标原图及代表色请见同目录 game-icon-sources.txt。
+奶蛙与棍母请见同目录 meme-icon-sources.txt。
+
+旧版奶龙美术素材归属保留如下。
+奶龙（character-nailoong.png）
+第七印象文化传媒（深圳）有限公司在官网发布的奶龙 Q 版 2D 形象
+https://www.nailoong.com/business/ipIncubation/
+https://www.nailoong.com/_ipx/q_85/img/business/nl_cute_2d.png
+
+滚木（game-the-log.png）
+Supercell《皇室战争》The Log（复仇滚木）官方卡牌图，等比置于 450 × 450 透明画布
+https://supercell.com/en/games/clashroyale/blog/release-notes/july-balance-changes-2/
+https://clashroyale.inbox.supercell.com/9jtsgmsiuthj/jrDCgcy9OZxeAAN2lf2DC/399e3baa8a2fb83a7f19dfc7d0bd4a89/thelog.png
+图标库由 WildBench 提供。Supercell 未认可此材料。
+https://supercell.com/en/fan-content-policy/
+
+相关图标、商标与角色的权利归各自权利人所有。

@@ -26,40 +26,53 @@ import {
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { resolveModelColor, type ColorPaletteMode } from "./color-palette";
 import { CompareView } from "./compare-view";
-import { CostChart, type ScatterLabelMode } from "./cost-chart";
+import { CostChart, visibleCostModels, type ScatterLabelMode } from "./cost-chart";
 import {
   fileToLogoDataUrl,
   removeCustomLogo,
   setCustomLogo,
-  useCustomLogos,
+  getCustomLogo,
   useCustomProviders,
 } from "./custom-logos";
+import { csvCell } from "./delimited-table";
 import { downloadJson } from "./download-json";
 import type { LeaderboardPreset } from "./leaderboard-presets";
 import {
   KNOWN_PROVIDERS,
-  LEADERBOARD_STORAGE_KEY,
   createBlankDataset,
   createBoard,
   deleteBoard,
   duplicateBoard,
   loadLeaderboardStore,
+  mergeLeaderboardDataset,
   parsePastedTable,
-  saveLeaderboardStore,
+  pastedLeaderboard,
+  subscribeLeaderboardStore,
+  updateLeaderboardStore,
   updateBoardCustomColors,
   updateBoardDataset,
+  updateBoardWatermarkPosition,
   type LeaderboardStoreState,
+  type WatermarkPosition,
 } from "./leaderboard-store";
 import {
   type RankedModel,
   type RankingDataset,
+  type StudioSubtitle,
+  type StudioSubtitlePosition,
+  STUDIO_SUBTITLE_PRESETS,
+  STUDIO_SUBTITLE_TEXT_LIMIT,
   formatScore,
-  positiveCostModels,
+  knownCostModels,
   providerBrand,
 } from "./model-ranking";
+import { ModelLibraryPicker } from "./model-library-picker";
+import { ModelLabelEditor } from "./model-label-editor";
+import { collectCustomEfforts } from "./model-label";
+import type { ModelPreset } from "./model-preset-entries";
 import { PresetGallery } from "./preset-gallery";
 import { ProviderLibraryModal } from "./provider-library-modal";
-import { ScoreChart } from "./score-chart";
+import { ChartSubBar, ScoreChart } from "./score-chart";
 import { StudioMatrixMode } from "./studio-matrix-mode";
 import { SingleQuadrantMatrixView } from "./studio-advanced-comparisons";
 import { LollipopRankingChart, MultiModelCompareView, ProviderAggregateView } from "./studio-extra-views";
@@ -67,13 +80,14 @@ import { WorkspaceHeader } from "./workspace-header";
 import { rankingToMarkdown } from "./markdown-export";
 import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
+import { formatStudioSubtitle, STUDIO_SUBTITLE_LABELS } from "./studio-subtitle";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 
 type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "provider" | "multi" | "ci" | "tier" | "podium" | "gap" | "dot";
 type InspectorTab = "data" | "style" | "axes";
 type StudioTheme = "aa" | "dark" | "warm" | "academic";
-type CanvasRatio = "auto" | "16:9" | "4:3" | "3:4";
+type PreviewWidth = "auto" | "960" | "780" | "520";
 type FooterMode = "export-hide" | "hidden" | "show";
 
 const THEME_OPTIONS: readonly { id: StudioTheme; label: string; bg: string; swatch: string }[] = [
@@ -83,42 +97,11 @@ const THEME_OPTIONS: readonly { id: StudioTheme; label: string; bg: string; swat
   { id: "academic", label: "学术极简", bg: "#ffffff", swatch: "linear-gradient(135deg, #ffffff 55%, #111111 55%)" },
 ];
 
-const studioListeners = new Set<() => void>();
-let studioCachedRaw: string | null = null;
-let studioCachedStore: LeaderboardStoreState | null = null;
-
-function subscribeStudioStore(listener: () => void): () => void {
-  studioListeners.add(listener);
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", listener);
-  }
-  return () => {
-    studioListeners.delete(listener);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", listener);
-    }
-  };
-}
-
-function readStudioStore(example: RankingDataset): LeaderboardStoreState {
-  const raw = typeof window === "undefined" ? null : window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
-  if (studioCachedStore && raw === studioCachedRaw) return studioCachedStore;
-  const loaded = loadLeaderboardStore(example, "");
-  studioCachedRaw = raw;
-  studioCachedStore = loaded;
-  return loaded;
-}
-
-function commitStudioStore(next: LeaderboardStoreState): void {
-  saveLeaderboardStore(next);
-  studioCachedRaw = typeof window === "undefined" ? null : window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
-  studioCachedStore = next;
-  studioListeners.forEach((listener) => listener());
-}
-
 function currentTimestampMs(): number {
   return new Date().getTime();
 }
+
+type PendingRankingDraft = { boardId: string; base: RankingDataset; dataset: RankingDataset };
 
 function DraftNumericInput({
   value,
@@ -126,6 +109,7 @@ function DraftNumericInput({
   allowNegative,
   placeholder,
   ariaLabel,
+  inputId,
   onCommit,
 }: {
   value: number | null;
@@ -133,47 +117,48 @@ function DraftNumericInput({
   allowNegative: boolean;
   placeholder: string;
   ariaLabel: string;
+  inputId: string;
   onCommit: (next: number | null) => void;
 }) {
-  const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState(value === null ? "" : String(value));
-  const displayed = focused ? draft : value === null ? "" : String(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  const edit = useRef<{ initial: number | null; commit: (next: number | null) => void } | null>(null);
 
   return (
     <input
       type="text"
+      id={inputId}
       inputMode="decimal"
       aria-label={ariaLabel}
       placeholder={placeholder}
-      value={displayed}
+      value={draft ?? (value === null ? "" : String(value))}
       onFocus={() => {
-        setFocused(true);
-        setDraft(value === null ? "" : String(value));
+        edit.current = { initial: value, commit: onCommit };
       }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        setDraft(raw);
-        const trimmed = raw.trim().replace(/^[$¥]/, "").replace(/[% ,]/g, "");
-        if (trimmed === "") {
-          if (allowEmpty) onCommit(null);
-          return;
-        }
-        if (trimmed === "-" || trimmed === "." || trimmed === "-." || trimmed.endsWith(".")) return;
-        const parsed = Number(trimmed);
-        if (!Number.isFinite(parsed)) return;
-        if (!allowNegative && parsed < 0) return;
-        onCommit(parsed);
-      }}
+      onChange={(event) => setDraft(event.currentTarget.value)}
       onBlur={() => {
-        setFocused(false);
+        const before = edit.current;
+        edit.current = null;
+        if (draft === null || !before) return;
         const trimmed = draft.trim().replace(/^[$¥]/, "").replace(/[% ,]/g, "");
         if (trimmed === "") {
-          if (allowEmpty) onCommit(null);
+          if (allowEmpty) {
+            setDraft(null);
+            if (before.initial !== null) before.commit(null);
+          }
           return;
         }
         const parsed = Number(trimmed);
         if (Number.isFinite(parsed) && (allowNegative || parsed >= 0)) {
-          onCommit(parsed);
+          setDraft(null);
+          if (parsed !== before.initial) before.commit(parsed);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+        if (event.key === "Escape") {
+          edit.current = null;
+          setDraft(null);
+          event.currentTarget.blur();
         }
       }}
     />
@@ -190,13 +175,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     [example],
   );
   const store = useSyncExternalStore(
-    subscribeStudioStore,
-    () => readStudioStore(example),
+    subscribeLeaderboardStore,
+    () => loadLeaderboardStore(example, ""),
     () => serverSnapshot,
   );
 
   const customProviders = useCustomProviders();
-  const customLogos = useCustomLogos();
 
   const [studioMode, setStudioMode] = useState<"ranking" | "matrix">("ranking");
   const [topN, setTopN] = useState(0);
@@ -206,7 +190,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   // Pro styling & canvas state
   const [theme, setTheme] = useState<StudioTheme>("aa");
-  const [canvasRatio, setCanvasRatio] = useState<CanvasRatio>("auto");
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("auto");
   const [orientation, setOrientation] = useState<"vertical" | "horizontal">("vertical");
   const [paletteMode, setPaletteMode] = useState<ColorPaletteMode>("provider");
   const [labelPosition, setLabelPosition] = useState<"auto" | "top" | "inside">("auto");
@@ -218,7 +202,6 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [showSubtitle, setShowSubtitle] = useState(true);
   const [scoreSuffix, setScoreSuffix] = useState("");
   const [watermarkText, setWatermarkText] = useState("");
-  const [sortDirection, setSortDirection] = useState<"desc" | "asc">("desc");
   const [connectEfforts, setConnectEfforts] = useState(false);
   const [preserveOrder, setPreserveOrder] = useState(false);
   const [undoByBoard, setUndoByBoard] = useState<Record<string, RankingDataset[]>>({});
@@ -237,23 +220,27 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [pasteText, setPasteText] = useState("");
   const [presetOpen, setPresetOpen] = useState(false);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
+  const [modelLibOpen, setModelLibOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [pendingDrafts, setPendingDrafts] = useState<ReadonlyMap<string, PendingRankingDraft>>(() => new Map());
+  const pendingDraftsRef = useRef(pendingDrafts);
 
   const previewCardRef = useRef<HTMLElement>(null);
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
-  const dataset = activeBoard.dataset;
-  const footerNote = previewTab === "index"
-    ? canvasRatio === "auto" ? "" : `画布 ${canvasRatio}`
-    : showWatermark ? watermarkText.trim() : "";
+  const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
+  const sortDirection = dataset.sortDirection ?? "desc";
+  const watermarkPosition = activeBoard.watermarkPosition ?? "right";
+  const watermarkOptions = { showWatermark, watermarkText, watermarkPosition };
   const customColors = activeBoard.customColors;
   const undoStack = undoByBoard[activeBoard.id] ?? [];
 
   const occurrences = new Map<string, number>();
+  const customEfforts = collectCustomEfforts(dataset.models);
   const coloredRows = dataset.models.map((model, index) => {
     const identity = JSON.stringify([activeBoard.id, model.provider, model.name]);
     const occurrence = occurrences.get(identity) ?? 0;
@@ -262,15 +249,28 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     const override = modelColors[colorKey];
     const color = resolveModelColor(model, index, paletteMode,
       { [model.name]: override }, customColors, highlightNames, theme === "dark");
-    return { model: { ...model, color }, original: model, colorKey };
+    return { model: { ...model, color }, colorKey };
   });
   const compareScores = (a: RankedModel, b: RankedModel) => sortDirection === "asc" ? a.score - b.score : b.score - a.score;
   const orderedRows = preserveOrder ? coloredRows : [...coloredRows].sort((a, b) => compareScores(a.model, b.model));
   const displayRows = orderedRows.slice(0, topN || orderedRows.length);
   const displayModels = displayRows.map(({ model }) => model);
   const sorted = preserveOrder ? [...displayModels].sort(compareScores) : displayModels;
-  const costed = positiveCostModels(sorted);
-  const rankingProps = { models: displayModels, metric: dataset.metric, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames };
+  const costed = knownCostModels(sorted);
+  const visibleCostCount = previewTab === "cost" ? visibleCostModels(costed, xScaleMode).length : 0;
+  const costLabel = dataset.costLabel ?? "每任务成本（USD）";
+  const highlightSummary = highlightNames.length ? `高亮 ${highlightNames.join(" / ")}` : "";
+  const subtitle = previewTab === "cost"
+    ? formatStudioSubtitle(dataset, visibleCostCount, [`${visibleCostCount} 项`, costLabel], highlightSummary)
+    : formatStudioSubtitle(dataset, displayModels.length, [
+      dataset.metric,
+      previewTab === "index" ? `共 ${displayModels.length} 项` : "",
+      previewTab === "index" ? highlightSummary : "",
+    ], highlightSummary);
+  const cardSubtitle = showSubtitle && subtitle
+    ? <p id="studio-card-subtitle" className={styles.scoreCaption}>{subtitle}</p>
+    : null;
+  const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames };
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const activeProviders = [...new Set(dataset.models.map((model) => model.provider.trim()).filter(Boolean))];
   const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
@@ -282,41 +282,88 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       ? { value: parsedRefValue, label: refLabel.trim() || "参考线" }
       : null;
 
-  function updateStore(updater: (previous: LeaderboardStoreState) => LeaderboardStoreState) {
-    commitStudioStore(updater(store));
+  async function updateStore(updater: (previous: LeaderboardStoreState) => LeaderboardStoreState) {
+    try {
+      const next = await updateLeaderboardStore(example, updater);
+      setError("");
+      return next;
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : String(issue));
+      return null;
+    }
   }
 
-  function patchDataset(patch: Partial<RankingDataset>) {
+  function stageDataset(boardId: string, draft: PendingRankingDraft | null) {
+    const next = new Map(pendingDraftsRef.current);
+    if (draft) next.set(boardId, draft);
+    else next.delete(boardId);
+    pendingDraftsRef.current = next;
+    setPendingDrafts(next);
+  }
+
+  async function commitDataset(draft: PendingRankingDraft) {
+    stageDataset(draft.boardId, draft);
+    let beforeWrite: RankingDataset | undefined;
+    const saved = await updateStore((previous) => {
+      if (pendingDraftsRef.current.get(draft.boardId) !== draft) return previous;
+      const target = previous.boards.find((board) => board.id === draft.boardId);
+      if (!target) throw new Error("编辑的榜单已删除，可先下载未保存稿。");
+      const next = mergeLeaderboardDataset(draft.base, draft.dataset, target.dataset);
+      beforeWrite = target.dataset;
+      return updateBoardDataset(previous, draft.boardId, next, new Date().toISOString());
+    });
+    if (!saved || beforeWrite === undefined) return false;
+    if (pendingDraftsRef.current.get(draft.boardId) === draft) stageDataset(draft.boardId, null);
+    const before = beforeWrite;
     const now = currentTimestampMs();
     const shouldPush =
-      lastUndoRef.current.boardId !== activeBoard.id || now - lastUndoRef.current.ts > 700;
-    setInitialByBoard((prev) => (prev[activeBoard.id] ? prev : { ...prev, [activeBoard.id]: dataset }));
+      lastUndoRef.current.boardId !== draft.boardId || now - lastUndoRef.current.ts > 700;
+    setInitialByBoard((prev) => (prev[draft.boardId] ? prev : { ...prev, [draft.boardId]: before }));
     if (shouldPush) {
       setUndoByBoard((prev) => ({
         ...prev,
-        [activeBoard.id]: [...(prev[activeBoard.id] ?? []).slice(-19), dataset],
+        [draft.boardId]: [...(prev[draft.boardId] ?? []).slice(-19), before],
       }));
     }
-    lastUndoRef.current = { boardId: activeBoard.id, ts: now };
-    const nextDataset: RankingDataset = { ...dataset, ...patch };
-    updateStore((previous) => updateBoardDataset(previous, activeBoard.id, nextDataset, new Date().toISOString()));
+    lastUndoRef.current = { boardId: draft.boardId, ts: now };
+    return true;
   }
 
-  function handleUndo() {
+  function patchDataset(patch: Partial<RankingDataset>) {
+    const previous = pendingDraftsRef.current.get(activeBoard.id);
+    return commitDataset({
+      boardId: activeBoard.id,
+      base: previous?.base ?? dataset,
+      dataset: { ...(previous?.dataset ?? dataset), ...patch },
+    });
+  }
+
+  function updateSubtitlePart(position: StudioSubtitlePosition, part: NonNullable<StudioSubtitle[StudioSubtitlePosition]>) {
+    patchDataset({ studioSubtitle: { ...dataset.studioSubtitle, [position]: part } });
+  }
+
+  function openSubtitleEditor() {
+    setEditorCollapsed(false);
+    setInspectorTab("data");
+    requestAnimationFrame(() => document.getElementById("studio-subtitle-primary-preset")?.focus());
+  }
+
+  async function handleUndo() {
     if (!undoStack.length) return;
     const previousDataset = undoStack[undoStack.length - 1];
+    if (!await updateStore((previous) => updateBoardDataset(previous, activeBoard.id, previousDataset, new Date().toISOString()))) return;
     lastUndoRef.current = { boardId: "", ts: 0 };
     setUndoByBoard((prev) => ({
       ...prev,
       [activeBoard.id]: (prev[activeBoard.id] ?? []).slice(0, -1),
     }));
-    updateStore((previous) => updateBoardDataset(previous, activeBoard.id, previousDataset, new Date().toISOString()));
   }
 
   const initialDataset = initialByBoard[activeBoard.id] ?? null;
 
-  function handleRevertAll() {
+  async function handleRevertAll() {
     if (!initialDataset) return;
+    if (!await updateStore((previous) => updateBoardDataset(previous, activeBoard.id, initialDataset, new Date().toISOString()))) return;
     lastUndoRef.current = { boardId: "", ts: 0 };
     setUndoByBoard((prev) => {
       const next = { ...prev };
@@ -328,7 +375,6 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       delete next[activeBoard.id];
       return next;
     });
-    updateStore((previous) => updateBoardDataset(previous, activeBoard.id, initialDataset, new Date().toISOString()));
   }
 
   function formatStudioScore(value: number): string {
@@ -374,6 +420,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     patchDataset({ models: nextModels });
   }
 
+  function addPresetModel({ name, provider }: ModelPreset, score: number) {
+    lastUndoRef.current = { boardId: "", ts: 0 };
+    patchDataset({
+      models: [...dataset.models, { name, provider, score, cost: null, publicApi: null, featured: true }],
+    });
+  }
+
   function removeModelRow(index: number) {
     if (dataset.models.length <= 1) {
       setError("榜单至少保留 1 条数据。");
@@ -388,13 +441,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     patchDataset({ models: [...dataset.models].sort(compareScores) });
   }
 
-  function applyPaste(mode: "replace" | "append") {
+  async function applyPaste(mode: "replace" | "append") {
     setError("");
     setNotice("");
     try {
       const parsed = parsePastedTable(pasteText);
-      const nextModels = mode === "replace" ? parsed.models : [...dataset.models, ...parsed.models];
-      patchDataset({ models: nextModels });
+      if (!await patchDataset(pastedLeaderboard(dataset, parsed.models, mode))) return;
       const warn = parsed.warnings.length ? `（跳过 ${parsed.warnings.length} 行异常）` : "";
       setNotice(`已导入 ${parsed.models.length} 条数据${warn}，右侧预览已实时更新。`);
       setPasteText("");
@@ -404,17 +456,21 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     }
   }
 
-  function handleCreateBlank() {
+  async function handleCreateBlank() {
     const nextDataset = createBlankDataset(`自定义榜单 ${store.boards.length + 1}`, "综合指数");
-    updateStore((previous) => createBoard(previous, nextDataset, new Date().toISOString()));
+    if (!await updateStore((previous) => createBoard(previous, nextDataset, crypto.randomUUID(), new Date().toISOString()))) return;
     setHighlightNames([]);
     setPresetOpen(false);
     setError("");
   }
 
-  function handleApplyPreset(preset: LeaderboardPreset) {
+  async function handleApplyPreset(preset: LeaderboardPreset) {
+    const now = new Date().toISOString();
+    if (!await updateStore((previous) => {
+      const created = createBoard(previous, preset.dataset, crypto.randomUUID(), now);
+      return updateBoardCustomColors(created, created.activeId, preset.customColors, now);
+    })) return;
     const trajectory = preset.id === "aa-index-vs-tokens-202611";
-    setSortDirection(preset.sortDirection ?? "desc");
     setPreserveOrder(false);
     setConnectEfforts(trajectory);
     setStudioMode("ranking");
@@ -429,11 +485,6 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       setLabelPosition("top");
       setScoreSuffix("");
     }
-    const now = new Date().toISOString();
-    updateStore((previous) => {
-      const created = createBoard(previous, preset.dataset, now);
-      return updateBoardCustomColors(created, created.activeId, preset.customColors, now);
-    });
     setHighlightNames([]);
     setPresetOpen(false);
     setError("");
@@ -502,7 +553,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       m.cost === null ? "" : String(m.cost),
       m.publicApi === null ? "" : String(m.publicApi),
     ].join(","));
-    const csv = `\uFEFF${header.join(",")}\n${csvRows.join("\n")}`;
+    const csv = `\uFEFF${header.map(csvCell).join(",")}\n${csvRows.join("\n")}`;
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -514,7 +565,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   function exportJson() {
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
-    downloadJson(JSON.stringify({ ...dataset, models: displayRows.map(({ original }) => original) }, null, 2), `${slug}.json`);
+    downloadJson(JSON.stringify(dataset, null, 2), `${slug}.json`);
   }
 
   const modeSwitch = (
@@ -582,7 +633,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
               className={styles.boardSelect}
               value={activeBoard.id}
               onChange={(event) => {
-                updateStore((previous) => ({ ...previous, activeId: event.target.value }));
+                const boardId = event.target.value;
+                void updateStore((previous) => ({ ...previous, activeId: boardId }));
                 setHighlightNames([]);
               }}
             >
@@ -615,7 +667,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
             <button
               type="button"
               className={styles.chipBtn}
-              onClick={() => updateStore((previous) => duplicateBoard(previous, activeBoard.id, new Date().toISOString()))}
+              onClick={() => updateStore((previous) => duplicateBoard(previous, activeBoard.id, crypto.randomUUID(), new Date().toISOString()))}
             >
               <Copy size={13} /> 复制
             </button>
@@ -645,7 +697,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
               {copiedMarkdown ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copiedMarkdown ? "已复制 Markdown" : "Markdown"}
             </button>
-            <button id="studio-export-json" type="button" className={styles.iconBtn} onClick={exportJson}>
+            <button id="studio-export-json" type="button" className={styles.iconBtn} title="下载完整榜单 JSON，包含全部模型和原始顺序" onClick={exportJson}>
               <Download size={14} /> JSON
             </button>
             <button id="studio-copy-png" type="button" className={styles.iconBtn} onClick={handleCopyPng} disabled={exporting}>
@@ -658,7 +710,21 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
           </div>
         </div>
 
-        {error && <p className={styles.error} role="alert">{error}</p>}
+        {store.readError && <p id="studio-storage-read-error" className={styles.error} role="alert">{store.readError}</p>}
+        {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
+        {[...pendingDrafts.values()].map((pendingDraft) => (
+          <div key={pendingDraft.boardId} className={styles.notice}>
+            <span>「{pendingDraft.dataset.title}」有未保存的修改。</span>
+            <button type="button" data-testid="studio-ranking-export-unsaved" className={styles.chipBtn}
+              onClick={() => downloadJson(JSON.stringify(pendingDraft.dataset, null, 2), "ranking-unsaved.json")}>
+              下载未保存稿
+            </button>
+            <button type="button" data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn}
+              onClick={() => commitDataset(pendingDraft)}>重试保存</button>
+            <button type="button" data-testid="studio-ranking-discard-unsaved" className={styles.chipBtn}
+              onClick={() => { stageDataset(pendingDraft.boardId, null); setError(""); }}>放弃未保存修改</button>
+          </div>
+        ))}
         {notice && (
           <div className={styles.notice}>
             <span>{notice}</span>
@@ -698,8 +764,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       <input id="studio-metric-input" type="text" value={dataset.metric} onChange={(e) => patchDataset({ metric: e.target.value })} maxLength={50} />
                     </label>
                     <label className={styles.field}>
-                      成本 / 价格维度
-                      <input id="studio-cost-label-input" type="text" value={dataset.costLabel ?? "每任务成本（USD）"} onChange={(e) => patchDataset({ costLabel: e.target.value })} maxLength={60} />
+                      副轴名称与单位
+                      <input id="studio-cost-label-input" type="text" value={dataset.costLabel ?? ""} placeholder="如 Latency (ms) 或成本（USD）" onChange={(e) => patchDataset({ costLabel: e.target.value.trim() ? e.target.value : undefined })} maxLength={60} />
                     </label>
                     <label className={styles.field}>
                       数据来源说明
@@ -710,8 +776,61 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
                 <section className={styles.editorSection}>
                   <h3>
+                    <span>图卡副标题</span>
+                    <button
+                      type="button"
+                      id="studio-reset-subtitle"
+                      className={styles.chipBtn}
+                      disabled={dataset.studioSubtitle === undefined}
+                      onClick={() => patchDataset({ studioSubtitle: undefined })}
+                    >
+                      恢复默认
+                    </button>
+                  </h3>
+                  <div className={styles.metaGrid}>
+                    {(["primary", "secondary"] as const).map((position) => {
+                      const part = dataset.studioSubtitle?.[position];
+                      const label = position === "primary" ? "第一段" : "第二段";
+                      return (
+                        <div key={position}>
+                          <label className={styles.field}>
+                            {label}
+                            <select
+                              id={`studio-subtitle-${position}-preset`}
+                              value={part?.preset ?? "auto"}
+                              onChange={(event) => {
+                                const preset = STUDIO_SUBTITLE_PRESETS.find((option) => option === event.target.value);
+                                if (preset) updateSubtitlePart(position, { ...part, preset });
+                              }}
+                            >
+                              {STUDIO_SUBTITLE_PRESETS.map((preset) => (
+                                <option key={preset} value={preset}>{STUDIO_SUBTITLE_LABELS[preset]}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {part?.preset === "custom" && (
+                            <label className={styles.field}>
+                              {label}自定义文案
+                              <input
+                                id={`studio-subtitle-${position}-text`}
+                                type="text"
+                                value={part.text ?? ""}
+                                placeholder="可用 {n} 插入项数"
+                                maxLength={STUDIO_SUBTITLE_TEXT_LIMIT}
+                                onChange={(event) => updateSubtitlePart(position, { ...part, text: event.target.value })}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className={styles.editorSection}>
+                  <h3>
                     <span>批量粘贴</span>
-                    <button type="button" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
+                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
                       <ClipboardPaste size={14} /> {pasteOpen ? "收起" : "展开粘贴"}
                     </button>
                   </h3>
@@ -725,8 +844,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         placeholder={"直接粘贴表格（列顺序：名称, 厂商, 分数, 成本(可选), 公开API(可选)）"}
                       />
                       <div className={styles.toolRow}>
-                        <button type="button" className={styles.chipBtn} onClick={() => applyPaste("replace")}>覆盖列表</button>
-                        <button type="button" className={styles.chipBtn} onClick={() => applyPaste("append")}>追加到末尾</button>
+                        <button type="button" id="studio-ranking-paste-replace" className={styles.chipBtn} onClick={() => applyPaste("replace")}>覆盖列表</button>
+                        <button type="button" id="studio-ranking-paste-append" className={styles.chipBtn} onClick={() => applyPaste("append")}>追加到末尾</button>
                       </div>
                     </>
                   )}
@@ -742,6 +861,9 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       <button type="button" id="studio-add-row" className={styles.chipBtn} onClick={addModelRow}>
                         <Plus size={14} /> 添加行
                       </button>
+                      <button type="button" id="studio-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
+                        模型库
+                      </button>
                     </span>
                   </h3>
                   <datalist id="studio-provider-options">
@@ -753,7 +875,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <tr>
                           <th style={{ width: 28 }} title="点亮星标高亮主角模型">★</th>
                           <th style={{ width: 32 }}>色</th>
-                          <th style={{ width: 185, minWidth: 175 }}>名称</th>
+                          <th style={{ width: 185, minWidth: 175 }}>名称 / 思考档位</th>
                           <th style={{ width: "20%" }}>厂商</th>
                           <th style={{ width: "13%" }}>分数</th>
                           <th style={{ width: "13%" }}>成本</th>
@@ -787,13 +909,23 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                                   }} />
                               </td>
                               <td>
-                                <input type="text" aria-label={`第 ${index + 1} 行名称`} value={row.name} onChange={(e) => updateModel(index, { name: e.target.value })} />
+                                <ModelLabelEditor
+                                  customEfforts={customEfforts}
+                                  key={activeBoard.id}
+                                  value={row.name}
+                                  rowNumber={index + 1}
+                                  nameTestId={`studio-model-name-${index}`}
+                                  effortTestId={`studio-model-effort-${index}`}
+                                  onCommit={(name) => updateModel(index, { name })}
+                                />
                               </td>
                               <td>
                                 <input type="text" list="studio-provider-options" aria-label={`第 ${index + 1} 行厂商`} value={row.provider} onChange={(e) => updateModel(index, { provider: e.target.value })} />
                               </td>
                               <td>
                                 <DraftNumericInput
+                                  key={activeBoard.id}
+                                  inputId={`studio-model-score-${index}`}
                                   value={row.score}
                                   allowEmpty={false}
                                   allowNegative={true}
@@ -806,6 +938,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                               </td>
                               <td>
                                 <DraftNumericInput
+                                  key={activeBoard.id}
+                                  inputId={`studio-model-cost-${index}`}
                                   value={row.cost}
                                   allowEmpty={true}
                                   allowNegative={false}
@@ -894,12 +1028,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       </select>
                     </label>
                     <label className={styles.field}>
-                      画布宽度比例
-                      <select id="studio-canvas-ratio" value={canvasRatio} onChange={(e) => setCanvasRatio(e.target.value as CanvasRatio)}>
+                      编辑区预览宽度
+                      <select id="studio-canvas-ratio" value={previewWidth} onChange={(e) => setPreviewWidth(e.target.value as PreviewWidth)}>
                         <option value="auto">自适应全宽</option>
-                        <option value="16:9">16:9 宽屏（推文 / PPT）</option>
-                        <option value="4:3">4:3（博客 / 论文）</option>
-                        <option value="3:4">3:4 竖图（小红书 / 手机）</option>
+                        <option value="960">宽（最多 960 px）</option>
+                        <option value="780">中（最多 780 px）</option>
+                        <option value="520">窄（最多 520 px）</option>
                       </select>
                     </label>
                     <label className={styles.field}>
@@ -926,14 +1060,14 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       </select>
                     </label>
                     <label className={styles.field}>
-                      右上角水印
+                      水印显示
                       <select id="studio-show-watermark" value={showWatermark ? "show" : "hidden"} onChange={(e) => setShowWatermark(e.target.value === "show")}>
                         <option value="show">显示</option>
                         <option value="hidden">预览和导出都隐藏</option>
                       </select>
                     </label>
                     <label className={styles.field}>
-                      副标题 / 项数
+                      整行副标题
                       <select id="studio-show-subtitle" value={showSubtitle ? "show" : "hidden"} onChange={(e) => setShowSubtitle(e.target.value === "show")}>
                         <option value="show">显示</option>
                         <option value="hidden">预览和导出都隐藏</option>
@@ -957,7 +1091,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       </select>
                     </label>
                     <label className={styles.field}>
-                      右上角水印文字
+                      水印文字
                       <input
                         id="studio-watermark-input"
                         type="text"
@@ -966,6 +1100,18 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         placeholder="WildBench-AA"
                         maxLength={40}
                       />
+                    </label>
+                    <label className={styles.field}>
+                      水印位置
+                      <select id="studio-watermark-position" value={watermarkPosition} onChange={(event) => {
+                        const position = event.currentTarget.value as WatermarkPosition;
+                        updateStore((previous) => updateBoardWatermarkPosition(previous, activeBoard.id, position, new Date().toISOString()));
+                      }}>
+                        <option value="left">顶部左侧</option>
+                        <option value="center">顶部居中</option>
+                        <option value="right">顶部右侧</option>
+                      </select>
+                      <small>按图表内容宽度对齐，导出画布留白不计入。</small>
                     </label>
                   </div>
                 </section>
@@ -1045,7 +1191,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       {activeProviders.map((provider) => {
                         const brand = providerBrand(provider);
                         const resolvedColor = customColors[provider] ?? brand.color;
-                        const hasCustomLogo = Boolean(customLogos[provider]);
+                        const hasCustomLogo = Boolean(getCustomLogo(provider));
                         return (
                           <div key={provider} className={styles.colorChip}>
                             <input
@@ -1053,10 +1199,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                               aria-label={`${provider} 配色`}
                               value={resolvedColor}
                               onChange={(event) => {
-                                const nextColors = { ...customColors, [provider]: event.target.value };
-                                updateStore((previous) =>
-                                  updateBoardCustomColors(previous, activeBoard.id, nextColors, new Date().toISOString()),
-                                );
+                                const color = event.target.value;
+                                void updateStore((previous) => {
+                                  const target = previous.boards.find((board) => board.id === activeBoard.id);
+                                  if (!target) throw new Error("要设置配色的榜单已删除。");
+                                  return updateBoardCustomColors(previous, target.id, { ...target.customColors, [provider]: color }, new Date().toISOString());
+                                });
                               }}
                             />
                             {brand.logo && (
@@ -1109,7 +1257,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
             />
           )}
           <div className={styles.studioPreviewPane}>
-            <div className={styles.canvasFrame} data-ratio={canvasRatio}>
+            <div className={styles.canvasFrame} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
               <section ref={previewCardRef} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">
                 <div className={styles.previewHeader} data-export-exclude="true">
                   <div className={styles.aaCardTabs} role="tablist">
@@ -1129,7 +1277,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                   </div>
                   <div className={styles.previewControls}>
                     <select id="studio-sort-dir" aria-label="排名方向" className={styles.boardSelect} value={sortDirection}
-                      onChange={event => { setSortDirection(event.target.value === "asc" ? "asc" : "desc"); setPreserveOrder(false); }}>
+                      onChange={async (event) => { if (await patchDataset({ sortDirection: event.target.value === "asc" ? "asc" : "desc" })) setPreserveOrder(false); }}>
                       <option value="desc">越高越好（降序）</option>
                       <option value="asc">越低越好（升序）</option>
                     </select>
@@ -1143,7 +1291,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       id="studio-quick-watermark"
                       className={styles.chipBtn}
                       aria-pressed={showWatermark}
-                      title="点击切换右上角水印显示/隐藏（预览与导出同步）"
+                      title="切换水印显示（预览与导出同步）"
                       onClick={() => setShowWatermark(v => !v)}
                     >
                       {showWatermark ? "水印：显" : "水印：隐"}
@@ -1158,6 +1306,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     >
                       {showSubtitle ? "副标题：显" : "副标题：隐"}
                     </button>
+                    {previewTab !== "compare" && (
+                      <button type="button" id="studio-edit-subtitle" className={styles.chipBtn} onClick={openSubtitleEditor}>
+                        编辑副标题
+                      </button>
+                    )}
                     <button
                       type="button"
                       id="studio-quick-footer"
@@ -1176,17 +1329,18 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 </div>
 
                 {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <>
-                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{showSubtitle && <p className={styles.scoreCaption}>{dataset.metric}</p>}</div></div>
+                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
                   <div className={styles.chartBody}>
+                    <ChartSubBar styleOptions={watermarkOptions} />
                     {previewTab === "tier" && <TierListRankingView {...rankingProps} />}
                     {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
                     {previewTab === "gap" && <GapToLeaderRankingView key={activeBoard.id} {...rankingProps} />}
                     {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} referenceLine={activeRefLine} />}
                     {previewTab === "ci" && <SingleCiWhiskerView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} highlightNames={highlightNames} />}
-                    {previewTab === "quadrant" && <SingleQuadrantMatrixView models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
+                    {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={highlightNames} referenceLine={activeRefLine ?? null} />}
-                    {previewTab === "provider" && <ProviderAggregateView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
-                    {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
+                    {previewTab === "provider" && <ProviderAggregateView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
+                    {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} sortDirection={sortDirection} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
                   </div>
                 </>}
 
@@ -1195,10 +1349,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
-                        {showSubtitle && <p className={styles.scoreCaption}>
-                          {dataset.metric} · 共 {displayModels.length} 项
-                          {highlightNames.length > 0 && ` · 高亮 ${highlightNames.join(" / ")}`}
-                        </p>}
+                        {cardSubtitle}
                       </div>
                     </div>
                     <div className={styles.chartBody}>
@@ -1218,8 +1369,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                           barRadius,
                           dark: theme === "dark",
                           showGrid,
-                          showWatermark,
-                          watermarkText,
+                          ...watermarkOptions,
                           referenceLine: activeRefLine,
                           highlightNames,
                         }}
@@ -1232,12 +1382,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                   <>
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
-                        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {dataset.costLabel ?? "每任务成本（USD）"}</h2>
-                        {showSubtitle && <p className={styles.scoreCaption}>{costed.length} 项 · {dataset.costLabel ?? "每任务成本（USD）"}</p>}
+                        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
+                        {cardSubtitle}
                       </div>
                     </div>
                     <div className={styles.chartBody}>
                       <CostChart
+                        sortDirection={sortDirection}
                         models={costed}
                         metric={dataset.metric}
                         selectedProvider={null}
@@ -1249,7 +1400,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         xScaleMode={xScaleMode}
                         yBaselineMode={yBaselineMode}
                         dark={theme === "dark"}
-                        styleOptions={{ showWatermark, watermarkText }}
+                        styleOptions={watermarkOptions}
                       />
                     </div>
                   </>
@@ -1262,7 +1413,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
                       </div>
                     </div>
+                    {showWatermark && (
+                      <div className={styles.chartWatermarkBody}><ChartSubBar styleOptions={watermarkOptions} /></div>
+                    )}
                     <CompareView
+                      sortDirection={sortDirection}
                       sorted={sorted}
                       metric={dataset.metric}
                       costLabel={dataset.costLabel ?? "每任务成本（USD）"}
@@ -1273,7 +1428,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 {footerMode !== "hidden" && (
                   <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
                     <span>来源：{dataset.source}</span>
-                    <span data-export-exclude={footerNote ? undefined : "true"}>{footerNote || "实时预览"}</span>
+                    <span data-export-exclude="true">实时预览</span>
                   </div>
                 )}
               </section>
@@ -1291,7 +1446,17 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
           onClose={() => setPresetOpen(false)}
         />
       )}
+      {store.recovery && (
+        <div className={styles.error} role="alert">
+          <p>本地榜单含无法读取的草稿，原稿已保留。{store.recovery.reason}</p>
+          <button type="button" id="studio-ranking-export-recovery" className={styles.chipBtn}
+            onClick={() => { if (store.recovery) downloadJson(store.recovery.raw, "ranking-draft-recovery.json"); }}>
+            下载原稿
+          </button>
+        </div>
+      )}
       {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
+      {modelLibOpen && <ModelLibraryPicker mode="ranking" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
     </main>
   );
 }
