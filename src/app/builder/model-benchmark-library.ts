@@ -52,10 +52,13 @@ const cache = new WeakMap<ModelPreset, readonly BenchmarkRecord[]>();
 export function benchmarksForModel(model: ModelPreset): readonly BenchmarkRecord[] {
   const previous = cache.get(model);
   if (previous) return previous;
-  const results = [
+  const records = [
     ...publishedBenchmarkResults(model), ...historicalBenchmarks(model), ...omniDocBenchmarks(model), ...agentBenchmarkResults(model),
     ...(archived.get(identity(model)) ?? []),
+    ...(model.references?.historical ? historicalBenchmarks(model.references.historical) : []),
+    ...(model.references?.omniDoc ? omniDocBenchmarks(model.references.omniDoc) : []),
   ];
+  const results = [...new Map(records.map(record => [JSON.stringify([record.sourceUrl, record.title, record.metrics, record.source]), record])).values()];
   cache.set(model, results);
   return results;
 }

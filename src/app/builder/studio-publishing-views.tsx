@@ -6,7 +6,7 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { Rectangle } from "recharts";
 import { useState } from "react";
 import type { MetricChartSpec } from "./chart-library/chart-spec";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { type RankedModel } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 import styles from "./builder.module.css";
@@ -143,7 +143,7 @@ export function SingleCiWhiskerView({ models, metric, formatLabel, customColors,
           return <div key={index} style={{ display: "grid", gridTemplateColumns: "3ch minmax(110px, 1.1fr) minmax(160px, 2fr) minmax(90px, .8fr)", gap: 8, alignItems: "center", borderBottom: `1px solid ${tokens.border}`, minHeight: 46 }}>
             <small style={{ color: tokens.muted }}>#{index + 1}</small>
             <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: highlightNames.includes(model.name) ? 750 : 500, overflowWrap: "anywhere" }}>
-              <ProviderMark provider={model.provider} modelName={model.name} size={18} />{model.name}
+              <ModelAttributionMark model={model} size={18} />{model.name}
             </span>
             <div style={{ position: "relative", alignSelf: "stretch" }}>
               {overlaps && leader.ci != null && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leader.score - leader.ci)}%`, width: `${position(leader.score + leader.ci) - position(leader.score - leader.ci)}%`, minWidth: 2, background: tokens.focusArea }} />}

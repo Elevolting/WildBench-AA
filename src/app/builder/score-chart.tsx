@@ -1,5 +1,5 @@
 import { modelBrand } from "./model-brand";
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
@@ -8,8 +8,10 @@ import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } f
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
 import { splitModelLabel } from "./model-label";
-import { scoreAxis, type RankedModel } from "./model-ranking";
+import { providerMonogram, scoreAxis, type RankedModel } from "./model-ranking";
 import { useRankingDrag } from "./ranking-reorder";
+import { visibleBasePublishers } from "./model-attribution-mark";
+import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
 import styles from "./builder.module.css";
 
 interface ScoreRect {
@@ -135,10 +137,17 @@ export function ScoreChart({
   if (styleOptions?.orientation === "horizontal") {
     const rangeSpan = Math.max(upper - lower, 1e-6);
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
+    const upstreams = models.map(visibleBasePublishers);
+    const markWidths = upstreams.map(items => svgAttributionWidth(items.length, 16));
+    const maxMarkWidth = Math.max(0, ...markWidths);
+    const listStyle = {
+      ...(arrow ? { position: "relative", paddingRight: 32 } : {}),
+      ...(maxMarkWidth > 16 ? { "--hbar-logo-column": `${maxMarkWidth + 2}px` } : {}),
+    } as CSSProperties;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
       <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
-        style={arrow ? { position: "relative", paddingRight: 32 } : undefined}>
+        style={listStyle}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
             参考线：{refLine.label}（{formatLabel(refLine.value)}）
@@ -164,13 +173,17 @@ export function ScoreChart({
               <span className={styles.hbarRank} style={{ color: mutedColor }}>
                 {String(index + 1).padStart(2, "0")}
               </span>
-              <span className={styles.hbarLogo}>
-                {brand.logo ? (
+              <span className={styles.hbarLogo} title={brand.sourceOnly ? "Hugging Face 来源标" : undefined}>
+                {upstreams[index].length > 0 ? (
+                  <svg width={markWidths[index]} height={16} viewBox={`0 0 ${markWidths[index]} 16`} style={{ display: "block" }}>
+                    <SvgModelAttribution model={model} upstreams={upstreams[index]} x={0} y={0} size={16} publisherColor={baseColor} />
+                  </svg>
+                ) : brand.logo ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={brand.logo} alt="" width={16} height={16} />
                 ) : (
                   <span style={{ backgroundColor: baseColor }} className={styles.hbarMono}>
-                    {model.provider.slice(0, 2).toUpperCase()}
+                    {providerMonogram(brand.mark)}
                   </span>
                 )}
               </span>

@@ -6,7 +6,7 @@ import { ArrowUpDown, Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pe
 import { AaTaskSuiteCard } from "./aa-task-suite-card";
 import { OpenRouterShareCard } from "./openrouter-share-card";
 import { exportChartPng } from "./chart-library/export-chart-png";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { resolveModelColor } from "./color-palette";
 import { CompareView } from "./compare-view";
 import { CostChart, type ScatterLabelMode } from "./cost-chart";
@@ -69,7 +69,7 @@ function RankingRow({
   return (
     <li className={styles.row} data-dimmed={dimmed} data-provider={model.provider}>
       <span className={styles.placement}>{String(rank).padStart(2, "0")}</span>
-      <ProviderMark provider={model.provider} modelName={model.name} size={22} />
+      <ModelAttributionMark model={model} size={22} />
       <div className={styles.model}>
         <strong>{model.name}</strong>
         <span>
@@ -383,7 +383,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>{sortDirection === "asc" ? "最低" : "最高"} {dataset.metric}</span>
                 <strong>{formatScore(sorted[0].score)}</strong>
                 <span title={sorted[0].name}>
-                  <ProviderMark provider={sorted[0].provider} modelName={sorted[0].name} size={16} />
+                  <ModelAttributionMark model={sorted[0]} size={16} />
                   {sorted[0].name}
                 </span>
               </a>
@@ -393,7 +393,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>最低{dataset.costLabel ?? "成本"}</span>
                 <strong>{formatSecondaryValue(cheapest.cost, dataset.costLabel)}</strong>
                 <span title={cheapest.name}>
-                  <ProviderMark provider={cheapest.provider} modelName={cheapest.name} size={16} />
+                  <ModelAttributionMark model={cheapest} size={16} />
                   {cheapest.name}
                 </span>
               </a>

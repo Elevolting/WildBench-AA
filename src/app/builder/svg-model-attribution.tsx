@@ -1,0 +1,64 @@
+import { modelBrand } from "./model-brand";
+import { visibleBasePublishers } from "./model-attribution-mark";
+import type { ModelIdentity } from "./model-preset-entries";
+import { providerBrand, providerMonogram } from "./model-ranking";
+
+const upstreamLimit = 1;
+const logoGap = 3;
+
+export function svgAttributionWidth(upstreamCount: number, size: number): number {
+  const visible = Math.min(upstreamCount, upstreamLimit);
+  return size + visible * (size + logoGap) + (upstreamCount > visible ? size + logoGap : 0);
+}
+
+export function CenteredSvgModelAttribution({ model, x, y, size }: {
+  model: ModelIdentity;
+  x: number;
+  y: number;
+  size: number;
+}) {
+  const upstreams = visibleBasePublishers(model);
+  return <SvgModelAttribution model={model} upstreams={upstreams} x={x - svgAttributionWidth(upstreams.length, size) / 2}
+    y={y} size={size} publisherColor={undefined} />;
+}
+
+export function SvgModelAttribution({ model, upstreams, x, y, size, publisherColor }: {
+  model: ModelIdentity;
+  upstreams: readonly string[];
+  x: number;
+  y: number;
+  size: number;
+  publisherColor: string | undefined;
+}) {
+  const primary = modelBrand(model);
+  const display = upstreams.slice(0, upstreamLimit);
+  const overflow = upstreams.length - display.length;
+  const marks = [
+    { ...primary, color: publisherColor ?? primary.color },
+    ...display.map(publisher => ({ ...providerBrand(publisher), mark: publisher })),
+  ];
+  const label = [
+    `发布方：${model.provider}`,
+    ...(primary.sourceOnly ? ["图标：Hugging Face 来源标"] : []),
+    ...(upstreams.length ? [`基座发布方：${upstreams.join("、")}`] : []),
+  ].join(" · ");
+  return <g transform={`translate(${x}, ${y})`} role="img" aria-label={label}
+    data-model-attribution={upstreams.length ? "multiple" : "publisher"}>
+    <title>{label}</title>
+    {marks.map(({ logo, color, mark }, index) => {
+      const left = index * (size + logoGap);
+      return logo
+        ? <image key={index} href={logo} x={left} y={0} width={size} height={size} preserveAspectRatio="xMidYMid meet" />
+        : <g key={index}>
+          <rect x={left} y={0} width={size} height={size} rx={3} fill={color} opacity={0.14} />
+          <text x={left + size / 2} y={size * 0.72} fill={color} textAnchor="middle" fontSize={size * 0.59} fontWeight={700}>
+            {providerMonogram(mark)}
+          </text>
+        </g>;
+    })}
+    {overflow > 0 && <text x={marks.length * (size + logoGap) + size / 2} y={size * 0.72}
+      fill={publisherColor ?? primary.color} textAnchor="middle" fontSize={size * 0.57} fontWeight={700}>
+      +{overflow}
+    </text>}
+  </g>;
+}

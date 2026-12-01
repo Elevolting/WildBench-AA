@@ -4,7 +4,7 @@ import { modelBrand } from "./model-brand";
 import { useId, useState } from "react";
 import { formatValue, type MetricChartSpec, type ValueFormat } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
-import { ProviderMark } from "./chart-tooltip";
+import { CenteredSvgModelAttribution } from "./svg-model-attribution";
 
 interface OverlayProps {
   spec: MetricChartSpec;
@@ -113,7 +113,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex 
               {solidHeight >= 18 && <text y={roundCoord((baseline + solidEnd) / 2)} dy="0.35em" fontSize={11} fontWeight={700} fill="#ffffff">{scoreLabel(base, baseMeasure.format)}</text>}
               <text y={roundCoord(top - 23)} fill={gain < 0 ? tokens.negative : gain > 0 ? tokens.positive : tokens.muted} fontWeight={700} fontSize={12}>{delta}</text>
               <text y={roundCoord(top - 6)} fill={tokens.ink} fontWeight={700} fontSize={14}>{scoreLabel(upper, upperMeasure.format)}</text>
-              <foreignObject x={-9} y={272} width={18} height={20}><ProviderMark provider={row.provider} modelName={row.name} size={18} /></foreignObject>
+              <CenteredSvgModelAttribution model={row} x={0} y={272} size={18} />
               {rotated ? <text transform={`translate(3 ${labelY}) rotate(-50)`} textAnchor="end" fontSize={12} fill={tokens.ink}>{name}</text> :
                 <foreignObject x={roundCoord(-step / 2 + 3)} y={295} width={roundCoord(step - 6)} height={height - 295}>
                   <div style={{ textAlign: "center", overflowWrap: "anywhere", fontSize: 12, lineHeight: "16px", color: tokens.ink }}>{name}</div>

@@ -5,6 +5,7 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { useState, type CSSProperties } from "react";
 import { useRowSelection } from "./use-row-selection";
 import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, providerBrand, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 
 type Common = { models: readonly RankedModel[]; metric: string; formatLabel: (value: number) => string; customColors: Record<string, string>; dark: boolean };
@@ -62,7 +63,7 @@ export function LollipopRankingChart({
                 #{index + 1}
               </span>
               <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
-                <ProviderMark provider={model.provider} modelName={model.name} size={20} />
+                <ModelAttributionMark model={model} size={20} />
                 <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {model.name}
                 </strong>
@@ -200,7 +201,7 @@ export function MultiModelCompareView({
             >
               <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
                 <span>#{ranks.get(model.score)}</span>
-                <ProviderMark provider={model.provider} modelName={model.name} size={22} />
+                <ModelAttributionMark model={model} size={22} />
                 <strong>{model.name}</strong>
               </div>
               <small style={{ color: tokens.muted }}>{metric}</small>

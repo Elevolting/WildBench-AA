@@ -140,3 +140,42 @@ AA 快照对应的厂商图标（保留来源原始字节）
 reflection.svg | https://artificialanalysis.ai/img/logos/reflection.svg
 thinking-machines.svg | https://artificialanalysis.ai/img/logos/thinking-machines.svg
 inclusionai.jpg | https://artificialanalysis.ai/img/logos/inclusionai.jpg
+
+Harness 产品标识
+
+harness-antigravity-cli.png · Google Antigravity CLI 网页声明的 Antigravity 产品标识
+目录代表色 #3186FF，取自同页 SVG 图标的渐变色。
+https://antigravity.google/product/antigravity-cli
+https://antigravity.google/assets/image/antigravity-logo.png
+https://antigravity.google/favicon.svg
+
+harness-devin-cli.svg · Devin CLI 官网使用的 Devin 产品标识。Fusion 是 Devin CLI 内的模型协作模式。
+目录代表色 #000000。
+https://devin.ai/cli
+https://devin.ai/favicon.svg
+https://cognition.com/blog/local-fusion
+
+harness-mini-swe-agent.svg · mini-SWE-agent 官方文档配置指定的方形项目标识
+目录代表色 #000000。
+https://github.com/SWE-agent/mini-swe-agent/blob/main/mkdocs.yml
+https://raw.githubusercontent.com/SWE-agent/mini-swe-agent/main/docs/assets/mini_square.svg
+
+harness-swe-agent.svg · SWE-agent 官方文档中的项目标识
+目录代表色 #000000。
+https://github.com/SWE-agent/SWE-agent/blob/main/docs/assets/swe-agent.svg
+https://raw.githubusercontent.com/SWE-agent/SWE-agent/main/docs/assets/swe-agent.svg
+
+harness-pool.svg · Poolside 官网使用的「❯ pool」文字标记，以 JetBrains Mono Light 转为轮廓以便离线显示。
+目录代表色 #000000，取自官网浅色模式的文字颜色。
+https://poolside.ai/models
+https://github.com/poolsideai/pool
+https://github.com/JetBrains/JetBrainsMono/blob/master/fonts/ttf/JetBrainsMono-Light.ttf
+
+Droid CLI · 官方文档展示产品名称和 Factory 品牌标识。暂未核实独立产品图标，目录代表色沿用官方标识的 #020202。
+https://docs.factory.com/droid-cli/overview
+https://factory.com/icon.svg
+
+Muse Code · 官方文档及发布资料展示产品名称和 Meta 品牌。暂未核实独立产品图标，目录代表色 #0064E0 取自官方分享图中的蓝色。
+https://dev.meta.ai/docs/muse-code
+https://dev.meta.ai/resources/blog/build-with-muse-code
+https://dev.meta.ai/social/og-build-with-muse.png

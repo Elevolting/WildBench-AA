@@ -1,6 +1,7 @@
 "use client";
 
 import { modelBrand } from "./model-brand";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import Image from "next/image";
@@ -42,13 +43,15 @@ export function ModelCapsuleMark({ name, provider }: ModelIdentity) {
   const { colors } = useModelColors();
   const model = { name, provider };
   const color = resolveModelBrandColor(model, colors);
+  const brand = modelBrand(model);
   const mark = logoIdentity(model);
   const builtInMark = mark === "Grok" || mark === "Claude" ? productMarks[mark] : null;
   const productMark = builtInMark && !getCustomLogo(mark);
-  return <span className={styles.mark} style={{ borderColor: color }} data-model-capsule-color={color}
+  return <ModelAttributionMark model={model} size={25}><span className={styles.mark} style={{ borderColor: color }} data-model-capsule-color={color}
     data-model-capsule-logo={mark} aria-hidden="true">
-    {productMark ? <Image src={builtInMark} alt="" width={22} height={22} unoptimized /> : <ProviderMark provider={mark} size={25} />}
-  </span>;
+    {productMark ? <Image src={builtInMark} alt="" width={22} height={22} unoptimized />
+      : mark === brand.mark ? <ProviderMark modelName={name} provider={provider} size={25} /> : <ProviderMark provider={mark} size={25} />}
+  </span></ModelAttributionMark>;
 }
 
 export function ModelCapsuleContent({ name, provider, showProvider, disambiguation }: ModelIdentity & {

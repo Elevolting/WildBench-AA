@@ -4,7 +4,7 @@ import { modelBrand } from "./model-brand";
 import { useState } from "react";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
@@ -111,7 +111,7 @@ export function CompareView({
                 )}
               </div>
               <div className={styles.compareIdentity}>
-                <ProviderMark provider={model.provider} modelName={model.name} size={26} />
+                <ModelAttributionMark model={model} size={26} />
                 <div>
                   <h3>{model.name}</h3>
                   <span>{model.provider}</span>

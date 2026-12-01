@@ -1,5 +1,6 @@
 import { ADDITIONAL_AGENT_CARDS, type AgentLibraryCategory } from "./agent-library-entries";
 import { SWE_BENCH_RUN_CARDS } from "./agent-benchmark-results";
+import { assembleObjectCategories, type ModelCategory } from "./catalog-entities";
 import { releasePresets } from "./chart-library/release-presets";
 import { DOCUMENT_TOOL_CARDS } from "./document-tools-library";
 import { LEADERBOARD_PRESETS } from "./leaderboard-presets";
@@ -7,8 +8,9 @@ import { HISTORICAL_MODEL_CARDS } from "./historical-model-library";
 import { MODEL_RELEASE_HISTORY } from "./model-release-history";
 import { OPENROUTER_DIRECTORY } from "./openrouter-directory";
 import { OMNIDOC_MODEL_CARDS } from "./omnidoc-library";
-import { groupReasoningModels } from "./model-effort-families";
 import { OFFICIAL_MODEL_LIBRARY, withOfficialModelFacts } from "./official-model-library";
+import { OFFICIAL_QWEN_MODELS } from "./official-qwen-models";
+import { COMPANY_POSTTRAINED_MODELS, COMPANY_POSTTRAINED_LANGUAGE_MODELS } from "./company-posttrained-models";
 import {
   ANIME_MODEL_PRESETS,
   ENTERTAINMENT_MODEL_PRESETS,
@@ -18,12 +20,6 @@ import {
   type ModelPreset,
 } from "./model-preset-entries";
 import { AGENT_PROJECT_CARDS, DOCUMENT_MODEL_CARDS, LANGUAGE_MODEL_CARDS, VIDEO_MODEL_CARDS } from "./published-model-details";
-
-interface ModelCategory {
-  id: string;
-  label: string;
-  models: readonly ModelPreset[];
-}
 
 function leaderboardModels(ids: readonly string[]): ModelIdentity[] {
   return LEADERBOARD_PRESETS.filter(({ id }) => ids.includes(id)).flatMap(({ dataset }) => dataset.models);
@@ -91,12 +87,13 @@ const sweBenchConfigurations = sweBenchModels
     return configurationPreset(model, runner, setup);
   });
 
-export const MODEL_CATEGORIES: readonly ModelCategory[] = [
-  { id: "release-history", label: "模型发布史 · 从 GPT-3.5 开始", models: MODEL_RELEASE_HISTORY },
+export const MODEL_CATEGORIES = assembleObjectCategories([
   {
     id: "language",
     label: "语言与多模态",
-    models: groupReasoningModels(modelNames([
+    models: modelNames([
+      ...OFFICIAL_QWEN_MODELS,
+      ...COMPANY_POSTTRAINED_LANGUAGE_MODELS,
       ...withOfficialModelFacts(LANGUAGE_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.language),
       ...sweBenchModels.filter(({ name }) => !sweBenchConfigurationNames.has(name)),
       ...leaderboardModels([
@@ -110,8 +107,11 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
         "release-open-vs-proprietary", "release-coding-agent", "release-vision-five", "release-china-comparison",
         "release-open-value", "release-api-speed-cost", "release-lmarena-all-arenas", "release-aa-output-tokens-202611",
       ]),
-    ])),
+    ]),
   },
+  { id: "coding-model", label: "编程模型", models: modelNames([...COMPANY_POSTTRAINED_MODELS, ...agentLibraryCards("coding-model")]) },
+  { id: "document", label: "文档解析与 OCR 模型", models: modelNames(withOfficialModelFacts(DOCUMENT_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.document)) },
+  { id: "document-tools", label: "OCR 引擎与文档工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
   {
     id: "agent",
     label: "Agent 智能体",
@@ -129,12 +129,6 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
   },
   { id: "agent-sdk", label: "Agent SDK 与开发框架", models: modelNames(agentLibraryCards("agent-sdk")) },
   { id: "agent-platform", label: "Agent IDE 与相关平台", models: modelNames(agentLibraryCards("agent-platform")) },
-  { id: "coding-model", label: "编程基础模型", models: modelNames(agentLibraryCards("coding-model")) },
-  { id: "agent-config", label: "Agent 评测运行配置", models: modelNames([...codingConfigurations(), ...sweBenchConfigurations]) },
-  { id: "swe-runs", label: "SWE-bench 评测记录", models: SWE_BENCH_RUN_CARDS },
-  { id: "document", label: "文档解析与 OCR 模型", models: modelNames(withOfficialModelFacts(DOCUMENT_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.document)) },
-  { id: "omnidoc", label: "OCR · OmniDocBench 参评系统", models: OMNIDOC_MODEL_CARDS },
-  { id: "document-tools", label: "OCR 引擎与文档工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
   {
     id: "image",
     label: "图像生成",
@@ -161,14 +155,22 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
     label: "二次元图像",
     models: modelNames([
       ...withOfficialModelFacts(ANIME_MODEL_PRESETS, OFFICIAL_MODEL_LIBRARY.anime),
+      ...WAI_MODEL_PRESETS,
       ...modelNames(leaderboardModels(["anime-nibbles-vs-novelai5"]).filter(({ name }) =>
         ["MOSS Anime", "Nibbles EP10", "Noob2"].includes(name)
       )).map((model) => ({ ...model, note: "对比模板名称" })),
     ]),
   },
   { id: "embedding", label: "向量嵌入与重排序", models: modelNames(OFFICIAL_MODEL_LIBRARY.embedding) },
-  { id: "wai", label: "光辉 · WAI 自定义版本位", models: WAI_MODEL_PRESETS },
+  { id: "structured", label: "结构化决策", models: [] },
   { id: "entertainment", label: "娱乐整活", models: ENTERTAINMENT_MODEL_PRESETS },
-  { id: "historical", label: "历史模型 · Open LLM Leaderboard", models: HISTORICAL_MODEL_CARDS },
-  { id: "openrouter", label: "OpenRouter API 端点", models: OPENROUTER_DIRECTORY },
+]);
+
+export const RECORD_CATEGORIES: readonly ModelCategory[] = [
+  { id: "release-history", label: "模型发布与版本记录", models: MODEL_RELEASE_HISTORY },
+  { id: "swe-runs", label: "软件工程评测记录", models: SWE_BENCH_RUN_CARDS },
+  { id: "agent-config", label: "Agent 评测运行配置", models: modelNames([...codingConfigurations(), ...sweBenchConfigurations]) },
+  { id: "omnidoc", label: "文档解析评测记录", models: OMNIDOC_MODEL_CARDS },
+  { id: "historical", label: "开放权重模型历史评测", models: HISTORICAL_MODEL_CARDS },
+  { id: "openrouter", label: "API 端点", models: OPENROUTER_DIRECTORY },
 ];

@@ -3,7 +3,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
+import { catalogDisplayName } from "./catalog-display-name";
 import { closeDialogFromSearch } from "./dialog-search";
 import { ModelLibraryBrowser } from "./model-library-browser";
 import type { ModelPreset } from "./model-preset-entries";
@@ -58,7 +59,7 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
       <ModelLibraryBrowser onSelect={select} />
     </div>
     {selected && <form className={styles.scoreForm} onSubmit={addRankedModel}>
-      <p className={styles.selection}><ProviderMark provider={selected.provider} modelName={selected.name} size={20} /> {selected.name}</p>
+      <p className={styles.selection}><ModelAttributionMark model={selected} size={20} /> {catalogDisplayName(selected)}</p>
       <label htmlFor="studio-model-library-score">分数</label>
       <input id="studio-model-library-score" name="score" type="number" step="any" min={-1e9} max={1e9} required autoFocus />
       <div className={styles.controls}>

@@ -1,0 +1,562 @@
+{
+  "abacusai": {
+    "label": "Abacus.AI, Inc.",
+    "file": "abacusai.png"
+  },
+  "abacusresearch": {
+    "label": "Abacus Research AG",
+    "file": "abacusresearch.png"
+  },
+  "agi-0": {
+    "label": "AGI-0 Labs",
+    "file": "agi-0.png"
+  },
+  "ai-mo": {
+    "label": "Project-Numina",
+    "file": "ai-mo.png"
+  },
+  "ai-sweden-models": {
+    "label": "AI Sweden Model Hub",
+    "file": "ai-sweden-models.png"
+  },
+  "ai4bharat": {
+    "label": "AI4Bharat",
+    "file": "ai4bharat.png"
+  },
+  "aixonlab": {
+    "label": "AIXON Lab",
+    "file": "aixonlab.png"
+  },
+  "alibaba-nlp": {
+    "label": "Alibaba-NLP",
+    "file": "alibaba-nlp.png"
+  },
+  "amazon": {
+    "label": "Amazon",
+    "file": "amazon.png"
+  },
+  "anthracite-org": {
+    "label": "Anthracite",
+    "file": "anthracite-org.png"
+  },
+  "argilla": {
+    "label": "Argilla",
+    "file": "argilla.png"
+  },
+  "argilla-warehouse": {
+    "label": "Argilla Warehouse",
+    "file": "argilla-warehouse.png"
+  },
+  "arliai": {
+    "label": "Arli AI",
+    "file": "arliai.png"
+  },
+  "avemio": {
+    "label": "Avemio AG",
+    "file": "avemio.png"
+  },
+  "axolotl-ai-co": {
+    "label": "Axolotl AI",
+    "file": "axolotl-ai-co.png"
+  },
+  "bee-spoke-data": {
+    "label": "BEEspoke Data",
+    "file": "bee-spoke-data.png"
+  },
+  "bigcode": {
+    "label": "BigCode",
+    "file": "bigcode.png"
+  },
+  "bllossom": {
+    "label": "Bllossom",
+    "file": "bllossom.png"
+  },
+  "bosonai": {
+    "label": "Boson AI",
+    "file": "bosonai.png"
+  },
+  "braindao": {
+    "label": "BrainDAO",
+    "file": "braindao.png"
+  },
+  "brainwave-ml": {
+    "label": "BrainWave",
+    "file": "brainwave-ml.png"
+  },
+  "bsc-lt": {
+    "label": "Language Technologies Laboratory @ Barcelona Supercomputing Center",
+    "file": "bsc-lt.png"
+  },
+  "causallm": {
+    "label": "CausalLM.org",
+    "file": "causallm.png"
+  },
+  "cjvt": {
+    "label": "Center za jezikovne vire in tehnologije Univerze v Ljubljani",
+    "file": "cjvt.png"
+  },
+  "contactdoctor": {
+    "label": "Contact Doctor Healthcare (P) Ltd",
+    "file": "contactdoctor.png"
+  },
+  "cortexlm": {
+    "label": "Cortex Foundation",
+    "file": "cortexlm.png"
+  },
+  "cyberagent": {
+    "label": "CyberAgent",
+    "file": "cyberagent.png"
+  },
+  "cyfragovpl": {
+    "label": "Ministry of Digital Affairs of Poland",
+    "file": "cyfragovpl.png"
+  },
+  "debatelabkit": {
+    "label": "DebateLab at KIT",
+    "file": "debatelabkit.png"
+  },
+  "deci": {
+    "label": "Deci AI",
+    "file": "deci.png"
+  },
+  "devquasar": {
+    "label": "DevQuasar",
+    "file": "devquasar.png"
+  },
+  "dicta-il": {
+    "label": "DICTA: The Israel Center for Text Analysis",
+    "file": "dicta-il.png"
+  },
+  "distilbert": {
+    "label": "DistilBERT community",
+    "file": "distilbert.png"
+  },
+  "dphn": {
+    "label": "Dolphin",
+    "file": "dphn.png"
+  },
+  "dreamgen": {
+    "label": "DreamGen",
+    "file": "dreamgen.png"
+  },
+  "enno-ai": {
+    "label": "Enno Ai",
+    "file": "enno-ai.png"
+  },
+  "ennoai": {
+    "label": "EnnoAi",
+    "file": "ennoai.png"
+  },
+  "epistemeai": {
+    "label": "EpisteLabs",
+    "file": "epistemeai.png"
+  },
+  "flammenai": {
+    "label": "flammen.ai",
+    "file": "flammenai.png"
+  },
+  "fluently-lm": {
+    "label": "Project Fluently LM",
+    "file": "fluently-lm.png"
+  },
+  "fluently-sets": {
+    "label": "Fluently Datasets",
+    "file": "fluently-sets.png"
+  },
+  "fuseai": {
+    "label": "FuseAI",
+    "file": "fuseai.png"
+  },
+  "galrionsoftworks": {
+    "label": "GalrionSoftworks",
+    "file": "galrionsoftworks.png"
+  },
+  "ghost-x": {
+    "label": "Ghost X",
+    "file": "ghost-x.png"
+  },
+  "gotocompany": {
+    "label": "PT GoTo Gojek Tokopedia Tbk",
+    "file": "gotocompany.png"
+  },
+  "gradientai": {
+    "label": "DeepSky",
+    "file": "gradientai.png"
+  },
+  "gritlm": {
+    "label": "GritLM",
+    "file": "gritlm.png"
+  },
+  "h2oai": {
+    "label": "H2O.ai",
+    "file": "h2oai.png"
+  },
+  "helpingai": {
+    "label": "HelpingAI",
+    "file": "helpingai.png"
+  },
+  "hon9kon9ize": {
+    "label": "hon9kon9ize",
+    "file": "hon9kon9ize.png"
+  },
+  "hpai-bsc": {
+    "label": "HPAI@BSC (High Performance Artificial Intelligence at Barcelona Supercomputing Center)",
+    "file": "hpai-bsc.png"
+  },
+  "huggingfaceh4": {
+    "label": "Hugging Face H4",
+    "file": "huggingfaceh4.png"
+  },
+  "huggingfacetb": {
+    "label": "Hugging Face Smol Models Research",
+    "file": "huggingfacetb.png"
+  },
+  "humanllms": {
+    "label": "Human-Like LLMs",
+    "file": "humanllms.png"
+  },
+  "idea-ccnl": {
+    "label": "Fengshenbang-LM",
+    "file": "idea-ccnl.png"
+  },
+  "ifable": {
+    "label": "ifable.ai",
+    "file": "ifable.png"
+  },
+  "ilsp": {
+    "label": "Athena Research Center | Institute for Language and Speech Processing",
+    "file": "ilsp.png"
+  },
+  "infinirc": {
+    "label": "Infinirc",
+    "file": "infinirc.png"
+  },
+  "insait-institute": {
+    "label": "Institute for Computer Science, Artificial intelligence and Technology ",
+    "file": "insait-institute.png"
+  },
+  "jiviai": {
+    "label": "Jivi AI",
+    "file": "jiviai.png"
+  },
+  "kaist-ai": {
+    "label": "KAIST AI",
+    "file": "kaist-ai.png"
+  },
+  "kyutai": {
+    "label": "Kyutai",
+    "file": "kyutai.png"
+  },
+  "langboat": {
+    "label": "Langboat",
+    "file": "langboat.png"
+  },
+  "langgptai": {
+    "label": "LangGPT",
+    "file": "langgptai.png"
+  },
+  "lenguajenaturalai": {
+    "label": "lenguajenatural.ai",
+    "file": "lenguajenaturalai.png"
+  },
+  "lightblue": {
+    "label": "Lightblue KK.",
+    "file": "lightblue.png"
+  },
+  "lightningrodlabs": {
+    "label": "Lightning Rod Labs",
+    "file": "lightningrodlabs.png"
+  },
+  "llm360": {
+    "label": "Institute of Foundation Models",
+    "file": "llm360.png"
+  },
+  "lt-asset": {
+    "label": "Purdue ASSET Research Group | AI-Software Synergy",
+    "file": "lt-asset.png"
+  },
+  "m4-ai": {
+    "label": "M4-ai",
+    "file": "m4-ai.png"
+  },
+  "m42-health": {
+    "label": "M42 Health",
+    "file": "m42-health.png"
+  },
+  "magpie-align": {
+    "label": "Magpie Alignment",
+    "file": "magpie-align.png"
+  },
+  "maguscorp": {
+    "label": "Magus Corporation",
+    "file": "maguscorp.png"
+  },
+  "meditsolutions": {
+    "label": "MedIT Solutions",
+    "file": "meditsolutions.png"
+  },
+  "meetkai": {
+    "label": "MeetKai",
+    "file": "meetkai.png"
+  },
+  "meragpt": {
+    "label": "meraGPT",
+    "file": "meragpt.png"
+  },
+  "mistral-community": {
+    "label": "Unofficial Mistral Community",
+    "file": "mistral-community.png"
+  },
+  "mixtao": {
+    "label": "mixTAO Labs",
+    "file": "mixtao.png"
+  },
+  "mlp-ktlim": {
+    "label": "MLP-LAB",
+    "file": "mlp-ktlim.png"
+  },
+  "mlx-community": {
+    "label": "MLX Community",
+    "file": "mlx-community.png"
+  },
+  "mobiuslabsgmbh": {
+    "label": "Mobius Labs GmbH",
+    "file": "mobiuslabsgmbh.png"
+  },
+  "modelcloud": {
+    "label": "ModelCloud.AI",
+    "file": "modelcloud.png"
+  },
+  "moeru-ai": {
+    "label": "Moeru AI",
+    "file": "moeru-ai.png"
+  },
+  "monsterapi": {
+    "label": "MonsterAPI",
+    "file": "monsterapi.png"
+  },
+  "mosaicml": {
+    "label": "Mosaic ML, Inc.",
+    "file": "mosaicml.png"
+  },
+  "mtsair": {
+    "label": "MWS AI",
+    "file": "mtsair.png"
+  },
+  "naps-ai": {
+    "label": "NAPS",
+    "file": "naps-ai.png"
+  },
+  "nbailab": {
+    "label": "Nasjonalbiblioteket AI Lab",
+    "file": "nbailab.png"
+  },
+  "ncsoft": {
+    "label": "NC",
+    "file": "ncsoft.png"
+  },
+  "nexusflow": {
+    "label": "Nexusflow",
+    "file": "nexusflow.png"
+  },
+  "ntqai": {
+    "label": "NTQ SOLUTION",
+    "file": "ntqai.png"
+  },
+  "nucleusai": {
+    "label": "NucleusAI",
+    "file": "nucleusai.png"
+  },
+  "nytk": {
+    "label": "Hungarian Research Centre for Linguistics",
+    "file": "nytk.png"
+  },
+  "occiglot": {
+    "label": "Occiglot",
+    "file": "occiglot.png"
+  },
+  "oevortex": {
+    "label": "HAI-OLD",
+    "file": "oevortex.png"
+  },
+  "ontocord": {
+    "label": "Ontocord",
+    "file": "ontocord.png"
+  },
+  "open-orca": {
+    "label": "OpenOrca",
+    "file": "open-orca.png"
+  },
+  "open-thoughts": {
+    "label": "OpenThoughts",
+    "file": "open-thoughts.png"
+  },
+  "openassistant": {
+    "label": "OpenAssistant",
+    "file": "openassistant.png"
+  },
+  "openbuddy": {
+    "label": "OpenBuddy",
+    "file": "openbuddy.png"
+  },
+  "openchat": {
+    "label": "OpenChat",
+    "file": "openchat.png"
+  },
+  "opengenerativeai": {
+    "label": "Open Generative AI",
+    "file": "opengenerativeai.png"
+  },
+  "openllm-france": {
+    "label": "OpenLLM France",
+    "file": "openllm-france.png"
+  },
+  "openscholar": {
+    "label": "OpenSciLM",
+    "file": "openscholar.png"
+  },
+  "oxyapi": {
+    "label": "Oxygen",
+    "file": "oxyapi.png"
+  },
+  "ozone-ai": {
+    "label": "ozone AI",
+    "file": "ozone-ai.png"
+  },
+  "pints-ai": {
+    "label": "Pints AI",
+    "file": "pints-ai.png"
+  },
+  "princeton-nlp": {
+    "label": "Princeton NLP group",
+    "file": "princeton-nlp.png"
+  },
+  "pygmalionai": {
+    "label": "Pygmalion",
+    "file": "pygmalionai.png"
+  },
+  "rakuten": {
+    "label": "Rakuten",
+    "file": "rakuten.png"
+  },
+  "refuelai": {
+    "label": "Refuel AI",
+    "file": "refuelai.png"
+  },
+  "resmpdev": {
+    "label": "RESMP.DEV",
+    "file": "resmpdev.png"
+  },
+  "rhymes-ai": {
+    "label": "Rhymes.AI",
+    "file": "rhymes-ai.png"
+  },
+  "rlhflow": {
+    "label": "RLHFlow",
+    "file": "rlhflow.png"
+  },
+  "rombo-org": {
+    "label": "Rombo-Org",
+    "file": "rombo-org.png"
+  },
+  "salesforce": {
+    "label": "Salesforce AI Research",
+    "file": "salesforce.png"
+  },
+  "saltlux": {
+    "label": "saltlux",
+    "file": "saltlux.png"
+  },
+  "sarvamai": {
+    "label": "Sarvam AI",
+    "file": "sarvamai.png"
+  },
+  "seallms": {
+    "label": "SeaLLMs - Language Models for Southeast Asian Languages",
+    "file": "seallms.png"
+  },
+  "sentientagi": {
+    "label": "Sentient Foundation",
+    "file": "sentientagi.png"
+  },
+  "shuttleai": {
+    "label": "ShuttleAI",
+    "file": "shuttleai.png"
+  },
+  "sicarius-prototyping": {
+    "label": "Sicarius-Prototyping",
+    "file": "sicarius-prototyping.png"
+  },
+  "silma-ai": {
+    "label": "SILMA AI",
+    "file": "silma-ai.png"
+  },
+  "skymizer": {
+    "label": "skymizer",
+    "file": "skymizer.png"
+  },
+  "speakleash": {
+    "label": "SpeakLeash | Spichlerz",
+    "file": "speakleash.png"
+  },
+  "sthenno-com": {
+    "label": "miscii",
+    "file": "sthenno-com.png"
+  },
+  "swap-uniba": {
+    "label": "SWAP Research Group@UNIBA",
+    "file": "swap-uniba.png"
+  },
+  "tensoropera": {
+    "label": "TensorOpera",
+    "file": "tensoropera.png"
+  },
+  "tenyx": {
+    "label": "Tenyx",
+    "file": "tenyx.png"
+  },
+  "tiger-lab": {
+    "label": "TIGER-Lab",
+    "file": "tiger-lab.png"
+  },
+  "tinyllama": {
+    "label": "TinyLlama",
+    "file": "tinyllama.png"
+  },
+  "tsunami-th": {
+    "label": "Tsunami",
+    "file": "tsunami-th.png"
+  },
+  "unbabel": {
+    "label": "Unbabel",
+    "file": "unbabel.png"
+  },
+  "unsloth": {
+    "label": "Unsloth",
+    "file": "unsloth.png"
+  },
+  "vagosolutions": {
+    "label": "VAGO solutions",
+    "file": "vagosolutions.png"
+  },
+  "valiantlabs": {
+    "label": "Valiant Labs",
+    "file": "valiantlabs.png"
+  },
+  "vikhrmodels": {
+    "label": "Vikhr models",
+    "file": "vikhrmodels.png"
+  },
+  "virnect": {
+    "label": "VIRNECT",
+    "file": "virnect.png"
+  },
+  "wizardlmteam": {
+    "label": "WizardLM Team",
+    "file": "wizardlmteam.png"
+  },
+  "xwen-team": {
+    "label": "Xwen Team",
+    "file": "xwen-team.png"
+  }
+}

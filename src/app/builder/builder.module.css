@@ -1838,7 +1838,7 @@
 
 .hbarRow {
   display: grid;
-  grid-template-columns: 24px 20px minmax(0, min(165px, 45%)) minmax(0, 1fr) 54px;
+  grid-template-columns: 24px var(--hbar-logo-column, 20px) minmax(0, min(165px, 45%)) minmax(0, 1fr) 54px;
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
@@ -1852,7 +1852,7 @@
 .hbarLogo {
   display: inline-grid;
   place-items: center;
-  width: 18px;
+  width: var(--hbar-logo-column, 18px);
   height: 18px;
 }
 
@@ -1886,7 +1886,7 @@
 
 @media (max-width: 520px) {
   .hbarRow {
-    grid-template-columns: 18px 18px minmax(0, 3fr) minmax(0, 2fr) 54px;
+    grid-template-columns: 18px var(--hbar-logo-column, 18px) minmax(0, 3fr) minmax(0, 2fr) 54px;
     gap: 5px;
   }
 }

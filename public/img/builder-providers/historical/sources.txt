@@ -1,0 +1,155 @@
+Historical model publisher artwork
+
+Images are the publisher or project artwork shown on its first-party public profile. They are stored as local 96×96 PNGs with original aspect ratios. Personal portraits, generic/default avatars, and unidentifiable imagery are excluded.
+
+File	Publisher or official project profile	Original image
+abacusai.png	https://huggingface.co/abacusai	https://cdn-avatars.huggingface.co/v1/production/uploads/63128dd099791aa61d180c72/dJ6uR23m09M-YEafBpmea.png
+abacusresearch.png	https://github.com/abacusresearch	https://github.com/abacusresearch.png
+agi-0.png	https://huggingface.co/AGI-0	https://cdn-avatars.huggingface.co/v1/production/uploads/66dc31158b119f5e89df1a6a/ueRBGLu-K5m-06tixYvPj.png
+ai-mo.png	https://huggingface.co/project-numina	https://cdn-avatars.huggingface.co/v1/production/uploads/661d3f3e85f70e208d6f20db/kaXbnZDekN1gPzmRG_aFV.png
+ai-sweden-models.png	https://huggingface.co/AI-Sweden-Models	https://cdn-avatars.huggingface.co/v1/production/uploads/1671031849633-619e365a26d9c1df4d9746b5.png
+ai4bharat.png	https://huggingface.co/ai4bharat	https://cdn-avatars.huggingface.co/v1/production/uploads/1645373988267-5fbfc7a6e366524fe8e97ccf.png
+aixonlab.png	https://huggingface.co/aixonlab	https://cdn-avatars.huggingface.co/v1/production/uploads/652c2a63d78452c4742cd3d3/4BjdRzS-l-nKNTk3otyb0.png
+alibaba-nlp.png	https://huggingface.co/Alibaba-NLP	https://cdn-avatars.huggingface.co/v1/production/uploads/63fc4c00a3c067e62899d32b/dfd_EcIfylvu3sdc2WMqX.png
+amazon.png	https://huggingface.co/amazon	https://cdn-avatars.huggingface.co/v1/production/uploads/66f19ed428ae41c20c470792/8y7msN6A6W82LdQhQd85a.png
+anthracite-org.png	https://huggingface.co/anthracite-org	https://cdn-avatars.huggingface.co/v1/production/uploads/658a46cbfb9c2bdfae75b3a6/HDYkduzAwQRNHuRl5eYdP.png
+argilla.png	https://huggingface.co/argilla	https://cdn-avatars.huggingface.co/v1/production/uploads/1664307416166-60420dccc15e823a685f2b03.png
+argilla-warehouse.png	https://huggingface.co/argilla-warehouse	https://cdn-avatars.huggingface.co/v1/production/uploads/60f2fc91b92afccb7c34b8ed/ndW0EQekNd4krxBkQ-S4W.png
+arliai.png	https://huggingface.co/ArliAI	https://cdn-avatars.huggingface.co/v1/production/uploads/6625f4a8a8d1362ebcc3851a/47WrP6UrAJPBboYMnA36j.png
+avemio.png	https://huggingface.co/avemio	https://cdn-avatars.huggingface.co/v1/production/uploads/62deb54edcdc9043efa9670d/9jXibp0kLFFakj594GxRx.png
+axolotl-ai-co.png	https://huggingface.co/axolotl-ai-co	https://cdn-avatars.huggingface.co/v1/production/uploads/641dfddf3bae5a77636817c5/Wa6Qn38GOAlhl6ClMv_Q3.png
+bee-spoke-data.png	https://huggingface.co/BEE-spoke-data	https://cdn-avatars.huggingface.co/v1/production/uploads/60bccec062080d33f875cd0c/FDQwEj3IBUG_fa377Ej1U.jpeg
+bigcode.png	https://huggingface.co/bigcode	https://cdn-avatars.huggingface.co/v1/production/uploads/1659521200179-5e48005437cb5b49818287a5.png
+bllossom.png	https://huggingface.co/Bllossom	https://cdn-avatars.huggingface.co/v1/production/uploads/64bf7e341f38bef571e6fd68/7PBDX4gArIE4-iEiSqy8b.png
+bosonai.png	https://huggingface.co/bosonai	https://cdn-avatars.huggingface.co/v1/production/uploads/64fa072a52e82dd432460767/H6frSQWSUBjT9RfAsZwmU.png
+braindao.png	https://huggingface.co/braindao	https://cdn-avatars.huggingface.co/v1/production/uploads/1677754788771-6324339adedcbcf928310be8.png
+brainwave-ml.png	https://huggingface.co/BrainWave-ML	https://cdn-avatars.huggingface.co/v1/production/uploads/63d9cf5f25575d85ad0ab40f/fSbJAi7mRiVIKrlcI7zzr.jpeg
+bsc-lt.png	https://huggingface.co/BSC-LT	https://cdn-avatars.huggingface.co/v1/production/uploads/60538e733efc404ddc7c0c0d/KNnLPW5-_JjQfFwARMmPX.png
+causallm.png	https://huggingface.co/CausalLM	https://cdn-avatars.huggingface.co/v1/production/uploads/63468a143ea42ee2cb49ddd1/xnlAnDFE3aZZu5ml9xFH9.png
+cjvt.png	https://huggingface.co/cjvt	https://cdn-avatars.huggingface.co/v1/production/uploads/1651668321412-5ee2235d636bdb3834e2da23.png
+contactdoctor.png	https://huggingface.co/ContactDoctor	https://cdn-avatars.huggingface.co/v1/production/uploads/653f5b93cd52f288490edc83/8FfDE4_e0o2kqDzBjK5wJ.png
+cortexlm.png	https://huggingface.co/CortexLM	https://cdn-avatars.huggingface.co/v1/production/uploads/655a0bdf3ff5ba1b1b1c01b7/yujBqoZpLfYahM5J4nAsu.jpeg
+cyberagent.png	https://huggingface.co/cyberagent	https://cdn-avatars.huggingface.co/v1/production/uploads/1656557093040-62b397ef2d2f388f4451883d.png
+cyfragovpl.png	https://huggingface.co/CYFRAGOVPL	https://cdn-avatars.huggingface.co/v1/production/uploads/6786414e6e7cee9cef5c8333/7zLiruBaN_XcK8GyEv9DY.png
+debatelabkit.png	https://www.philosophie.kit.edu/forschung_967.php	https://www.philosophie.kit.edu/img/iStock-497813532_quadrat82px.png
+deci.png	https://huggingface.co/Deci	https://cdn-avatars.huggingface.co/v1/production/uploads/604bc69e0fe8ff3ec13d71cd/KeKH2YPsgToBIZtLWNCrU.jpeg
+devquasar.png	https://huggingface.co/DevQuasar	https://cdn-avatars.huggingface.co/v1/production/uploads/64e6d37e02dee9bcb9d9fa18/o_HhUnXb_PgyYlqJ6gfEO.png
+dicta-il.png	https://huggingface.co/dicta-il	https://cdn-avatars.huggingface.co/v1/production/uploads/641c500c21964f8f6d456bb5/8Ue0UMUF7yHs3KsEc7Ybm.png
+distilbert.png	https://huggingface.co/distilbert	https://cdn-avatars.huggingface.co/v1/production/uploads/5dd96eb166059660ed1ee413/XniwDjCjqOX6V4X4s5bIE.png
+dphn.png	https://dphn.ai	https://dphn.ai/favicon/favicon-96x96.png
+dreamgen.png	https://huggingface.co/dreamgen	https://cdn-avatars.huggingface.co/v1/production/uploads/6548b80bb3a7efb9391e19e8/lrVoXA-uNtTG8HTOZ-baS.png
+enno-ai.png	https://huggingface.co/Enno-Ai	https://cdn-avatars.huggingface.co/v1/production/uploads/5f75e538f1e7ef6e919a1de9/1LNEyy3ePhqQV_33AxKGx.jpeg
+ennoai.png	https://huggingface.co/EnnoAi	https://cdn-avatars.huggingface.co/v1/production/uploads/5f75e538f1e7ef6e919a1de9/5MWcCs21TXLdnfMbt8hrH.png
+epistemeai.png	https://huggingface.co/EpistemeAI	https://cdn-avatars.huggingface.co/v1/production/uploads/651def66d0656f67a5f431b4/vzM_hW2zVoSQIUtLv81-h.png
+flammenai.png	https://huggingface.co/flammenai	https://cdn-avatars.huggingface.co/v1/production/uploads/630bbbe786b8b9904c338d2b/YFy9Lo5toK4Q2RbyWxwUG.png
+fluently-lm.png	https://huggingface.co/fluently-lm	https://cdn-avatars.huggingface.co/v1/production/uploads/65a3d8d58448f47df24c041a/yhiqToMpn-pxOzOhb8psu.jpeg
+fluently-sets.png	https://huggingface.co/fluently-sets	https://cdn-avatars.huggingface.co/v1/production/uploads/65a3d8d58448f47df24c041a/aRKoT_yqqETSrVyNwU2o9.png
+fuseai.png	https://huggingface.co/FuseAI	https://cdn-avatars.huggingface.co/v1/production/uploads/62ecbffd99112e99c5f7fded/u5-Y9vqFeXWAQag4qWtbA.png
+galrionsoftworks.png	https://huggingface.co/GalrionSoftworks	https://cdn-avatars.huggingface.co/v1/production/uploads/66b564058d9afb7a9d5607d5/lh4TENJbwsy7PknLZeLQe.png
+ghost-x.png	https://huggingface.co/ghost-x	https://cdn-avatars.huggingface.co/v1/production/uploads/600ae38cc92b79f54efd4556/IQJGGQ9cTDU9pfFS0V_Yf.png
+gotocompany.png	https://huggingface.co/GoToCompany	https://cdn-avatars.huggingface.co/v1/production/uploads/64429c5f6a98551380e881b0/Yg5KvQyqLuAzJINEZZ5XR.jpeg
+gradientai.png	https://huggingface.co/gradientai	https://cdn-avatars.huggingface.co/v1/production/uploads/64fbc77dfa644654227ab40f/1XrpwP_zoE75p-QShl1zo.png
+gritlm.png	https://huggingface.co/GritLM	https://cdn-avatars.huggingface.co/v1/production/uploads/5f1eb362eec0ad2a071ad6e2/K3bi31cKoKtVDWAKu9trI.png
+h2oai.png	https://huggingface.co/h2oai	https://cdn-avatars.huggingface.co/v1/production/uploads/1673570796144-63c0a91f7f52541dfc7c831b.png
+helpingai.png	https://huggingface.co/HelpingAI	https://cdn-avatars.huggingface.co/v1/production/uploads/6612aedf09f16e7347dfa7e1/jHRLPBTlyykFwrd6-Mak_.png
+hon9kon9ize.png	https://huggingface.co/hon9kon9ize	https://cdn-avatars.huggingface.co/v1/production/uploads/63037d7f4ec2dfa82a535505/BdJFvU1GtXzXV5NJSZuTq.jpeg
+hpai-bsc.png	https://huggingface.co/HPAI-BSC	https://cdn-avatars.huggingface.co/v1/production/uploads/62f7a16192950415b637e201/Qfq7ZSAz6fiVSCjXMLvny.png
+huggingfaceh4.png	https://huggingface.co/HuggingFaceH4	https://cdn-avatars.huggingface.co/v1/production/uploads/5f0c746619cb630495b814fd/j26aNEdiOgptZxJ6akGCC.png
+huggingfacetb.png	https://huggingface.co/HuggingFaceTB	https://cdn-avatars.huggingface.co/v1/production/uploads/651e96991b97c9f33d26bde6/e4VK7uW5sTeCYupD0s_ob.png
+humanllms.png	https://huggingface.co/HumanLLMs	https://cdn-avatars.huggingface.co/v1/production/uploads/63da3d7ae697e5898cb86854/H-vpXOX6KZu01HnV87Jk5.jpeg
+idea-ccnl.png	https://huggingface.co/IDEA-CCNL	https://cdn-avatars.huggingface.co/v1/production/uploads/1658399570474-612300897d70fa0063f38731.png
+ifable.png	https://huggingface.co/ifable	https://cdn-avatars.huggingface.co/v1/production/uploads/6367216ecbf2cf32918dacc2/DanwdznjYWJpvT9YcDww7.jpeg
+ilsp.png	https://huggingface.co/ilsp	https://cdn-avatars.huggingface.co/v1/production/uploads/61c17fa04fcde74777ea5862/L5ALOJk9kadk2xR3y1Jt2.png
+infinirc.png	https://huggingface.co/Infinirc	https://cdn-avatars.huggingface.co/v1/production/uploads/654795118db75bfe5d7cfc9e/87SW1iZMQt_NFxa6u_tN6.png
+insait-institute.png	https://huggingface.co/INSAIT-Institute	https://cdn-avatars.huggingface.co/v1/production/uploads/64f1a0700af832a73d0f3e6f/KwpuATq29U2-Fu55OvUHR.png
+jiviai.png	https://huggingface.co/jiviai	https://cdn-avatars.huggingface.co/v1/production/uploads/660a724a14cfe4973e088fa2/_CU2ozv34ytMspdHHAaQZ.png
+kaist-ai.png	https://huggingface.co/kaist-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/6469949654873f0043b09c22/aaZFiyXe1qR-Dmy_xq67m.png
+kyutai.png	https://huggingface.co/kyutai	https://cdn-avatars.huggingface.co/v1/production/uploads/6355a3c1805be5a8f30fea49/8xGdIOlfkopZfhbMitw_k.jpeg
+langboat.png	https://huggingface.co/Langboat	https://cdn-avatars.huggingface.co/v1/production/uploads/1632804038912-60ec4a33375c1280fb422704.png
+langgptai.png	https://github.com/langgptai	https://github.com/langgptai.png
+lenguajenaturalai.png	https://huggingface.co/LenguajeNaturalAI	https://cdn-avatars.huggingface.co/v1/production/uploads/61f333df8f26cc42dc587011/1p5IxlqueyCz1svT1F_QM.jpeg
+lightblue.png	https://huggingface.co/lightblue	https://cdn-avatars.huggingface.co/v1/production/uploads/64b63f8ad57e02621dc93c8b/jdVmYv0-boVHUf0WAusPQ.jpeg
+lightningrodlabs.png	https://huggingface.co/LightningRodLabs	https://cdn-avatars.huggingface.co/v1/production/uploads/631206b4c7722fdac9aa3e34/2vSaHnvqO_KKalPzP-md9.png
+llm360.png	https://huggingface.co/LLM360	https://cdn-avatars.huggingface.co/v1/production/uploads/6a0bc17139d601217d94f94d/_-eiFIxI9US2Tbu1_7MDC.png
+lt-asset.png	https://huggingface.co/lt-asset	https://cdn-avatars.huggingface.co/v1/production/uploads/65831342f9c5cda913df366a/HK60Z460ICm3jIxAyPdDZ.jpeg
+m4-ai.png	https://huggingface.co/M4-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/6437292ecd93f4c9a34b0d47/5ns_FSuu8N9HqY8ig4fJT.jpeg
+m42-health.png	https://huggingface.co/m42-health	https://cdn-avatars.huggingface.co/v1/production/uploads/647437a26a972f252de6b0ce/-xqecEnux936P4a2V85tL.png
+magpie-align.png	https://huggingface.co/Magpie-Align	https://cdn-avatars.huggingface.co/v1/production/uploads/607f666a4ad99100d63ce35c/33k1GPRbHOJo1MzuQdHUG.png
+maguscorp.png	https://huggingface.co/MagusCorp	https://cdn-avatars.huggingface.co/v1/production/uploads/65bff73969429d85dc387a22/3By1uXBD0FSvneJ1uUTpK.png
+meditsolutions.png	https://huggingface.co/meditsolutions	https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/LuG38TG_BY0Ctb-RmB1ez.png
+meetkai.png	https://huggingface.co/meetkai/functionary-medium-v2.2	https://huggingface.co/meetkai/functionary-medium-v2.2/resolve/main/meetkai_logo.png
+meragpt.png	https://huggingface.co/meraGPT	https://cdn-avatars.huggingface.co/v1/production/uploads/1677134543698-62f32eab52ad88c930bb3f3b.png
+mistral-community.png	https://huggingface.co/mistral-community	https://cdn-avatars.huggingface.co/v1/production/uploads/6141a88b3a0ec78603c9e784/HAdAzcs1CDB9OxgxT2W9K.png
+mixtao.png	https://huggingface.co/mixtao	https://cdn-avatars.huggingface.co/v1/production/uploads/641ae609a63c4e806232b62e/BWBPk0H8-HJ3MhRi0-7ub.png
+mlp-ktlim.png	https://huggingface.co/MLP-KTLim	https://cdn-avatars.huggingface.co/v1/production/uploads/6435a57b2d0ed796668d8a3f/tB_iXn0quWw0PbyOt6nzn.png
+mlx-community.png	https://huggingface.co/mlx-community	https://cdn-avatars.huggingface.co/v1/production/uploads/623c830997ddced06d78699b/3qTjC7d3YFCJTwpxd2noq.png
+mobiuslabsgmbh.png	https://huggingface.co/mobiuslabsgmbh	https://cdn-avatars.huggingface.co/v1/production/uploads/64d3793b508a6313e31d2dc0/uUBBp80u9X1sZBktRijM8.png
+modelcloud.png	https://huggingface.co/ModelCloud	https://cdn-avatars.huggingface.co/v1/production/uploads/6385c1c6de54faafdea4c19e/B5eoeJR7BKHLE6p6e55QR.png
+moeru-ai.png	https://huggingface.co/moeru-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/653f25e2ce2f3daaf4065806/lOPeOntY_mXCqVw9jgtZ-.png
+monsterapi.png	https://huggingface.co/monsterapi	https://cdn-avatars.huggingface.co/v1/production/uploads/61580647f94ca1d71422ab34/i-SXpT1WFsC4FxS1wXMuo.png
+mosaicml.png	https://huggingface.co/mosaicml	https://cdn-avatars.huggingface.co/v1/production/uploads/1676334017493-63ead3a0d0b894bbc77b199c.png
+mtsair.png	https://huggingface.co/MTSAIR	https://cdn-avatars.huggingface.co/v1/production/uploads/6654eef8b88e4539b2ff184b/gRBr4-h25HQ243mwdmnC0.jpeg
+naps-ai.png	https://huggingface.co/NAPS-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/6699b80354725cd6e0ae8e19/TMhA71auR79v-8nqgmCCN.jpeg
+nbailab.png	https://huggingface.co/NbAiLab	https://cdn-avatars.huggingface.co/v1/production/uploads/1644417861130-5ef3829e518622264685b0cd.webp
+ncsoft.png	https://huggingface.co/NCSOFT	https://cdn-avatars.huggingface.co/v1/production/uploads/1667892554894-636a027dfbc31ee68fecec82.png
+nexusflow.png	https://huggingface.co/Nexusflow	https://cdn-avatars.huggingface.co/v1/production/uploads/64e0f2f03209bf41948e1838/QxlEl98DOsWOHcavbVQ8h.png
+ntqai.png	https://huggingface.co/NTQAI	https://cdn-avatars.huggingface.co/v1/production/uploads/5ee1b417636bdb3834e2da19/QSFpT16rqeRf7IoDsfXMW.png
+nucleusai.png	https://huggingface.co/NucleusAI	https://cdn-avatars.huggingface.co/v1/production/uploads/60556012b2c84d5386b3afce/BVE-NBzf-ql5JLNnZ738H.png
+nytk.png	https://huggingface.co/NYTK	https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/7aeu1DlyDpvX5x3j1EAyd.png
+occiglot.png	https://huggingface.co/occiglot	https://cdn-avatars.huggingface.co/v1/production/uploads/62fa1d95e8c9c532aa75331c/ipLoiytziTlwynohIQbNV.png
+oevortex.png	https://huggingface.co/OEvortex	https://cdn-avatars.huggingface.co/v1/production/uploads/64be41c330a1f0f0f0a1e0eb/QX1NTolfc0KySXiklEdY6.png
+ontocord.png	https://huggingface.co/ontocord	https://cdn-avatars.huggingface.co/v1/production/uploads/5fc6879e1c5ee87b1164876d/v969EaBxjBJfyULkmQlyX.png
+open-orca.png	https://huggingface.co/Open-Orca	https://cdn-avatars.huggingface.co/v1/production/uploads/63972e77157559113eb8396d/RUc4QKDRtHQYWGRL6mNGF.png
+open-thoughts.png	https://huggingface.co/open-thoughts	https://cdn-avatars.huggingface.co/v1/production/uploads/626c182a030a6e7363b6fe0a/_CQTLKi_k51wq7UXAEwIo.png
+openassistant.png	https://huggingface.co/OpenAssistant	https://cdn-avatars.huggingface.co/v1/production/uploads/1672379440566-5f0c746619cb630495b814fd.png
+openbuddy.png	https://huggingface.co/OpenBuddy	https://cdn-avatars.huggingface.co/v1/production/uploads/63010c7359ab5d9dc09d2378/bXSw2s7QxlaNVcUD19sae.png
+openchat.png	https://huggingface.co/openchat	https://cdn-avatars.huggingface.co/v1/production/uploads/61b6cbbdbfb266841ec0f24a/bbSODuJyPwH5HKOC6RBVc.png
+opengenerativeai.png	https://huggingface.co/OpenGenerativeAI	https://cdn-avatars.huggingface.co/v1/production/uploads/64a834a8895fd6416e29576f/Jg1jBmqcpplKYvalDuB8Q.png
+openllm-france.png	https://huggingface.co/OpenLLM-France	https://cdn-avatars.huggingface.co/v1/production/uploads/649999bd13ae9df824a78aa5/aAiSQiS8UgEcOlHK0S8sl.png
+openscholar.png	https://huggingface.co/OpenSciLM	https://cdn-avatars.huggingface.co/v1/production/uploads/6266e0cb7a1f5a1562c4e86e/NwEeqS0b_xcEuGQMh9Me0.png
+oxyapi.png	https://huggingface.co/oxyapi	https://cdn-avatars.huggingface.co/v1/production/uploads/64fb80c8bb362cbf2ff96c7e/3iauOiA1g8rLWotjdojAb.png
+ozone-ai.png	https://huggingface.co/ozone-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/694647cb622680b0eef5b0f8/iBTMRawr6yLG3UIUdJEDL.png
+pints-ai.png	https://huggingface.co/pints-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/64e300b2a7db302647e5b210/4a91urtHyT5lOrorLbSOb.png
+princeton-nlp.png	https://huggingface.co/princeton-nlp	https://cdn-avatars.huggingface.co/v1/production/uploads/1618969698200-noauth.png
+pygmalionai.png	https://huggingface.co/PygmalionAI	https://cdn-avatars.huggingface.co/v1/production/uploads/1674800669496-63a218623c003e40931a6cff.png
+rakuten.png	https://huggingface.co/Rakuten	https://cdn-avatars.huggingface.co/v1/production/uploads/65d44b9e6095c0b9245e0413/-P6wTexzyKj6xdAGgPIfq.png
+refuelai.png	https://huggingface.co/refuelai	https://cdn-avatars.huggingface.co/v1/production/uploads/643ec7bc0d1194da249b460f/g1hvgpDdN_GI5mCoNnCXm.jpeg
+resmpdev.png	https://huggingface.co/RESMPDEV	https://cdn-avatars.huggingface.co/v1/production/uploads/655dc641accde1bbc8b41aec/RZ2wn3DOkeKBD2M1-4avi.jpeg
+rhymes-ai.png	https://huggingface.co/rhymes-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/66bd7bc85bdd611f9af365e0/tsrCHCTMSPhOoePDH6xsc.png
+rlhflow.png	https://huggingface.co/RLHFlow	https://cdn-avatars.huggingface.co/v1/production/uploads/638fb8cf2380ffd99caf8c2a/xTHSf1YDQDriY5eZ7cn_1.jpeg
+rombo-org.png	https://huggingface.co/Rombo-Org	https://cdn-avatars.huggingface.co/v1/production/uploads/642cc1c253e76b4c2286c58e/4W0o8BO4Q7VaJhndo33E9.jpeg
+salesforce.png	https://huggingface.co/Salesforce	https://cdn-avatars.huggingface.co/v1/production/uploads/1602756670970-noauth.jpeg
+saltlux.png	https://huggingface.co/saltlux	https://cdn-avatars.huggingface.co/v1/production/uploads/64c89449bd5f839f2fb93627/LY17EI2Hqt7pKpXyKZbUg.png
+sarvamai.png	https://huggingface.co/sarvamai	https://cdn-avatars.huggingface.co/v1/production/uploads/60270a7c32856987162c641a/umd13GCWVijwTDGZzw3q-.png
+seallms.png	https://huggingface.co/SeaLLMs	https://cdn-avatars.huggingface.co/v1/production/uploads/6393f04df7e70dd0166c004e/kfq8wHQEBZ5aicMzjOqKG.png
+sentientagi.png	https://huggingface.co/SentientAGI	https://cdn-avatars.huggingface.co/v1/production/uploads/6758836a66a376beeacb409e/wZJddLw8iHB4_bf1bdj3Y.png
+shuttleai.png	https://huggingface.co/shuttleai	https://cdn-avatars.huggingface.co/v1/production/uploads/64a045c2fab664ac3188f630/mDbgYifirIoO9ER5Jjk80.png
+sicarius-prototyping.png	https://huggingface.co/Sicarius-Prototyping	https://cdn-avatars.huggingface.co/v1/production/uploads/6569216f9c96f1a47bf45788/-ZWopEorf2mLKHtVU0TmS.png
+silma-ai.png	https://huggingface.co/silma-ai	https://cdn-avatars.huggingface.co/v1/production/uploads/63d7acf73130cadcaf827e84/nUnkzwVfdf1MrN5JG_lm5.png
+skymizer.png	https://huggingface.co/skymizer	https://cdn-avatars.huggingface.co/v1/production/uploads/651a3cb9f7724d9aee97a77c/zdj6l6wAAMgwCFdPnBcPp.png
+speakleash.png	https://huggingface.co/speakleash	https://cdn-avatars.huggingface.co/v1/production/uploads/628e3a115ec2eb796f94c1ed/5AbxAg0YRjMpCmv8Q4ehE.jpeg
+sthenno-com.png	https://huggingface.co/sthenno-com	https://cdn-avatars.huggingface.co/v1/production/uploads/66f889e35144a8d0c68b8078/khOnbF4wIoRao9TDCNm1R.png
+swap-uniba.png	https://huggingface.co/swap-uniba	https://cdn-avatars.huggingface.co/v1/production/uploads/642c2ca6c3694d2b74565282/N2I_a_MB8JK0Z6odpAYF8.png
+tensoropera.png	https://huggingface.co/tensoropera	https://cdn-avatars.huggingface.co/v1/production/uploads/6451a76c103a50b1f70a9e8a/6s6YlbfeuMREsmxR3yxHw.png
+tenyx.png	https://huggingface.co/tenyx	https://cdn-avatars.huggingface.co/v1/production/uploads/649c9f1ff0f66daed3bb150a/UoYyHHlG-ixPhTNrlMtah.png
+tiger-lab.png	https://huggingface.co/TIGER-Lab	https://cdn-avatars.huggingface.co/v1/production/uploads/6313a86154e6e5d9f0f94e04/Noi3Qq3RYz8Jdq6BaFteq.png
+tinyllama.png	https://huggingface.co/TinyLlama	https://cdn-avatars.huggingface.co/v1/production/uploads/63565cc56d7fcf1bedb7d347/DRv8Ln7nvK22iXkLmAGb_.png
+tsunami-th.png	https://huggingface.co/Tsunami-th	https://cdn-avatars.huggingface.co/v1/production/uploads/6669bafa9b678181827ee397/A9JJ12YS1ZTkIzrpFgz2S.png
+unbabel.png	https://huggingface.co/Unbabel	https://cdn-avatars.huggingface.co/v1/production/uploads/1676055757658-60d9a9791fa5d458da77754d.png
+unsloth.png	https://huggingface.co/unsloth	https://cdn-avatars.huggingface.co/v1/production/uploads/62ecdc18b72a69615d6bd857/E4lkPz1TZNLzIFr_dR273.png
+vagosolutions.png	https://huggingface.co/VAGOsolutions	https://cdn-avatars.huggingface.co/v1/production/uploads/64b999a40b24527e9c25583a/zt3VKGhWZzgAA7PeZyy0m.jpeg
+valiantlabs.png	https://huggingface.co/ValiantLabs	https://cdn-avatars.huggingface.co/v1/production/uploads/63444f2687964b331809eb55/sQl9O5qStzAing24c1xdI.jpeg
+vikhrmodels.png	https://huggingface.co/Vikhrmodels	https://cdn-avatars.huggingface.co/v1/production/uploads/60b23b069c978cce68723b25/A7ebeC8LY1gXhbHWSF8vp.jpeg
+virnect.png	https://huggingface.co/VIRNECT	https://cdn-avatars.huggingface.co/v1/production/uploads/630daaf71337229474d69ade/QJKlYtn5D0N35lh9x3TMs.png
+wizardlmteam.png	https://github.com/nlpxucan/WizardLM	https://raw.githubusercontent.com/nlpxucan/WizardLM/main/imgs/WizardLM.png
+xwen-team.png	https://huggingface.co/xwen-team	https://cdn-avatars.huggingface.co/v1/production/uploads/6486dde1f74857df3f1a5828/htdf4yjTSulJljhG_0ERD.png
+
+Identity notes
+
+The historical publisher fallback uses the catalog Hugging Face logo to indicate the snapshot repository host.
+GPT-2 checkpoint attribution is supported by https://github.com/openai/gpt-2 and https://huggingface.co/openai-community.
+Gemma family attribution is supported by https://ai.google.dev/gemma.
+The dphn mark is used for the migrated original Dolphin checkpoint series. See https://huggingface.co/dphn and https://huggingface.co/cognitivecomputations/dolphin-2.9.2-qwen2-7b.
+The EpistemeAI organization links EpistemeAI2 as its secondary model namespace at https://huggingface.co/EpistemeAI.
+The project-numina account lists the original migrated NuminaMath releases at https://huggingface.co/project-numina.
+The OpenScholar paper and implementation identify the original team and migrated OpenSciLM repositories at https://github.com/AkariAsai/OpenScholar.

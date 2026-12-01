@@ -1,7 +1,8 @@
-import { modelBrand } from "./model-brand";
 import { chartTheme } from "./chart-theme";
 import { splitModelLabel } from "./model-label";
-import { providerMonogram } from "./model-ranking";
+import type { ModelIdentity } from "./model-preset-entries";
+import { visibleBasePublishers } from "./model-attribution-mark";
+import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
 
 export interface AxisTickPosition {
   x?: number;
@@ -56,7 +57,7 @@ function labelLines(label: string) {
   ];
 }
 
-export function modelAxisLayout(models: readonly { name: string }[]) {
+export function modelAxisLayout(models: readonly ModelIdentity[]) {
   let height = 0;
   let left = 8;
   let right = 8;
@@ -64,6 +65,13 @@ export function modelAxisLayout(models: readonly { name: string }[]) {
   for (const model of models) {
     const lines = labelLines(model.name);
     pitch = Math.max(pitch, Math.ceil((lines.length * labelLineHeight + 4) / Math.sin(angle)));
+    const upstreams = visibleBasePublishers(model);
+    if (upstreams.length) {
+      const width = svgAttributionWidth(upstreams.length, 16);
+      pitch = Math.max(pitch, width + 6);
+      left = Math.max(left, Math.ceil(width / 2));
+      right = Math.max(right, Math.ceil(width / 2));
+    }
     lines.forEach(({ text }, index) => {
       const width = textWidth(text);
       const baseline = index * labelLineHeight;
@@ -81,10 +89,9 @@ export function ModelAxisTick({
   model,
   customColor,
   dark,
-}: AxisTickPosition & { model: { name: string; provider: string }; customColor?: string; dark?: boolean }) {
-  const brand = modelBrand(model);
-  const color = customColor ?? brand.color;
-  const logo = brand.logo;
+}: AxisTickPosition & { model: ModelIdentity; customColor?: string; dark?: boolean }) {
+  const upstreams = visibleBasePublishers(model);
+  const width = svgAttributionWidth(upstreams.length, 16);
   const lines = labelLines(model.name);
   const nameColor = dark === undefined ? "var(--ink)" : dark ? "#f1f5f9" : chartTheme.ink;
   const effortColor = dark === undefined ? "var(--muted)" : dark ? "#94a3b8" : chartTheme.tick.fill;
@@ -92,16 +99,7 @@ export function ModelAxisTick({
   return (
     <g transform={`translate(${x ?? 0}, ${y ?? 0})`} data-model-axis-tick={model.name}>
       <title>{model.name}</title>
-      {logo ? (
-        <image href={logo} x={-8} y={0} width={16} height={16} preserveAspectRatio="xMidYMid meet" />
-      ) : (
-        <g>
-          <rect x={-8} y={0} width={16} height={16} rx={3} fill={color} opacity={0.14} />
-          <text x={0} y={11.5} fill={color} textAnchor="middle" fontSize={9.5} fontWeight={700}>
-            {providerMonogram(model.provider)}
-          </text>
-        </g>
-      )}
+      <SvgModelAttribution model={model} upstreams={upstreams} x={-width / 2} y={0} size={16} publisherColor={customColor} />
       <text
         transform={`translate(2, ${labelBaseline}) rotate(-${labelAngle})`}
         textAnchor="end"

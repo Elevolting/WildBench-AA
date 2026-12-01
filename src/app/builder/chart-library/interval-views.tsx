@@ -1,7 +1,8 @@
 import { modelBrand } from "../model-brand";
 import { type ReactNode, useState } from "react";
 
-import { ChartReadout, ProviderMark } from "../chart-tooltip";
+import { ChartReadout } from "../chart-tooltip";
+import { ModelAttributionMark } from "../model-attribution-mark";
 import { chartTheme } from "../chart-theme";
 import { ModelAxisTick, modelAxisLayout } from "../model-axis-tick";
 import { formatValue, type BoxChartSpec, type ChartMeasure, type IntervalChartSpec } from "./chart-spec";
@@ -59,7 +60,7 @@ export function IntervalView({ spec }: { spec: IntervalChartSpec }) {
         const whisker = [row.low, row.high].map(position);
         return (
           <div key={i} className={`${styles.intervalRow} ${styles.eloRow}`} data-testid="interval-row">
-            <strong><ProviderMark provider={row.provider} modelName={row.name} size={20} />{row.name}</strong>
+            <strong><ModelAttributionMark model={row} size={20} />{row.name}</strong>
             <div className={styles.glyphTrack} style={trackStyle} tabIndex={0} aria-label={details}>
               <svg width="100%" height="26" aria-hidden="true">
                 <rect x={`${Math.min(origin, estimate)}%`} y={6} width={`${Math.abs(estimate - origin)}%`} height={14} rx={2} fill={color} data-testid="elo-score-bar" />

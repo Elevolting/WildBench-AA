@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
-import { ProviderMark } from "../chart-tooltip";
+import { ModelAttributionMark } from "../model-attribution-mark";
 import { modelBrand } from "../model-brand";
 import { providerMonogram } from "../model-ranking";
 import { formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
@@ -81,7 +81,7 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
           <thead><tr><th>模型</th>{spec.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</span></th>
+              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ModelAttributionMark model={row} size={18} />{row.name}</span></th>
               {spec.measures.map((measure, index) => {
                 const value = row.values[index];
                 const range = ranges[index];
@@ -249,7 +249,7 @@ function Ranking({ spec, onWeightsChange }: PersonalityProps) {
           <ol className={styles.ranking}>
             {ordered.map(({ row, score }, index) => {
               const rank = percentile(score, scores);
-              return <li key={index}><span className={styles.modelIdentity}><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: modelBrand(row).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
+              return <li key={index}><span className={styles.modelIdentity}><ModelAttributionMark model={row} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: modelBrand(row).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
             })}
           </ol>
         </>
@@ -275,7 +275,7 @@ function Fingerprint({ spec }: { spec: MetricChartSpec }) {
     <>
       <p className={styles.note}>相对完整输入池的特质均值和总体标准差，展示正向最高和负向最低各至多五项；正负只表示相对均值的方向。</p>
       <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
-      <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + modelBrand(spec.rows[selected]).color, paddingInlineStart: 8 }}><ProviderMark provider={spec.rows[selected].provider} modelName={spec.rows[selected].name} size={20} />{spec.rows[selected].name}</p>
+      <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + modelBrand(spec.rows[selected]).color, paddingInlineStart: 8 }}><ModelAttributionMark model={spec.rows[selected]} size={20} />{spec.rows[selected].name}</p>
       <div className={styles.fingerprints}><TraitList title="高于均值" items={top} /><TraitList title="低于均值" items={bottom} /></div>
       {pool.invalid.length > 0 && <p className={styles.note}>缺测或无方差的特质无法标准化：{pool.invalid.join("、")}</p>}
     </>
@@ -302,8 +302,8 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
         <label htmlFor="personality-elo-second">模型 B <select id="personality-elo-second" value={second} onChange={(event) => chooseSecond(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
       </div>
       <div className={styles.pairModels}>
-        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[first].provider} modelName={spec.rows[first].name} size={20} />{spec.rows[first].name}</span>
-        <span className={styles.modelIdentity}><ProviderMark provider={spec.rows[second].provider} modelName={spec.rows[second].name} size={20} />{spec.rows[second].name}</span>
+        <span className={styles.modelIdentity}><ModelAttributionMark model={spec.rows[first]} size={20} />{spec.rows[first].name}</span>
+        <span className={styles.modelIdentity}><ModelAttributionMark model={spec.rows[second]} size={20} />{spec.rows[second].name}</span>
       </div>
       {spec.rows[first].provider === spec.rows[second].provider && <p className={styles.note}>同一厂商：{spec.rows[Math.min(first, second)].name} 使用斜纹，{spec.rows[Math.max(first, second)].name} 使用点纹，交换左右位置时纹理随模型保持。</p>}
       <div className={styles.pairs}>

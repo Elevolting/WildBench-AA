@@ -8,11 +8,13 @@
 
 *自定义榜单展示示例。图中名称和分数由制图者提供，点击可查看原图。*
 
-## dev · 1.0.5-dev-202612012302
+## dev · 1.0.5-dev-202612012354
 
-- 模型卡库以 GPT-3.5 的 ChatGPT 研究预览和后续 API 发布史开篇。可连续滚动、用右侧刻度快跳，或切换按厂商、按年月浏览。日期可细分为发布事件、仓库创建、评测提交或 API 目录登记；未查到日期的条目单列。思考档位收在模型母卡中，选中档位即可查成绩并加入榜单。
+- 模型卡库默认打开「对象目录」。模型按主要用途归类，Agent、Harness、SDK 与平台分别列出。默认模型范围为厂商发布和公司后训练；切到「全部模型（含社区微调）」可查完整对象库。「发布史」从 GPT-3.5 的 ChatGPT 研究预览开始。「评测记录」保存原始成绩和配置。「API 端点」保留服务费率和路由别名。同一个模型的普通、批处理和免费端点可在模型卡内展开。
+- 支持按厂商、按日期浏览和侧栏快跳。推理档位作为子卡；不同规模和正式版本各自成卡，可分别选择 Qwen3.5-9B、Qwen3.5-9B-Base 和 Qwen3.8-27B。模型卡统一展示厂商的产品名称，并保留实际仓库和 API 标识用于搜索。[Qwen3.5-9B 官方模型卡](https://huggingface.co/Qwen/Qwen3.5-9B) · [Qwen3.8-27B 官方模型卡](https://huggingface.co/Qwen/Qwen3.8-27B)
+- 有可追溯派生关系的模型可同时显示发布方与基座发布方标识。历史库中有 1,509 个仓库查到基座依据，详情列出基座、已核实的中间仓库及来源链接。缺独立标识的历史仓库会显示 Hugging Face 来源标并保留作者名。Cognition 的 SWE-2、SWE-2.1 和 SWE-2 Flash 可在「只看已核实的公司后训练」找到。[SWE-2 训练说明](https://cognition.com/blog/swe-2) · [SWE-2 Flash 训练说明](https://cognition.com/blog/swe-2-flash)
 - 历史库收录 2,824 个不同的 Hugging Face 模型仓库。固定快照中的 4,576 条原记录按可用性、标记状态、完整成绩和修订号筛选，同一仓库留一条评测。每张卡列出精度、修订、六个基准及榜单平均分。另有发行方模型卡和实测表、323 条 SWE-bench 提交记录，以及 2026-12-01 OpenRouter 全输出模态目录中的 730 个不同端点；卡内按来源展示上下文、模态、登记日期与对应计价单位。[历史评测数据](https://huggingface.co/datasets/open-llm-leaderboard/contents/tree/9c09a7cae43334062a82cb164f2ef255013dafa2) · [SWE-bench 官方榜单](https://www.swebench.com/) · [OpenRouter 模型目录](https://openrouter.ai/api/v1/models?output_modalities=all)
-- 文档区包含 85 个 OCR 与解析模型、17 个引擎或工具。OmniDocBench 专区可查看 41 个参评系统的综合分，以及文本、公式、表格和阅读顺序分项，保留原指标方向。[OmniDocBench 官方成绩表](https://github.com/opendatalab/OmniDocBench/blob/3b9b0bb6c778fff2a28c9123e2616443f1888296/README.md#end-to-end-evaluation)
+- 文档区分别收录 OCR 模型与解析工具。「评测记录」中可查看 OmniDocBench 的 41 个参评系统及其综合分，以及文本、公式、表格和阅读顺序分项，保留原指标方向。[OmniDocBench 官方成绩表](https://github.com/opendatalab/OmniDocBench/blob/3b9b0bb6c778fff2a28c9123e2616443f1888296/README.md#end-to-end-evaluation)
 - 模型展示采用指定的系列标识：Anima、WAI 和 Illustrious 使用 Civitai，Z-Image 与 Wan 使用 Qwen，NovelAI 使用笔尖标识，LTX 使用产品标识。卡内保留发布方和资料来源。娱乐库可选 29 款二游，也能搜到《我的世界》、滚木、奶蛙。
 - 单榜可直接拖动柱条、标签或排序列表调整展示顺序。手动顺序随榜单保存并写入 JSON，可随时恢复按分排序。矩阵数据表的操作按钮随面板宽度换行。
 

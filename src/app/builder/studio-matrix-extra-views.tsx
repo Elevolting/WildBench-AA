@@ -6,7 +6,8 @@ import { PosterBarBands, posterBandSize } from "./poster-bar-bands";
 
 import { useId, useState } from "react";
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle, ResponsiveContainer, Tooltip } from "recharts";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
+import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
 import { isPosterMetric, type MatrixParticipation, type MatrixPosterSettings, type NewMatrixParticipant } from "./matrix-store";
 import { PosterParticipationEditor } from "./poster-participation-editor";
@@ -74,7 +75,7 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
   const maximum = Math.max(1, ...rows.map(item => item.total));
   const plotHeight = 250;
   const baseline = plotHeight + 25;
-  const slot = 36;
+  const slot = Math.max(36, ...spec.rows.map(row => svgAttributionWidth(visibleBasePublishers(row).length, 18) + 4));
   const leftOffset = 82;
   const width = Math.max(360, leftOffset + rows.length * slot + 36);
   const height = baseline + 175;
@@ -120,7 +121,7 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
                 {h >= 18 && <text y={y + h / 2} dominantBaseline="central" textAnchor="middle" fontSize={10} fill="#ffffff">{stackLabel(value, spec.measures[col])}</text>}
               </g>;
             })}
-            <foreignObject x={-9} y={baseline + 6} width={18} height={18}><ProviderMark provider={row.provider} modelName={row.name} size={18} /></foreignObject>
+            <CenteredSvgModelAttribution model={row} x={0} y={baseline + 6} size={18} />
             <text transform={`translate(2,${baseline + 32}) rotate(-65)`} textAnchor="end" fontSize={11.5} fill={tokens.muted}>{row.name}</text>
           </g>;
         })}
@@ -165,8 +166,8 @@ export function MatrixSlopeRankView({ spec, dark, rowColors }: MatrixViewProps) 
     {spec.rows.map((row, index) => { const points = ranks.map((column, col) => ({ col, ...column.find(item => item.index === index) })); const color = (rowColors?.[index] ?? modelBrand(row).color); const opacity = focus === null || !spec.rows[focus] || focus === index ? 1 : 0.14; return <g key={`${row.provider}-${row.name}-${index}`} opacity={opacity} onMouseEnter={() => setFocus(index)} onMouseLeave={() => setFocus(null)} onClick={() => setFocus(focus === index ? null : index)} style={{ cursor: "pointer" }}>
       {points.slice(1).map((point, i) => point.slot !== undefined && points[i].slot !== undefined ? <line key={`line-${i}`} x1={x(i)} y1={y(points[i].slot)} x2={x(point.col)} y2={y(point.slot)} stroke={color} strokeWidth={2} /> : null)}
       {points.map(point => point.slot !== undefined && <g key={`point-${point.col}`}><circle cx={x(point.col)} cy={y(point.slot)} r={12} fill={tokens.surface} stroke={color} strokeWidth={2} /><text x={x(point.col)} y={y(point.slot) + 4} textAnchor="middle" fill={tokens.ink} fontSize={10}>#{point.rank}</text></g>)}
-      {points[0]?.slot !== undefined && <foreignObject x={0} y={y(points[0].slot) - 13} width={left - 16} height={26}><div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</div></foreignObject>}
-      {points.at(-1)?.slot !== undefined && <foreignObject x={right + 16} y={y(points.at(-1)!.slot as number) - 13} width={width - right - 16} height={26}><div style={{ display: "flex", alignItems: "center", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ProviderMark provider={row.provider} modelName={row.name} size={18} />{row.name}</div></foreignObject>}
+      {points[0]?.slot !== undefined && <foreignObject x={0} y={y(points[0].slot) - 13} width={left - 16} height={26}><div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ModelAttributionMark model={row} size={18} />{row.name}</div></foreignObject>}
+      {points.at(-1)?.slot !== undefined && <foreignObject x={right + 16} y={y(points.at(-1)!.slot as number) - 13} width={width - right - 16} height={26}><div style={{ display: "flex", alignItems: "center", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ModelAttributionMark model={row} size={18} />{row.name}</div></foreignObject>}
     </g>; })}</svg></div>;
 }
 
@@ -179,7 +180,7 @@ export function MatrixDeltaBaselineView({ spec, dark, rowColors }: MatrixViewPro
   if (!baseline) return <p>没有可比较的模型。</p>;
   const deltas = spec.rows.map(row => spec.measures.map((measure, col) => { const a = row.values[col]; const b = baseline.values[col]; return a == null || b == null ? null : (a - b) * (measure.better === "higher" ? 1 : -1); }));
   const maxima = spec.measures.map((_, col) => Math.max(0, ...deltas.map(row => Math.abs(row[col] ?? 0))));
-  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><label data-export-exclude="true" style={{ display: "block", marginBottom: 14 }}>Baseline / 对照模型 <select id="studio-matrix-baseline" value={baselineIndex} onChange={event => setBaselineIndex(Number(event.target.value))} style={{ ...controlStyle(tokens), marginLeft: 8, padding: 6 }}>{spec.rows.map((row, index) => <option key={`${row.provider}-${row.name}-${index}`} value={index}>{row.name}</option>)}</select></label><p>对照模型：<strong>{baseline.name}</strong> · 正值表示更优</p><div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", minWidth: 600, textAlign: "left", fontVariantNumeric: "tabular-nums" }}><thead><tr><th>模型</th>{spec.measures.map((measure, col) => <th key={`${measure.label}-${col}`} style={{ padding: 10 }}>{measure.label}</th>)}<th>胜出项数 (Win / Tie / Loss)</th></tr></thead><tbody>{spec.rows.map((row, index) => { if (index === baselineIndex) return null; const values = deltas[index]; const win = values.filter(value => value !== null && value > 0).length; const tie = values.filter(value => value === 0).length; const loss = values.filter(value => value !== null && value < 0).length; return <tr key={`${row.provider}-${row.name}-${index}`} style={{ borderTop: `1px solid ${tokens.border}` }}><th style={{ padding: 10, borderInlineStart: `4px solid ${rowColors?.[index] ?? modelBrand(row).color}` }}><span style={{ display: "flex", gap: 6, alignItems: "center" }}><ProviderMark provider={row.provider} modelName={row.name} size={20} />{row.name}</span></th>{values.map((value, col) => { const color = value === null || value === 0 ? (tokens.inkSecondary) : value > 0 ? (tokens.positive) : (tokens.negative); return <td key={col} style={{ padding: 10, minWidth: 125 }}><span style={{ color, fontWeight: 700, borderRadius: 999, background: value === null || value === 0 ? "transparent" : value > 0 ? tokens.positiveBg : tokens.negativeBg, padding: "3px 6px" }} title={value === null ? "缺少数据" : value.toString()}>{value === null ? "—" : `${value > 0 ? "+" : ""}${formatValue(value, spec.measures[col].format === "date" ? "number" : spec.measures[col].format)}`}</span><div style={{ position: "relative", height: 6, marginTop: 7, background: tokens.subtleSurface }}><span style={{ position: "absolute", left: "50%", height: "100%", borderLeft: `1px solid ${tokens.baseline}` }} />{value !== null && maxima[col] > 0 && <span style={{ position: "absolute", left: value < 0 ? `${50 - Math.abs(value) / maxima[col] * 50}%` : "50%", width: `${Math.abs(value) / maxima[col] * 50}%`, height: "100%", background: color, borderRadius: value < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0` }} />}</div></td>; })}<td style={{ padding: 10 }}>{win} / {tie} / {loss}</td></tr>; })}</tbody></table></div></div>;
+  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><label data-export-exclude="true" style={{ display: "block", marginBottom: 14 }}>Baseline / 对照模型 <select id="studio-matrix-baseline" value={baselineIndex} onChange={event => setBaselineIndex(Number(event.target.value))} style={{ ...controlStyle(tokens), marginLeft: 8, padding: 6 }}>{spec.rows.map((row, index) => <option key={`${row.provider}-${row.name}-${index}`} value={index}>{row.name}</option>)}</select></label><p>对照模型：<strong>{baseline.name}</strong> · 正值表示更优</p><div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", minWidth: 600, textAlign: "left", fontVariantNumeric: "tabular-nums" }}><thead><tr><th>模型</th>{spec.measures.map((measure, col) => <th key={`${measure.label}-${col}`} style={{ padding: 10 }}>{measure.label}</th>)}<th>胜出项数 (Win / Tie / Loss)</th></tr></thead><tbody>{spec.rows.map((row, index) => { if (index === baselineIndex) return null; const values = deltas[index]; const win = values.filter(value => value !== null && value > 0).length; const tie = values.filter(value => value === 0).length; const loss = values.filter(value => value !== null && value < 0).length; return <tr key={`${row.provider}-${row.name}-${index}`} style={{ borderTop: `1px solid ${tokens.border}` }}><th style={{ padding: 10, borderInlineStart: `4px solid ${rowColors?.[index] ?? modelBrand(row).color}` }}><span style={{ display: "flex", gap: 6, alignItems: "center" }}><ModelAttributionMark model={row} size={20} />{row.name}</span></th>{values.map((value, col) => { const color = value === null || value === 0 ? (tokens.inkSecondary) : value > 0 ? (tokens.positive) : (tokens.negative); return <td key={col} style={{ padding: 10, minWidth: 125 }}><span style={{ color, fontWeight: 700, borderRadius: 999, background: value === null || value === 0 ? "transparent" : value > 0 ? tokens.positiveBg : tokens.negativeBg, padding: "3px 6px" }} title={value === null ? "缺少数据" : value.toString()}>{value === null ? "—" : `${value > 0 ? "+" : ""}${formatValue(value, spec.measures[col].format === "date" ? "number" : spec.measures[col].format)}`}</span><div style={{ position: "relative", height: 6, marginTop: 7, background: tokens.subtleSurface }}><span style={{ position: "absolute", left: "50%", height: "100%", borderLeft: `1px solid ${tokens.baseline}` }} />{value !== null && maxima[col] > 0 && <span style={{ position: "absolute", left: value < 0 ? `${50 - Math.abs(value) / maxima[col] * 50}%` : "50%", width: `${Math.abs(value) / maxima[col] * 50}%`, height: "100%", background: color, borderRadius: value < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0` }} />}</div></td>; })}<td style={{ padding: 10 }}>{win} / {tie} / {loss}</td></tr>; })}</tbody></table></div></div>;
 }
 
 function modelOrder(spec: MetricChartSpec, protagonist: number | null): number[] {
@@ -199,7 +200,7 @@ function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order
           <span key={index} data-legend-row={index} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
             {numbered && <small style={{ color: tokens.muted }}>#{index + 1}</small>}
             <i style={{ width: 9, height: 9, borderRadius: "50%", background: rowColors[index] }} />
-            <ProviderMark provider={spec.rows[index].provider} modelName={spec.rows[index].name} size={16} />
+            <ModelAttributionMark model={spec.rows[index]} size={16} />
             {spec.rows[index].name}
             {role && <strong style={{ border: `1px solid ${tokens.border}`, borderRadius: 10, padding: "1px 6px", fontSize: 10 }}>{role}</strong>}
           </span>
@@ -245,7 +246,7 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
   });
 
   const barW = 28;
-  const slot = 36;
+  const slot = Math.max(36, ...spec.rows.map(row => svgAttributionWidth(visibleBasePublishers(row).length, 16) + 4));
   const clusterGap = 32;
   const round = (n: number) => Math.round(n * 100) / 100;
   const bars = clusters.flatMap(cluster => cluster.bars);
@@ -313,7 +314,7 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
                     stroke={index === protagonistIndex ? tokens.ink : "none"} strokeWidth={1} />
                   <text transform={`translate(0,${labelY})${longValues ? " rotate(-60)" : ""}`} textAnchor={longValues ? "start" : "middle"}
                     fontSize={10} fontWeight={600} fill={tokens.ink}>{label}</text>
-                  <foreignObject x={-8} y={baseline + 6} width={16} height={16}><ProviderMark provider={row.provider} modelName={row.name} size={16} /></foreignObject>
+                  <CenteredSvgModelAttribution model={row} x={0} y={baseline + 6} size={16} />
                   <text transform={`translate(2,${baseline + 30}) rotate(-52)`} textAnchor="end" fontSize={10} fill={tokens.inkSecondary}>{row.name}</text>
                 </g>;
               })}
@@ -378,11 +379,11 @@ function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, compariso
             fontWeight: highlighted ? 750 : 600, lineHeight: 1.08, overflowWrap: "anywhere", color: value === null ? tokens.muted : tokens.ink }}>{label}</span>
           {drawLogo && <span data-poster-top-logo style={{ position: "absolute", bottom: logoBottom, left: "50%", transform: "translateX(-50%)",
             background: "#ffffff", borderRadius: 4, color: "#222222", boxShadow: "0 0 0 1px rgba(0,0,0,.12)" }}>
-            <ProviderMark provider={row.provider} modelName={row.name} size={logoSize} />
+            <ModelAttributionMark model={row} size={logoSize} />
           </span>}
         </div>
         {(showBottomLogos || numbered || posterSettings.showModelNames) && <div style={{ paddingTop: 5, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, color: tokens.inkSecondary, overflowWrap: "anywhere", fontSize: 10, lineHeight: 1.25 }}>
-          {showBottomLogos && <span data-poster-bottom-logo><ProviderMark provider={row.provider} modelName={row.name} size={15} /></span>}
+          {showBottomLogos && <span data-poster-bottom-logo><ModelAttributionMark model={row} size={15} /></span>}
           {posterSettings.showModelNames && <span data-poster-model-name>{row.name}</span>}
           {numbered && <span data-poster-number title={row.name}>#{index + 1}</span>}
         </div>}
@@ -481,7 +482,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
               <section key={rowIndex} style={{ border: `1px solid ${isHero ? color : tokens.border}`, borderTop: `3px solid ${color}`, borderRadius: 8, padding: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 10 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 14 }}>
-                    <ProviderMark provider={row.provider} modelName={row.name} size={18} />
+                    <ModelAttributionMark model={row} size={18} />
                     <span>{row.name}</span>
                   </span>
                   <span style={{ fontSize: 11, color: tokens.muted }}>{isHero ? "★ 主角" : rowIndex === comparisonIndex ? "对照" : row.provider}</span>
@@ -548,7 +549,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                         top: "50%", left: `${(value - min) / span * 100}%`, transform: "translate(-50%,-50%)" }} />}
                     </div>;
                     const identity = <span style={{ display: "inline-flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
-                      <ProviderMark provider={row.provider} modelName={row.name} size={15} />{row.name}
+                      <ModelAttributionMark model={row} size={15} />{row.name}
                     </span>;
                     const amount = <strong data-poster-score>{nativeValue(value, measure)}</strong>;
                     return <div key={index} data-poster-model={row.name} style={{ fontSize: 11 }}>

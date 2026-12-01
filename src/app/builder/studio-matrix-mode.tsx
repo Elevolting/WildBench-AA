@@ -18,7 +18,7 @@ import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { MetricView } from "./chart-library/metric-views";
 import { releasePresets } from "./chart-library/release-presets";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { resolveModelColorList, type ColorPaletteMode } from "./color-palette";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixMultiPanelPosterView, MatrixRadarView, MatrixSlopeRankView, MatrixDeltaBaselineView } from "./studio-matrix-extra-views";
 import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView } from "./studio-advanced-comparisons";
@@ -1268,7 +1268,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                           <td>
                             <div className={styles.paperModelCell}>
                               <span className={styles.paperAccentBar} style={{ backgroundColor: color }} />
-                              <ProviderMark provider={row.provider} modelName={row.name} size={18} />
+                              <ModelAttributionMark model={row} size={18} />
                               <div>
                                 <strong>{row.name}</strong>
                                 <span>{row.provider}</span>

@@ -23,6 +23,12 @@ export interface ModelPreset extends ModelIdentity {
   keywords?: string;
   note?: string;
   details?: ModelCardDetails;
+  references?: {
+    historical?: ModelPreset;
+    omniDoc?: ModelPreset;
+    releases?: readonly ModelPreset[];
+    endpoints?: readonly ModelPreset[];
+  };
 }
 
 export const IMAGE_MODEL_PRESETS: readonly ModelPreset[] = [
