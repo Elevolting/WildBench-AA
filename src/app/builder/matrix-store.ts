@@ -37,12 +37,21 @@ export interface MatrixPosterSettings {
   showModelNames: boolean;
 }
 
+export type MatrixParticipation = Readonly<Partial<Record<number, readonly number[]>>>;
+
+export interface NewMatrixParticipant {
+  name: string;
+  provider: string;
+  score: number | null;
+}
+
 export interface MatrixAppearance {
   paletteMode: ColorPaletteMode;
   protagonistIndex: number | null;
   comparisonIndex: number | null;
   rowColorOverrides: Record<string, string>;
   posterSettings: MatrixPosterSettings;
+  participation: MatrixParticipation;
 }
 
 export const defaultMatrixAppearance: MatrixAppearance = {
@@ -50,6 +59,7 @@ export const defaultMatrixAppearance: MatrixAppearance = {
   protagonistIndex: null,
   comparisonIndex: null,
   rowColorOverrides: {},
+  participation: {},
   posterSettings: {
     facetBy: "benchmark",
     columns: 2,
@@ -132,11 +142,30 @@ function readPosterSettings(value: unknown, measures: readonly ChartMeasure[]): 
   return { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos, showModelNames: !("showModelNames" in value) || value.showModelNames === true };
 }
 
+function readParticipation(value: unknown, spec: MetricChartSpec): MatrixParticipation {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("草稿中的领域参评名单必须按指标列保存。");
+  }
+  const participation: Partial<Record<number, readonly number[]>> = {};
+  for (const [key, rows] of Object.entries(value)) {
+    const index = Number(key);
+    if (!isIndex(index, spec.measures.length) || String(index) !== key ||
+        !Array.isArray(rows) || !rows.every(row => isIndex(row, spec.rows.length)) ||
+        new Set(rows).size !== rows.length) {
+      throw new TypeError(`草稿中指标列 ${key} 的参评名单无效。`);
+    }
+    participation[index] = rows;
+  }
+  return participation;
+}
+
 function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance {
   if (value === undefined) return defaultMatrixAppearance;
   if (value === null || typeof value !== "object" ||
       !("paletteMode" in value) ||
-      (value.paletteMode !== "provider" && value.paletteMode !== "distinct" && value.paletteMode !== "protagonist" && value.paletteMode !== "duo") ||
+      (value.paletteMode !== "provider" && value.paletteMode !== "distinct" && value.paletteMode !== "protagonist" &&
+        value.paletteMode !== "protagonist-brand" && value.paletteMode !== "duo") ||
       !("protagonistIndex" in value) || (value.protagonistIndex !== null && !isIndex(value.protagonistIndex, spec.rows.length)) ||
       !("comparisonIndex" in value) || (value.comparisonIndex !== null &&
         (!isIndex(value.comparisonIndex, spec.rows.length) || value.comparisonIndex === value.protagonistIndex)) ||
@@ -153,7 +182,11 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
     }
     rowColorOverrides[key] = color;
   }
-  return { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings: readPosterSettings(value.posterSettings, spec.measures) };
+  return {
+    paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides,
+    posterSettings: readPosterSettings(value.posterSettings, spec.measures),
+    participation: readParticipation("participation" in value ? value.participation : undefined, spec),
+  };
 }
 
 export function loadSavedMatrix(

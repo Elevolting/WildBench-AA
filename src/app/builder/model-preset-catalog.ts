@@ -8,6 +8,7 @@ import {
   type ModelIdentity,
   type ModelPreset,
 } from "./model-preset-entries";
+import { AGENT_PROJECT_CARDS, DOCUMENT_MODEL_CARDS, LANGUAGE_MODEL_CARDS, VIDEO_MODEL_CARDS } from "./published-model-details";
 
 interface ModelCategory {
   id: string;
@@ -25,13 +26,23 @@ function matrixModels(ids: readonly string[]): ModelIdentity[] {
   return releasePresets.filter(({ id }) => ids.includes(id)).flatMap(({ spec }) => "measures" in spec ? spec.rows : []);
 }
 
-function modelNames(models: readonly ModelIdentity[]): ModelPreset[] {
+function modelNames(models: readonly (ModelIdentity | ModelPreset)[]): ModelPreset[] {
   const distinct = new Map<string, ModelPreset>();
-  for (const { name, provider } of models) {
-    const id = `${provider}:${name}`;
-    distinct.set(id, { id, name, provider });
+  for (const model of models) {
+    const { name, provider } = model;
+    const key = JSON.stringify([provider.trim().toLowerCase(), name.trim().toLowerCase()]);
+    if (!distinct.has(key)) distinct.set(key, "id" in model ? model : { id: `${provider}:${name}`, name, provider });
   }
   return [...distinct.values()].sort((left, right) => left.name.localeCompare(right.name, "zh-Hans"));
+}
+
+function codingAgents(): ModelPreset[] {
+  const template = releasePresets.find(item => item.id === "release-coding-agent-products");
+  if (!template || !("measures" in template.spec)) return [];
+  return modelNames(template.spec.rows.flatMap(row => [
+    { name: row.group, provider: row.provider },
+    { name: row.name, provider: row.provider },
+  ])).map(model => ({ ...model, note: "排名对比模板条目" }));
 }
 
 export const MODEL_CATEGORIES: readonly ModelCategory[] = [
@@ -39,6 +50,7 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
     id: "language",
     label: "语言与多模态",
     models: modelNames([
+      ...LANGUAGE_MODEL_CARDS,
       ...leaderboardModels([
         "aa-time-per-task-202611", "aa-index-vs-tokens-202611", "lmarena-text", "lmarena-webdev", "lmarena-vision",
         "aa-speed-providers", "livebench-2", "swebench-verified", "openrouter-weekly",
@@ -53,20 +65,26 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
     ]),
   },
   {
+    id: "agent",
+    label: "Agent 与运行配置",
+    models: modelNames([...AGENT_PROJECT_CARDS, ...codingAgents()]),
+  },
+  { id: "document", label: "文档解析与 OCR", models: DOCUMENT_MODEL_CARDS },
+  {
     id: "image",
     label: "图像生成",
-    models: [
+    models: modelNames([
       ...IMAGE_MODEL_PRESETS,
       ...modelNames([
         ...leaderboardModels(["aa-image-t2i", "lmarena-image"]),
         ...matrixModels(["release-creative-generation", "release-lmarena-creative-elo"]),
       ]),
-    ],
+    ]),
   },
   {
     id: "video",
     label: "视频生成",
-    models: modelNames(leaderboardModels(["lmarena-video"])),
+    models: modelNames([...VIDEO_MODEL_CARDS, ...leaderboardModels(["lmarena-video"])]),
   },
   {
     id: "speech",
@@ -76,12 +94,12 @@ export const MODEL_CATEGORIES: readonly ModelCategory[] = [
   {
     id: "anime",
     label: "二次元图像",
-    models: [
+    models: modelNames([
       ...ANIME_MODEL_PRESETS,
       ...modelNames(leaderboardModels(["anime-nibbles-vs-novelai5"]).filter(({ name }) =>
         ["MOSS Anime", "Nibbles EP10", "Noob2"].includes(name)
       )).map((model) => ({ ...model, note: "对比模板名称" })),
-    ],
+    ]),
   },
   { id: "wai", label: "WAI 自定义版本位", models: WAI_MODEL_PRESETS },
   { id: "entertainment", label: "娱乐整活", models: ENTERTAINMENT_MODEL_PRESETS },

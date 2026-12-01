@@ -4,6 +4,7 @@ import { findCatalogProvider } from "./provider-catalog";
 
 export interface RankedModel {
   rowId?: string;
+  customColor?: string;
   name: string;
   provider: string;
   score: number;
@@ -63,14 +64,15 @@ export function providerBrand(provider: string) {
     const logoFile = catalog.logoVariants?.find((variant) => variant.file === custom?.logoVariant)?.file ?? catalog.logoFile;
     return {
       color: custom?.color ?? catalog.color,
+      colorSource: "provider" as const,
       logo: custom?.logo ?? (logoFile ? `/img/builder-providers/${logoFile}` : null),
     };
   }
 
-  if (custom) return { color: custom.color, logo: custom.logo ?? null };
+  if (custom) return { color: custom.color, colorSource: "provider" as const, logo: custom.logo ?? null };
 
   const index = Array.from(provider).reduce((sum, char) => sum + (char.codePointAt(0) ?? 0), 0);
-  return { color: palette[index % palette.length], logo: null };
+  return { color: palette[index % palette.length], colorSource: "generic" as const, logo: null };
 }
 
 export function providerMonogram(provider: string): string {
@@ -215,6 +217,10 @@ export function readDataset(text: string): RankingDataset {
       if (row.featured !== undefined && typeof row.featured !== "boolean") {
         throw new TypeError(`${field}.featured 必须是布尔值。`);
       }
+      const customColor = row.customColor;
+      if (customColor !== undefined && (typeof customColor !== "string" || !/^#[\da-f]{6}$/i.test(customColor))) {
+        throw new TypeError(`${field}.customColor 必须是六位十六进制颜色，例如 #2563EB。`);
+      }
       const ci = row.ci === undefined ? undefined : requireNumber(row.ci, `${field}.ci`, 0);
       if (ci !== undefined && ci > 1e6) {
         throw new RangeError(`${field}.ci 必须小于或等于 1,000,000。`);
@@ -225,6 +231,7 @@ export function readDataset(text: string): RankingDataset {
       }
       return {
         ...(rowId === undefined ? {} : { rowId }),
+        ...(customColor === undefined ? {} : { customColor }),
         name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
         provider: requireText(row.provider, `${field}.provider`, 60),
         score: requireNumber(row.score, `${field}.score`, -1e9),

@@ -1,0 +1,61 @@
+import type { ModelCardDetails, ModelPreset } from "./model-preset-entries";
+
+export function officialModelDetails(version: string, purpose: string, description: string, sourceUrl: string): ModelCardDetails {
+  return { version, purpose, description, sourceUrl, sourceKind: "first-party" };
+}
+
+export const LANGUAGE_MODEL_CARDS: readonly ModelPreset[] = [
+  {
+    id: "Qwen:Qwen3-8B", name: "Qwen3-8B", provider: "Qwen", keywords: "通义千问 Qwen 3 8B",
+    details: officialModelDetails("Qwen3 · 8B", "多语言对话、推理与工具调用", "同一套权重支持思考与非思考模式。", "https://huggingface.co/Qwen/Qwen3-8B"),
+  },
+  {
+    id: "DeepSeek:DeepSeek-R1", name: "DeepSeek-R1", provider: "DeepSeek", keywords: "深度求索 R1 reasoning",
+    details: officialModelDetails("R1 · 671B", "数学、代码和通用推理", "基于 DeepSeek-V3-Base 的混合专家模型，共 671B 参数，每个 Token 激活 37B。", "https://huggingface.co/deepseek-ai/DeepSeek-R1"),
+  },
+  {
+    id: "DeepSeek:DeepSeek-R1-0528", name: "DeepSeek-R1-0528", provider: "DeepSeek", keywords: "深度求索 R1 reasoning",
+    details: officialModelDetails("R1 · 0528", "数学、代码和复杂推理", "DeepSeek-R1 的 0528 更新，发布方侧重改进复杂推理。", "https://huggingface.co/deepseek-ai/DeepSeek-R1-0528"),
+  },
+];
+
+export const DOCUMENT_MODEL_CARDS: readonly ModelPreset[] = [
+  {
+    id: "Baidu:PaddleOCR-VL", name: "PaddleOCR-VL", provider: "Baidu", keywords: "百度 飞桨 OCR 文档解析 0.9B",
+    details: officialModelDetails("初版 · 0.9B", "多语言文档解析与 OCR", "轻量视觉语言模型，可识别页面文字、表格、公式和图表。", "https://huggingface.co/PaddlePaddle/PaddleOCR-VL"),
+  },
+  {
+    id: "Baidu:PaddleOCR-VL-1.5", name: "PaddleOCR-VL-1.5", provider: "Baidu", keywords: "百度 飞桨 OCR 文档解析 0.9B",
+    details: officialModelDetails("1.5 · 0.9B", "复杂文档解析与文字定位", "支持拍照和变形文档的多边形区域定位，新增印章识别与文本行定位。", "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.5"),
+  },
+];
+
+export const VIDEO_MODEL_CARDS: readonly ModelPreset[] = [
+  {
+    id: "Wan-AI:Wan2.2-TI2V-5B", name: "Wan2.2-TI2V-5B", provider: "Wan-AI", keywords: "阿里 万相 Wan 2.2 视频 T2V I2V",
+    details: officialModelDetails("Wan2.2 · TI2V · 5B", "文生视频与图生视频", "同一模型支持文本与图片两种输入，可生成 720p、24 fps 视频。", "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B"),
+  },
+  {
+    id: "Lightricks:LTX-Video-0.9.8-dev", name: "LTX-Video 0.9.8 Dev", provider: "Lightricks", keywords: "LTXV 13B 视频 T2V I2V",
+    details: officialModelDetails("0.9.8 Dev · 13B", "文本或图像条件视频生成", "13B Dev 版本偏重生成质量，发布方同时提供较轻量的蒸馏版本。", "https://huggingface.co/Lightricks/LTX-Video"),
+  },
+];
+
+export const AGENT_PROJECT_CARDS: readonly ModelPreset[] = [
+  {
+    id: "Anthropic:Claude Code", name: "Claude Code", provider: "Anthropic", keywords: "Anthropic CLI 终端 编程 Agent",
+    details: officialModelDetails("项目 · 无固定模型版本", "代码库理解与编程代理", "可从终端、IDE 等入口工作，用于解释代码、修改项目和处理开发任务。", "https://github.com/anthropics/claude-code"),
+  },
+  {
+    id: "OpenAI:Codex", name: "Codex", provider: "OpenAI", keywords: "OpenAI Codex CLI 终端 编程 Agent",
+    details: officialModelDetails("CLI 项目 · 无固定模型版本", "终端编程代理", "此来源对应 OpenAI 的 Codex CLI 项目，适合查阅终端工具的发布说明。", "https://github.com/openai/codex"),
+  },
+  {
+    id: "OpenHands:OpenHands", name: "OpenHands", provider: "OpenHands", keywords: "编程 Agent SDK 软件工程",
+    details: officialModelDetails("项目 · 无固定模型版本", "开发代理与软件工程自动化", "项目提供编程代理 SDK 和多种交互入口，可用于仓库级开发任务。", "https://github.com/OpenHands/OpenHands"),
+  },
+  {
+    id: "Aider:Aider", name: "Aider", provider: "Aider", keywords: "终端 配对编程 CLI",
+    details: officialModelDetails("项目 · 无固定模型版本", "终端配对编程", "在现有代码库中使用对话修改文件，可连接不同的语言模型。", "https://github.com/Aider-AI/aider"),
+  },
+];

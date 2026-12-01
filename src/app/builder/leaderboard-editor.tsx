@@ -8,12 +8,14 @@ import { downloadJson } from "./download-json";
 import { KNOWN_PROVIDERS, parsePastedTable, pastedLeaderboard } from "./leaderboard-store";
 import { ModelLabelEditor } from "./model-label-editor";
 import { collectCustomEfforts } from "./model-label";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import { compareMetric, providerBrand, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
 interface EditableRow {
   id: string;
   rowId?: string;
+  customColor?: string;
   name: string;
   provider: string;
   score: string;
@@ -30,6 +32,7 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
   return models.map((model) => ({
     id: `row-${nextRowId++}`,
     rowId: model.rowId,
+    customColor: model.customColor,
     name: model.name,
     provider: model.provider,
     score: String(model.score),
@@ -66,6 +69,7 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
     const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
     result.push({
       ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
+      ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
       name,
       provider,
       score,
@@ -103,6 +107,7 @@ export function LeaderboardEditor({
   const [rows, setRows] = useState(baseRows);
   const customEfforts = collectCustomEfforts(rows);
   const [colors, setColors] = useState<Record<string, string>>(() => ({ ...customColors }));
+  const { colors: modelColors } = useModelColors();
   const [pasteText, setPasteText] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -313,6 +318,12 @@ export function LeaderboardEditor({
             <h3>
               <span>模型数据表（共 {rows.length} 条）</span>
               <span className={styles.toolRow}>
+                {rows.some(({ customColor }) => customColor !== undefined) && (
+                  <button type="button" id="editor-reset-model-colors" className={styles.chipBtn}
+                    onClick={() => setRows((current) => current.map(row => ({ ...row, customColor: undefined })))}>
+                    <RotateCcw size={14} /> 重置本榜行色
+                  </button>
+                )}
                 <button type="button" id="editor-sort-score" className={styles.chipBtn} onClick={sortRowsByScore}>
                   <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按数值升序" : "按数值降序"}
                 </button>
@@ -328,8 +339,9 @@ export function LeaderboardEditor({
               <table className={styles.editorTable}>
                 <thead>
                   <tr>
-                    <th style={{ width: "30%" }}>名称 / 思考档位</th>
-                    <th style={{ width: "21%" }}>厂商（自动匹配配色/Logo）</th>
+                    <th style={{ width: "25%" }}>名称 / 思考档位</th>
+                    <th style={{ width: "18%" }}>厂商（自动匹配配色/Logo）</th>
+                    <th style={{ width: "8%" }}>行色</th>
                     <th style={{ width: "13%" }}>分数</th>
                     <th style={{ width: "13%" }}>成本 (USD)</th>
                     <th style={{ width: "13%" }}>API 状态</th>
@@ -359,6 +371,20 @@ export function LeaderboardEditor({
                           onChange={(event) => updateRow(row.id, { provider: event.target.value })}
                           placeholder="输入或选择厂商"
                         />
+                      </td>
+                      <td>
+                        <input type="color" id={`editor-model-color-${index}`}
+                          aria-label={`第 ${index + 1} 行模型颜色`}
+                          value={row.customColor ?? modelColorOverride(row, modelColors) ?? colors[row.provider] ?? providerBrand(row.provider).color}
+                          onChange={(event) => updateRow(row.id, { customColor: event.currentTarget.value })}
+                          style={{ width: 26, height: 24, padding: 1, cursor: "pointer" }} />
+                        {row.customColor !== undefined && (
+                          <button type="button" id={`editor-reset-model-color-${index}`} className={styles.chipBtn}
+                            aria-label={`重置第 ${index + 1} 行模型颜色`}
+                            onClick={() => updateRow(row.id, { customColor: undefined })}>
+                            <RotateCcw size={12} />
+                          </button>
+                        )}
                       </td>
                       <td>
                         <input

@@ -121,6 +121,8 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
   { name: "Runway", alias: "Gen-3 / Gen-4", category: "creative", color: "#000000", logoFile: "lobe-runway.svg" },
   { name: "Luma AI", alias: "Dream Machine", category: "creative", color: "#000000", logoFile: "lobe-luma.svg" },
   { name: "Pika", alias: "Pika Labs", category: "creative", color: "#000000", logoFile: "lobe-pika.svg" },
+  // The official wan.video favicon supplies the violet accent.
+  { name: "Wan-AI", alias: "Wan / 通义万相", category: "creative", color: "#632DE4", logoFile: null },
   { name: "KlingAI", alias: "快手 / 可灵 / Kuaishou / Kling", category: "creative", color: "#000000", logoFile: "lobe-kling.svg" },
   { name: "Stability AI", alias: "Stable Diffusion", category: "creative", color: "#330066", logoFile: "lobe-stability.svg" },
   { name: "Ideogram", alias: "Ideogram AI", category: "creative", color: "#000000", logoFile: "lobe-ideogram.svg" },
@@ -271,6 +273,8 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
   { name: "AtlasCloud", alias: "模型推理 API", category: "inference", color: "#7036F0", logoFile: "lobe-atlascloud.svg" },
   { name: "AIHubMix", alias: "模型聚合", category: "inference", color: "#006FFB", logoFile: "lobe-aihubmix.svg" },
   { name: "OpenHands", alias: "开源编码代理", category: "agents", color: "#FFFF8B", logoFile: "lobe-openhands.svg" },
+  // The aider.chat home page uses --terminal-green for its wordmark.
+  { name: "Aider", alias: "终端配对编程", category: "agents", color: "#14B014", logoFile: null },
   { name: "Roo Code", alias: "编码代理", category: "agents", color: "#000000", logoFile: "lobe-roocode.svg" },
   { name: "OpenCode", alias: "开源编码代理", category: "agents", color: "#000000", logoFile: "lobe-opencode.svg" },
   { name: "Claude Code", alias: "Anthropic 编码代理", category: "agents", color: "#D97757", logoFile: "lobe-claudecode.svg" },
@@ -297,6 +301,7 @@ export function findCatalogProvider(provider: string): BuiltinProviderEntry | nu
 
 const catalogAliases = new Map([
   ["bfl", "black forest labs"], ["pixai.art", "pixai"], ["pixai art", "pixai"],
+  ["通义万相", "wan-ai"],
   ["laxhar", "laxhar dream lab"], ["laxhar lab", "laxhar dream lab"],
   ["奶龙", "奶蛙"], ["nailong", "奶蛙"], ["nailoong", "奶蛙"], ["naiwa", "奶蛙"],
   ["棍木", "滚木"], ["棍母", "滚木"], ["rollwood", "滚木"],

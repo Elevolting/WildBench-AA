@@ -1,6 +1,6 @@
 import { providerBrand } from "./model-ranking";
 
-export type ColorPaletteMode = "provider" | "distinct" | "protagonist" | "duo";
+export type ColorPaletteMode = "provider" | "distinct" | "protagonist" | "protagonist-brand" | "duo";
 
 // High-distinction editorial palette designed to keep adjacent bars legible in both light and dark themes.
 export const DISTINCT_PALETTE: readonly string[] = [
@@ -25,6 +25,7 @@ export const DISTINCT_PALETTE: readonly string[] = [
 export interface ColorTarget {
   name: string;
   provider: string;
+  cardColor?: string;
 }
 
 export function isNearBlackHex(hex: string): boolean {
@@ -47,25 +48,27 @@ export function resolveModelColor(
   protagonistNames: readonly string[],
   dark: boolean,
 ): string {
-  if (mode === "duo") {
-    if (item.name === protagonistNames[0]) return "#2563EB";
-    if (item.name === protagonistNames[1]) return "#059669";
-    return dark ? "#475569" : "#CBD5E1";
-  }
-
   const explicit = modelColorOverrides[item.name];
   if (explicit) return explicit;
 
-  if (mode === "protagonist") {
+  const neutral = dark ? "#475569" : "#CBD5E1";
+  if (mode === "duo") {
+    if (item.name === protagonistNames[0]) return "#2563EB";
+    if (item.name === protagonistNames[1]) return "#059669";
+    return neutral;
+  }
+
+  if (mode === "protagonist" || mode === "protagonist-brand") {
     const isHero = protagonistNames.length > 0 ? protagonistNames.includes(item.name) : index === 0;
-    if (isHero) return "#7C3AED";
-    return dark ? "#475569" : "#CBD5E1";
+    if (!isHero) return neutral;
+    if (mode === "protagonist") return "#7C3AED";
   }
 
   if (mode === "distinct") {
     return DISTINCT_PALETTE[index % DISTINCT_PALETTE.length];
   }
 
+  if (item.cardColor) return item.cardColor;
   const base = providerColorOverrides[item.provider] ?? providerBrand(item.provider).color;
   if (dark && isNearBlackHex(base)) return "#94A3B8";
   return base;

@@ -22,7 +22,7 @@ export function CompareView({
   costLabel,
   customColors,
 }: {
-  sorted: RankedModel[];
+  sorted: (RankedModel & { color?: string })[];
   metric: string;
   sortDirection: SortDirection;
   costLabel: string;
@@ -42,8 +42,8 @@ export function CompareView({
   const ranks = competitionRanks(sorted, sortDirection);
   const { kind, unit } = secondaryMeasure(costLabel);
   const ratioLabel = { currency: "相对成本", token: "相对用量", other: "副轴相对值" }[kind];
-  const leftColor = customColors[left.provider] ?? providerBrand(left.provider).color;
-  const rightColor = customColors[right.provider] ?? providerBrand(right.provider).color;
+  const leftColor = left.color ?? customColors[left.provider] ?? providerBrand(left.provider).color;
+  const rightColor = right.color ?? customColors[right.provider] ?? providerBrand(right.provider).color;
 
   const scoreDiff = left.score - right.score;
   const winningSide = compareMetric(left.score, right.score, sortDirection) < 0 ? "A" : "B";

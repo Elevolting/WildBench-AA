@@ -26,6 +26,7 @@ import {
 
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { resolveModelColor, type ColorPaletteMode } from "./color-palette";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import { CompareView } from "./compare-view";
 import { CostChart, visibleCostModels, type ScatterLabelMode } from "./cost-chart";
 import {
@@ -197,7 +198,6 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const [orientation, setOrientation] = useState<"vertical" | "horizontal">("vertical");
   const [paletteMode, setPaletteMode] = useState<ColorPaletteMode>("provider");
   const [labelPosition, setLabelPosition] = useState<"auto" | "top" | "inside">("auto");
-  const [modelColors, setModelColors] = useState<Record<string, string>>({});
   const [barRadius, setBarRadius] = useState<number>(4);
   const [showGrid, setShowGrid] = useState(true);
   const [footerMode, setFooterMode] = useState<FooterMode>("export-hide");
@@ -243,22 +243,18 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const customColors = activeBoard.customColors;
   const undoStack = undoByBoard[activeBoard.id] ?? [];
 
-  const occurrences = new Map<string, number>();
+  const { colors: modelColors, error: modelColorsError } = useModelColors();
   const customEfforts = collectCustomEfforts(dataset.models);
-  const coloredRows = dataset.models.map((model, index) => {
-    const identity = JSON.stringify([activeBoard.id, model.provider, model.name]);
-    const occurrence = occurrences.get(identity) ?? 0;
-    occurrences.set(identity, occurrence + 1);
-    const colorKey = JSON.stringify([identity, occurrence]);
-    const override = modelColors[colorKey];
-    const color = resolveModelColor(model, index, paletteMode,
-      { [model.name]: override }, customColors, highlightNames, theme === "dark");
-    return { model: { ...model, color }, colorKey };
-  });
+  const coloredRows = dataset.models.map((model, index) => ({
+    ...model,
+    color: model.customColor ?? resolveModelColor(
+      { ...model, cardColor: modelColorOverride(model, modelColors) },
+      index, paletteMode, {}, customColors, highlightNames, theme === "dark",
+    ),
+  }));
   const compareScores = (a: RankedModel, b: RankedModel) => sortDirection === "asc" ? a.score - b.score : b.score - a.score;
-  const orderedRows = preserveOrder ? coloredRows : [...coloredRows].sort((a, b) => compareScores(a.model, b.model));
-  const displayRows = orderedRows.slice(0, topN || orderedRows.length);
-  const displayModels = displayRows.map(({ model }) => model);
+  const orderedRows = preserveOrder ? coloredRows : [...coloredRows].sort(compareScores);
+  const displayModels = orderedRows.slice(0, topN || orderedRows.length);
   const arrowEndpoints = generationArrow.enabled && generationArrow.from && generationArrow.to
     ? { from: generationArrow.from, to: generationArrow.to }
     : undefined;
@@ -725,6 +721,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
         {store.readError && <p id="studio-storage-read-error" className={styles.error} role="alert">{store.readError}</p>}
         {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
+        {modelColorsError && <p id="studio-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
         {[...pendingDrafts.values()].map((pendingDraft) => (
           <div key={pendingDraft.boardId} className={styles.notice}>
             <span>「{pendingDraft.dataset.title}」有未保存的修改。</span>
@@ -900,7 +897,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         {dataset.models.map((row, index) => {
                           const isStarred = highlightNames.includes(row.name);
                           return (
-                            <tr key={index}>
+                            <tr key={row.rowId ?? index}>
                               <td style={{ textAlign: "center" }}>
                                 <button
                                   type="button"
@@ -914,12 +911,15 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                               </td>
                               <td>
                                 <input type="color" data-testid={`studio-model-color-${index}`}
-                                  aria-label={`第 ${index + 1} 行模型颜色`} value={coloredRows[index].model.color}
+                                  aria-label={`第 ${index + 1} 行模型颜色`} value={coloredRows[index].color}
                                   style={{ width: 24, height: 24, padding: 1, cursor: "pointer" }}
-                                  onChange={(event) => {
-                                    const color = event.currentTarget.value;
-                                    setModelColors((previous) => ({ ...previous, [coloredRows[index].colorKey]: color }));
-                                  }} />
+                                  onChange={(event) => updateModel(index, { customColor: event.currentTarget.value })} />
+                                {row.customColor !== undefined && (
+                                  <button type="button" id={`studio-reset-model-color-${index}`} className={styles.chipBtn}
+                                    aria-label={`重置第 ${index + 1} 行模型颜色`} onClick={() => updateModel(index, { customColor: undefined })}>
+                                    <RotateCcw size={12} />
+                                  </button>
+                                )}
                               </td>
                               <td>
                                 <ModelLabelEditor
@@ -1016,6 +1016,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         <option value="provider">按厂商色</option>
                         <option value="distinct">高区分度多彩色板</option>
                         <option value="protagonist">主角撞色</option>
+                        <option value="protagonist-brand">主角厂商或模型卡色</option>
                       </select>
                     </label>
                     <label className={styles.field}>
@@ -1026,12 +1027,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         <option value="inside">全部柱内</option>
                       </select>
                     </label>
-                    {coloredRows.some(({ colorKey }) => modelColors[colorKey]) && (
+                    {dataset.models.some(({ customColor }) => customColor !== undefined) && (
                       <button type="button" id="studio-reset-model-colors" className={styles.chipBtn}
-                        onClick={() => {
-                          const keys = new Set(coloredRows.map(({ colorKey }) => colorKey));
-                          setModelColors((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.has(key))));
-                        }}>重置颜色</button>
+                        onClick={() => patchDataset({ models: dataset.models.map(model => ({ ...model, customColor: undefined })) })}>
+                        重置本榜行色
+                      </button>
                     )}
                     <label className={styles.field}>
                       柱图方向

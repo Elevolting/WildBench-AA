@@ -21,6 +21,16 @@
   flex-direction: column;
 }
 
+.pickerBrowser {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.pickerBrowser[hidden] {
+  display: none;
+}
+
 .header,
 .filters,
 .controls {
@@ -79,6 +89,7 @@
 .filters select,
 .scoreForm input,
 .customForm input,
+.customForm textarea,
 .customToggle {
   min-height: 40px;
   border: 1px solid var(--line, #d9d9d9);
@@ -96,6 +107,7 @@
 .filters select,
 .scoreForm input,
 .customForm input,
+.customForm textarea,
 .customToggle {
   padding: 0 10px;
 }
@@ -151,17 +163,22 @@
   min-width: 0;
 }
 
-.remove {
+.remove,
+.itemAction {
   flex: 0 0 36px;
   display: grid;
   place-items: center;
   border: 1px solid var(--soft-line, #ececec);
   border-radius: 8px;
-  color: #b91c1c;
   cursor: pointer;
 }
 
-.remove:hover {
+.remove {
+  color: #b91c1c;
+}
+
+.remove:hover,
+.itemAction:hover {
   border-color: currentColor;
 }
 
@@ -221,6 +238,194 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   margin-top: 8px;
+}
+
+.libraryPage {
+  width: min(1240px, calc(100% - 36px));
+  margin: 0 auto;
+  padding-bottom: 48px;
+}
+
+.libraryTitle {
+  margin: 30px 0 20px;
+  font-size: clamp(27px, 4vw, 40px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.libraryPage .filters,
+.libraryPage .results,
+.libraryPage .details {
+  padding-inline: 0;
+}
+
+.libraryPage .results {
+  overflow: visible;
+}
+
+.inventory,
+.notice {
+  margin: 10px 0;
+  color: var(--muted, #52525b);
+  font-size: 13px;
+}
+
+.libraryPage .section {
+  margin-top: 24px;
+}
+
+.libraryPage .section h3 {
+  margin-bottom: 10px;
+  color: var(--ink, #161629);
+  font-size: 17px;
+}
+
+.libraryPage .section ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  gap: 8px;
+}
+
+.libraryPage .model {
+  min-height: 68px;
+}
+
+.details {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 20px 24px;
+}
+
+.detailToolbar,
+.detailIdentity,
+.confirmDelete {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.detailIdentity {
+  flex-wrap: nowrap;
+  margin-block: 22px;
+}
+
+.detailIdentity h2 {
+  font-size: 24px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.detailIdentity p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted, #52525b);
+}
+
+.sourceBadge {
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--muted, #52525b);
+  background: var(--control, #f5f5f5);
+}
+
+.detailFacts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 20px;
+  font-size: 14px;
+}
+
+.detailFacts dt {
+  color: var(--muted, #52525b);
+}
+
+.detailFacts dd {
+  overflow-wrap: anywhere;
+}
+
+.detailFacts a,
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-plum, #741a66);
+  text-decoration: underline;
+}
+
+.confirmDelete {
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.customForm h3 {
+  margin-bottom: 7px;
+  font-weight: 700;
+}
+
+.customForm textarea {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  resize: vertical;
+}
+
+.modelColorSettings {
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.colorOptions,
+.colorControl,
+.colorReadout {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.colorControl {
+  margin-top: 10px;
+}
+
+.colorOptions select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+}
+
+.colorPicker input[type="color"] {
+  display: block;
+  width: 38px;
+  height: 32px;
+  min-height: 0;
+  padding: 2px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 3px;
+}
+
+.cardSource .swatch {
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 4px;
 }
 
 .controls button {

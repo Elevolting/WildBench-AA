@@ -27,9 +27,10 @@ import { KNOWN_PROVIDERS } from "./leaderboard-store";
 import {
   MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isPosterMetric, loadSavedMatrix,
   parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
-  type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type SavedMatrix,
+  type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type NewMatrixParticipant, type SavedMatrix,
 } from "./matrix-store";
 import { downloadJson } from "./download-json";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import { ModelLibraryPicker } from "./model-library-picker";
 import type { ModelPreset } from "./model-preset-entries";
 import { ScoreChart } from "./score-chart";
@@ -187,9 +188,47 @@ function MatrixCellInput({
   );
 }
 
+function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride, onCommit }: {
+  rowIndex: number;
+  name: string;
+  color: string;
+  baseColor: string;
+  hasOverride: boolean;
+  onCommit: (next: string | null) => Promise<boolean>;
+}) {
+  const [pending, setPending] = useState<{ value: string | null } | null>(null);
+  const latest = useRef<typeof pending>(null);
+
+  async function commit(value: string | null) {
+    if (latest.current?.value === value) return;
+    const edit = { value };
+    latest.current = edit;
+    setPending(edit);
+    try {
+      await onCommit(value);
+    } finally {
+      if (latest.current === edit) {
+        latest.current = null;
+        setPending(null);
+      }
+    }
+  }
+
+  return <>
+    <input type="color" id={`studio-matrix-color-${rowIndex}`} aria-label={`${name} 自定义颜色`}
+      value={pending === null ? color : pending.value ?? baseColor}
+      onInput={event => { void commit(event.currentTarget.value); }} style={{ width: 32, padding: 1 }} />
+    {(pending === null ? hasOverride : pending.value !== null) && (
+      <button type="button" id={`studio-matrix-color-reset-${rowIndex}`} className={styles.chipBtn}
+        aria-label={`重置 ${name} 颜色`} onClick={() => { void commit(null); }}><RotateCcw size={12} /></button>
+    )}
+  </>;
+}
+
 export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth>; initialView: "poster" | "table" }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const customProviders = useCustomProviders();
+  const { colors: savedModelColors, error: modelColorsError } = useModelColors();
   const [saved, setSaved] = useState(() => readMatrixSlot(null));
   const savedRef = useRef(saved);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -197,7 +236,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const writes = useRef(new Map<string | null, MatrixWrite>());
   const [unsaved, setUnsaved] = useState<MatrixDraft[]>([]);
   const { spec, presetId, weights, sortByWeighted, appearance } = saved.draft;
-  const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings } = appearance;
+  const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings, participation } = appearance;
   const [conflict, setConflict] = useState(false);
   const [viewMode, setViewMode] = useState<typeof MATRIX_TABS[number][0]>(initialView);
   const [theme, setTheme] = useState<MatrixTheme>("aa");
@@ -220,11 +259,17 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
   // The palette resolver uses names as keys. Positional keys keep duplicate and editable names independent.
-  const colorTargets = spec.rows.map((row, index) => ({ provider: row.provider, name: `row-${index}` }));
+  const colorTargets = spec.rows.map((row, index) => ({
+    provider: row.provider,
+    name: `row-${index}`,
+    cardColor: modelColorOverride(row, savedModelColors),
+  }));
   const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null ? "" : colorTargets[index].name);
   const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
-  const paletteNames = paletteMode === "duo" ? highlightedNames : highlightedNames.slice(0, 1).filter(Boolean);
-  const rowColors = resolveModelColorList(colorTargets, paletteMode, rowColorOverrides, providerColors, paletteNames, theme === "dark");
+  const paletteNames = paletteMode === "duo" ? highlightedNames :
+    paletteMode === "protagonist-brand" ? highlightedNames.filter(Boolean) : highlightedNames.slice(0, 1).filter(Boolean);
+  const baseRowColors = resolveModelColorList(colorTargets, paletteMode, {}, providerColors, paletteNames, theme === "dark");
+  const rowColors = baseRowColors.map((color, index) => rowColorOverrides[`row-${index}`] ?? color);
   const comparisonProps = { spec, dark: theme === "dark", rowColors, protagonistIndex, comparisonIndex };
   const effectiveWeights = spec.measures.map((measure, idx) => isScoreMeasure(measure) ? (weights[idx] ?? 50) : 0);
   const hasMetadata = spec.measures.some(measure => !isScoreMeasure(measure));
@@ -296,11 +341,69 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     updateAppearance({ posterSettings: { ...posterSettings, ...patch } });
   }
 
+  function editableParticipationDraft(metricIndex: number): MatrixDraft | null {
+    const current = currentDraft();
+    if (!spec.measures[metricIndex] || current.spec.measures !== spec.measures ||
+        current.spec.rows.length !== spec.rows.length) {
+      setError("指标列或模型行正在更新。请等待对比表更新后，再编辑。");
+      return null;
+    }
+    return current;
+  }
+
+  async function saveMetricParticipation(metricIndex: number, rowIndices: readonly number[] | null): Promise<boolean> {
+    const current = editableParticipationDraft(metricIndex);
+    if (current === null) return false;
+    const next = { ...current.appearance.participation };
+    if (rowIndices === null) delete next[metricIndex];
+    else next[metricIndex] = rowIndices;
+    return updateAppearance({ participation: next });
+  }
+
+  async function addMetricParticipant(metricIndex: number, participant: NewMatrixParticipant): Promise<boolean> {
+    const current = editableParticipationDraft(metricIndex);
+    if (current === null) return false;
+    const { rows, measures } = current.spec;
+    const name = participant.name.trim();
+    const provider = participant.provider.trim();
+    if (!name || !provider) {
+      setError("请输入模型或 Agent 的名称与厂商。");
+      return false;
+    }
+    if (rows.some(row => row.name.trim().toLowerCase() === name.toLowerCase() &&
+        row.provider.trim().toLowerCase() === provider.toLowerCase())) {
+      setError(`「${name}」已在矩阵中，请通过已有条目选入参评名单。`);
+      return false;
+    }
+    const values = measures.map((_, index) => index === metricIndex ? participant.score : null);
+    const row = { name, provider, group: provider, values, publicApi: null };
+    const all = rows.map((_, index) => index);
+    const next = { ...current.appearance.participation };
+    measures.forEach((_, index) => {
+      const selected = next[index];
+      if (index === metricIndex) {
+        if (selected !== undefined) next[index] = [...selected, rows.length];
+      } else if (selected === undefined) {
+        next[index] = all;
+      }
+    });
+    return commitDraft({
+      ...current,
+      spec: { ...current.spec, rows: [...rows, row] },
+      appearance: { ...current.appearance, participation: next },
+    });
+  }
+
   function setRowColor(index: number, value: string | null) {
-    const next = { ...currentDraft().appearance.rowColorOverrides };
+    const current = currentDraft();
+    if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length || !spec.rows[index]) {
+      setError("对比表结构正在更新。请等待对比表更新后，再编辑模型颜色。");
+      return Promise.resolve(false);
+    }
+    const next = { ...current.appearance.rowColorOverrides };
     if (value === null) delete next[`row-${index}`];
     else next[`row-${index}`] = value;
-    updateAppearance({ rowColorOverrides: next });
+    return updateAppearance({ rowColorOverrides: next });
   }
 
   function openMatrix(id: string | null) {
@@ -415,6 +518,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
 
   function removeMeasure(index: number) {
     const current = currentDraft();
+    if (current.spec.measures !== spec.measures) {
+      setError("指标列正在更新。请等待对比表更新后，再删除指标列。");
+      return;
+    }
     if (current.spec.measures.length <= 1) {
       setError("对比表至少需要保留 1 列基准。");
       return;
@@ -429,6 +536,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       weights: current.weights.filter((_, idx) => idx !== index),
       appearance: {
         ...current.appearance,
+        participation: Object.fromEntries(Object.entries(current.appearance.participation).flatMap(([key, rows]) => {
+          const nextIndex = indexAfterRemoval(Number(key), index);
+          return nextIndex === null || rows === undefined ? [] : [[nextIndex, rows]];
+        })),
         posterSettings: {
           ...current.appearance.posterSettings,
           overviewMetricIndex: indexAfterRemoval(current.appearance.posterSettings.overviewMetricIndex, index),
@@ -454,15 +565,22 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     }));
   }
 
-  function updateCellValue(rowIndex: number, colIndex: number, parsed: number | null) {
-    commitSpec((current) => ({
+  async function updateCellValue(metricIndex: number, rowIndex: number, score: number | null): Promise<boolean> {
+    const current = editableParticipationDraft(metricIndex);
+    if (current === null) return false;
+    if (!current.spec.rows[rowIndex]) {
+      setError("模型行已不存在，请确认当前对比表后再编辑分数。");
+      return false;
+    }
+    return commitDraft({
       ...current,
-      rows: current.rows.map((row, rIdx) =>
-        rIdx === rowIndex
-          ? { ...row, values: row.values.map((v, cIdx) => (cIdx === colIndex ? parsed : v)) }
-          : row,
-      ),
-    }));
+      spec: {
+        ...current.spec,
+        rows: current.spec.rows.map((row, index) => index === rowIndex
+          ? { ...row, values: row.values.map((value, column) => column === metricIndex ? score : value) }
+          : row),
+      },
+    });
   }
 
   function addRow() {
@@ -490,6 +608,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
 
   function removeRow(index: number) {
     const current = currentDraft();
+    if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length) {
+      setError("对比表结构正在更新。请等待对比表更新后，再删除模型行。");
+      return;
+    }
     if (current.spec.rows.length <= 1) {
       setError("对比表至少需要保留 1 行模型。");
       return;
@@ -507,6 +629,14 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       spec: { ...current.spec, rows: current.spec.rows.filter((_, idx) => idx !== index) },
       appearance: {
         ...appearance, rowColorOverrides,
+        participation: Object.fromEntries(Object.entries(appearance.participation).flatMap(([metricIndex, rows]) => {
+          if (rows === undefined) return [];
+          const remaining = rows.flatMap(rowIndex => {
+            const nextIndex = indexAfterRemoval(rowIndex, index);
+            return nextIndex === null ? [] : [nextIndex];
+          });
+          return [[metricIndex, remaining]];
+        })),
         protagonistIndex: indexAfterRemoval(appearance.protagonistIndex, index),
         comparisonIndex: indexAfterRemoval(appearance.comparisonIndex, index),
       },
@@ -633,6 +763,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       </div>
 
       {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
+      {modelColorsError && <p id="studio-matrix-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
       {conflict && (
         <button type="button" id="studio-matrix-reload-draft" className={styles.chipBtn} onClick={() => openMatrix(draftId)}>
           读取最新草稿
@@ -742,11 +873,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                             />
                           </td>
                           <td>
-                            <input type="color" id={`studio-matrix-color-${rIdx}`} aria-label={`${row.name} 自定义颜色`}
-                              value={rowColors[rIdx]} disabled={paletteMode === "duo"}
-                              onChange={event => setRowColor(rIdx, event.target.value)} style={{ width: 32, padding: 1 }} />
-                            {paletteMode !== "duo" && rowColorOverrides[`row-${rIdx}`] && <button type="button" id={`studio-matrix-color-reset-${rIdx}`}
-                              aria-label={`重置 ${row.name} 颜色`} className={styles.chipBtn} onClick={() => setRowColor(rIdx, null)}><RotateCcw size={12} /></button>}
+                            <MatrixColorInput key={draftId ?? presetId} rowIndex={rIdx} name={row.name}
+                              color={rowColors[rIdx]} baseColor={baseRowColors[rIdx]} hasOverride={rowColorOverrides[`row-${rIdx}`] !== undefined}
+                              onCommit={value => setRowColor(rIdx, value)} />
                           </td>
                           {spec.measures.map((measure, cIdx) => (
                             <td key={cIdx}>
@@ -754,7 +883,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                                 id={`studio-matrix-score-${rIdx}-${cIdx}`}
                                 label={`第 ${rIdx + 1} 行 ${measure.label}`}
                                 value={row.values[cIdx]}
-                                onCommit={(next) => updateCellValue(rIdx, cIdx, next)}
+                                onCommit={(next) => updateCellValue(cIdx, rIdx, next)}
                               />
                             </td>
                           ))}
@@ -903,6 +1032,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   <select id="studio-matrix-palette" className={styles.boardSelect} aria-label="配色" value={paletteMode}
                     onChange={event => updateAppearance({ paletteMode: event.target.value as ColorPaletteMode })}>
                     <option value="provider">配色：按厂商色</option><option value="distinct">配色：高区分度多彩</option><option value="protagonist">配色：主角撞色</option>
+                    <option value="protagonist-brand">配色：主模型与对照用厂商色，其余淡灰</option>
                     <option value="duo">配色：主模型蓝 / 对照版本绿</option>
                   </select>
                   <select id="studio-matrix-protagonist" className={styles.boardSelect} aria-label="主模型" value={protagonistIndex ?? ""}
@@ -988,7 +1118,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
               </div>
             </div>
 
-            {paletteMode === "duo" && (viewMode === "table" || viewMode === "weighted-bar") &&
+            {(paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
               (protagonistIndex !== null || comparisonIndex !== null) && (
               <ul id="studio-matrix-highlight-legend" aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
                 {([
@@ -1111,7 +1241,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             ) : <div className={styles.chartBody}>
               {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps} />}
               {viewMode === "poster" && (
-                <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings} />
+                <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
+                  participation={participation} onMetricParticipationChange={saveMetricParticipation}
+                  onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={updateCellValue} />
               )}
               {viewMode === "dumbbell" && <MatrixDumbbellView {...comparisonProps} />}
               {viewMode === "winrate" && <MatrixWinRateMatrixView spec={spec} dark={theme === "dark"} rowColors={rowColors} />}

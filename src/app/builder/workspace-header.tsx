@@ -10,7 +10,7 @@ export function WorkspaceHeader({
   current,
   actions,
 }: {
-  current: "builder" | "charts" | "studio";
+  current: "builder" | "charts" | "studio" | "models";
   actions: ReactNode;
 }) {
   return (
@@ -31,8 +31,9 @@ export function WorkspaceHeader({
           <Link href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}>榜单总览</Link>
           <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>图表库</Link>
           <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
+          <Link href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}>模型卡库</Link>
         </nav>
-        <div className={styles.actions}><ChartFontSelect /><PngQualitySelect /><PngAspectSelect />{actions}</div>
+        {current !== "models" && <div className={styles.actions}><ChartFontSelect /><PngQualitySelect /><PngAspectSelect />{actions}</div>}
       </div>
     </header>
   );

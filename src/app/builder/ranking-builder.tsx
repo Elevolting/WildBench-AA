@@ -7,12 +7,14 @@ import { AaTaskSuiteCard } from "./aa-task-suite-card";
 import { OpenRouterShareCard } from "./openrouter-share-card";
 import { exportChartPng } from "./chart-library/export-chart-png";
 import { ProviderMark } from "./chart-tooltip";
+import { resolveModelColor } from "./color-palette";
 import { CompareView } from "./compare-view";
 import { CostChart, type ScatterLabelMode } from "./cost-chart";
 import { useCustomProviders } from "./custom-logos";
 import { downloadJson } from "./download-json";
 import { LeaderboardEditor } from "./leaderboard-editor";
 import type { LeaderboardPreset } from "./leaderboard-presets";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import {
   createBlankDataset,
   createBoard,
@@ -55,16 +57,14 @@ function RankingRow({
   rank,
   scorePosition,
   dimmed,
-  customColor,
 }: {
   costLabel: string | undefined;
-  model: RankedModel;
+  model: RankedModel & { color: string };
   rank: number;
   scorePosition: (value: number) => number;
   dimmed: boolean;
-  customColor?: string;
 }) {
-  const barColor = customColor ?? providerBrand(model.provider).color;
+  const barColor = model.color;
   return (
     <li className={styles.row} data-dimmed={dimmed} data-provider={model.provider}>
       <span className={styles.placement}>{String(rank).padStart(2, "0")}</span>
@@ -144,10 +144,17 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   const activeBoard = store.boards.find((item) => item.id === store.activeId) ?? store.boards[0];
   const dataset = activeBoard.dataset;
   const customColors = activeBoard.customColors;
+  const { colors: modelColors, error: modelColorsError } = useModelColors();
 
   const sortDirection = dataset.sortDirection ?? "desc";
   const activeTableSort = tableSort?.boardId === activeBoard.id ? tableSort.order : `score-${sortDirection}`;
-  const sorted = [...dataset.models].sort((a, b) => compareMetric(a.score, b.score, sortDirection));
+  const sorted = dataset.models.map((model, index) => ({
+    ...model,
+    color: model.customColor ?? resolveModelColor(
+      { ...model, cardColor: modelColorOverride(model, modelColors) },
+      index, "provider", {}, customColors, [], false,
+    ),
+  })).sort((a, b) => compareMetric(a.score, b.score, sortDirection));
   const ranks = competitionRanks(dataset.models, sortDirection);
   const costed = knownCostModels(sorted);
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
@@ -399,6 +406,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
             </button>
           </div>
         )}
+        {modelColorsError && <p id="builder-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
         {error && (
           <p id="builder-import-error" className={styles.error} role="alert">
             {error}
@@ -684,7 +692,6 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       rank={scoreRank}
                       scorePosition={scorePosition}
                       dimmed={provider !== null && model.provider !== provider}
-                      customColor={customColors[model.provider]}
                     />
                   );
                 })}
@@ -733,7 +740,6 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                     rank={scoreRank}
                     scorePosition={scorePosition}
                     dimmed={provider !== null && model.provider !== provider}
-                    customColor={customColors[model.provider]}
                   />
                 );
               })}
