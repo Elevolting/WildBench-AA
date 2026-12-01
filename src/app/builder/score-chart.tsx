@@ -1,12 +1,17 @@
-import { useId, type ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
+import { modelBrand } from "./model-brand";
+import { useId, type CSSProperties, type ReactNode } from "react";
+import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
 import { ChartTooltip } from "./chart-tooltip";
+import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } from "./generation-arrow";
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
 import { splitModelLabel } from "./model-label";
-import { providerBrand, scoreAxis, type RankedModel } from "./model-ranking";
+import { providerMonogram, scoreAxis, type RankedModel } from "./model-ranking";
+import { useRankingDrag } from "./ranking-reorder";
+import { visibleBasePublishers } from "./model-attribution-mark";
+import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
 import styles from "./builder.module.css";
 
 interface ScoreRect {
@@ -69,6 +74,7 @@ export interface ScoreChartStyleOptions extends ChartWatermarkOptions {
   showGrid?: boolean;
   referenceLine?: { value: number; label: string } | null;
   highlightNames?: readonly string[];
+  generationArrow?: GenerationEndpoints;
 }
 
 export function ScoreChart({
@@ -82,6 +88,7 @@ export function ScoreChart({
   customColors,
   styleOptions,
   legend,
+  onMoveModel,
 }: {
   models: ColumnModel[];
   metric: string;
@@ -93,8 +100,13 @@ export function ScoreChart({
   customColors?: Record<string, string>;
   styleOptions?: ScoreChartStyleOptions;
   legend?: ReactNode;
+  onMoveModel?: (from: string, to: string) => void;
 }) {
   const texture = useId();
+  const drag = useRankingDrag(onMoveModel);
+  const configuredArrow = styleOptions?.generationArrow;
+  const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
+    models.some(({ rowId }) => rowId === configuredArrow.to) ? configuredArrow : undefined;
   const isDark = Boolean(styleOptions?.dark);
   const showGrid = styleOptions?.showGrid !== false;
   const barRadius = styleOptions?.barRadius ?? 4;
@@ -125,16 +137,24 @@ export function ScoreChart({
   if (styleOptions?.orientation === "horizontal") {
     const rangeSpan = Math.max(upper - lower, 1e-6);
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
+    const upstreams = models.map(visibleBasePublishers);
+    const markWidths = upstreams.map(items => svgAttributionWidth(items.length, 16));
+    const maxMarkWidth = Math.max(0, ...markWidths);
+    const listStyle = {
+      ...(arrow ? { position: "relative", paddingRight: 32 } : {}),
+      ...(maxMarkWidth > 16 ? { "--hbar-logo-column": `${maxMarkWidth + 2}px` } : {}),
+    } as CSSProperties;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
-      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}>
+      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
+        data-ranking-drag-axis="y" style={listStyle}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
             参考线：{refLine.label}（{formatLabel(refLine.value)}）
           </div>
         )}
         {models.map((model, index) => {
-          const brand = providerBrand(model.provider);
+          const brand = modelBrand(model);
           const { name, effort } = splitModelLabel(model.name);
           const baseColor = model.color ?? customColors?.[model.provider] ?? brand.color;
           const isFocused = !hasHighlight || highlightSet.has(model.name);
@@ -146,18 +166,25 @@ export function ScoreChart({
           const zero = Math.max(0, -lower / rangeSpan * 100);
           const end = (model.score - lower) / rangeSpan * 100;
           const barFill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : baseColor;
+          const rowProps = drag.rowProps(model.rowId);
           return (
-            <div key={`${model.name}-${index}`} className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
+            <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
+              {...rowProps} {...drag.handleProps(model.rowId)} className={styles.hbarRow}
+              style={{ ...rowProps.style, opacity: rowProps["data-ranking-dragging"] ? undefined : dimmed ? 0.45 : 1 }}>
               <span className={styles.hbarRank} style={{ color: mutedColor }}>
                 {String(index + 1).padStart(2, "0")}
               </span>
-              <span className={styles.hbarLogo}>
-                {brand.logo ? (
+              <span className={styles.hbarLogo} title={brand.sourceOnly ? "Hugging Face 来源标" : undefined}>
+                {upstreams[index].length > 0 ? (
+                  <svg width={markWidths[index]} height={16} viewBox={`0 0 ${markWidths[index]} 16`} style={{ display: "block" }}>
+                    <SvgModelAttribution model={model} upstreams={upstreams[index]} x={0} y={0} size={16} publisherColor={baseColor} />
+                  </svg>
+                ) : brand.logo ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={brand.logo} alt="" width={16} height={16} />
                 ) : (
                   <span style={{ backgroundColor: baseColor }} className={styles.hbarMono}>
-                    {model.provider.slice(0, 2).toUpperCase()}
+                    {providerMonogram(brand.mark)}
                   </span>
                 )}
               </span>
@@ -190,6 +217,7 @@ export function ScoreChart({
             </div>
           );
         })}
+        {arrow && <RowGenerationArrow endpoints={arrow} dark={isDark} />}
       </div>
     </>;
   }
@@ -203,7 +231,7 @@ export function ScoreChart({
   const labels = modelAxisLayout(models);
   const axisHeight = Math.max(isCategory ? 114 : 118, labels.height);
   const margin = {
-    top: 34, left: Math.max(isCategory ? 48 : 46, labels.left),
+    top: arrow ? 58 : 34, left: Math.max(isCategory ? 48 : 46, labels.left),
     right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
   };
   const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch) + margin.left + margin.right);
@@ -212,8 +240,10 @@ export function ScoreChart({
       <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
       <div
         id={plotId}
+        data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
+        data-ranking-drag-axis="x"
         className={styles.scorePlot}
-        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight }}
+        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0) }}
         aria-label={`${metric} 模型排名柱状图`}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -228,7 +258,8 @@ export function ScoreChart({
               dataKey="name" interval={0} height={axisHeight} axisLine={false} tickLine={false}
               tick={(tick: AxisTickPosition) => {
                 const item = models[tick.index ?? 0];
-                return <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+                const axisTick = <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+                return onMoveModel ? <g {...drag.rowProps(item.rowId)} {...drag.handleProps(item.rowId)}>{axisTick}</g> : axisTick;
               }}
             />
             <YAxis domain={[lower, upper]} ticks={ticks} hide allowDataOverflow />
@@ -257,18 +288,28 @@ export function ScoreChart({
                 const radius: [number, number, number, number] = negative ? [0, 0, barRadius, barRadius] : [barRadius, barRadius, 0, 0];
                 const dims = { x, y, width, height, radius };
                 const isFocused = !hasHighlight || highlightSet.has(payload.name);
-                const rawFill = payload.color ?? customColors?.[payload.provider] ?? providerBrand(payload.provider).color;
+                const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
                 const formatted = formatLabel(payload.score);
-                const plotHeight = background && typeof background === "object" && "height" in background &&
-                  typeof background.height === "number" ? background.height : 0;
+                const plot = background && typeof background === "object" && "y" in background && "height" in background &&
+                  typeof background.y === "number" && typeof background.height === "number"
+                  ? { y: background.y, height: background.height } : null;
+                const plotHeight = plot?.height ?? 0;
                 const inBar = styleOptions?.labelPosition === "inside" || (
                   styleOptions?.labelPosition !== "top" && longestLabel <= 4 &&
                   shortestFraction * plotHeight >= 26 && width >= longestLabel * 6.5 + 6
                 );
                 const labelFill = inBar && height !== 0 ? insideLabelColor(fill) : inkColor;
+                const rowProps = drag.rowProps(payload.rowId);
                 return (
-                  <g data-model-column={payload.provider} opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
+                  <g data-model-column={payload.provider} {...rowProps} {...drag.handleProps(payload.rowId)}
+                    opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
+                    {rowProps["data-ranking-row-id"] && plot && (
+                      <rect data-ranking-column-hit-area x={x} y={plot.y} width={width} height={plotHeight} fill="transparent" />
+                    )}
+                    {rowProps["data-ranking-drop-target"] && plot && (
+                      <line className={styles.rankingColumnIndicator} x1={x - 3} y1={plot.y} x2={x - 3} y2={plot.y + plotHeight} />
+                    )}
                     <Rectangle
                       {...dims}
                       fill={fill}
@@ -287,6 +328,7 @@ export function ScoreChart({
                 );
               }}
             />
+            {arrow && <Customized component={<ColumnGenerationArrow endpoints={arrow} dark={isDark} />} />}
             <Tooltip
               cursor={false} isAnimationActive={false}
               content={({ active, payload }) => {

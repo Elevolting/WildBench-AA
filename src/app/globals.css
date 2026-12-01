@@ -27,9 +27,9 @@
   --card-foreground: 0 0% 0%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 0%;
-  --muted: 0 0% 96.1%;
+  --muted-fill: 0 0% 96.1%;
   --muted-foreground: 0 0% 46.9%;
-  --accent: 0 0% 96.1%;
+  --accent-fill: 0 0% 96.1%;
   --accent-foreground: 0 0% 11.2%;
   --secondary: 0 0% 96.1%;
   --secondary-foreground: 0 0% 11.2%;
@@ -75,6 +75,39 @@
   --sidebar-ring: 0 0% 59.8%;
 }
 
+html[data-ui-theme="dark"] {
+  --surface: #0b0b0e;
+  --surface-subtle: #141418;
+  --control: #1b1b21;
+  --control-hover: #25252e;
+  --ink: #f4f4f6;
+  --ink-secondary: #d4d4dc;
+  --muted: #9b9ba8;
+  --line: #272730;
+  --soft-line: #1e1e26;
+  --accent: #a78bfa;
+  --accent-plum: #c4b5fd;
+  --accent-tint: rgba(167, 139, 250, 0.14);
+
+  --ui-surface: var(--surface);
+  --ui-control: var(--control);
+  --ui-control-hover: var(--control-hover);
+  --ui-ink: var(--ink);
+  --ui-muted: var(--muted);
+  --ui-line: var(--line);
+  --ui-on-accent: #0b0b0e;
+  --ui-danger: #fca5a5;
+  --ui-danger-tint: rgb(248 113 113 / 12%);
+  --ui-danger-line: rgb(248 113 113 / 32%);
+  --ui-backdrop: rgb(0 0 0 / 72%);
+  --ui-dialog-shadow: 0 28px 72px rgb(0 0 0 / 68%), 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+html[data-ui-theme="dark"] body {
+  color: var(--ink);
+  background: var(--surface);
+}
+
 :root[data-chart-font="editorial"] {
   --font-victor-serif: "Newsreader Variable", "Noto Serif SC Variable", Georgia, serif;
   --font-suisse-intl: "Newsreader Variable", "Noto Serif SC Variable", Georgia, serif;
@@ -101,8 +134,15 @@
 .chartFontControl > span { font: 500 17px/1 var(--font-victor-serif); }
 .chartFontControl select { font: 500 12px/1.3 "Inter Variable", "Noto Sans SC", sans-serif; min-height: 32px; padding: 0 2px; }
 .chartFontControl small:empty { display: none; }
-.chartFontControl:focus-within { outline: 2px solid #653ab1; outline-offset: 2px; }
+.chartFontControl:focus-within { outline: 2px solid var(--accent, #653ab1); outline-offset: 2px; }
 .chartFontControl small { position: absolute; top: 100%; right: 0; white-space: normal; width: 220px; color: #9f1239; background: white; padding: 8px; }
+
+html[data-ui-theme="dark"] .chartFontControl {
+  border-color: var(--line);
+  color: var(--ink-secondary);
+  background: var(--control);
+}
+html[data-ui-theme="dark"] .chartFontControl small { color: var(--ui-danger); background: var(--surface-subtle); }
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -111,9 +151,9 @@
   --color-card-foreground: hsl(var(--card-foreground));
   --color-popover: hsl(var(--popover));
   --color-popover-foreground: hsl(var(--popover-foreground));
-  --color-muted: hsl(var(--muted));
+  --color-muted: hsl(var(--muted-fill));
   --color-muted-foreground: hsl(var(--muted-foreground));
-  --color-accent: hsl(var(--accent));
+  --color-accent: hsl(var(--accent-fill));
   --color-accent-foreground: hsl(var(--accent-foreground));
   --color-secondary: hsl(var(--secondary));
   --color-secondary-foreground: hsl(var(--secondary-foreground));

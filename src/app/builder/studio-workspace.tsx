@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { type CSSProperties, type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
@@ -10,6 +11,7 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  GripVertical,
   ImageDown,
   ImagePlus,
   LayoutGrid,
@@ -23,8 +25,10 @@ import {
   Undo2,
 } from "lucide-react";
 
+import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "./catalog-display-name";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { resolveModelColor, type ColorPaletteMode } from "./color-palette";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import { CompareView } from "./compare-view";
 import { CostChart, visibleCostModels, type ScatterLabelMode } from "./cost-chart";
 import {
@@ -38,10 +42,11 @@ import { csvCell } from "./delimited-table";
 import { downloadJson } from "./download-json";
 import type { LeaderboardPreset } from "./leaderboard-presets";
 import {
-  KNOWN_PROVIDERS,
   createBlankDataset,
   createBoard,
+  defaultLeaderboardStore,
   deleteBoard,
+  disabledGenerationArrow,
   duplicateBoard,
   loadLeaderboardStore,
   mergeLeaderboardDataset,
@@ -51,11 +56,14 @@ import {
   updateLeaderboardStore,
   updateBoardCustomColors,
   updateBoardDataset,
+  updateBoardGenerationArrow,
   updateBoardWatermarkPosition,
   type LeaderboardStoreState,
+  type GenerationArrow,
   type WatermarkPosition,
 } from "./leaderboard-store";
 import {
+  serializeLeaderboardBackup,
   type RankedModel,
   type RankingDataset,
   type StudioSubtitle,
@@ -68,21 +76,24 @@ import {
 } from "./model-ranking";
 import { ModelLibraryPicker } from "./model-library-picker";
 import { ModelLabelEditor } from "./model-label-editor";
+import { ModelCapsuleEditor } from "./model-capsule-editor";
+import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import type { ModelPreset } from "./model-preset-entries";
 import { PresetGallery } from "./preset-gallery";
 import { ProviderLibraryModal } from "./provider-library-modal";
 import { ChartSubBar, ScoreChart } from "./score-chart";
-import { StudioMatrixMode } from "./studio-matrix-mode";
 import { SingleQuadrantMatrixView } from "./studio-advanced-comparisons";
 import { LollipopRankingChart, MultiModelCompareView, ProviderAggregateView } from "./studio-extra-views";
 import { WorkspaceHeader } from "./workspace-header";
 import { rankingToMarkdown } from "./markdown-export";
+import { moveRankingRow, RankingReorderList, useRankingDrag } from "./ranking-reorder";
 import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
 import { formatStudioSubtitle, STUDIO_SUBTITLE_LABELS } from "./studio-subtitle";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "provider" | "multi" | "ci" | "tier" | "podium" | "gap" | "dot";
 type InspectorTab = "data" | "style" | "axes";
@@ -101,7 +112,12 @@ function currentTimestampMs(): number {
   return new Date().getTime();
 }
 
-type PendingRankingDraft = { boardId: string; base: RankingDataset; dataset: RankingDataset };
+type PendingRankingDraft = {
+  boardId: string;
+  base: RankingDataset;
+  dataset: RankingDataset;
+  customColors: Record<string, string>;
+};
 
 function DraftNumericInput({
   value,
@@ -165,13 +181,12 @@ function DraftNumericInput({
   );
 }
 
-export function StudioWorkspace({ example }: { example: RankingDataset }) {
+const StudioMatrixMode = dynamic(() => import("./studio-matrix-mode").then(module => module.StudioMatrixMode), { ssr: false });
+
+export function StudioWorkspace({ example, entry }: { example: RankingDataset; entry?: "progression" | "poster" }) {
   const split = useStudioSplitWidth();
   const serverSnapshot = useMemo<LeaderboardStoreState>(
-    () => ({
-      activeId: "default-example",
-      boards: [{ id: "default-example", updatedAt: "", dataset: example, customColors: {} }],
-    }),
+    () => defaultLeaderboardStore(example, ""),
     [example],
   );
   const store = useSyncExternalStore(
@@ -180,12 +195,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     () => serverSnapshot,
   );
 
-  const customProviders = useCustomProviders();
+  useCustomProviders();
 
-  const [studioMode, setStudioMode] = useState<"ranking" | "matrix">("ranking");
+  const [studioMode, setStudioMode] = useState<"ranking" | "matrix">(entry === "poster" ? "matrix" : "ranking");
   const [topN, setTopN] = useState(0);
   const [previewTab, setPreviewTab] = useState<PreviewTab>("index");
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("data");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
   const [editorCollapsed, setEditorCollapsed] = useState(false);
 
   // Pro styling & canvas state
@@ -194,7 +209,6 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [orientation, setOrientation] = useState<"vertical" | "horizontal">("vertical");
   const [paletteMode, setPaletteMode] = useState<ColorPaletteMode>("provider");
   const [labelPosition, setLabelPosition] = useState<"auto" | "top" | "inside">("auto");
-  const [modelColors, setModelColors] = useState<Record<string, string>>({});
   const [barRadius, setBarRadius] = useState<number>(4);
   const [showGrid, setShowGrid] = useState(true);
   const [footerMode, setFooterMode] = useState<FooterMode>("export-hide");
@@ -203,7 +217,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [scoreSuffix, setScoreSuffix] = useState("");
   const [watermarkText, setWatermarkText] = useState("");
   const [connectEfforts, setConnectEfforts] = useState(false);
-  const [preserveOrder, setPreserveOrder] = useState(false);
+  const [reorderOpen, setReorderOpen] = useState(false);
   const [undoByBoard, setUndoByBoard] = useState<Record<string, RankingDataset[]>>({});
   const [initialByBoard, setInitialByBoard] = useState<Record<string, RankingDataset>>({});
   const lastUndoRef = useRef<{ boardId: string; ts: number }>({ boardId: "", ts: 0 });
@@ -217,6 +231,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [highlightNames, setHighlightNames] = useState<string[]>([]);
 
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [batchRowsOpen, setBatchRowsOpen] = useState(false);
+  const [capsule, setCapsule] = useState<{ boardId: string; rowId: string | null } | null>(null);
   const [pasteText, setPasteText] = useState("");
   const [presetOpen, setPresetOpen] = useState(false);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
@@ -233,29 +249,37 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
   const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
+  const preserveOrder = dataset.displayOrder === "manual";
+  const capsuleRows = dataset.models.flatMap((row) => row.rowId ? [{ key: row.rowId, name: row.name, provider: row.provider }] : []);
+  const capsuleIndex = dataset.models.findIndex((row) => row.rowId !== undefined && row.rowId === capsule?.rowId);
+  const capsuleRow = capsuleIndex < 0 ? undefined : dataset.models[capsuleIndex];
+  const capsuleRowId = capsuleRow?.rowId;
   const sortDirection = dataset.sortDirection ?? "desc";
   const watermarkPosition = activeBoard.watermarkPosition ?? "right";
+  const generationArrow = activeBoard.generationArrow ?? disabledGenerationArrow;
   const watermarkOptions = { showWatermark, watermarkText, watermarkPosition };
   const customColors = activeBoard.customColors;
   const undoStack = undoByBoard[activeBoard.id] ?? [];
 
-  const occurrences = new Map<string, number>();
+  const { colors: modelColors, error: modelColorsError } = useModelColors();
   const customEfforts = collectCustomEfforts(dataset.models);
-  const coloredRows = dataset.models.map((model, index) => {
-    const identity = JSON.stringify([activeBoard.id, model.provider, model.name]);
-    const occurrence = occurrences.get(identity) ?? 0;
-    occurrences.set(identity, occurrence + 1);
-    const colorKey = JSON.stringify([identity, occurrence]);
-    const override = modelColors[colorKey];
-    const color = resolveModelColor(model, index, paletteMode,
-      { [model.name]: override }, customColors, highlightNames, theme === "dark");
-    return { model: { ...model, color }, colorKey };
-  });
+  const coloredRows = dataset.models.map((model, index) => ({
+    ...model,
+    color: model.customColor ?? resolveModelColor(
+      { ...model, cardColor: modelColorOverride(model, modelColors) },
+      index, paletteMode, {}, customColors, highlightNames, theme === "dark",
+    ),
+  }));
   const compareScores = (a: RankedModel, b: RankedModel) => sortDirection === "asc" ? a.score - b.score : b.score - a.score;
-  const orderedRows = preserveOrder ? coloredRows : [...coloredRows].sort((a, b) => compareScores(a.model, b.model));
-  const displayRows = orderedRows.slice(0, topN || orderedRows.length);
-  const displayModels = displayRows.map(({ model }) => model);
-  const sorted = preserveOrder ? [...displayModels].sort(compareScores) : displayModels;
+  const scoreOrderedRows = [...coloredRows].sort(compareScores);
+  const orderedRows = preserveOrder ? coloredRows : scoreOrderedRows;
+  const displayModels = orderedRows.slice(0, topN || orderedRows.length);
+  const arrowEndpoints = generationArrow.enabled && generationArrow.from && generationArrow.to
+    ? { from: generationArrow.from, to: generationArrow.to }
+    : undefined;
+  const arrowEndpointsVisible = arrowEndpoints && displayModels.some(({ rowId }) => rowId === arrowEndpoints.from) &&
+    displayModels.some(({ rowId }) => rowId === arrowEndpoints.to);
+  const sorted = scoreOrderedRows.slice(0, topN || scoreOrderedRows.length);
   const costed = knownCostModels(sorted);
   const visibleCostCount = previewTab === "cost" ? visibleCostModels(costed, xScaleMode).length : 0;
   const costLabel = dataset.costLabel ?? "每任务成本（USD）";
@@ -273,7 +297,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightNames };
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const activeProviders = [...new Set(dataset.models.map((model) => model.provider.trim()).filter(Boolean))];
-  const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
+  const batchDrag = useRankingDrag(moveInputRows);
 
   const themeBg = THEME_OPTIONS.find((item) => item.id === theme)?.bg ?? "#ffffff";
   const parsedRefValue = refValueInput.trim() === "" ? null : Number(refValueInput.trim());
@@ -291,6 +315,10 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       setError(issue instanceof Error ? issue.message : String(issue));
       return null;
     }
+  }
+
+  function updateGenerationArrow(patch: Partial<GenerationArrow>) {
+    return updateStore((previous) => updateBoardGenerationArrow(previous, activeBoard.id, patch, new Date().toISOString()));
   }
 
   function stageDataset(boardId: string, draft: PendingRankingDraft | null) {
@@ -335,6 +363,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       boardId: activeBoard.id,
       base: previous?.base ?? dataset,
       dataset: { ...(previous?.dataset ?? dataset), ...patch },
+      customColors,
     });
   }
 
@@ -387,14 +416,32 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     patchDataset({ models: nextModels });
   }
 
-  function moveModelRow(index: number, delta: -1 | 1) {
-    const target = index + delta;
-    if (target < 0 || target >= dataset.models.length) return;
-    const next = [...dataset.models];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
-    setPreserveOrder(true);
-    patchDataset({ models: next });
+  function updateCapsuleRow(rowId: string, patch: Partial<RankedModel>) {
+    const rows = (pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset).models;
+    if (!rows.some(row => row.rowId === rowId)) return;
+    patchDataset({ models: rows.map(row => row.rowId === rowId ? { ...row, ...patch } : row) });
+  }
+
+  function moveRows(rows: readonly RankedModel[], from: string, to: string) {
+    const next = moveRankingRow(rows, rows.findIndex(row => row.rowId === from), rows.findIndex(row => row.rowId === to));
+    if (next) void patchDataset({ models: next, displayOrder: "manual" });
+  }
+
+  function moveInputRows(from: string, to: string) {
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    moveRows(current.models, from, to);
+  }
+
+  function movePreviewRows(from: string, to: string) {
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    moveRows(current.displayOrder === "manual" ? current.models : [...current.models].sort(compareScores), from, to);
+  }
+
+  function moveAdjacentInputRow(rowId: string, offset: -1 | 1) {
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    const index = current.models.findIndex(row => row.rowId === rowId);
+    const adjacent = index < 0 ? undefined : current.models[index + offset]?.rowId;
+    if (adjacent) moveRows(current.models, rowId, adjacent);
   }
 
   function toggleHighlight(modelName: string) {
@@ -420,10 +467,17 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     patchDataset({ models: nextModels });
   }
 
-  function addPresetModel({ name, provider }: ModelPreset, score: number) {
+  function addPresetModel(model: ModelPreset, score: number) {
+    const name = catalogDisplayName(model);
+    const provider = catalogPublisherLabel(model);
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    if (hasRankingModel(current.models, { name, provider })) {
+      setError(`「${name}」已在当前单榜。请修改已有分数。`);
+      return;
+    }
     lastUndoRef.current = { boardId: "", ts: 0 };
     patchDataset({
-      models: [...dataset.models, { name, provider, score, cost: null, publicApi: null, featured: true }],
+      models: [...current.models, { name, provider, score, cost: null, publicApi: null, featured: true }],
     });
   }
 
@@ -437,8 +491,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   }
 
   function sortModels() {
-    setPreserveOrder(false);
-    patchDataset({ models: [...dataset.models].sort(compareScores) });
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    patchDataset({ models: [...current.models].sort(compareScores), displayOrder: undefined });
   }
 
   async function applyPaste(mode: "replace" | "append") {
@@ -471,7 +525,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       return updateBoardCustomColors(created, created.activeId, preset.customColors, now);
     })) return;
     const trajectory = preset.id === "aa-index-vs-tokens-202611";
-    setPreserveOrder(false);
+    setReorderOpen(false);
     setConnectEfforts(trajectory);
     setStudioMode("ranking");
     setTopN(0);
@@ -565,7 +619,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   function exportJson() {
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
-    downloadJson(JSON.stringify(dataset, null, 2), `${slug}.json`);
+    downloadJson(serializeLeaderboardBackup(dataset, customColors), `${slug}.json`);
   }
 
   const modeSwitch = (
@@ -574,7 +628,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
         type="button"
         role="tab"
         id="studio-mode-ranking"
-        className={styles.tabBtn}
+        className={`${styles.tabBtn} ${motion.interactivePill}`}
         aria-selected={studioMode === "ranking"}
         onClick={() => setStudioMode("ranking")}
       >
@@ -584,7 +638,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
         type="button"
         role="tab"
         id="studio-mode-matrix"
-        className={styles.tabBtn}
+        className={`${styles.tabBtn} ${motion.interactivePill}`}
         aria-selected={studioMode === "matrix"}
         onClick={() => setStudioMode("matrix")}
       >
@@ -611,7 +665,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
       <div className={styles.studioContent}>
         {studioMode === "matrix" ? (
-          <StudioMatrixMode modeSwitch={modeSwitch} split={split} />
+          <StudioMatrixMode modeSwitch={modeSwitch} split={split} initialView={entry === "poster" ? "poster" : "table"} />
         ) : (
         <>
         <div className={styles.studioTopBar}>
@@ -712,11 +766,15 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
         {store.readError && <p id="studio-storage-read-error" className={styles.error} role="alert">{store.readError}</p>}
         {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
+        {modelColorsError && <p id="studio-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
         {[...pendingDrafts.values()].map((pendingDraft) => (
           <div key={pendingDraft.boardId} className={styles.notice}>
             <span>「{pendingDraft.dataset.title}」有未保存的修改。</span>
             <button type="button" data-testid="studio-ranking-export-unsaved" className={styles.chipBtn}
-              onClick={() => downloadJson(JSON.stringify(pendingDraft.dataset, null, 2), "ranking-unsaved.json")}>
+              onClick={() => {
+                const colors = store.boards.find(({ id }) => id === pendingDraft.boardId)?.customColors ?? pendingDraft.customColors;
+                downloadJson(serializeLeaderboardBackup(pendingDraft.dataset, colors), "ranking-unsaved.json");
+              }}>
               下载未保存稿
             </button>
             <button type="button" data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn}
@@ -733,25 +791,25 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
         )}
 
         <div
-          className={`${styles.studioGrid} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
+          className={`${styles.studioGrid} ${motion.panelSwitch} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
           style={!editorCollapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
         >
           {!editorCollapsed && (
-          <div className={styles.studioEditorPane}>
+          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换">
-              <button type="button" role="tab" id="inspector-tab-data" aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
+              <button type="button" role="tab" id="inspector-tab-data" className={motion.interactivePill} aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
                 1. 数据与排序
               </button>
-              <button type="button" role="tab" id="inspector-tab-style" aria-selected={inspectorTab === "style"} onClick={() => setInspectorTab("style")}>
+              <button type="button" role="tab" id="inspector-tab-style" className={motion.interactivePill} aria-selected={inspectorTab === "style"} onClick={() => setInspectorTab("style")}>
                 2. 样式与画布
               </button>
-              <button type="button" role="tab" id="inspector-tab-axes" aria-selected={inspectorTab === "axes"} onClick={() => setInspectorTab("axes")}>
+              <button type="button" role="tab" id="inspector-tab-axes" className={motion.interactivePill} aria-selected={inspectorTab === "axes"} onClick={() => setInspectorTab("axes")}>
                 3. 坐标与标注
               </button>
             </div>
 
             {inspectorTab === "data" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>榜单元信息</h3>
                   <div className={styles.metaGrid}>
@@ -830,12 +888,12 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 <section className={styles.editorSection}>
                   <h3>
                     <span>批量粘贴</span>
-                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
+                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((open) => !open)}>
                       <ClipboardPaste size={14} /> {pasteOpen ? "收起" : "展开粘贴"}
                     </button>
                   </h3>
                   {pasteOpen && (
-                    <>
+                    <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                       <textarea
                         id="studio-paste-input"
                         className={styles.pasteBox}
@@ -847,14 +905,22 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <button type="button" id="studio-ranking-paste-replace" className={styles.chipBtn} onClick={() => applyPaste("replace")}>覆盖列表</button>
                         <button type="button" id="studio-ranking-paste-append" className={styles.chipBtn} onClick={() => applyPaste("append")}>追加到末尾</button>
                       </div>
-                    </>
+                    </div>
                   )}
                 </section>
 
                 <section className={styles.editorSection}>
-                  <h3>
-                    <span>数据表 · {dataset.models.length} 条</span>
-                    <span className={styles.toolRow}>
+                  <div className={styles.editorActionHeader}>
+                    <h3>模型与排序 · {dataset.models.length} 条</h3>
+                    <div className={styles.toolRow}>
+                      <button type="button" id="studio-ranking-edit-models" className={styles.presetApplyBtn}
+                        onClick={() => setCapsule({ boardId: activeBoard.id, rowId: capsuleRows[0]?.key ?? null })}>
+                        编辑模型
+                      </button>
+                      <button type="button" id="studio-ranking-batch-table" className={styles.chipBtn} aria-expanded={batchRowsOpen}
+                        onClick={() => setBatchRowsOpen(open => !open)}>
+                        {batchRowsOpen ? "收起批量表格" : "打开批量表格"}
+                      </button>
                       <button type="button" className={styles.chipBtn} onClick={sortModels}>
                         <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按分升序" : "按分降序"}
                       </button>
@@ -864,13 +930,10 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       <button type="button" id="studio-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
                         模型库
                       </button>
-                    </span>
-                  </h3>
-                  <datalist id="studio-provider-options">
-                    {allProviderOptions.map((provider) => <option key={provider} value={provider} />)}
-                  </datalist>
-                  <div className={styles.editorTableWrap}>
-                    <table className={styles.editorTable}>
+                    </div>
+                  </div>
+                  {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
+                    <table className={styles.editorTable} data-ranking-drag-zone>
                       <thead>
                         <tr>
                           <th style={{ width: 28 }} title="点亮星标高亮主角模型">★</th>
@@ -879,7 +942,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                           <th style={{ width: "20%" }}>厂商</th>
                           <th style={{ width: "13%" }}>分数</th>
                           <th style={{ width: "13%" }}>成本</th>
-                          <th style={{ width: 52 }}>序</th>
+                          <th style={{ width: 70 }}>序</th>
                           <th style={{ width: 36 }}>删</th>
                         </tr>
                       </thead>
@@ -887,7 +950,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         {dataset.models.map((row, index) => {
                           const isStarred = highlightNames.includes(row.name);
                           return (
-                            <tr key={index}>
+                            <tr key={row.rowId ?? index} {...batchDrag.rowProps(row.rowId)}>
                               <td style={{ textAlign: "center" }}>
                                 <button
                                   type="button"
@@ -901,12 +964,15 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                               </td>
                               <td>
                                 <input type="color" data-testid={`studio-model-color-${index}`}
-                                  aria-label={`第 ${index + 1} 行模型颜色`} value={coloredRows[index].model.color}
+                                  aria-label={`第 ${index + 1} 行模型颜色`} value={coloredRows[index].color}
                                   style={{ width: 24, height: 24, padding: 1, cursor: "pointer" }}
-                                  onChange={(event) => {
-                                    const color = event.currentTarget.value;
-                                    setModelColors((previous) => ({ ...previous, [coloredRows[index].colorKey]: color }));
-                                  }} />
+                                  onChange={(event) => updateModel(index, { customColor: event.currentTarget.value })} />
+                                {row.customColor !== undefined && (
+                                  <button type="button" id={`studio-reset-model-color-${index}`} className={styles.chipBtn}
+                                    aria-label={`重置第 ${index + 1} 行模型颜色`} onClick={() => updateModel(index, { customColor: undefined })}>
+                                    <RotateCcw size={12} />
+                                  </button>
+                                )}
                               </td>
                               <td>
                                 <ModelLabelEditor
@@ -920,7 +986,15 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                                 />
                               </td>
                               <td>
-                                <input type="text" list="studio-provider-options" aria-label={`第 ${index + 1} 行厂商`} value={row.provider} onChange={(e) => updateModel(index, { provider: e.target.value })} />
+                                <ProviderCapsuleField id={`studio-model-provider-${index}`}
+                                  ariaLabel={`第 ${index + 1} 行厂商`}
+                                  defaultValue={row.provider} maxLength={60} compact
+                                  onCommit={value => {
+                                    const provider = value.trim();
+                                    if (provider === row.provider) return;
+                                    if (row.rowId) updateCapsuleRow(row.rowId, { provider });
+                                    else updateModel(index, { provider });
+                                  }} />
                               </td>
                               <td>
                                 <DraftNumericInput
@@ -950,10 +1024,16 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                               </td>
                               <td>
                                 <span style={{ display: "inline-flex", gap: 2 }}>
-                                  <button type="button" className={styles.logoResetBtn} onClick={() => moveModelRow(index, -1)} title="上移" aria-label="上移">
+                                  <button type="button" className={styles.logoResetBtn} {...batchDrag.handleProps(row.rowId)}
+                                    aria-label={`拖动 ${row.name}`} title={`拖动 ${row.name}`}>
+                                    <GripVertical size={12} aria-hidden="true" />
+                                  </button>
+                                  <button type="button" className={styles.logoResetBtn} disabled={!row.rowId || index === 0}
+                                    onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, -1); }} title="上移" aria-label={`上移 ${row.name}`}>
                                     <ArrowUp size={12} />
                                   </button>
-                                  <button type="button" className={styles.logoResetBtn} onClick={() => moveModelRow(index, 1)} title="下移" aria-label="下移">
+                                  <button type="button" className={styles.logoResetBtn} disabled={!row.rowId || index === dataset.models.length - 1}
+                                    onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, 1); }} title="下移" aria-label={`下移 ${row.name}`}>
                                     <ArrowDown size={12} />
                                   </button>
                                 </span>
@@ -968,13 +1048,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </div>}
                 </section>
-              </>
+              </div>
             )}
 
             {inspectorTab === "style" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>出片主题皮肤（导出 PNG 自动匹配底色）</h3>
                   <div className={styles.themeGrid}>
@@ -1003,6 +1083,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <option value="provider">按厂商色</option>
                         <option value="distinct">高区分度多彩色板</option>
                         <option value="protagonist">主角撞色</option>
+                        <option value="protagonist-brand">主角厂商或模型卡色</option>
                       </select>
                     </label>
                     <label className={styles.field}>
@@ -1013,12 +1094,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <option value="inside">全部柱内</option>
                       </select>
                     </label>
-                    {coloredRows.some(({ colorKey }) => modelColors[colorKey]) && (
+                    {dataset.models.some(({ customColor }) => customColor !== undefined) && (
                       <button type="button" id="studio-reset-model-colors" className={styles.chipBtn}
-                        onClick={() => {
-                          const keys = new Set(coloredRows.map(({ colorKey }) => colorKey));
-                          setModelColors((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.has(key))));
-                        }}>重置颜色</button>
+                        onClick={() => patchDataset({ models: dataset.models.map(model => ({ ...model, customColor: undefined })) })}>
+                        重置本榜行色
+                      </button>
                     )}
                     <label className={styles.field}>
                       柱图方向
@@ -1077,6 +1157,40 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 </section>
 
                 <section className={styles.editorSection}>
+                  <h3>代际箭头</h3>
+                  <label className={styles.field}>
+                    显示代际箭头
+                    <select id="studio-generation-arrow-enabled" value={generationArrow.enabled ? "on" : "off"}
+                      onChange={(event) => updateGenerationArrow({ enabled: event.currentTarget.value === "on" })}>
+                      <option value="off">关闭</option>
+                      <option value="on">开启</option>
+                    </select>
+                  </label>
+                  <div className={styles.metaGrid}>
+                    {([
+                      ["from", "FROM 旧版", generationArrow.to],
+                      ["to", "TO 新版", generationArrow.from],
+                    ] as const).map(([endpoint, label, other]) => (
+                      <label key={endpoint} className={styles.field}>
+                        {label}
+                        <select id={`studio-generation-arrow-${endpoint}`} value={generationArrow[endpoint]}
+                          onChange={(event) => updateGenerationArrow({ [endpoint]: event.currentTarget.value })}>
+                          <option value="">选择模型行</option>
+                          {dataset.models.map((model, index) => model.rowId && (
+                            <option key={model.rowId} value={model.rowId} disabled={model.rowId === other}>
+                              {index + 1}. {model.name} · {model.provider} · {formatStudioScore(model.score)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  {arrowEndpoints && !arrowEndpointsVisible && (
+                    <p data-testid="studio-generation-arrow-filtered">当前显示范围未包含两端模型，箭头已隐藏。</p>
+                  )}
+                </section>
+
+                <section className={styles.editorSection}>
                   <h3>数值单位后缀与自定义水印</h3>
                   <div className={styles.metaGrid}>
                     <label className={styles.field}>
@@ -1115,11 +1229,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     </label>
                   </div>
                 </section>
-              </>
+              </div>
             )}
 
             {inspectorTab === "axes" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>
                     <span>参考线 / 及格线 / 均值线</span>
@@ -1233,7 +1347,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     </div>
                   </section>
                 )}
-              </>
+              </div>
             )}
           </div>
           )}
@@ -1261,26 +1375,34 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
               <section ref={previewCardRef} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">
                 <div className={styles.previewHeader} data-export-exclude="true">
                   <div className={styles.aaCardTabs} role="tablist">
-                    <button type="button" role="tab" id="studio-tab-index" className={styles.tabBtn} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
+                    <button type="button" role="tab" id="studio-tab-index" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
                       {orientation === "horizontal" ? "横向条形榜" : "排名柱图"}
                     </button>
-                    <button type="button" role="tab" id="studio-tab-cost" className={styles.tabBtn} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
+                    <button type="button" role="tab" id="studio-tab-cost" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
                       成本前沿散点
                     </button>
-                    <button type="button" role="tab" id="studio-tab-compare" className={styles.tabBtn} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
+                    <button type="button" role="tab" id="studio-tab-compare" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
                       双模型 PK
                     </button>
                     {([
                       ["quadrant", "性价比四象限"], ["lollipop", "棒棒糖排名"], ["provider", "厂商汇总"], ["multi", "多模型对比"],
                       ["ci", "CI 误差棒"], ["tier", "S/A/B/C 梯队榜"], ["podium", "Top-3 领奖台"], ["gap", "距榜首差距"], ["dot", "极简圆点榜"],
-                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={styles.tabBtn} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
+                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
                   </div>
                   <div className={styles.previewControls}>
-                    <select id="studio-sort-dir" aria-label="排名方向" className={styles.boardSelect} value={sortDirection}
-                      onChange={async (event) => { if (await patchDataset({ sortDirection: event.target.value === "asc" ? "asc" : "desc" })) setPreserveOrder(false); }}>
+                    <select id="studio-sort-dir" aria-label="分数排名方向" className={styles.boardSelect} value={sortDirection}
+                      onChange={event => { void patchDataset({ sortDirection: event.target.value === "asc" ? "asc" : "desc" }); }}>
                       <option value="desc">越高越好（降序）</option>
                       <option value="asc">越低越好（升序）</option>
                     </select>
+                    <button type="button" id="studio-ranking-reorder" className={styles.chipBtn} aria-expanded={reorderOpen}
+                      aria-controls="studio-ranking-reorder-list" disabled={dataset.models.length < 2} data-export-exclude="true"
+                      title="拖动柱条或列表手柄可以调整显示顺序"
+                      onClick={() => setReorderOpen(open => !open)}>
+                      <GripVertical size={14} aria-hidden="true" /> {preserveOrder ? "手动顺序" : "拖动排序"}
+                    </button>
+                    {preserveOrder && <button type="button" id="studio-ranking-auto-order" className={styles.chipBtn} data-export-exclude="true"
+                      onClick={() => { void patchDataset({ displayOrder: undefined }); }}>恢复分数排序</button>}
                     <select id="studio-top-n" aria-label="Top-N 快速切片" className={styles.boardSelect}
                       value={topN} onChange={event => setTopN(Number(event.target.value))}>
                       <option value={0}>显示全部</option>
@@ -1327,27 +1449,28 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     )}
                   </div>
                 </div>
+                {reorderOpen && <RankingReorderList id="studio-ranking-reorder-list" models={orderedRows} onMove={movePreviewRows} />}
 
-                {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <>
-                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
+                {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
+                  <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
                   <div className={styles.chartBody}>
                     <ChartSubBar styleOptions={watermarkOptions} />
-                    {previewTab === "tier" && <TierListRankingView {...rankingProps} />}
-                    {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
-                    {previewTab === "gap" && <GapToLeaderRankingView key={activeBoard.id} {...rankingProps} />}
-                    {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} referenceLine={activeRefLine} />}
+                    {previewTab === "tier" && <TierListRankingView {...rankingProps} models={sorted} />}
+                    {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} models={sorted} />}
+                    {previewTab === "gap" && <GapToLeaderRankingView key={activeBoard.id} {...rankingProps} models={sorted} />}
+                    {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} models={sorted} referenceLine={activeRefLine} />}
                     {previewTab === "ci" && <SingleCiWhiskerView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} highlightNames={highlightNames} />}
                     {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={highlightNames} referenceLine={activeRefLine ?? null} />}
                     {previewTab === "provider" && <ProviderAggregateView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} sortDirection={sortDirection} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
                   </div>
-                </>}
+                </div>}
 
                 {previewTab === "index" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
-                      <div className={styles.cardTitleGroup}>
+                      <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
                         {cardSubtitle}
                       </div>
@@ -1358,6 +1481,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         metric={dataset.metric}
                         selectedProvider={null}
                         plotId="studio-score-plot"
+                        onMoveModel={displayModels.length > 1 ? movePreviewRows : undefined}
                         formatLabel={formatStudioScore}
                         customColors={customColors}
                         legend={displayModels.some((model) => model.publicApi === false) && (
@@ -1372,16 +1496,17 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                           ...watermarkOptions,
                           referenceLine: activeRefLine,
                           highlightNames,
+                          generationArrow: arrowEndpoints,
                         }}
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {previewTab === "cost" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
-                      <div className={styles.cardTitleGroup}>
+                      <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
                         {cardSubtitle}
                       </div>
@@ -1403,11 +1528,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         styleOptions={watermarkOptions}
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {previewTab === "compare" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
@@ -1423,7 +1548,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                       customColors={customColors}
                     />
-                  </>
+                  </div>
                 )}
                 {footerMode !== "hidden" && (
                   <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
@@ -1457,6 +1582,50 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       )}
       {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
       {modelLibOpen && <ModelLibraryPicker mode="ranking" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
+      {studioMode === "ranking" && capsule?.boardId === activeBoard.id && (
+        <ModelCapsuleEditor idPrefix="studio-ranking-capsule" title="编辑模型" models={capsuleRows}
+          selectedKey={capsuleRow?.rowId ?? null} onSelect={rowId => setCapsule({ boardId: activeBoard.id, rowId })}
+          onClose={() => setCapsule(null)}>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+          {capsuleRow && capsuleRowId && (
+            <div key={capsuleRowId} className={`${styles.metaGrid} ${motion.detailReveal}`}>
+              <div className={styles.field}>
+                <span>名称 / 思考档位</span>
+                <ModelLabelEditor customEfforts={customEfforts} value={capsuleRow.name} rowNumber={capsuleIndex + 1}
+                  nameTestId="studio-ranking-capsule-name" effortTestId="studio-ranking-capsule-effort"
+                  onCommit={name => updateCapsuleRow(capsuleRowId, { name })} />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="studio-ranking-capsule-provider">厂商</label>
+                <ProviderCapsuleField id="studio-ranking-capsule-provider" defaultValue={capsuleRow.provider}
+                  maxLength={60} onCommit={value => {
+                    const provider = value.trim();
+                    if (provider !== capsuleRow.provider) updateCapsuleRow(capsuleRowId, { provider });
+                  }} />
+              </div>
+              <label className={styles.field}>分数
+                <DraftNumericInput inputId="studio-ranking-capsule-score" value={capsuleRow.score} allowEmpty={false}
+                  allowNegative={true} placeholder="0" ariaLabel="分数"
+                  onCommit={score => { if (score !== null) updateCapsuleRow(capsuleRowId, { score }); }} />
+              </label>
+              <label className={styles.field}>成本
+                <DraftNumericInput inputId="studio-ranking-capsule-cost" value={capsuleRow.cost} allowEmpty={true}
+                  allowNegative={false} placeholder="留空" ariaLabel="成本"
+                  onCommit={cost => updateCapsuleRow(capsuleRowId, { cost })} />
+              </label>
+              <div className={styles.field}>
+                <label htmlFor="studio-ranking-capsule-color">行色</label>
+                <div className={styles.toolRow}>
+                  <input id="studio-ranking-capsule-color" type="color" value={coloredRows[capsuleIndex].color}
+                    onChange={event => updateCapsuleRow(capsuleRowId, { customColor: event.currentTarget.value })} />
+                  {capsuleRow.customColor !== undefined && <button type="button" id="studio-ranking-capsule-reset-color"
+                    className={styles.chipBtn} onClick={() => updateCapsuleRow(capsuleRowId, { customColor: undefined })}>恢复行色</button>}
+                </div>
+              </div>
+            </div>
+          )}
+        </ModelCapsuleEditor>
+      )}
     </main>
   );
 }

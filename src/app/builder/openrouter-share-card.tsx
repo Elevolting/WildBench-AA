@@ -4,6 +4,7 @@ import { useRef, useState, type CSSProperties } from "react";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { chartSurfaceTokens } from "./chart-theme";
 import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import { providerBrand } from "./model-ranking";
 
 const tokens = chartSurfaceTokens(false);
@@ -156,7 +157,11 @@ export function OpenRouterShareCard() {
     <h3 style={{ margin: "15px 0 5px", fontSize: 14 }}>11-29 周调用量 Top 10</h3>
     <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", columnGap: 20 }}>
       {models.map((model, i) => <li key={model.name} style={{ display: "grid", gridTemplateColumns: "26px 16px 1fr auto auto", alignItems: "center", gap: 6, paddingBlock: 7, borderTop: `1px solid ${tokens.border}`, fontSize: 12 }}>
-        <span style={{ color: tokens.muted }}>#{i + 1}</span><ProviderMark provider={brands[model.provider]} size={16} /><span>{model.name}</span>
+        <span style={{ color: tokens.muted }}>#{i + 1}</span>
+        <ModelAttributionMark model={{ name: model.name, provider: brands[model.provider] }} size={16}>
+          <ProviderMark provider={brands[model.provider]} size={16} />
+        </ModelAttributionMark>
+        <span>{model.name}</span>
         <strong>{model.volume}T</strong><span aria-label={`周环比 ${model.wow}%`} style={{ textAlign: "center", minWidth: 42, padding: "2px 5px", borderRadius: 999, color: model.wow > 0 ? tokens.positive : tokens.negative, background: model.wow > 0 ? tokens.positiveBg : tokens.negativeBg }}>{model.wow > 0 ? "+" : ""}{model.wow}%</span>
       </li>)}
     </ol>

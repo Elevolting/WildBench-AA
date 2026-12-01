@@ -1,0 +1,105 @@
+.panelSwitch,
+.gridSwitch,
+.detailReveal,
+.detailsDisclosure[open] > :not(summary),
+.editorDisclosure,
+.dialogEnter,
+.dialogEnter[open]::backdrop,
+:is(.interactivePill, .interactiveCard) {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.panelSwitch {
+  --motion-rise: 5px;
+  --motion-opacity: 0.84;
+  animation: reveal 180ms var(--motion-ease);
+}
+
+.gridSwitch {
+  --motion-rise: 3px;
+  --motion-opacity: 0.92;
+  animation: reveal 160ms var(--motion-ease);
+}
+
+.detailReveal,
+.detailsDisclosure[open] > :not(summary) {
+  --motion-rise: 6px;
+  --motion-opacity: 0.86;
+  animation: reveal 180ms var(--motion-ease);
+}
+
+.stackedContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+}
+
+.editorDisclosure {
+  transition: opacity 180ms var(--motion-ease), transform 180ms var(--motion-ease), display 180ms allow-discrete;
+}
+
+.editorDisclosure[data-open="false"] {
+  display: none;
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+@starting-style {
+  .editorDisclosure[data-open="true"] {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.dialogEnter[open] {
+  animation: dialogIn 190ms var(--motion-ease);
+}
+
+.dialogEnter[open]::backdrop {
+  animation: backdropIn 180ms var(--motion-ease);
+}
+
+:is(.interactivePill, .interactiveCard)[class] {
+  transition: background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease),
+    color 150ms var(--motion-ease), box-shadow 150ms var(--motion-ease), transform 150ms var(--motion-ease);
+}
+
+:is(.interactivePill, .interactiveCard)[class]:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@keyframes reveal {
+  from { opacity: var(--motion-opacity); transform: translateY(var(--motion-rise)); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dialogIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes backdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* The export staging tree must resolve final styles before html-to-image reads them. */
+[data-png-capture] :is(.panelSwitch, .gridSwitch, .detailReveal, .interactivePill, .interactiveCard)[class],
+[data-png-capture] .detailsDisclosure[open] > :not(summary) {
+  animation: none;
+  transition: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.panelSwitch, .gridSwitch, .detailReveal, .editorDisclosure, .dialogEnter, .interactivePill, .interactiveCard)[class],
+  .detailsDisclosure[open] > :not(summary),
+  .dialogEnter[open]::backdrop {
+    animation: none;
+    transition: none;
+  }
+
+  :is(.interactivePill, .interactiveCard)[class]:is(:hover, :active):not(:disabled) {
+    transform: none;
+  }
+}

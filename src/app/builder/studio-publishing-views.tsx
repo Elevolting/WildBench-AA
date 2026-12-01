@@ -1,12 +1,13 @@
 "use client";
 
+import { modelBrand } from "./model-brand";
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { Rectangle } from "recharts";
 import { useState } from "react";
 import type { MetricChartSpec } from "./chart-library/chart-spec";
-import { ProviderMark } from "./chart-tooltip";
-import { providerBrand, type RankedModel } from "./model-ranking";
+import { ModelAttributionMark } from "./model-attribution-mark";
+import { type RankedModel } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 import styles from "./builder.module.css";
 
@@ -135,14 +136,14 @@ export function SingleCiWhiskerView({ models, metric, formatLabel, customColors,
         {models.map((model, index) => {
           const { score, ci } = model;
           const overlaps = ci != null && leader.ci != null && score - ci <= leader.score + leader.ci && score + ci >= leader.score - leader.ci;
-          const color = "color" in model && typeof model.color === "string" ? model.color : customColors[model.provider] ?? providerBrand(model.provider).color;
+          const color = "color" in model && typeof model.color === "string" ? model.color : customColors[model.provider] ?? modelBrand(model).color;
           const center = position(score);
           const left = position(score - (ci ?? 0));
           const right = position(score + (ci ?? 0));
           return <div key={index} style={{ display: "grid", gridTemplateColumns: "3ch minmax(110px, 1.1fr) minmax(160px, 2fr) minmax(90px, .8fr)", gap: 8, alignItems: "center", borderBottom: `1px solid ${tokens.border}`, minHeight: 46 }}>
             <small style={{ color: tokens.muted }}>#{index + 1}</small>
             <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: highlightNames.includes(model.name) ? 750 : 500, overflowWrap: "anywhere" }}>
-              <ProviderMark provider={model.provider} size={18} />{model.name}
+              <ModelAttributionMark model={model} size={18} />{model.name}
             </span>
             <div style={{ position: "relative", alignSelf: "stretch" }}>
               {overlaps && leader.ci != null && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leader.score - leader.ci)}%`, width: `${position(leader.score + leader.ci) - position(leader.score - leader.ci)}%`, minWidth: 2, background: tokens.focusArea }} />}

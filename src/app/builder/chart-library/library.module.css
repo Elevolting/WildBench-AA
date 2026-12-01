@@ -10,9 +10,11 @@
 .navigation {
   display: grid;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--soft-line);
-  border-radius: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-subtle, #fafbfe);
+  box-shadow: var(--shadow-xs);
 }
 .groupPicker, .releasePicker, .navGroup {
   display: flex;
@@ -26,8 +28,8 @@
 }
 .navigation button {
   border: 1px solid transparent;
-  border-radius: 6px;
-  min-height: 36px;
+  border-radius: 8px;
+  min-height: 34px;
   padding: 6px 12px;
   color: var(--ink-secondary);
   font-size: 13px;
@@ -35,19 +37,33 @@
   text-align: start;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
-.navigation button:hover { background-color: var(--control); color: var(--ink); }
-.groupPicker button { border-color: var(--soft-line); background: var(--control); }
-.groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; }
-.groupPicker button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.navigation button:hover { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
+.navigation button:active { transform: scale(0.98); }
+.groupPicker button { border-color: var(--line); background: var(--surface); }
+.groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; opacity: 0.72; }
+.groupPicker button[aria-pressed="true"] {
+  background: #171a24;
+  color: var(--surface);
+  border-color: #171a24;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
 .releasePicker button[aria-pressed="true"], .navGroup button[aria-current="true"] {
   background: var(--accent-tint);
-  border-color: var(--accent-tint);
-  color: var(--accent-plum);
-  font-weight: 650;
+  border-color: #d5c2ff;
+  color: #5b21b6;
+  font-weight: 600;
 }
-.card { min-width: 0; min-height: 450px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.card {
+  min-width: 0;
+  min-height: 450px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
 .cardHead {
   display: flex;
   align-items: flex-start;
@@ -190,4 +206,35 @@
 
 @media (prefers-reduced-motion: reduce) {
   .navigation button { transition: none; }
+}
+
+:global(html[data-ui-theme="dark"]) .navigation button:hover {
+  background: var(--control-hover);
+}
+
+:global(html[data-ui-theme="dark"]) .navigation :is(button[aria-pressed="true"], button[aria-current="true"]) {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-plum);
+}
+
+:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"],
+:global(html[data-ui-theme="dark"]) .card [data-export-exclude="true"] .jsonEditorPanel {
+  --surface: var(--ui-surface);
+  --control: var(--ui-control);
+  --control-hover: var(--ui-control-hover);
+  --ink: var(--ui-ink);
+  --line: var(--ui-line);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] :is(button, select) {
+  background: var(--control);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] button:hover:not(:disabled) {
+  background: var(--control-hover);
 }

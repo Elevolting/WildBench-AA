@@ -15,5 +15,21 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="zh-CN"><body>{children}</body></html>;
+  return (
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `(() => {
+          let theme = "light";
+          try {
+            if (localStorage.getItem("wildbench-ui-theme") === "dark") theme = "dark";
+          } catch (error) {
+            console.warn("Could not read the saved UI theme", error);
+          }
+          document.documentElement.dataset.uiTheme = theme;
+          document.documentElement.style.colorScheme = theme;
+        })();` }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
 }

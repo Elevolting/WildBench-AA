@@ -6,13 +6,15 @@ import { ArrowUpDown, Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pe
 import { AaTaskSuiteCard } from "./aa-task-suite-card";
 import { OpenRouterShareCard } from "./openrouter-share-card";
 import { exportChartPng } from "./chart-library/export-chart-png";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark } from "./model-attribution-mark";
+import { resolveModelColor } from "./color-palette";
 import { CompareView } from "./compare-view";
 import { CostChart, type ScatterLabelMode } from "./cost-chart";
 import { useCustomProviders } from "./custom-logos";
 import { downloadJson } from "./download-json";
 import { LeaderboardEditor } from "./leaderboard-editor";
 import type { LeaderboardPreset } from "./leaderboard-presets";
+import { modelColorOverride, useModelColors } from "./model-colors";
 import {
   createBlankDataset,
   createBoard,
@@ -37,7 +39,8 @@ import {
   formatScore,
   knownCostModels,
   providerBrand,
-  readDataset,
+  readLeaderboardBackup,
+  serializeLeaderboardBackup,
   scoreScale,
 } from "./model-ranking";
 import { PresetGallery } from "./preset-gallery";
@@ -45,6 +48,7 @@ import { ProviderLibraryModal } from "./provider-library-modal";
 import { ScoreChart } from "./score-chart";
 import { WorkspaceHeader } from "./workspace-header";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 type ActiveTab = "index" | "cost" | "compare" | "table";
 type TableSort = "score-desc" | "score-asc" | "cost-asc" | "cost-desc";
@@ -55,20 +59,18 @@ function RankingRow({
   rank,
   scorePosition,
   dimmed,
-  customColor,
 }: {
   costLabel: string | undefined;
-  model: RankedModel;
+  model: RankedModel & { color: string };
   rank: number;
   scorePosition: (value: number) => number;
   dimmed: boolean;
-  customColor?: string;
 }) {
-  const barColor = customColor ?? providerBrand(model.provider).color;
+  const barColor = model.color;
   return (
     <li className={styles.row} data-dimmed={dimmed} data-provider={model.provider}>
       <span className={styles.placement}>{String(rank).padStart(2, "0")}</span>
-      <ProviderMark provider={model.provider} size={22} />
+      <ModelAttributionMark model={model} size={22} />
       <div className={styles.model}>
         <strong>{model.name}</strong>
         <span>
@@ -144,23 +146,32 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   const activeBoard = store.boards.find((item) => item.id === store.activeId) ?? store.boards[0];
   const dataset = activeBoard.dataset;
   const customColors = activeBoard.customColors;
+  const { colors: modelColors, error: modelColorsError } = useModelColors();
 
   const sortDirection = dataset.sortDirection ?? "desc";
   const activeTableSort = tableSort?.boardId === activeBoard.id ? tableSort.order : `score-${sortDirection}`;
-  const sorted = [...dataset.models].sort((a, b) => compareMetric(a.score, b.score, sortDirection));
+  const coloredRows = dataset.models.map((model, index) => ({
+    ...model,
+    color: model.customColor ?? resolveModelColor(
+      { ...model, cardColor: modelColorOverride(model, modelColors) },
+      index, "provider", {}, customColors, [], false,
+    ),
+  }));
+  const sorted = [...coloredRows].sort((a, b) => compareMetric(a.score, b.score, sortDirection));
   const ranks = competitionRanks(dataset.models, sortDirection);
   const costed = knownCostModels(sorted);
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const providers = [...new Set(sorted.map((model) => model.provider))];
   const scorePosition = scoreScale(sorted.map((model) => model.score));
-  const featured = sorted.filter((model) => model.featured);
+  const previewRows = dataset.displayOrder === "manual" ? coloredRows : sorted;
+  const featured = previewRows.filter((model) => model.featured);
 
   const chartMode = chartSelection === "featured" && !featured.length ? "all" : chartSelection;
   const chartModels = chartMode === "all"
-    ? sorted.slice(0, 28)
+    ? previewRows
     : chartMode === "featured"
-      ? featured.slice(0, 28)
-      : sorted.slice(0, Number(chartMode));
+      ? featured
+      : previewRows.slice(0, Number(chartMode));
 
   const cheapest = costed.reduce<(typeof costed)[number] | null>(
     (lowest, model) => (lowest === null || model.cost < lowest.cost ? model : lowest),
@@ -188,9 +199,13 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     const sequence = ++importSequence.current;
     try {
       if (file.size > 2 * 1024 * 1024) throw new RangeError("JSON 文件需小于或等于 2 MB。");
-      const imported = readDataset(await file.text());
+      const imported = readLeaderboardBackup(await file.text());
       if (sequence !== importSequence.current) return;
-      if (!await updateStore((previous) => createBoard(previous, imported, crypto.randomUUID(), new Date().toISOString()))) return;
+      if (!await updateStore((previous) => {
+        const now = new Date().toISOString();
+        const created = createBoard(previous, imported.dataset, crypto.randomUUID(), now);
+        return updateBoardCustomColors(created, created.activeId, imported.customColors, now);
+      })) return;
       setProvider(null);
       setChartSelection("all");
       setError("");
@@ -258,7 +273,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   function downloadData() {
-    const json = JSON.stringify(dataset, null, 2);
+    const json = serializeLeaderboardBackup(dataset, customColors);
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
     downloadJson(json, `${slug}.json`);
   }
@@ -346,7 +361,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               )}
             </div>
 
-            <div className={styles.sectionTitleRow}>
+            <div key={activeBoard.id} className={`${styles.sectionTitleRow} ${motion.panelSwitch}`}>
               <span className={styles.sectionSquare} aria-hidden="true" />
               <h1 id="builder-title">{dataset.title}</h1>
             </div>
@@ -369,7 +384,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>{sortDirection === "asc" ? "最低" : "最高"} {dataset.metric}</span>
                 <strong>{formatScore(sorted[0].score)}</strong>
                 <span title={sorted[0].name}>
-                  <ProviderMark provider={sorted[0].provider} size={16} />
+                  <ModelAttributionMark model={sorted[0]} size={16} />
                   {sorted[0].name}
                 </span>
               </a>
@@ -379,7 +394,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>最低{dataset.costLabel ?? "成本"}</span>
                 <strong>{formatSecondaryValue(cheapest.cost, dataset.costLabel)}</strong>
                 <span title={cheapest.name}>
-                  <ProviderMark provider={cheapest.provider} size={16} />
+                  <ModelAttributionMark model={cheapest} size={16} />
                   {cheapest.name}
                 </span>
               </a>
@@ -399,6 +414,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
             </button>
           </div>
         )}
+        {modelColorsError && <p id="builder-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
         {error && (
           <p id="builder-import-error" className={styles.error} role="alert">
             {error}
@@ -411,7 +427,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-index"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "index"}
               onClick={() => setActiveTab("index")}
             >
@@ -422,7 +438,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-cost"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "cost"}
               onClick={() => setActiveTab("cost")}
             >
@@ -432,7 +448,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-compare"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "compare"}
               onClick={() => setActiveTab("compare")}
             >
@@ -442,7 +458,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-table"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "table"}
               onClick={() => setActiveTab("table")}
             >
@@ -451,7 +467,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </div>
 
           {activeTab === "index" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-score-heading" className={styles.scoreTitle}>
@@ -478,7 +494,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       value={chartMode}
                       onChange={(event) => setChartSelection(event.target.value)}
                     >
-                      <option value="all">全部前 {Math.min(sorted.length, 28)} 项</option>
+                      <option value="all">全部（{sorted.length} 项）</option>
                       {featured.length > 0 && <option value="featured">精选配置（{featured.length}）</option>}
                       {sorted.length > 12 && <option value="12">分数前 12</option>}
                       {sorted.length > 20 && <option value="20">分数前 20</option>}
@@ -516,11 +532,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>按厂商固定品牌色与 Logo 编码</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "cost" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-cost-heading" className={styles.scoreTitle}>
@@ -574,7 +590,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 </div>
 
                 <div className={styles.legend} aria-label="高亮厂商">
-                  <button id="builder-provider-all" type="button" onClick={() => setProvider(null)} aria-pressed={provider === null}>
+                  <button id="builder-provider-all" type="button" className={motion.interactivePill} onClick={() => setProvider(null)} aria-pressed={provider === null}>
                     全部
                   </button>
                   {providers.map((name, index) => (
@@ -582,6 +598,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       key={name}
                       type="button"
                       id={`builder-provider-${index}`}
+                      className={motion.interactivePill}
                       aria-pressed={provider === name}
                       onClick={() => setProvider(provider === name ? null : name)}
                     >
@@ -609,11 +626,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>绿色区域表示横轴值较低且{dataset.metric}较{sortDirection === "asc" ? "低" : "高"}</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "compare" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-compare-heading" className={styles.scoreTitle}>
@@ -642,11 +659,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>点击「交换」可互换左右位置，点击「导出 PK 图 PNG」保存对比图卡</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "table" && (
-            <div>
+            <div className={motion.panelSwitch}>
               <div className={styles.tableToolbar}>
                 <h2 id="builder-rank-heading">完整排行榜表（{tableRows.length} 项）</h2>
                 <div className={styles.tableControls} data-export-exclude="true">
@@ -684,7 +701,6 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       rank={scoreRank}
                       scorePosition={scorePosition}
                       dimmed={provider !== null && model.provider !== provider}
-                      customColor={customColors[model.provider]}
                     />
                   );
                 })}
@@ -733,7 +749,6 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                     rank={scoreRank}
                     scorePosition={scorePosition}
                     dimmed={provider !== null && model.provider !== provider}
-                    customColor={customColors[model.provider]}
                   />
                 );
               })}

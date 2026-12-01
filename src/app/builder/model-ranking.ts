@@ -3,6 +3,8 @@ import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { findCatalogProvider } from "./provider-catalog";
 
 export interface RankedModel {
+  rowId?: string;
+  customColor?: string;
   name: string;
   provider: string;
   score: number;
@@ -20,6 +22,7 @@ export interface RankingDataset {
   sourceUrl: string;
   costLabel?: string;
   sortDirection?: SortDirection;
+  displayOrder?: "manual";
   studioSubtitle?: StudioSubtitle;
   models: RankedModel[];
 }
@@ -62,14 +65,15 @@ export function providerBrand(provider: string) {
     const logoFile = catalog.logoVariants?.find((variant) => variant.file === custom?.logoVariant)?.file ?? catalog.logoFile;
     return {
       color: custom?.color ?? catalog.color,
+      colorSource: "provider" as const,
       logo: custom?.logo ?? (logoFile ? `/img/builder-providers/${logoFile}` : null),
     };
   }
 
-  if (custom) return { color: custom.color, logo: custom.logo ?? null };
+  if (custom) return { color: custom.color, colorSource: "provider" as const, logo: custom.logo ?? null };
 
   const index = Array.from(provider).reduce((sum, char) => sum + (char.codePointAt(0) ?? 0), 0);
-  return { color: palette[index % palette.length], logo: null };
+  return { color: palette[index % palette.length], colorSource: "generic" as const, logo: null };
 }
 
 export function providerMonogram(provider: string): string {
@@ -169,7 +173,34 @@ function readStudioSubtitle(value: JsonValue | undefined): StudioSubtitle | unde
 
 export function readDataset(text: string): RankingDataset {
   const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
-  const { title, metric, source, sourceUrl, costLabel, sortDirection, studioSubtitle, models } = requireObject(input, "榜单");
+  return readDatasetFields(requireObject(input, "榜单"));
+}
+
+export function readLeaderboardColors(input: unknown): Record<string, string> {
+  if (input === undefined) return {};
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("榜单配色必须是厂商与颜色的映射。");
+  }
+  return Object.fromEntries(Object.entries(input).map(([provider, value]) => {
+    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+      throw new TypeError(`厂商「${provider}」的配色必须为六位十六进制颜色。`);
+    }
+    return [provider, value.trim()];
+  }));
+}
+
+export function readLeaderboardBackup(text: string): { dataset: RankingDataset; customColors: Record<string, string> } {
+  const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const record = requireObject(input, "榜单");
+  return { dataset: readDatasetFields(record), customColors: readLeaderboardColors(record.customColors) };
+}
+
+export function serializeLeaderboardBackup(dataset: RankingDataset, customColors: Record<string, string>): string {
+  const backup = Object.keys(customColors).length ? { ...dataset, customColors } : dataset;
+  return JSON.stringify(backup, null, 2);
+}
+
+function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, models }: JsonObject): RankingDataset {
   if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
     throw new RangeError("models 必须包含 1 到 500 条模型。");
   }
@@ -185,12 +216,14 @@ export function readDataset(text: string): RankingDataset {
   if (sortDirection !== undefined && sortDirection !== "asc" && sortDirection !== "desc") {
     throw new TypeError("sortDirection 必须是 asc（越低越好）或 desc（越高越好）。");
   }
+  if (displayOrder !== undefined && displayOrder !== "manual") throw new TypeError("displayOrder 必须为 manual 或省略。");
   const parsedTitle = requireText(title, "title", 100);
   const parsedMetric = requireText(metric, "metric", 50);
   const legacyLowMetric =
     (parsedTitle === "AA 任务耗时榜 (Time per Task · 分钟)" && parsedMetric === "分钟 / 任务") ||
     (parsedTitle === "前沿模型首 Token 延迟" && parsedMetric === "TTFT (秒)");
 
+  const rowIds = new Set<string>();
   return {
     title: parsedTitle,
     metric: parsedMetric,
@@ -198,15 +231,25 @@ export function readDataset(text: string): RankingDataset {
     sourceUrl: url,
     ...(parsedCostLabel === undefined ? {} : { costLabel: parsedCostLabel }),
     ...(parsedStudioSubtitle === undefined ? {} : { studioSubtitle: parsedStudioSubtitle }),
+    ...(displayOrder === undefined ? {} : { displayOrder }),
     sortDirection: sortDirection ?? (legacyLowMetric ? "asc" : "desc"),
     models: models.map((value, index) => {
       const field = `models[${index}]`;
       const row = requireObject(value, field);
+      const rowId = row.rowId === undefined ? undefined : requireText(row.rowId, `${field}.rowId`, 80);
+      if (rowId !== undefined) {
+        if (rowIds.has(rowId)) throw new TypeError(`${field}.rowId 重复。`);
+        rowIds.add(rowId);
+      }
       if (row.publicApi !== null && typeof row.publicApi !== "boolean") {
         throw new TypeError(`${field}.publicApi 必须是 true、false 或 null。`);
       }
       if (row.featured !== undefined && typeof row.featured !== "boolean") {
         throw new TypeError(`${field}.featured 必须是布尔值。`);
+      }
+      const customColor = row.customColor;
+      if (customColor !== undefined && (typeof customColor !== "string" || !/^#[\da-f]{6}$/i.test(customColor))) {
+        throw new TypeError(`${field}.customColor 必须是六位十六进制颜色，例如 #2563EB。`);
       }
       const ci = row.ci === undefined ? undefined : requireNumber(row.ci, `${field}.ci`, 0);
       if (ci !== undefined && ci > 1e6) {
@@ -217,6 +260,8 @@ export function readDataset(text: string): RankingDataset {
         throw new TypeError(`${field}.votes 必须是非负整数。`);
       }
       return {
+        ...(rowId === undefined ? {} : { rowId }),
+        ...(customColor === undefined ? {} : { customColor }),
         name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
         provider: requireText(row.provider, `${field}.provider`, 60),
         score: requireNumber(row.score, `${field}.score`, -1e9),

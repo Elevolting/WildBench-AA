@@ -1,18 +1,8 @@
-import { formatCost, providerBrand, providerMonogram, type RankedModel } from "./model-ranking";
+import { formatCost, type RankedModel } from "./model-ranking";
+import { ModelAttributionMark } from "./model-attribution-mark";
 import styles from "./builder.module.css";
 
-export function ProviderMark({ provider, size }: { provider: string; size: number }) {
-  const { color, logo } = providerBrand(provider);
-  return (
-    <span className={styles.mark} aria-hidden="true" style={{ width: size, height: size }}>
-      {logo
-        ? <svg width={size * 0.85} height={size * 0.85} viewBox="0 0 22 22">
-            <image href={logo} width={22} height={22} preserveAspectRatio="xMidYMid meet" />
-          </svg>
-        : <span style={{ color }}>{providerMonogram(provider)}</span>}
-    </span>
-  );
-}
+export { ProviderMark } from "./provider-mark";
 
 export function ChartTooltip({ model, metric, formatLabel }: { model: RankedModel; metric: string; formatLabel: (value: number) => string }) {
   const values = [{ label: metric, value: formatLabel(model.score) }];
@@ -30,7 +20,7 @@ export function ChartReadout({ name, provider, values, note }: {
 }) {
   return (
     <div className={styles.tooltip} data-testid="builder-chart-tooltip">
-      <strong>{provider && <ProviderMark provider={provider} size={17} />}{name}</strong>
+      <strong>{provider && <ModelAttributionMark model={{ name, provider }} size={17} />}{name}</strong>
       <dl>
         {values.map((entry, index) => <div key={index}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}
       </dl>

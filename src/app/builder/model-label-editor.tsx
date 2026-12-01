@@ -1,15 +1,45 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   formatModelLabel,
   isPresetModelEffort,
-  MODEL_EFFORT_OPTIONS,
   MODEL_LABEL_MAX_LENGTH,
+  PRIMARY_MODEL_EFFORT_OPTIONS,
   splitModelLabel,
 } from "./model-label";
-import styles from "./builder.module.css";
+import styles from "./model-label-editor.module.css";
+import motion from "./motion.module.css";
 
-const editCustomEffort = ":custom";
-const currentCustomEffort = ":current";
+const effortGroups = [
+  { title: "推理档位", choices: PRIMARY_MODEL_EFFORT_OPTIONS.slice(0, 6) },
+  { title: "思考模式", choices: PRIMARY_MODEL_EFFORT_OPTIONS.slice(6) },
+];
+
+function positionPopover(popover: HTMLDivElement, trigger: HTMLButtonElement): void {
+  const anchor = trigger.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  const width = viewport?.width ?? document.documentElement.clientWidth;
+  const height = viewport?.height ?? document.documentElement.clientHeight;
+  const margin = 8;
+  const gap = 6;
+  const panelWidth = Math.min(320, Math.max(0, width - 2 * margin));
+  popover.style.width = `${panelWidth}px`;
+  popover.style.left = `${Math.max(left + margin, Math.min(anchor.right - panelWidth, left + width - margin - panelWidth))}px`;
+
+  const below = Math.max(0, top + height - margin - anchor.bottom - gap);
+  const above = Math.max(0, anchor.top - gap - top - margin);
+  const contentHeight = popover.scrollHeight + popover.offsetHeight - popover.clientHeight;
+  const opensAbove = contentHeight > below && above > below;
+  const panelHeight = Math.min(contentHeight, opensAbove ? above : below, Math.max(0, height - 2 * margin));
+  const panelTop = opensAbove ? anchor.top - gap - panelHeight : anchor.bottom + gap;
+  popover.style.maxHeight = `${panelHeight}px`;
+  popover.style.top = `${Math.max(top + margin, Math.min(panelTop, top + height - margin - panelHeight))}px`;
+}
+
+function isComposing(event: KeyboardEvent): boolean {
+  return event.nativeEvent.isComposing || event.keyCode === 229;
+}
 
 export function ModelLabelEditor({
   value,
@@ -28,19 +58,46 @@ export function ModelLabelEditor({
 }) {
   const { name, effort } = splitModelLabel(value);
   const [draft, setDraft] = useState<string | null>(null);
-  const [customDraft, setCustomDraft] = useState<string | null>(null);
+  const [customDraft, setCustomDraft] = useState("");
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
-  const effortSelect = useRef<HTMLSelectElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const panelId = useId();
   const errorId = useId();
   const displayedName = draft ?? name;
-  const currentIsCustom = Boolean(effort) && !isPresetModelEffort(effort);
-  const choices = MODEL_EFFORT_OPTIONS.map((option) =>
-    option.toLowerCase() === effort.toLowerCase().replace(/\s*[,，]\s*/g, ", ") ? effort : option);
-  const reusableEfforts = (customEfforts ?? []).filter((option) => option !== effort);
+  const effortLabel = `第 ${rowNumber} 行思考档位`;
+  const groups = customEfforts?.length ? [...effortGroups, { title: "本榜常用", choices: customEfforts }] : effortGroups;
 
-  function commit(nextName: string, nextEffort: string) {
+  useEffect(() => {
+    const panel = popover.current;
+    const button = trigger.current;
+    if (!open || !panel || !button) return;
+    const viewport = window.visualViewport;
+    const reposition = () => positionPopover(panel, button);
+    const handleScroll = (event: Event) => { if (event.target !== panel) reposition(); };
+    const observer = new ResizeObserver(reposition);
+    observer.observe(button);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", reposition);
+    viewport?.addEventListener("resize", reposition);
+    viewport?.addEventListener("scroll", reposition);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", reposition);
+      viewport?.removeEventListener("resize", reposition);
+      viewport?.removeEventListener("scroll", reposition);
+    };
+  }, [open]);
+
+  function commit(nextName: string, nextEffort: string): boolean {
     const normalizedName = nextName.trim();
-    const nextValue = formatModelLabel(normalizedName, normalizedName ? nextEffort : "");
+    if (!normalizedName) {
+      setError("请填写模型名称。");
+      return false;
+    }
+    const nextValue = formatModelLabel(normalizedName, nextEffort);
     if (nextValue.length > MODEL_LABEL_MAX_LENGTH) {
       setError(`模型名称和档位合计最多 ${MODEL_LABEL_MAX_LENGTH} 个字符。`);
       return false;
@@ -51,121 +108,146 @@ export function ModelLabelEditor({
     return true;
   }
 
-  function closeCustomEditor() {
-    effortSelect.current?.focus();
-    setCustomDraft(null);
+  function closePopover(): void {
+    popover.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
     setError("");
   }
 
-  function saveCustomEffort() {
-    if (customDraft === null) return;
-    const nextEffort = customDraft.trim();
+  function chooseEffort(nextEffort: string): void {
     if (nextEffort && !displayedName.trim()) {
       setError("请填写模型名称。");
       return;
     }
+    if (commit(displayedName, nextEffort)) closePopover();
+  }
+
+  function saveCustomEffort(): void {
+    const nextEffort = customDraft.trim();
+    if (!nextEffort) return;
     if (/[\r\n\u2028\u2029]/u.test(nextEffort)) {
       setError("自定义档位须为单行文字。");
       return;
     }
-    if (commit(displayedName, nextEffort)) closeCustomEditor();
+    chooseEffort(nextEffort);
   }
 
   return (
-    <div
-      className={styles.modelLabelEditor}
-      onBlur={(event) => {
-        if (customDraft !== null || event.currentTarget.contains(event.relatedTarget)) return;
-        if (draft !== null) commit(draft, effort);
+    <div className={styles.editor}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget) && draft !== null) commit(draft, effort);
       }}
-    >
-      <textarea
-        rows={1}
-        className={styles.modelLabelName}
-        aria-label={`第 ${rowNumber} 行模型名称`}
-        aria-describedby={error && customDraft === null ? errorId : undefined}
-        data-testid={nameTestId}
-        value={displayedName}
-        placeholder="模型名称"
-        onChange={(event) => {
-          setDraft(event.currentTarget.value.replace(/[\r\n]+/g, " "));
-          setError("");
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-          event.preventDefault();
-          event.currentTarget.blur();
-        }}
-      />
-      <select
-        ref={effortSelect}
-        className={styles.modelLabelEffort}
-        aria-label={`第 ${rowNumber} 行思考档位`}
-        aria-describedby={error && customDraft === null ? errorId : undefined}
-        data-testid={effortTestId}
-        disabled={!displayedName.trim()}
-        value={customDraft === null ? (currentIsCustom ? currentCustomEffort : effort) : editCustomEffort}
-        onChange={(event) => {
-          const selected = event.currentTarget.value;
-          if (selected === editCustomEffort) {
-            setCustomDraft(currentIsCustom ? effort : "");
+      onKeyDown={event => {
+        if (event.key !== "Escape" || isComposing(event) || !popover.current?.matches(":popover-open")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closePopover();
+      }}>
+      <div className={styles.row}>
+        <input
+          type="text"
+          className={styles.name}
+          aria-label={`第 ${rowNumber} 行模型名称`}
+          aria-invalid={Boolean(error) && !open}
+          aria-describedby={error && !open ? errorId : undefined}
+          data-testid={nameTestId}
+          value={displayedName}
+          placeholder="模型名称"
+          onChange={event => {
+            setDraft(event.currentTarget.value);
             setError("");
-            return;
-          }
-          const nextEffort = selected === currentCustomEffort ? effort : selected.startsWith("reuse:")
-            ? selected.slice("reuse:".length)
-            : selected;
-          if (commit(displayedName, nextEffort)) setCustomDraft(null);
-        }}
-      >
-        <option value="">{effort ? "清除档位" : "＋ 档位"}</option>
-        {currentIsCustom && <option value={currentCustomEffort}>{effort}</option>}
-        {choices.map((option) => (
-          <option key={option} value={option}>{option}</option>
-        ))}
-        {reusableEfforts.length > 0 && (
-          <optgroup label="本榜自定义">
-            {reusableEfforts.map((option) => (
-              <option key={option} value={`reuse:${option}`}>{option}</option>
-            ))}
-          </optgroup>
-        )}
-        <option value={editCustomEffort}>自定义…</option>
-      </select>
-      {customDraft !== null && (
-        <div
-          className={styles.modelLabelCustomEffort}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-            event.preventDefault();
-            event.stopPropagation();
-            closeCustomEditor();
           }}
-        >
-          <input
-            type="text"
-            autoFocus
-            aria-label={`第 ${rowNumber} 行自定义思考档位`}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? errorId : undefined}
-            data-testid={`${effortTestId}-custom`}
-            placeholder="自定义档位"
-            value={customDraft}
-            onChange={(event) => {
-              setCustomDraft(event.currentTarget.value);
+          onKeyDown={event => {
+            if (event.key !== "Enter" || isComposing(event)) return;
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
+        />
+        <div className={styles.pill} data-has-effort={Boolean(effort)}>
+          <button
+            ref={trigger}
+            type="button"
+            className={styles.trigger}
+            aria-label={effort ? `${effortLabel}，当前 ${effort}` : effortLabel}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={panelId}
+            popoverTarget={panelId}
+            data-testid={effortTestId}
+            disabled={!displayedName.trim()}
+            title={effort || undefined}
+            onClick={() => {
+              if (popover.current?.matches(":popover-open")) return;
+              setCustomDraft(isPresetModelEffort(effort) ? "" : effort);
               setError("");
             }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              saveCustomEffort();
-            }}
-          />
-          <button type="button" className={styles.chipBtn} data-testid={`${effortTestId}-save`} onClick={saveCustomEffort}>保存</button>
-          <button type="button" className={styles.chipBtn} data-testid={`${effortTestId}-cancel`} onClick={closeCustomEditor}>取消</button>
+          >
+            <span className={styles.pillLabel}>{effort || "+ 档位"}</span>
+            {effort && <span aria-hidden="true">▾</span>}
+          </button>
+          {effort && <button type="button" className={styles.clearPill}
+            aria-label={`清除${effortLabel}`} data-testid={`${effortTestId}-clear`}
+            onClick={() => chooseEffort("")}>×</button>}
         </div>
-      )}
-      {error && <span id={errorId} role="alert" className={styles.modelLabelError}>{error}</span>}
+      </div>
+      <div ref={popover} id={panelId} popover="auto" role="dialog" aria-label={effortLabel}
+        className={`${styles.popover} ${motion.detailReveal}`}
+        onToggle={event => {
+          const panel = event.currentTarget;
+          const button = trigger.current;
+          const shown = event.newState === "open";
+          if (shown && button) {
+            positionPopover(panel, button);
+            panel.style.visibility = "visible";
+            panel.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+          } else {
+            panel.style.visibility = "";
+          }
+          setOpen(shown);
+        }}>
+        {groups.map(({ title, choices }) => (
+          <section key={title} aria-label={title}>
+            <h3>{title}</h3>
+            <div className={styles.chips}>
+              {choices.map(choice => <button key={choice} type="button"
+                className={`${styles.chip} ${motion.interactivePill}`}
+                aria-pressed={effort.toLowerCase() === choice.toLowerCase()}
+                data-testid={`${effortTestId}-option-${choice}`}
+                onClick={() => chooseEffort(choice)}>{choice}</button>)}
+            </div>
+          </section>
+        ))}
+        <section aria-label="自定义档位">
+          <label className={styles.sectionLabel} htmlFor={`${panelId}-custom`}>自定义档位</label>
+          <div className={styles.customRow}>
+            <input
+              type="text"
+              id={`${panelId}-custom`}
+              className={styles.customInput}
+              aria-invalid={open && Boolean(error)}
+              aria-describedby={error && open ? errorId : undefined}
+              data-testid={`${effortTestId}-custom`}
+              placeholder="输入档位"
+              value={customDraft}
+              onChange={event => {
+                setCustomDraft(event.currentTarget.value);
+                setError("");
+              }}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || isComposing(event)) return;
+                event.preventDefault();
+                saveCustomEffort();
+              }}
+            />
+            <button type="button" className={styles.save} data-testid={`${effortTestId}-save`}
+              disabled={!customDraft.trim()} onClick={saveCustomEffort}>确定</button>
+            {effort && <button type="button" className={styles.chip} data-testid={`${effortTestId}-popover-clear`}
+              onClick={() => chooseEffort("")}>清除</button>}
+          </div>
+        </section>
+        {error && open && <span id={errorId} role="alert" className={styles.error}>{error}</span>}
+      </div>
+      {error && !open && <span id={errorId} role="alert" className={styles.error}>{error}</span>}
     </div>
   );
 }

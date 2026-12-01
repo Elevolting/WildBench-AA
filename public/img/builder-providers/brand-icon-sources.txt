@@ -85,12 +85,12 @@ Azure | lobe-azure.svg | #2DA0E4 | sampled from visible upstream mark | https://
 Cursor | lobe-cursor.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cursor.svg
 Windsurf | lobe-windsurf.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/windsurf.svg
 Cline | lobe-cline.svg | #323B43 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/cline.svg
-Devin | lobe-devin.svg | #21C19A | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/devin-color.svg
+Devin (legacy asset) | lobe-devin.svg | #21C19A | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/devin-color.svg
 GitHub Copilot | lobe-githubcopilot.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/githubcopilot.svg
 Replit | lobe-replit.svg | #FD5402 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/replit-color.svg
 Lovable | lobe-lovable.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/lovable-color.svg
 v0 | lobe-v0.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/v0.svg
-Manus | lobe-manus.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/manus.svg
+Manus | lobe-manus.svg | #000000 | Lobe SVG matches first-party product mark | https://manus.im/icon.svg?icon.2kbcs13ndm9it.svg
 Vercel | lobe-vercel.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/vercel.svg
 StackBlitz | si-stackblitz.svg | #1269D3 | Simple Icons brand hex | https://stackblitz.com
 GitHub | lobe-github.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/github.svg
@@ -166,12 +166,12 @@ Volcengine | lobe-volcengine.svg | #006EFF | sampled from visible upstream mark 
 GMI Cloud | lobe-gmicloud.svg | #0A0A0A | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/gmicloud.svg
 AtlasCloud | lobe-atlascloud.svg | #7036F0 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/atlascloud.svg
 AIHubMix | lobe-aihubmix.svg | #006FFB | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/aihubmix-color.svg
-OpenHands | lobe-openhands.svg | #FFFF8B | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/openhands-color.svg
+OpenHands | lobe-openhands.svg | #FFFF8B | Lobe SVG matches first-party project mark | https://docs.openhands.dev/mintlify-assets/_mintlify/favicons/allhandsai/NJyVpY-OoVetrcKF/_generated/favicon/android-chrome-192x192.png
 Roo Code | lobe-roocode.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/roocode.svg
 OpenCode | lobe-opencode.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/opencode.svg
 Claude Code | lobe-claudecode.svg | #D97757 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/claudecode-color.svg
 Codex | lobe-codex.svg | #7F9EFF | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/codex-color.svg
-Gemini CLI | lobe-geminicli.svg | #1E1E2E | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/geminicli-color.svg
+Gemini CLI | lobe-geminicli.svg | #1E1E2E | Lobe SVG matches first-party product mark | https://geminicli.com/icon.png
 Qoder | lobe-qoder.svg | #2ADB5C | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/qoder-color.svg
 Trae | lobe-trae.svg | #32F08C | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/trae-color.svg
 ComfyUI | lobe-comfyui.svg | #F0FF41 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/comfyui-color.svg
@@ -179,3 +179,9 @@ PixVerse | lobe-pixverse.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://u
 Krea | lobe-krea.svg | #000000 | Lobe upstream COLOR_PRIMARY | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/krea.svg
 Ideogram AI | lobe-ideogram.svg | #000000 | sampled from visible upstream mark | https://unpkg.com/@lobehub/icons-static-svg@1.106.0/icons/ideogram.svg
 Broadcom | si-broadcom.svg | #E31837 | Simple Icons brand hex | https://www.broadcom.com/support
+Aider | product-aider.png | #14B014 | Official web app icon and homepage terminal green | https://aider.chat/assets/icons/android-chrome-192x192.png
+Devin | product-devin.png | #21C19A | Official documentation favicon; existing chart color | https://docs.devin.ai/mintlify-assets/_mintlify/favicons/cognitionai/Ycul7J1XWDV1FX48/_generated/favicon/android-chrome-192x192.png
+ChatGPT Deep Research | lobe-openai.svg | #1F1F1F | ChatGPT product mark for the Deep Research feature | https://openai.com/index/introducing-deep-research/
+Gemini Deep Research | lobe-gemini.svg | #3186FF | Gemini product mark for the Deep Research feature | https://gemini.google.com/updates
+TRAE Agent | lobe-trae.svg | #32F08C | TRAE product mark; the open-source project links to the TRAE product site | https://github.com/bytedance/trae-agent
+STORM | product-storm.svg | #AE2628 | Lightning symbol extracted from official project logo | https://raw.githubusercontent.com/stanford-oval/storm/main/assets/logo.svg

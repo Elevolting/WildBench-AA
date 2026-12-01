@@ -4,8 +4,9 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { aaTaskSnapshot } from "./aa-task-snapshot";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { chartSurfaceTokens } from "./chart-theme";
-import { ProviderMark } from "./chart-tooltip";
+import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { providerBrand } from "./model-ranking";
+import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
 
 const metrics = {
   cost: { tab: "Cost per Task", title: "Cost per Intelligence Index Task", axis: "Cost (USD)", subtitle: "Total API cost (USD) to run one task · Lower is better" },
@@ -51,7 +52,7 @@ function MetricBars({ metric, observations, hoveredModel, onHover }: ChartProps)
   const pattern = useId();
   const max = Math.max(...observations.map(item => item.value), 0) || 1;
   const baseline = 265;
-  const slot = 38;
+  const slot = Math.max(38, ...observations.map(({ row }) => svgAttributionWidth(visibleBasePublishers(row).length, 16) + 4));
   const barWidth = 28;
   const leftPad = 62;
   const rightPad = 20;
@@ -93,7 +94,7 @@ function MetricBars({ metric, observations, hoveredModel, onHover }: ChartProps)
               </g>
             </> : <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={roundCoord(baseline - top)} fill={color} />}
             {active && <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={Math.min(3, Math.max(1, roundCoord(baseline - top)))} rx={1} fill="none" stroke={tokens.ink} pointerEvents="none" />}
-            <foreignObject x={-8} y={roundCoord(baseline + 5)} width={16} height={16}><ProviderMark provider={row.provider} size={16} /></foreignObject>
+            <CenteredSvgModelAttribution model={row} x={0} y={roundCoord(baseline + 5)} size={16} />
             <text transform={`translate(3,${roundCoord(baseline + 32)}) rotate(-60)`} textAnchor="end" fontSize={10}>{row.name}</text>
           </g>;
         })}
@@ -268,7 +269,7 @@ export function AaTaskSuiteCard() {
       <p style={{ color: tokens.muted, fontSize: 13, margin: "0 0 15px" }}>{metrics[metric].subtitle}</p>
       <div data-export-exclude="true" style={{ display: "flex", alignItems: "center", height: 30, overflowX: "auto", overflowY: "hidden", whiteSpace: "nowrap", fontSize: 12 }}>
         {inspected ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 9px", borderRadius: 999, background: tokens.subtleSurface }}>
-          <ProviderMark provider={inspected.row.provider} size={15} />
+          <ModelAttributionMark model={inspected.row} size={15} />
           <strong>{inspected.row.name}</strong> · Index {inspected.row.rawIndex.toFixed(1)} · {formatMetric(metric, inspected.value)}{metric === "time" && " min"}
           {metric === "tokens" && ` (${Math.round(inspected.row.answerK)}k Answer + ${Math.round(inspected.row.reasoningK)}k Reasoning)`}
         </span> : <span style={{ color: tokens.muted }}>悬停柱条或散点可跨图联动高亮</span>}

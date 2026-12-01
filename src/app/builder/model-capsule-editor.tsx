@@ -1,0 +1,179 @@
+"use client";
+
+import { modelBrand } from "./model-brand";
+import { ModelAttributionMark } from "./model-attribution-mark";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import Image from "next/image";
+import { ProviderMark } from "./chart-tooltip";
+import { closeDialogFromSearch } from "./dialog-search";
+import { getCustomLogo } from "./custom-logos";
+import { resolveModelBrandColor, useModelColors } from "./model-colors";
+import claudeMark from "./model-marks/claude-color.svg";
+import grokMark from "./model-marks/grok.svg";
+import type { ModelIdentity } from "./model-preset-entries";
+import { findCatalogProvider } from "./provider-catalog";
+import styles from "./model-capsule-editor.module.css";
+import motion from "./motion.module.css";
+
+const pageSize = 12;
+const productMarks = { Grok: grokMark, Claude: claudeMark } as const;
+
+function logoIdentity(model: ModelIdentity): string {
+  const name = model.name.trim();
+  const provider = model.provider.trim();
+  if (name && getCustomLogo(name)) return name;
+  if (provider && getCustomLogo(provider)) return provider;
+  const brand = modelBrand(model);
+  if (brand.mark !== provider) return brand.mark;
+  const exact = findCatalogProvider(name);
+  if (exact?.logoFile) return exact.name;
+  if (/^codex cli$/i.test(name) && /^openai$/i.test(provider)) return "Codex";
+  if (/^(google|gemini)$/i.test(provider)) {
+    if (/^gemini cli\b/i.test(name)) return "Gemini CLI";
+    if (/^gemini\b/i.test(name)) return "Gemini";
+    if (/^gemma\b/i.test(name)) return "Gemma";
+  }
+  if (/^anthropic$/i.test(provider) && /^claude code\b/i.test(name)) return "Claude Code";
+  if (/^(anthropic|claude)$/i.test(provider) && /^claude\b/i.test(name)) return "Claude";
+  if (/^(xai|spacexai|grok)$/i.test(provider.replace(/[\s_-]/g, "")) && /^grok(?:\b|(?=\d))/i.test(name)) return "Grok";
+  return provider || name;
+}
+
+export function ModelCapsuleMark({ name, provider }: ModelIdentity) {
+  const { colors } = useModelColors();
+  const model = { name, provider };
+  const color = resolveModelBrandColor(model, colors);
+  const brand = modelBrand(model);
+  const mark = logoIdentity(model);
+  const builtInMark = mark === "Grok" || mark === "Claude" ? productMarks[mark] : null;
+  const productMark = builtInMark && !getCustomLogo(mark);
+  return <ModelAttributionMark model={model} size={25}><span className={styles.mark} style={{ borderColor: color }} data-model-capsule-color={color}
+    data-model-capsule-logo={mark} aria-hidden="true">
+    {productMark ? <Image src={builtInMark} alt="" width={22} height={22} unoptimized />
+      : mark === brand.mark ? <ProviderMark modelName={name} provider={provider} size={25} /> : <ProviderMark provider={mark} size={25} />}
+  </span></ModelAttributionMark>;
+}
+
+export function ModelCapsuleContent({ name, provider, showProvider, disambiguation }: ModelIdentity & {
+  showProvider?: boolean;
+  disambiguation?: string;
+}) {
+  const caption = [showProvider ? provider : "", disambiguation].filter(Boolean).join(" · ");
+  return <span className={styles.content}>
+    <ModelCapsuleMark name={name} provider={provider} />
+    <span className={styles.words}>
+      <span className={styles.name}>{name}</span>
+      {caption && <span className={styles.caption}>{caption}</span>}
+    </span>
+  </span>;
+}
+
+export interface ModelCapsuleEntry extends ModelIdentity {
+  key: string;
+  keywords?: string;
+}
+
+interface ModelCapsuleEditorProps {
+  idPrefix: string;
+  title: string;
+  models: readonly ModelCapsuleEntry[];
+  selectedKey: string | null;
+  onSelect: (key: string) => void;
+  onClose: () => void;
+  children: ReactNode;
+  closeDisabled?: boolean;
+  onBeforeClose?: () => Promise<boolean>;
+}
+
+export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose }: ModelCapsuleEditorProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLElement>(null);
+  const [query, setQuery] = useState("");
+  const [requestedPage, setPage] = useState(0);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    searchRef.current?.focus({ preventScroll: true });
+    return () => { dialog?.close(); };
+  }, []);
+
+  async function closeEditor() {
+    if (closeDisabled) return;
+    if (onBeforeClose && !await onBeforeClose()) return;
+    dialogRef.current?.close();
+    onClose();
+  }
+
+  function selectModel(key: string) {
+    onSelect(key);
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: "nearest" }));
+  }
+
+  const byName = new Map<string, number>();
+  const byIdentity = new Map<string, number>();
+  const numbered = models.map(model => {
+    const nameKey = model.name.trim().toLowerCase();
+    const identityKey = JSON.stringify([nameKey, model.provider.trim().toLowerCase()]);
+    const ordinal = (byIdentity.get(identityKey) ?? 0) + 1;
+    byName.set(nameKey, (byName.get(nameKey) ?? 0) + 1);
+    byIdentity.set(identityKey, ordinal);
+    return { model, nameKey, identityKey, ordinal };
+  });
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = numbered.filter(({ model }) => tokens.every(token =>
+    `${model.name} ${model.provider} ${model.keywords ?? ""}`.toLowerCase().includes(token)));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(requestedPage, pages - 1);
+  const selected = models.find(model => model.key === selectedKey);
+
+  return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
+    aria-labelledby={`${idPrefix}-title`} onKeyDown={event => closeDialogFromSearch(event, closeEditor)}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); closeEditor(); }}>
+    <header className={styles.header}>
+      <h2 id={`${idPrefix}-title`}>{title}</h2>
+      <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={closeEditor}>
+        <X size={20} aria-hidden="true" />
+      </button>
+    </header>
+    <div className={styles.body}>
+      <section className={styles.list} aria-label="选择要编辑的模型">
+        <label className={styles.search}>
+          <Search size={17} aria-hidden="true" />
+          <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label="搜索模型或厂商" placeholder="搜索模型全名、厂商或版本"
+            value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
+        </label>
+        <div className={styles.listToolbar}>
+          <span id={`${idPrefix}-count`} role="status">{filtered.length === models.length ? `${models.length} 项模型` : `${filtered.length} / ${models.length} 项模型`}</span>
+          {pages > 1 && <nav className={styles.pages} aria-label="模型分页">
+            <button type="button" id={`${idPrefix}-previous`} className={styles.iconButton} aria-label="上一页" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <span id={`${idPrefix}-page`} aria-live="polite">{page + 1} / {pages}</span>
+            <button type="button" id={`${idPrefix}-next`} className={styles.iconButton} aria-label="下一页" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </nav>}
+        </div>
+        {filtered.length > 0 ? <ul className={styles.capsules}>
+          {filtered.slice(page * pageSize, (page + 1) * pageSize).map(({ model, nameKey, identityKey, ordinal }) => (
+            <li key={model.key}>
+              <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={`${styles.capsule} ${motion.interactiveCard}`}
+                aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
+                <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
+                  disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />
+              </button>
+            </li>
+          ))}
+        </ul> : <p className={styles.empty} role="status">{models.length ? "没有匹配的模型。" : "当前没有可编辑的模型。"}</p>}
+      </section>
+      <section ref={formRef} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
+        <h3 id={`${idPrefix}-form-title`}>{selected?.name ?? "模型设置"}</h3>
+        {selected?.provider && <p className={styles.caption}>{selected.provider}</p>}
+        {children}
+      </section>
+    </div>
+  </dialog>;
+}

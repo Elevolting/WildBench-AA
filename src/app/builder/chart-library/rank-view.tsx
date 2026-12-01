@@ -1,8 +1,9 @@
 import { useState } from "react";
 
 import { chartTheme } from "../chart-theme";
-import { ChartReadout, ProviderMark } from "../chart-tooltip";
-import { providerBrand, providerMonogram } from "../model-ranking";
+import { ChartReadout } from "../chart-tooltip";
+import { ModelAttributionMark, visibleBasePublishers } from "../model-attribution-mark";
+import { SvgModelAttribution, svgAttributionWidth } from "../svg-model-attribution";
 import { formatValue, type MetricChartSpec } from "./chart-spec";
 import { modelSeriesStyle } from "./series-identity";
 import { usePlotWidth } from "./use-plot-width";
@@ -61,7 +62,7 @@ function RankTable({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
             const row = spec.rows[index];
             return (
               <tr key={index}>
-                <th scope="row"><ProviderMark provider={row.provider} size={20} /><span style={{ color: rowColors[index] }}>●</span> {row.name}</th>
+                <th scope="row"><ModelAttributionMark model={row} size={20} /><span style={{ color: rowColors[index] }}>●</span> {row.name}</th>
                 {row.values.map((value, column) => {
                   const rank = ranks[column].get(index)?.rank;
                   const strength = rank === undefined ? 0 : 0.06 + 0.22 * (1 - (rank - 1) / Math.max(1, ranks[column].size - 1));
@@ -82,14 +83,16 @@ function shorten(label: string, limit: number) {
 
 function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
   const [active, setActive] = useState<number | null>(null);
-  const { ref, width } = usePlotWidth(Math.max(720, 366 + (spec.measures.length - 1) * 93));
+  const basePublishers = spec.rows.map(visibleBasePublishers);
+  const extraMarkSpace = Math.max(0, ...basePublishers.map(items => svgAttributionWidth(items.length, 12) - 12));
+  const { ref, width } = usePlotWidth(Math.max(720, 366 + (spec.measures.length - 1) * 93) + extraMarkSpace * 2);
   const shown = orderedBy(ranks[0], spec.rows.length)
     .filter((index) => ranks.some((column) => column.has(index)));
   if (!shown.length) return <p className={styles.empty}>没有可绘制的排名。</p>;
 
   const height = Math.max(246, 70 + shown.length * 28);
-  const left = 178;
-  const right = width - 178;
+  const left = 178 + extraMarkSpace;
+  const right = width - left;
   const top = 52;
   const bottom = height - 23;
   const maxRank = Math.max(2, ...ranks.flatMap((column) => shown.map((index) => column.get(index)?.rank ?? 0)));
@@ -117,7 +120,8 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
             {shown.map((rowIndex) => {
               const row = spec.rows[rowIndex];
               const color = rowColors[rowIndex];
-              const { logo } = providerBrand(row.provider);
+              const upstreams = basePublishers[rowIndex];
+              const markWidth = svgAttributionWidth(upstreams.length, 12);
               const siblings = spec.rows.filter((item) => item.provider === row.provider).map((item) => item.name).sort();
               const { dash } = modelSeriesStyle(row.name, siblings);
               const knots = ranks.map((column, index) => {
@@ -151,12 +155,12 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
                     const knot = knots[index === 0 ? 0 : knots.length - 1];
                     if (textY === undefined || !knot) return null;
                     const leftSide = index === 0;
-                    const iconX = leftSide ? knot.x - 23 : knot.x + 12;
+                    const iconX = leftSide ? knot.x - 11 - markWidth : knot.x + 12;
                     return (
                       <g key={index}>
-                        <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + 12 : iconX} y1={knot.y} y2={textY} stroke={color} strokeOpacity={0.5} />
-                        {logo ? <image href={logo} x={iconX} y={textY - 6} width={12} height={12} preserveAspectRatio="xMidYMid meet" /> : <text x={iconX} y={textY} dominantBaseline="central" fontSize={8} fill={color}>{providerMonogram(row.provider)}</text>}
-                        <text x={leftSide ? iconX - 5 : iconX + 17} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"} fill="var(--ink)" fontSize={10.5}>{shorten(row.name, 24)}</text>
+                        <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + markWidth : iconX} y1={knot.y} y2={textY} stroke={color} strokeOpacity={0.5} />
+                        <SvgModelAttribution model={row} upstreams={upstreams} x={iconX} y={textY - 6} size={12} publisherColor={color} />
+                        <text x={leftSide ? iconX - 5 : iconX + markWidth + 5} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"} fill="var(--ink)" fontSize={10.5}>{shorten(row.name, 24)}</text>
                       </g>
                     );
                   })}

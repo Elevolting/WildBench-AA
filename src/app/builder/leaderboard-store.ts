@@ -1,9 +1,54 @@
 import { parseRows } from "./delimited-table";
 import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
-import { readDataset, type RankedModel, type RankingDataset } from "./model-ranking";
+import { readDataset, readLeaderboardColors, type RankedModel, type RankingDataset } from "./model-ranking";
 import { PROVIDER_CATALOG } from "./provider-catalog";
 
 export type WatermarkPosition = "left" | "center" | "right";
+
+export interface GenerationArrow {
+  enabled: boolean;
+  from: string;
+  to: string;
+}
+
+export const disabledGenerationArrow: Readonly<GenerationArrow> = { enabled: false, from: "", to: "" };
+
+function availableGenerationArrow(arrow: GenerationArrow, dataset: RankingDataset): GenerationArrow {
+  const rowIds = new Set(dataset.models.map(({ rowId }) => rowId));
+  const from = rowIds.has(arrow.from) ? arrow.from : "";
+  const to = arrow.to !== from && rowIds.has(arrow.to) ? arrow.to : "";
+  return { ...arrow, from, to };
+}
+
+function readGenerationArrow(value: unknown, dataset: RankingDataset): GenerationArrow | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" ||
+    !("enabled" in value) || typeof value.enabled !== "boolean" ||
+    !("from" in value) || typeof value.from !== "string" ||
+    !("to" in value) || typeof value.to !== "string") {
+    throw new TypeError("代际箭头必须包含开关、旧版行 ID 和新版行 ID。");
+  }
+  return availableGenerationArrow({ enabled: value.enabled, from: value.from, to: value.to }, dataset);
+}
+
+function assignNewRowIds(dataset: RankingDataset): RankingDataset {
+  if (dataset.models.every(({ rowId }) => rowId !== undefined)) return dataset;
+  return { ...dataset, models: dataset.models.map((model) => model.rowId === undefined ? { ...model, rowId: crypto.randomUUID() } : model) };
+}
+
+function assignLegacyRowIds(dataset: RankingDataset): RankingDataset {
+  if (dataset.models.every(({ rowId }) => rowId !== undefined)) return dataset;
+  const reserved = new Set(dataset.models.map(({ rowId }) => rowId));
+  return {
+    ...dataset,
+    models: dataset.models.map((model, index) => {
+      if (model.rowId !== undefined) return model;
+      let rowId = `legacy-${index}`;
+      while (reserved.has(rowId)) rowId = `_${rowId}`;
+      return { ...model, rowId };
+    }),
+  };
+}
 
 function parseWatermarkPosition(value: unknown): WatermarkPosition | undefined {
   if (value === undefined || value === "left" || value === "center" || value === "right") return value;
@@ -16,6 +61,7 @@ export interface StoredLeaderboard {
   dataset: RankingDataset;
   customColors: Record<string, string>;
   watermarkPosition?: WatermarkPosition;
+  generationArrow?: GenerationArrow;
 }
 
 export interface LeaderboardStoreState {
@@ -33,19 +79,6 @@ export interface ParsedTableResult {
 export const LEADERBOARD_STORAGE_KEY = "aa-builder-leaderboards-v2";
 
 export const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((entry) => entry.name);
-
-function readColors(input: unknown): Record<string, string> {
-  if (input === undefined) return {};
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new TypeError("榜单配色必须是厂商与颜色的映射。");
-  }
-  return Object.fromEntries(Object.entries(input).map(([provider, value]) => {
-    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
-      throw new TypeError(`厂商「${provider}」的配色必须为六位十六进制颜色。`);
-    }
-    return [provider, value.trim()];
-  }));
-}
 
 export function createBlankDataset(title: string, metric: string): RankingDataset {
   return {
@@ -65,14 +98,18 @@ function readStoredDataset(raw: unknown): RankingDataset {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("榜单数据必须是对象。");
   const record = raw as Record<string, unknown>;
   const costLabel = typeof record.costLabel === "string" && record.costLabel.trim() === "" ? undefined : record.costLabel;
-  return readDataset(JSON.stringify({ ...record, costLabel }));
+  return assignLegacyRowIds(readDataset(JSON.stringify({ ...record, costLabel })));
+}
+
+export function defaultLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
+  return {
+    activeId: "default-example",
+    boards: [{ id: "default-example", updatedAt: nowIso, dataset: assignLegacyRowIds(example), customColors: {} }],
+  };
 }
 
 function parseLeaderboardStore(example: RankingDataset, nowIso: string, raw: string | null): LeaderboardStoreState {
-  const fallback: LeaderboardStoreState = {
-    activeId: "default-example",
-    boards: [{ id: "default-example", updatedAt: nowIso, dataset: example, customColors: {} }],
-  };
+  const fallback = defaultLeaderboardStore(example, nowIso);
   if (raw === null) return fallback;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -100,8 +137,9 @@ function parseLeaderboardStore(example: RankingDataset, nowIso: string, raw: str
           id,
           updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : nowIso,
           dataset,
-          customColors: readColors(entry.customColors),
+          customColors: readLeaderboardColors(entry.customColors),
           watermarkPosition: parseWatermarkPosition(entry.watermarkPosition),
+          generationArrow: readGenerationArrow(entry.generationArrow, dataset),
         });
       } catch (issue) {
         damagedBoards.push(`第 ${index + 1} 张榜单：${issue instanceof Error ? issue.message : String(issue)}`);
@@ -206,12 +244,16 @@ export function mergeLeaderboardDataset(base: RankingDataset, draft: RankingData
   const { models: draftModels, ...draftFields } = draft;
   const { models: latestModels, ...latestFields } = latest;
   const fields = mergeFields(baseFields, draftFields, latestFields, "榜单信息");
-  const identities = (models: RankedModel[]) => models.map(({ name, provider }) => [name, provider]);
-  const baseIdentities = identities(baseModels);
-  const uniqueRows = new Set(baseIdentities.map((identity) => JSON.stringify(identity))).size === baseModels.length;
-  const canMergeRows = uniqueRows && sameValue(baseIdentities, identities(draftModels)) && sameValue(baseIdentities, identities(latestModels));
-  const models = canMergeRows
-    ? baseModels.map((row, index) => mergeFields(row, draftModels[index], latestModels[index], `第 ${index + 1} 行`))
+  const identities = (models: RankedModel[]) => models.map(({ rowId, name, provider }) => rowId ?? [name, provider]);
+  const indexedRows = (rows: RankedModel[]) => new Map(identities(rows).map((identity, index) => [JSON.stringify(identity), rows[index]]));
+  const baseRows = indexedRows(baseModels);
+  const draftRows = indexedRows(draftModels);
+  const latestRows = indexedRows(latestModels);
+  const canMergeRows = baseRows.size === baseModels.length && draftModels.length === baseModels.length && latestModels.length === baseModels.length
+    && [...baseRows.keys()].every(key => draftRows.has(key) && latestRows.has(key));
+  const order = canMergeRows && mergeValue([...baseRows.keys()], [...draftRows.keys()], [...latestRows.keys()], "模型顺序");
+  const models = order
+    ? order.map((key, index) => mergeFields(baseRows.get(key)!, draftRows.get(key)!, latestRows.get(key)!, `第 ${index + 1} 行`))
     : mergeValue(baseModels, draftModels, latestModels, "模型列表");
   return { ...fields, models };
 }
@@ -236,7 +278,7 @@ export function createBoard(
   id: string,
   nowIso: string,
 ): LeaderboardStoreState {
-  const nextBoard: StoredLeaderboard = { id, updatedAt: nowIso, dataset, customColors: {} };
+  const nextBoard: StoredLeaderboard = { id, updatedAt: nowIso, dataset: assignNewRowIds(dataset), customColors: {} };
   return {
     activeId: id,
     boards: [...state.boards, nextBoard],
@@ -261,6 +303,7 @@ export function duplicateBoard(
     },
     customColors: { ...source.customColors },
     watermarkPosition: source.watermarkPosition,
+    generationArrow: source.generationArrow,
   };
   return {
     activeId: id,
@@ -274,11 +317,32 @@ export function updateBoardDataset(
   dataset: RankingDataset,
   nowIso: string,
 ): LeaderboardStoreState {
+  const nextDataset = assignNewRowIds(dataset);
   return {
     activeId: state.activeId,
-    boards: state.boards.map((board) =>
-      board.id === boardId ? { ...board, dataset, updatedAt: nowIso } : board,
-    ),
+    boards: state.boards.map((board) => board.id !== boardId ? board : {
+      ...board,
+      dataset: nextDataset,
+      updatedAt: nowIso,
+      generationArrow: board.generationArrow && availableGenerationArrow(board.generationArrow, nextDataset),
+    }),
+  };
+}
+
+export function updateBoardGenerationArrow(
+  state: LeaderboardStoreState,
+  boardId: string,
+  patch: Partial<GenerationArrow>,
+  nowIso: string,
+): LeaderboardStoreState {
+  if (!state.boards.some((board) => board.id === boardId)) throw new Error("要设置代际箭头的榜单已删除。");
+  return {
+    activeId: state.activeId,
+    boards: state.boards.map((board) => board.id !== boardId ? board : {
+      ...board,
+      updatedAt: nowIso,
+      generationArrow: availableGenerationArrow({ ...(board.generationArrow ?? disabledGenerationArrow), ...patch }, board.dataset),
+    }),
   };
 }
 
@@ -291,7 +355,7 @@ export function updateBoardCustomColors(
   return {
     activeId: state.activeId,
     boards: state.boards.map((board) =>
-      board.id === boardId ? { ...board, customColors: readColors(customColors), updatedAt: nowIso } : board,
+      board.id === boardId ? { ...board, customColors: readLeaderboardColors(customColors), updatedAt: nowIso } : board,
     ),
   };
 }
@@ -318,10 +382,7 @@ export function deleteBoard(
 ): LeaderboardStoreState {
   const remaining = state.boards.filter((board) => board.id !== boardId);
   if (!remaining.length) {
-    return {
-      activeId: "default-example",
-      boards: [{ id: "default-example", updatedAt: nowIso, dataset: fallbackExample, customColors: {} }],
-    };
+    return defaultLeaderboardStore(fallbackExample, nowIso);
   }
   const activeId = state.activeId === boardId ? remaining[0].id : state.activeId;
   return { activeId, boards: remaining };

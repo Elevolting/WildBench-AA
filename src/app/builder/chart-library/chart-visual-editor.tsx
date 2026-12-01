@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "../custom-logos";
+import { ProviderCapsuleField } from "../provider-capsule-picker";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
 import { readChartSpec, type ChartMeasure, type ChartSpec, type ValueFormat } from "./chart-spec";
@@ -216,7 +217,9 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
           <th>{"points" in draft ? "名称" : "模型名"}</th><th>厂商</th>
           {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th></> : "measures" in draft ? <><th>分组</th>{draft.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : <><th>最小</th><th>Q1</th><th>中位</th><th>Q3</th><th>最大</th></>}
           <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}>
-            {(["name", "provider"] as const).map(key => <td key={key}><input type="text" aria-label={`第 ${index + 1} 行${key === "name" ? "名称" : "厂商"}`} value={row[key]} onChange={event => updateText(index, key, event.target.value)} /></td>)}
+            <td><input type="text" aria-label={`第 ${index + 1} 行名称`} value={row.name} onChange={event => updateText(index, "name", event.target.value)} /></td>
+            <td><ProviderCapsuleField id={`chart-editor-provider-${index}`} compact ariaLabel={`第 ${index + 1} 行厂商`}
+              value={row.provider} onChange={provider => updateText(index, "provider", provider)} /></td>
             {"points" in draft && "series" in row ? <>
               <td><input type="text" aria-label={`第 ${index + 1} 行系列`} value={row.series} onChange={event => { const value = event.target.value; setDraft(current => "points" in current ? { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: current.points.map((item, i) => i === index ? { ...item, series: value } : item) } : current); }} /></td>
               {(["x", "y"] as const).map(key => {

@@ -1,7 +1,8 @@
 import { parseRows, csvCell } from "./delimited-table";
+import { type ColorPaletteMode } from "./color-palette";
 import { readChartSpec, type ChartMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
 
-import { defaultMeasureWeights } from "./weighted-ranking";
+import { defaultMeasureWeights, isScoreMeasure } from "./weighted-ranking";
 
 const storageKey = "aa-builder-matrix-v2";
 
@@ -23,7 +24,52 @@ export interface MatrixDraft {
   spec: MetricChartSpec;
   weights: number[];
   sortByWeighted: boolean;
+  appearance: MatrixAppearance;
 }
+
+export interface MatrixPosterSettings {
+  facetBy: "benchmark" | "model";
+  columns: 2 | 3 | 4;
+  orientation: "horizontal" | "vertical";
+  overviewMetricIndex: number | null;
+  showTopLogos: boolean;
+  showBottomLogos: boolean;
+  showModelNames: boolean;
+}
+
+export type MatrixParticipation = Readonly<Partial<Record<number, readonly number[]>>>;
+
+export interface NewMatrixParticipant {
+  name: string;
+  provider: string;
+  score: number | null;
+}
+
+export interface MatrixAppearance {
+  paletteMode: ColorPaletteMode;
+  protagonistIndex: number | null;
+  comparisonIndex: number | null;
+  rowColorOverrides: Record<string, string>;
+  posterSettings: MatrixPosterSettings;
+  participation: MatrixParticipation;
+}
+
+export const defaultMatrixAppearance: MatrixAppearance = {
+  paletteMode: "provider",
+  protagonistIndex: null,
+  comparisonIndex: null,
+  rowColorOverrides: {},
+  participation: {},
+  posterSettings: {
+    facetBy: "benchmark",
+    columns: 2,
+    orientation: "horizontal",
+    overviewMetricIndex: null,
+    showTopLogos: false,
+    showBottomLogos: true,
+    showModelNames: true,
+  },
+};
 
 export interface SavedMatrix {
   draft: MatrixDraft;
@@ -72,6 +118,77 @@ function readWeights(weights: unknown, measures: readonly ChartMeasure[]): numbe
   return weights;
 }
 
+function isIndex(value: unknown, length: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < length;
+}
+
+export function isPosterMetric(measure: ChartMeasure): boolean {
+  return isScoreMeasure(measure) && measure.format !== "date";
+}
+
+function readPosterSettings(value: unknown, measures: readonly ChartMeasure[]): MatrixPosterSettings {
+  if (value === null || typeof value !== "object" ||
+      !("facetBy" in value) || (value.facetBy !== "benchmark" && value.facetBy !== "model") ||
+      !("columns" in value) || (value.columns !== 2 && value.columns !== 3 && value.columns !== 4) ||
+      !("orientation" in value) || (value.orientation !== "horizontal" && value.orientation !== "vertical") ||
+      !("overviewMetricIndex" in value) || (value.overviewMetricIndex !== null &&
+        (!isIndex(value.overviewMetricIndex, measures.length) || !isPosterMetric(measures[value.overviewMetricIndex]))) ||
+      !("showTopLogos" in value) || typeof value.showTopLogos !== "boolean" ||
+      !("showBottomLogos" in value) || typeof value.showBottomLogos !== "boolean" ||
+      ("showModelNames" in value && typeof value.showModelNames !== "boolean")) {
+    throw new TypeError("草稿中的海报设置无效。");
+  }
+  const { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos } = value;
+  return { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos, showModelNames: !("showModelNames" in value) || value.showModelNames === true };
+}
+
+function readParticipation(value: unknown, spec: MetricChartSpec): MatrixParticipation {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("草稿中的领域参评名单必须按指标列保存。");
+  }
+  const participation: Partial<Record<number, readonly number[]>> = {};
+  for (const [key, rows] of Object.entries(value)) {
+    const index = Number(key);
+    if (!isIndex(index, spec.measures.length) || String(index) !== key ||
+        !Array.isArray(rows) || !rows.every(row => isIndex(row, spec.rows.length)) ||
+        new Set(rows).size !== rows.length) {
+      throw new TypeError(`草稿中指标列 ${key} 的参评名单无效。`);
+    }
+    participation[index] = rows;
+  }
+  return participation;
+}
+
+function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance {
+  if (value === undefined) return defaultMatrixAppearance;
+  if (value === null || typeof value !== "object" ||
+      !("paletteMode" in value) ||
+      (value.paletteMode !== "provider" && value.paletteMode !== "distinct" && value.paletteMode !== "protagonist" &&
+        value.paletteMode !== "protagonist-brand" && value.paletteMode !== "duo") ||
+      !("protagonistIndex" in value) || (value.protagonistIndex !== null && !isIndex(value.protagonistIndex, spec.rows.length)) ||
+      !("comparisonIndex" in value) || (value.comparisonIndex !== null &&
+        (!isIndex(value.comparisonIndex, spec.rows.length) || value.comparisonIndex === value.protagonistIndex)) ||
+      !("rowColorOverrides" in value) || value.rowColorOverrides === null || typeof value.rowColorOverrides !== "object" ||
+      Array.isArray(value.rowColorOverrides) || !("posterSettings" in value)) {
+    throw new TypeError("草稿中的模型配色设置无效。");
+  }
+  const { paletteMode, protagonistIndex, comparisonIndex } = value;
+  const rowColorOverrides: Record<string, string> = {};
+  for (const [key, color] of Object.entries(value.rowColorOverrides)) {
+    if (!/^row-(?:0|[1-9]\d*)$/.test(key) || !isIndex(Number(key.slice(4)), spec.rows.length) ||
+        typeof color !== "string" || !/^#[\da-f]{6}$/i.test(color)) {
+      throw new TypeError(`草稿中 ${key} 的自定义颜色无效。`);
+    }
+    rowColorOverrides[key] = color;
+  }
+  return {
+    paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides,
+    posterSettings: readPosterSettings(value.posterSettings, spec.measures),
+    participation: readParticipation("participation" in value ? value.participation : undefined, spec),
+  };
+}
+
 export function loadSavedMatrix(
   fallback: MatrixDraft,
   draftId: string | null,
@@ -92,7 +209,8 @@ export function loadSavedMatrix(
       const weights = readWeights("weights" in stored ? stored.weights : undefined, spec.measures);
       const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
       if (typeof sortByWeighted !== "boolean") throw new TypeError("草稿的加权排序选项必须为布尔值。");
-      return { draft: { spec, presetId: stored.presetId, weights, sortByWeighted }, raw, issue: null };
+      const appearance = readAppearance("appearance" in stored ? stored.appearance : undefined, spec);
+      return { draft: { spec, presetId: stored.presetId, weights, sortByWeighted, appearance }, raw, issue: null };
     }
     const legacy = stored && typeof stored === "object" ? { ...stored, kind: "matrix" } : stored;
     const spec = readDraftSpec(legacy);
@@ -110,6 +228,7 @@ export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null
   validateMatrixColumnNames(draft.spec.measures.map((measure) => measure.label), 1);
   readDraftSpec(draft.spec);
   readWeights(draft.weights, draft.spec.measures);
+  readAppearance(draft.appearance, draft.spec);
   const key = draftStorageKey(draftId);
   const raw = serializeMatrixDraft(draft);
   if (!navigator.locks) throw new Error("浏览器未提供草稿写入锁。请通过 localhost 或 HTTPS 打开工作台。");

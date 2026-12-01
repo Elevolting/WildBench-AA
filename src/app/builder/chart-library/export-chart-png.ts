@@ -70,17 +70,24 @@ async function embedChartFonts(card: HTMLElement): Promise<string> {
 
   // Embed only the subsets covering visible chart text, including SVG labels.
   const embedded = await Promise.all(rules.map(async rule => {
+    const family = rule.style.getPropertyValue("font-family").replace(/["']/g, "");
     const source = rule.style.getPropertyValue("src");
     const woff2 = source.match(/url\(["']?([^"')]+\.woff2)["']?\)/i)?.[1];
-    if (!woff2) throw new Error(`字体缺少 WOFF2 资源：${rule.style.getPropertyValue("font-family")}。`);
+    if (!woff2) throw new Error(`字体缺少 WOFF2 资源：${family}。`);
     const url = new URL(woff2, rule.parentStyleSheet?.href ?? document.baseURI);
     if (url.origin !== location.origin) throw new Error(`字体资源必须由本机应用提供：${url.href}。`);
     const response = await fetch(url);
     if (!response.ok) throw new Error(`字体读取失败：${url.href}（HTTP ${response.status}）。`);
-    const css = rule.cssText;
     const data = await dataUrl(await response.blob());
-    return css
-      .replace(/\bsrc:\s*[^;}]+/i, `src: url("${data}") format("woff2")`)
+    const embeddedSource = `url("${data}") format("woff2")`;
+    // SVG images use the embedded URLs, which are not covered by document.fonts.ready.
+    try {
+      await new FontFace(family, embeddedSource).load();
+    } catch (error) {
+      throw new Error(`PNG 字体无法解码：${family}（${url.href}）。`, { cause: error });
+    }
+    return rule.cssText
+      .replace(/\bsrc:\s*[^;}]+/i, `src: ${embeddedSource}`)
       .replace(/font-display:\s*[^;}]+/i, "font-display: block");
   }));
   return embedded.join("\n");
@@ -212,14 +219,13 @@ async function stableCardSize(card: HTMLElement): Promise<{ width: number; heigh
 
 async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
   if (!card.isConnected) throw new Error("图表尚未挂载，无法导出。请等待图表显示后重试。");
-  await nextFrame();
-  await document.fonts.ready;
-  await stableCardSize(card);
+  // Capture the selected chart before asynchronous work lets the live view change.
   const clone = prepareClone(card);
   const parent = card.parentElement;
   if (!parent) throw new Error("找不到图表容器，无法导出。");
   const staging = document.createElement("div");
   staging.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none";
+  staging.dataset.pngCapture = "";
   staging.setAttribute("aria-hidden", "true");
   staging.appendChild(clone);
   parent.appendChild(staging);
@@ -237,18 +243,6 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio:
       backgroundColor, fontEmbedCSS, width, height,
       style: { position: "static", margin: "0" },
     });
-    // SVG images have their own font lifecycle. Force a small raster before the final draw.
-    const warmImage = new Image();
-    warmImage.src = svg;
-    await warmImage.decode();
-    const warmCanvas = document.createElement("canvas");
-    warmCanvas.width = Math.min(256, width);
-    warmCanvas.height = Math.min(128, height);
-    const warmContext = warmCanvas.getContext("2d");
-    if (!warmContext) throw new Error("浏览器无法预载 PNG 导出字体。");
-    warmContext.drawImage(warmImage, 0, 0);
-    warmContext.getImageData(0, 0, 1, 1);
-    await nextFrame();
     const image = new Image();
     image.src = svg;
     await image.decode();
