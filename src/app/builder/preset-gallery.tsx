@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Search, Sparkles, X } from "lucide-react";
 
 import {
   LEADERBOARD_PRESETS,
@@ -10,6 +10,11 @@ import {
   type PresetCategory,
 } from "./leaderboard-presets";
 import styles from "./builder.module.css";
+
+const groups = PRESET_CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
+  ...item,
+  presets: LEADERBOARD_PRESETS.filter((preset) => preset.category === item.id),
+}));
 
 export function PresetGallery({
   onSelectPreset,
@@ -21,74 +26,121 @@ export function PresetGallery({
   onClose: () => void;
 }) {
   const [category, setCategory] = useState<"all" | PresetCategory>("all");
+  const [query, setQuery] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const keyword = query.trim().toLowerCase();
 
-  const visible =
-    category === "all"
-      ? LEADERBOARD_PRESETS
-      : LEADERBOARD_PRESETS.filter((preset) => preset.category === category);
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
+
+  useEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [category, keyword]);
+
+  const visible = groups
+    .filter((group) => category === "all" || category === group.id)
+    .map((group) => ({
+      ...group,
+      presets: group.presets.filter((preset) => [preset.dataset.title, preset.badge, preset.summary, preset.dataset.metric]
+        .some((text) => text.toLowerCase().includes(keyword))),
+    }))
+    .filter((group) => group.presets.length);
+
+  function dismiss() {
+    dialog.current?.close();
+    onClose();
+  }
 
   return (
-    <div className={styles.presetOverlay} role="dialog" aria-modal="true" aria-labelledby="preset-gallery-title">
-      <div className={styles.presetModal}>
+    <dialog ref={dialog} id="preset-gallery" className={styles.presetDialog} aria-labelledby="preset-gallery-title"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        dismiss();
+      }}
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+      <div className={`${styles.presetModal} ${styles.presetGallery}`}>
         <div className={styles.editorHead}>
           <div>
-            <h2 id="preset-gallery-title">预设榜单模板库</h2>
-            <p className={styles.scoreCaption}>
-              涵盖 Artificial Analysis 全模态、LMArena 盲测榜与跨界硬件/数码模板，一键套用后可自由编辑
-            </p>
+            <h2 id="preset-gallery-title">榜单预设</h2>
           </div>
-          <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="关闭预设库">
+          <button id="preset-close" type="button" className={styles.iconBtn} onClick={dismiss} aria-label="关闭预设库">
             <X size={16} /> 关闭
           </button>
         </div>
 
         <div className={styles.presetBar}>
-          <div className={styles.presetTabs} role="tablist" aria-label="预设分类">
+          <div className={styles.presetTabs} role="group" aria-label="预设分类">
             {PRESET_CATEGORIES.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                role="tab"
                 data-testid={`preset-cat-${item.id}`}
-                aria-selected={category === item.id}
+                aria-pressed={category === item.id}
                 className={styles.tabBtn}
                 onClick={() => setCategory(item.id)}
               >
                 {item.label}
+                <span>{groups.find((group) => group.id === item.id)?.presets.length ?? LEADERBOARD_PRESETS.length}</span>
               </button>
             ))}
           </div>
-          <button type="button" id="preset-create-blank" className={styles.iconBtn} onClick={onCreateBlank}>
-            <Plus size={14} /> 从空白模板新建
-          </button>
+          <div className={styles.presetTools}>
+            <label className={styles.presetSearch}>
+              <Search size={15} aria-hidden="true" />
+              <input id="preset-search" type="search" aria-label="搜索榜单预设" placeholder="搜索榜单或指标" value={query}
+                onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            <button type="button" id="preset-create-blank" className={styles.iconBtn} onClick={() => {
+              dialog.current?.close();
+              onCreateBlank();
+            }}>
+              <Plus size={14} /> 新建空白榜单
+            </button>
+          </div>
         </div>
 
-        <div className={styles.presetGrid}>
-          {visible.map((preset) => (
-            <article key={preset.id} className={styles.presetCard}>
-              <div className={styles.presetCardTop}>
-                <span className={styles.presetBadge} style={{ backgroundColor: preset.accent }}>
-                  {preset.badge}
-                </span>
-                <span className={styles.presetMeta}>{preset.dataset.models.length} 项 · {preset.dataset.metric}</span>
+        <div ref={results} className={styles.presetResults}>
+          {!visible.length && <p role="status" className={styles.presetEmpty}>当前分类中没有匹配的榜单。</p>}
+          {visible.map((group) => (
+            <section key={group.id} className={styles.presetSection} aria-labelledby={`preset-group-${group.id}`}>
+              <h3 id={`preset-group-${group.id}`}>{group.label}</h3>
+              <div className={styles.presetGrid}>
+                {group.presets.map((preset) => (
+                  <article key={preset.id} className={styles.presetCard}>
+                    <div className={styles.presetCardTop}>
+                      <span className={styles.presetBadge} style={{ backgroundColor: preset.accent }}>
+                        {preset.badge}
+                      </span>
+                      <span className={styles.presetMeta}>{preset.dataset.models.length} 项 · {preset.dataset.metric}</span>
+                    </div>
+                    <h4>{preset.dataset.title}</h4>
+                    <p>{preset.summary}</p>
+                    <div className={styles.presetCardFoot}>
+                      <span className={styles.presetSource}>{preset.dataset.costLabel ?? "每任务成本（USD）"}</span>
+                      <button
+                        type="button"
+                        data-testid={`preset-apply-${preset.id}`}
+                        className={styles.presetApplyBtn}
+                        onClick={() => {
+                          dialog.current?.close();
+                          onSelectPreset(preset);
+                        }}
+                      >
+                        <Sparkles size={13} /> 套用预设
+                      </button>
+                    </div>
+                  </article>
+                ))}
               </div>
-              <h3>{preset.dataset.title}</h3>
-              <p>{preset.summary}</p>
-              <div className={styles.presetCardFoot}>
-                <span className={styles.presetSource}>{preset.dataset.costLabel ?? "每任务成本（USD）"}</span>
-                <button
-                  type="button"
-                  data-testid={`preset-apply-${preset.id}`}
-                  className={styles.presetApplyBtn}
-                  onClick={() => onSelectPreset(preset)}
-                >
-                  <Sparkles size={13} /> 套用预设
-                </button>
-              </div>
-            </article>
+            </section>
           ))}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

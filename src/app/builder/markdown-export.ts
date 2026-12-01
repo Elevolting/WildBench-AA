@@ -1,5 +1,5 @@
 import { formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-import { formatCost, type RankedModel, type RankingDataset } from "./model-ranking";
+import { competitionRanks, formatSecondaryValue, type RankedModel, type RankingDataset } from "./model-ranking";
 import type { WeightedRowResult } from "./weighted-ranking";
 
 function escapeText(text: string): string {
@@ -19,14 +19,16 @@ function tableRow(cells: readonly string[]): string {
 
 export function rankingToMarkdown(dataset: RankingDataset, models: readonly RankedModel[], formatScoreFn: (v: number) => string): string {
   const headers = ["排名", "模型", "厂商", dataset.metric, dataset.costLabel ?? "成本(USD)"];
+  const ranks = competitionRanks(models, dataset.sortDirection ?? "desc");
   return [
     `# ${escapeText(dataset.title)}`, "", sourceLine(dataset.source, dataset.sourceUrl), "",
     tableRow(headers.map(escapeText)), tableRow(["---:", ":---", ":---", "---:", "---:"]),
-    ...models.map((model, index) => {
+    ...models.map((model) => {
+      const rank = ranks.get(model.score);
       const ci = model.ci == null ? "" : ` ± ${escapeText(formatScoreFn(model.ci))}`;
       const votes = model.votes == null ? "" : `（${model.votes} 票）`;
-      return tableRow([index === 0 ? "**#1**" : `#${index + 1}`, escapeText(model.name), escapeText(model.provider),
-        escapeText(formatScoreFn(model.score)) + ci + votes, formatCost(model.cost)]);
+      return tableRow([rank === 1 ? "**#1**" : `#${rank}`, escapeText(model.name), escapeText(model.provider),
+        escapeText(formatScoreFn(model.score)) + ci + votes, escapeText(formatSecondaryValue(model.cost, dataset.costLabel))]);
     }),
   ].join("\n");
 }

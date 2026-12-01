@@ -1,0 +1,128 @@
+Institute of Foundation Models (provider-ifm.png)
+#1521A9 — Existing chart color. The blue glyph in the official GitHub organization avatar is #154677.
+https://github.com/ifm-ai
+https://avatars.githubusercontent.com/u/323872254?v=4
+
+HeyGen (provider-heygen.png)
+#FDA1FF — Pink from the site's gradient favicon.
+https://www.heygen.com/
+https://www.heygen.com/favicon.ico?favicon.2m321y0geyyfh.ico
+
+Utopai Studios (provider-utopai-studios.png)
+#000000 — Black from the official monochrome U mark.
+https://www.utopaistudios.com/en
+https://cdn.prod.website-files.com/68a3683abb74228f4d39b11d/6a17222feea671c72324c7d7_utopai_symbol_dark.png
+
+Sand.ai (provider-sand-ai.svg)
+#202020 — Near-black fill from the site's official favicon.
+https://sand.ai/
+https://sand.ai/migrated/assets/svg/favicon.svg
+
+Cartesia (provider-cartesia.svg)
+#309D4B — The favicon green is also declared as the site's theme color.
+https://www.cartesia.ai/
+https://www.cartesia.ai/favicon.svg
+
+Smallest.ai (provider-smallest-ai.png)
+#0E5B51 — Teal sampled from the site's favicon gradient.
+https://smallest.ai/
+https://framerusercontent.com/images/8aGg1mfHwnBJJYiECyUmneAyRVA.png
+
+Adept (provider-adept-ai.png)
+#272422 — Near-black sampled from the verified Adept AI Labs organization wordmark.
+https://huggingface.co/adept
+https://cdn-avatars.huggingface.co/v1/production/uploads/649df786be8c506b0ca1e0c4/dMHkhX9mi7_ikmUa8Zye9.png
+
+BigScience (provider-bigscience.png)
+#7C95CE — Blue sampled from the official BigScience Workshop organization avatar.
+https://huggingface.co/bigscience
+https://cdn-avatars.huggingface.co/v1/production/uploads/1634806038075-5df7e9e5da6d0311fd3d53f9.png
+
+OpenBMB (provider-openbmb.png)
+#315EFF — Blue from the OpenBMB organization glyph.
+https://github.com/OpenBMB
+https://avatars.githubusercontent.com/u/89920203?v=4
+
+NetEase Youdao (provider-netease-youdao.png)
+#FC011A — Red sampled from the official Youdao favicon.
+https://www.youdao.com/
+https://shared-https.ydstatic.com/images/favicon.ico
+
+RunPod (provider-runpod.svg)
+#5D29F0 — Runpod Purple from the official brand kit.
+https://brand.runpod.io/brand.json
+https://brand.runpod.io/assets/Runpod-purple-icon.svg
+
+CoreWeave (provider-coreweave.png)
+#2741E7 — Blue sampled from the official site's Apple touch icon.
+https://www.coreweave.com/
+https://cdn.prod.website-files.com/62ba1fb86485b6d5029975c4/676dd39272d1e888a56c48ad_logo_coreweave_solo_256x256.png
+
+Inference.net (provider-inference-net.svg)
+#FF4405 — Official primary orange accent. The SVG viewBox has transparent vertical padding.
+https://inference.net/brand/
+https://inference.net/graphics/brand/inference-mark-color-on-light.svg
+
+Augment (provider-augment-code.svg)
+#000000 — Official theme-aware mark; black is the site's light-mode mark color.
+https://www.augmentcode.com/
+https://www.augmentcode.com/favicon.svg
+
+Bolt (provider-bolt.png)
+#000000 — Bolt.new product mark from the Bolt homepage, black sampled from the favicon.
+https://bolt.new/
+https://bolt.new/static/favicon-192x192.png
+
+Cognition (provider-cognition.png)
+#111827 — Cognition company mark from the official home page, with the existing dark chart color.
+https://cognition.com/
+https://cognition.com/apple-icon.png?apple-icon.3ldv32hvdcixr.png
+
+EXAONE (provider-exaone.png)
+#C735F7 — EXAONE product symbol, violet sampled from the official gradient. Centered on a transparent square canvas.
+https://www.lgresearch.ai/exaone
+https://www.lgresearch.ai/img/solution/exaone_logo.png
+
+Anlatan (provider-anlatan.png)
+#5C00FF — Anlatan company artwork identified in Anlatan's own press release; violet sampled from the mark.
+https://prtimes.jp/main/html/rd/p/000000001.000141874.html
+https://prcdn.freetls.fastly.net/release_image/141874/1/141874-1-873696b5c5aefdc4d5d3495453100b1c-500x500.png
+
+Shengshu (provider-shengshu.png)
+#1855FA — Shengshu Technology company symbol from the official site, converted from its favicon.
+https://www.shengshu.com/zh/
+https://www.shengshu.com/favicon.ico
+
+Kunlun (provider-kunlun.png)
+#0068B7 — Kunlun corporate mark used in its official site header. Centered on a transparent square canvas.
+https://www.kunlun.com/
+https://f-cn-static.arkgames.com/pt/v6/cms-group/20211001/images/logo.png
+
+Kiro / AWS Kiro (lobe-kiro-color.svg)
+#7C3AED — Existing chart color. Color asset from LobeHub Icons with a #9046FF tile and the Kiro ghost, corroborated by the official Kiro brand about page.
+https://kiro.dev/about/
+https://github.com/lobehub/lobe-icons
+
+OpenBMB: the avatar uses its original blue; the chart swatch is #3B62EC in the Artificial Analysis model snapshot (2026-11-30).
+
+PixAI (pixai-official.svg)
+#000000 - Black tile sampled from the official PixAI product mark, with a white glyph. The SVG comes from the PixAI Docs header. Its glyph and tile paths match the PixAI product homepage. The local 447 x 447 canvas adds 1 px of transparent space below the original 447 x 446 viewBox.
+https://docs.pixai.art/docs/introduction
+https://docs.pixai.art/pixai-logo.svg
+https://www.pix.ai/en/
+
+Laxhar Dream Lab (laxhar-official.webp)
+#3A3775 - Navy-purple sampled from the clothing in the Hugging Face organization avatar. The CDN serves the original 200 x 200 WebP under a .png URL.
+The organization publishes NoobAI-XL. NOOB2 is a separate Anima-based research project credited to LAXMAYDAY / Laxhar Lab. The organization profile links to the individual GitHub account Yidhar.
+https://huggingface.co/Laxhar
+https://cdn-avatars.huggingface.co/v1/production/uploads/63d3a01ae149f591b950f5e8/eJH8QnKlOsJEl7I1B9gat.png
+https://huggingface.co/Laxhar/noobai-XL-1.1
+https://huggingface.co/LAXMAYDAY/NOOB2-Project-Character-Reference-Bypass-Injector-Research
+
+NIBBLES (nibbles.svg)
+#18181B — project comparison mark. The double diamond and slash appear beside “NIBBLES / NOOB & CHEESE” on the project's earlier comparison artwork. The bundled vector preserves the previous chart geometry. NIBBLES is the internal group for the Nibbles EP10 template.
+
+Black Forest Labs (bfl-symbol-black.svg)
+#07130E — visible path in the official black company symbol. The original 196 × 140 viewBox is centered on a square canvas; its path is unchanged. FLUX is separately listed using the existing model-family icon.
+https://bfl.ai/brand
+https://bfl.ai/brand/symbol-black.svg

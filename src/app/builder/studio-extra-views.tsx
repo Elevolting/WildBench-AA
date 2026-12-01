@@ -5,7 +5,7 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { useState, type CSSProperties } from "react";
 import { useRowSelection } from "./use-row-selection";
 import { ProviderMark } from "./chart-tooltip";
-import { formatCost, providerBrand, scoreScale, type RankedModel } from "./model-ranking";
+import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, providerBrand, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 
 type Common = { models: readonly RankedModel[]; metric: string; formatLabel: (value: number) => string; customColors: Record<string, string>; dark: boolean };
 const colorFor = (provider: string, colors: Record<string, string>) => colors[provider] ?? providerBrand(provider).color;
@@ -138,16 +138,20 @@ export function MultiModelCompareView({
   costLabel,
   formatLabel,
   dark,
-}: StudioChartProps & { costLabel: string }) {
+  sortDirection,
+}: StudioChartProps & { costLabel: string; sortDirection: SortDirection }) {
   const tokens = chartSurfaceTokens(dark);
   const [selected, setSelected] = useRowSelection(models.length, 4, 2);
   const chosen = selected
     .map((index) => ({ model: models[index], index }))
-    .sort((a, b) => b.model.score - a.model.score || a.index - b.index);
+    .sort((a, b) => compareMetric(a.model.score, b.model.score, sortDirection) || a.index - b.index);
   const position = scoreScale(chosen.map(({ model }) => model.score));
   const best = chosen[0]?.model.score ?? 0;
-  const costs = chosen.flatMap(({ model }) => (model.cost !== null && model.cost > 0 ? [model.cost] : []));
+  const costs = chosen.flatMap(({ model }) => model.cost === null ? [] : [model.cost]);
   const cheapest = costs.length ? Math.min(...costs) : null;
+  const ranks = competitionRanks(models, sortDirection);
+  const { kind, unit } = secondaryMeasure(costLabel);
+  const ratioLabel = { currency: "成本比例", token: "用量比例", other: "副轴值比例" }[kind];
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
       <div data-export-exclude="true" style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 16 }}>
@@ -182,7 +186,7 @@ export function MultiModelCompareView({
         }}
       >
         {chosen.map(({ model, index }) => {
-          const delta = model.score - best;
+          const delta = Math.abs(model.score - best);
           return (
             <article
               key={`${model.provider}-${model.name}-${index}`}
@@ -195,7 +199,7 @@ export function MultiModelCompareView({
               }}
             >
               <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
-                <span>#{index + 1}</span>
+                <span>#{ranks.get(model.score)}</span>
                 <ProviderMark provider={model.provider} size={22} />
                 <strong>{model.name}</strong>
               </div>
@@ -206,7 +210,7 @@ export function MultiModelCompareView({
               <small>
                 {delta === 0
                   ? "领先"
-                  : `${delta.toFixed(1)} (${best === 0 ? "—" : `${((delta / Math.abs(best)) * 100).toFixed(1)}%`})`}
+                  : `距最优差 ${formatLabel(delta)}${best === 0 ? "" : `（${((delta / Math.abs(best)) * 100).toFixed(1)}%）`}`}
               </small>
               <div
                 style={{
@@ -227,18 +231,18 @@ export function MultiModelCompareView({
                 />
               </div>
               <div>
-                {costLabel}: {formatCost(model.cost)}
+                {costLabel}: {formatSecondaryValue(model.cost, costLabel)}
               </div>
               <div>
-                成本比例:{" "}
-                {model.cost !== null && model.cost > 0 && cheapest !== null
+                {ratioLabel}:{" "}
+                {model.cost !== null && cheapest !== null && cheapest > 0
                   ? `${(model.cost / cheapest).toFixed(2)}×`
                   : "—"}
               </div>
-              <div>
-                每美元得分:{" "}
-                {model.cost !== null && model.cost > 0 ? (model.score / model.cost).toFixed(2) : "—"}
-              </div>
+              {sortDirection === "desc" && unit && <div>
+                单位{kind === "currency" ? "成本" : kind === "token" ? "用量" : "副轴值"}得分:{" "}
+                {formatSecondaryEfficiency(model.score, model.cost, unit)}
+              </div>}
               <small>
                 {model.publicApi === null ? "API 未知" : model.publicApi ? "公开 API" : "无公开 API"}
               </small>
@@ -251,15 +255,57 @@ export function MultiModelCompareView({
 }
 
 type ProviderSummary = { provider: string; bestScore: number; avgScore: number; modelCount: number; bestModelName: string; avgCost: number | null };
-function aggregate(models: readonly RankedModel[]): ProviderSummary[] {
+function aggregate(models: readonly RankedModel[], sortDirection: SortDirection): ProviderSummary[] {
   const providers = [...new Set(models.map(model => model.provider))];
-  return providers.map(provider => { const rows = models.filter(model => model.provider === provider); const best = rows.reduce((a, b) => b.score > a.score ? b : a); const costs = rows.flatMap(row => row.cost !== null ? [row.cost] : []); return { provider, bestScore: best.score, avgScore: rows.reduce((sum, row) => sum + row.score, 0) / rows.length, modelCount: rows.length, bestModelName: best.name, avgCost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) / costs.length : null }; });
+  return providers.map((provider) => {
+    const rows = models.filter((model) => model.provider === provider);
+    const best = rows.reduce((a, b) => compareMetric(b.score, a.score, sortDirection) < 0 ? b : a);
+    const costs = rows.flatMap((row) => row.cost === null ? [] : [row.cost]);
+    return {
+      provider,
+      bestScore: best.score,
+      avgScore: rows.reduce((sum, row) => sum + row.score, 0) / rows.length,
+      modelCount: rows.length,
+      bestModelName: best.name,
+      avgCost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) / costs.length : null,
+    };
+  });
 }
-export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark }: Common) {
+
+export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark, sortDirection, costLabel }:
+  Common & { sortDirection: SortDirection; costLabel: string | undefined }) {
   const tokens = chartSurfaceTokens(dark);
   const [sort, setSort] = useState<"bestScore" | "avgScore" | "modelCount">("bestScore");
-  const rows = aggregate(models).sort((a, b) => b[sort] - a[sort] || a.provider.localeCompare(b.provider));
+  const rows = aggregate(models, sortDirection).sort((a, b) =>
+    compareMetric(a[sort], b[sort], sort === "modelCount" ? "desc" : sortDirection) || a.provider.localeCompare(b.provider));
   const barValue = (row: ProviderSummary) => row[sort];
   const position = scoreScale(rows.map(barValue));
-  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><div data-export-exclude="true" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>{([ ["bestScore", "最高分"], ["avgScore", "平均分"], ["modelCount", "上榜数量"] ] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={sort === id} style={pill(sort === id, tokens)} onClick={() => setSort(id)}>{label}</button>)}</div><div style={{ overflowX: "auto" }}><div style={{ minWidth: 500 }}>{rows.map(row => <div key={row.provider} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(160px, 2fr) 72px", gap: 12, alignItems: "center", padding: "12px 0", borderBottom: `1px solid ${tokens.border}` }}><div><strong style={{ display: "flex", alignItems: "center", gap: 7 }}><ProviderMark provider={row.provider} size={22} />{row.provider}</strong><small style={{ color: tokens.muted }}>最佳：{row.bestModelName} · 均价 {formatCost(row.avgCost)}</small></div><div><div style={{ height: 8, borderRadius: tokens.barRadius, background: tokens.subtleSurface }}><div style={{ marginLeft: `${Math.min(position(0), position(barValue(row)))}%`, width: `${Math.abs(position(barValue(row)) - position(0))}%`, boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined, height: "100%", borderRadius: barValue(row) < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0`, background: colorFor(row.provider, customColors) }} /></div><small>{metric} · 最高 {formatLabel(row.bestScore)} / 平均 {formatLabel(row.avgScore)}</small></div><strong style={{ textAlign: "right" }}>{row.modelCount} 个</strong></div>)}</div></div></div>;
+  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
+    <div data-export-exclude="true" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+      {([["bestScore", "最优值"], ["avgScore", "平均值"], ["modelCount", "上榜数量"]] as const).map(([id, label]) =>
+        <button key={id} type="button" aria-pressed={sort === id} style={pill(sort === id, tokens)} onClick={() => setSort(id)}>{label}</button>
+      )}
+    </div>
+    <div style={{ overflowX: "auto" }}>
+      <div style={{ minWidth: 500 }}>{rows.map((row) => (
+        <div key={row.provider} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(160px, 2fr) 72px",
+          gap: 12, alignItems: "center", padding: "12px 0", borderBottom: `1px solid ${tokens.border}` }}>
+          <div>
+            <strong style={{ display: "flex", alignItems: "center", gap: 7 }}><ProviderMark provider={row.provider} size={22} />{row.provider}</strong>
+            <small style={{ color: tokens.muted }}>最佳：{row.bestModelName} · {costLabel ? `平均 ${costLabel}` : "平均成本"} {formatSecondaryValue(row.avgCost, costLabel)}</small>
+          </div>
+          <div>
+            <div style={{ height: 8, borderRadius: tokens.barRadius, background: tokens.subtleSurface }}>
+              <div style={{ marginLeft: `${Math.min(position(0), position(barValue(row)))}%`, width: `${Math.abs(position(barValue(row)) - position(0))}%`,
+                boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined, height: "100%",
+                borderRadius: barValue(row) < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0`,
+                background: colorFor(row.provider, customColors) }} />
+            </div>
+            <small>{metric} · 最优 {formatLabel(row.bestScore)} / 平均 {formatLabel(row.avgScore)}</small>
+          </div>
+          <strong style={{ textAlign: "right" }}>{row.modelCount} 个</strong>
+        </div>
+      ))}</div>
+    </div>
+  </div>;
 }

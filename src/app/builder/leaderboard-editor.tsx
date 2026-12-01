@@ -3,9 +3,12 @@
 import { type ChangeEvent, useState } from "react";
 import { ArrowDownWideNarrow, ClipboardPaste, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
-import { fileToLogoDataUrl, removeCustomLogo, setCustomLogo, useCustomLogos, useCustomProviders } from "./custom-logos";
-import { KNOWN_PROVIDERS, parsePastedTable } from "./leaderboard-store";
-import { providerBrand, type RankedModel, type RankingDataset } from "./model-ranking";
+import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "./custom-logos";
+import { downloadJson } from "./download-json";
+import { KNOWN_PROVIDERS, parsePastedTable, pastedLeaderboard } from "./leaderboard-store";
+import { ModelLabelEditor } from "./model-label-editor";
+import { collectCustomEfforts } from "./model-label";
+import { compareMetric, providerBrand, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
 interface EditableRow {
@@ -15,7 +18,7 @@ interface EditableRow {
   score: string;
   cost: string;
   publicApi: "true" | "false" | "null";
-  featured: boolean;
+  featured: boolean | undefined;
   ci?: number | null;
   votes?: number | null;
 }
@@ -30,7 +33,7 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
     score: String(model.score),
     cost: model.cost === null ? "" : String(model.cost),
     publicApi: model.publicApi === null ? "null" : model.publicApi ? "true" : "false",
-    featured: Boolean(model.featured),
+    featured: model.featured,
     ci: model.ci,
     votes: model.votes,
   }));
@@ -65,7 +68,7 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
       score,
       cost,
       publicApi,
-      ...(row.featured ? { featured: true } : {}),
+      ...(row.featured === undefined ? {} : { featured: row.featured }),
       ...(row.ci !== undefined ? { ci: row.ci } : {}),
       ...(row.votes !== undefined ? { votes: row.votes } : {}),
     } as RankedModel);
@@ -84,21 +87,25 @@ export function LeaderboardEditor({
 }: {
   dataset: RankingDataset;
   customColors: Record<string, string>;
-  onSave: (nextDataset: RankingDataset, nextColors: Record<string, string>) => void;
+  onSave: (nextDataset: RankingDataset, nextColors: Record<string, string>) => Promise<void>;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(dataset.title);
   const [metric, setMetric] = useState(dataset.metric);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(dataset.sortDirection ?? "desc");
   const [costLabel, setCostLabel] = useState(dataset.costLabel ?? "每任务成本（USD）");
   const [source, setSource] = useState(dataset.source);
   const [sourceUrl, setSourceUrl] = useState(dataset.sourceUrl);
-  const [rows, setRows] = useState<EditableRow[]>(() => toEditableRows(dataset.models));
+  const [baseRows] = useState(() => toEditableRows(dataset.models));
+  const [rows, setRows] = useState(baseRows);
+  const customEfforts = collectCustomEfforts(rows);
   const [colors, setColors] = useState<Record<string, string>>(() => ({ ...customColors }));
   const [pasteText, setPasteText] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
-  const customLogos = useCustomLogos();
+  const [failedSave, setFailedSave] = useState(false);
+  const [saving, setSaving] = useState(false);
   const customProviders = useCustomProviders();
   const allProviderOptions = [...new Set([...Object.keys(customProviders), ...KNOWN_PROVIDERS])];
 
@@ -143,9 +150,9 @@ export function LeaderboardEditor({
   }
 
   function sortRowsByScore() {
-    setRows((previous) =>
-      [...previous].sort((a, b) => (Number(b.score) || -Infinity) - (Number(a.score) || -Infinity)),
-    );
+    const unranked = sortDirection === "asc" ? Infinity : -Infinity;
+    const scoreOf = (row: EditableRow) => row.score.trim() && Number.isFinite(Number(row.score)) ? Number(row.score) : unranked;
+    setRows((previous) => [...previous].sort((a, b) => compareMetric(scoreOf(a), scoreOf(b), sortDirection)));
   }
 
   function applyPaste(mode: "replace" | "append") {
@@ -155,6 +162,10 @@ export function LeaderboardEditor({
       const parsed = parsePastedTable(pasteText);
       const nextRows = toEditableRows(parsed.models);
       setRows((previous) => (mode === "replace" ? nextRows : [...previous, ...nextRows]));
+      const pasted = pastedLeaderboard({ ...dataset, title, source, sourceUrl }, parsed.models, mode);
+      setTitle(pasted.title);
+      setSource(pasted.source);
+      setSourceUrl(pasted.sourceUrl);
       const warningText = parsed.warnings.length ? `（跳过 ${parsed.warnings.length} 行异常）` : "";
       setFeedback(`已解析 ${parsed.models.length} 条模型数据${warningText}，点击右下角「保存并应用」即可更新图表。`);
       setPasteText("");
@@ -164,32 +175,49 @@ export function LeaderboardEditor({
     }
   }
 
-  function handleSave() {
+  function buildDraft(): RankingDataset {
+    const cleanTitle = title.trim();
+    const cleanMetric = metric.trim();
+    const cleanUrl = sourceUrl.trim() || "#";
+    if (!cleanTitle) throw new Error("请填写榜单标题。");
+    if (!cleanMetric) throw new Error("请填写核心指标名称。");
+    if (cleanUrl !== "#" && !/^https?:\/\//i.test(cleanUrl)) {
+      throw new Error("来源链接必须以 http:// 或 https:// 开头，无链接请填 #。");
+    }
+    return {
+      ...dataset,
+      title: title === dataset.title ? dataset.title : cleanTitle,
+      metric: metric === dataset.metric ? dataset.metric : cleanMetric,
+      sortDirection: sortDirection === (dataset.sortDirection ?? "desc") ? dataset.sortDirection : sortDirection,
+      source: source === dataset.source ? dataset.source : source.trim() || "自定义榜单",
+      sourceUrl: sourceUrl === dataset.sourceUrl ? dataset.sourceUrl : cleanUrl,
+      costLabel: costLabel === (dataset.costLabel ?? "每任务成本（USD）") ? dataset.costLabel : costLabel.trim() || undefined,
+      models: rows === baseRows ? dataset.models : parseEditableRows(rows),
+    };
+  }
+
+  async function handleSave() {
     setError("");
     try {
-      const cleanTitle = title.trim();
-      const cleanMetric = metric.trim();
-      const cleanSource = source.trim() || "自定义榜单";
-      const cleanUrl = sourceUrl.trim() || "#";
-      if (!cleanTitle) throw new Error("请填写榜单标题。");
-      if (!cleanMetric) throw new Error("请填写核心指标名称。");
-      if (cleanUrl !== "#" && !/^https?:\/\//i.test(cleanUrl)) {
-        throw new Error("来源链接必须以 http:// 或 https:// 开头，无链接请填 #。");
+      const next = buildDraft();
+      setSaving(true);
+      try {
+        await onSave(next, colors);
+      } catch (issue) {
+        setFailedSave(true);
+        throw issue;
       }
-      const models = parseEditableRows(rows);
-      const cleanCostLabel = costLabel.trim();
-      onSave(
-        {
-          title: cleanTitle,
-          metric: cleanMetric,
-          source: cleanSource,
-          sourceUrl: cleanUrl,
-          ...(cleanCostLabel ? { costLabel: cleanCostLabel } : {}),
-          models,
-        },
-        colors,
-      );
       onClose();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : String(issue));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function exportDraft() {
+    try {
+      downloadJson(JSON.stringify(buildDraft(), null, 2), "leaderboard-unsaved.json");
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
     }
@@ -202,7 +230,7 @@ export function LeaderboardEditor({
           <div>
             <h2 id="editor-drawer-title">自定义榜单编辑器</h2>
           </div>
-          <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="关闭编辑器">
+          <button type="button" className={styles.iconBtn} onClick={onClose} disabled={saving} aria-label="关闭编辑器">
             <X size={16} /> 关闭
           </button>
         </div>
@@ -228,8 +256,16 @@ export function LeaderboardEditor({
                 <input id="editor-metric" type="text" value={metric} onChange={(event) => setMetric(event.target.value)} maxLength={50} />
               </label>
               <label className={styles.field}>
+                排名方向
+                <select id="editor-sort-direction" value={sortDirection}
+                  onChange={(event) => setSortDirection(event.target.value === "asc" ? "asc" : "desc")}>
+                  <option value="desc">越高越好</option>
+                  <option value="asc">越低越好</option>
+                </select>
+              </label>
+              <label className={styles.field}>
                 成本 / 价格维度名称
-                <input id="editor-cost-label" type="text" value={costLabel} onChange={(event) => setCostLabel(event.target.value)} maxLength={60} placeholder="如 每任务成本（USD） / 参考售价（USD）" />
+                <input id="editor-cost-label" type="text" value={costLabel} onChange={(event) => setCostLabel(event.target.value)} maxLength={60} placeholder="如 每任务成本（USD） / Latency (ms)" />
               </label>
               <label className={styles.field}>
                 数据来源说明
@@ -275,7 +311,7 @@ export function LeaderboardEditor({
               <span>模型数据表（共 {rows.length} 条）</span>
               <span className={styles.toolRow}>
                 <button type="button" id="editor-sort-score" className={styles.chipBtn} onClick={sortRowsByScore}>
-                  <ArrowDownWideNarrow size={14} /> 按分数降序
+                  <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按数值升序" : "按数值降序"}
                 </button>
                 <button type="button" id="editor-add-row" className={styles.chipBtn} onClick={addRow}>
                   <Plus size={14} /> 添加模型
@@ -289,7 +325,7 @@ export function LeaderboardEditor({
               <table className={styles.editorTable}>
                 <thead>
                   <tr>
-                    <th style={{ width: "30%" }}>模型名称</th>
+                    <th style={{ width: "30%" }}>名称 / 思考档位</th>
                     <th style={{ width: "21%" }}>厂商（自动匹配配色/Logo）</th>
                     <th style={{ width: "13%" }}>分数</th>
                     <th style={{ width: "13%" }}>成本 (USD)</th>
@@ -299,15 +335,16 @@ export function LeaderboardEditor({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
+                  {rows.map((row, index) => (
                     <tr key={row.id}>
                       <td>
-                        <input
-                          type="text"
-                          aria-label="模型名称"
+                        <ModelLabelEditor
+                          customEfforts={customEfforts}
                           value={row.name}
-                          onChange={(event) => updateRow(row.id, { name: event.target.value })}
-                          placeholder="如 GPT-6.2 Astra (max)"
+                          rowNumber={index + 1}
+                          nameTestId={`editor-model-name-${index}`}
+                          effortTestId={`editor-model-effort-${index}`}
+                          onCommit={(name) => updateRow(row.id, { name })}
                         />
                       </td>
                       <td>
@@ -353,7 +390,7 @@ export function LeaderboardEditor({
                         <input
                           type="checkbox"
                           aria-label="精选"
-                          checked={row.featured}
+                          checked={Boolean(row.featured)}
                           onChange={(event) => updateRow(row.id, { featured: event.target.checked })}
                         />
                       </td>
@@ -383,7 +420,7 @@ export function LeaderboardEditor({
                 {activeProviders.map((provider) => {
                   const brand = providerBrand(provider);
                   const resolved = colors[provider] ?? brand.color;
-                  const hasCustomLogo = Boolean(customLogos[provider]);
+                  const hasCustomLogo = Boolean(getCustomLogo(provider));
                   return (
                     <div key={provider} className={styles.colorChip}>
                       <input
@@ -429,8 +466,9 @@ export function LeaderboardEditor({
         <div className={styles.editorFoot}>
           <span className={styles.scoreCaption}>修改将自动保存在本机浏览器中，并可随时导出为 JSON 或 PNG。</span>
           <div className={styles.actions}>
-            <button type="button" onClick={onClose}>取消</button>
-            <button type="button" id="editor-save" className={styles.darkBtn} onClick={handleSave}>保存并应用</button>
+            {failedSave && <button type="button" id="editor-export-unsaved" onClick={exportDraft}>下载未保存稿</button>}
+            <button type="button" onClick={onClose} disabled={saving}>取消</button>
+            <button type="button" id="editor-save" className={styles.darkBtn} onClick={handleSave} disabled={saving}>保存并应用</button>
           </div>
         </div>
       </div>

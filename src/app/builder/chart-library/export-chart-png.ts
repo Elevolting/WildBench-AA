@@ -1,4 +1,19 @@
-import { toBlob } from "html-to-image";
+import { toSvg } from "html-to-image";
+import { getPngAspectSetting, parsePngAspect, pngCanvasPlacement, PNG_MAX_EDGE, type PngAspect } from "./png-aspect";
+
+type PngQuality = 2 | 3 | 4;
+
+export const pngQualityPreference = "wildbench.png-quality.v1";
+
+export function parsePngQuality(value: string | null): PngQuality {
+  if (value === "2") return 2;
+  if (value === "4") return 4;
+  return 3;
+}
+
+function selectedPngQuality(): PngQuality {
+  return parsePngQuality(document.documentElement.dataset.pngQuality ?? null);
+}
 
 interface ScrollSize {
   width: number;
@@ -35,7 +50,14 @@ function coversText(unicodeRange: string, codePoints: readonly number[]): boolea
 }
 
 async function embedChartFonts(card: HTMLElement): Promise<string> {
-  const families = new Set(["Inter Variable", "Newsreader Variable", "Noto Sans SC"]);
+  const families = new Set<string>();
+  const textNodes = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  for (let text = textNodes.nextNode(); text; text = textNodes.nextNode()) {
+    if (!text.textContent?.trim() || !text.parentElement) continue;
+    for (const name of getComputedStyle(text.parentElement).fontFamily.split(",")) {
+      families.add(name.replace(/["']/g, "").trim());
+    }
+  }
   const codePoints = [...new Set(Array.from(card.textContent ?? "", character => character.codePointAt(0)!))];
   const rules = Array.from(document.styleSheets).flatMap(sheet => {
     if (sheet.href && new URL(sheet.href).origin !== location.origin) return [];
@@ -57,7 +79,9 @@ async function embedChartFonts(card: HTMLElement): Promise<string> {
     if (!response.ok) throw new Error(`字体读取失败：${url.href}（HTTP ${response.status}）。`);
     const css = rule.cssText;
     const data = await dataUrl(await response.blob());
-    return css.replace(/\bsrc:\s*[^;}]+/i, `src: url("${data}") format("woff2")`);
+    return css
+      .replace(/\bsrc:\s*[^;}]+/i, `src: url("${data}") format("woff2")`)
+      .replace(/font-display:\s*[^;}]+/i, "font-display: block");
   }));
   return embedded.join("\n");
 }
@@ -65,29 +89,35 @@ async function embedChartFonts(card: HTMLElement): Promise<string> {
 async function inlineImages(card: HTMLElement): Promise<void> {
   const images = Array.from(card.querySelectorAll("img, svg image"));
   const cache = new Map<string, Promise<string>>();
-  for (const image of images) {
+  await Promise.all(images.map(async image => {
     const url = image instanceof HTMLImageElement ? image.currentSrc || image.src : image.getAttribute("href") || image.getAttribute("xlink:href");
-    if (!url || url.startsWith("data:")) continue;
+    if (!url) return;
     let pending = cache.get(url);
     if (!pending) {
       pending = (async () => {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`图片读取失败：${url}（HTTP ${response.status}）。`);
-        const blob = await response.blob();
-        if (!blob.type.startsWith("image/")) throw new Error(`图片格式无效：${url}（${blob.type || "未知类型"}）。`);
-        return dataUrl(blob);
+        const source = url.startsWith("data:") ? "内嵌图片" : url;
+        let embedded = url;
+        if (!url.startsWith("data:")) {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`图片读取失败：${source}（HTTP ${response.status}）。`);
+          const blob = await response.blob();
+          if (!blob.type.startsWith("image/")) throw new Error(`图片格式无效：${source}（${blob.type || "未知类型"}）。`);
+          embedded = await dataUrl(blob);
+        }
+        const probe = new Image();
+        probe.src = embedded;
+        try {
+          await probe.decode();
+        } catch (error) {
+          throw new Error(`图片无法解码：${source}。`, { cause: error });
+        }
+        return embedded;
       })();
       cache.set(url, pending);
     }
     const embedded = await pending;
-    const probe = new Image();
-    probe.src = embedded;
-    try {
-      await probe.decode();
-    } catch (error) {
-      throw new Error(`图片无法解码：${url}。`, { cause: error });
-    }
     if (image instanceof HTMLImageElement) {
+      image.loading = "eager";
       image.removeAttribute("srcset");
       image.src = embedded;
       await image.decode();
@@ -95,7 +125,7 @@ async function inlineImages(card: HTMLElement): Promise<void> {
       image.setAttribute("href", embedded);
       image.removeAttribute("xlink:href");
     }
-  }
+  }));
 }
 
 function prepareClone(card: HTMLElement): HTMLElement {
@@ -150,9 +180,41 @@ function cardBackground(card: HTMLElement): string {
   return "#ffffff";
 }
 
-async function renderCardBlob(card: HTMLElement, backgroundColor: string): Promise<Blob> {
+function nextFrame(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const frame = requestAnimationFrame(() => {
+      clearTimeout(timeout);
+      resolve();
+    });
+    const timeout = window.setTimeout(() => {
+      cancelAnimationFrame(frame);
+      reject(new Error("等待图表绘制超时。请保持当前页面可见后重试。"));
+    }, 1500);
+  });
+}
+
+async function stableCardSize(card: HTMLElement): Promise<{ width: number; height: number }> {
+  let lastWidth = 0;
+  let lastHeight = 0;
+  for (let frame = 0; frame < 30; frame++) {
+    await nextFrame();
+    const bounds = card.getBoundingClientRect();
+    const width = Math.ceil(Math.max(card.scrollWidth, bounds.width));
+    const height = Math.ceil(Math.max(card.scrollHeight, bounds.height));
+    if (bounds.width > 0 && bounds.height > 0 && width === lastWidth && height === lastHeight) {
+      return { width, height };
+    }
+    lastWidth = width;
+    lastHeight = height;
+  }
+  throw new Error("图表尺寸尚未稳定。请等待图表显示后重试。");
+}
+
+async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
   if (!card.isConnected) throw new Error("图表尚未挂载，无法导出。请等待图表显示后重试。");
+  await nextFrame();
   await document.fonts.ready;
+  await stableCardSize(card);
   const clone = prepareClone(card);
   const parent = card.parentElement;
   if (!parent) throw new Error("找不到图表容器，无法导出。");
@@ -162,18 +224,53 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string): Promi
   staging.appendChild(clone);
   parent.appendChild(staging);
   try {
-    await inlineImages(clone);
-    const width = Math.ceil(Math.max(clone.scrollWidth, clone.getBoundingClientRect().width));
-    const height = Math.ceil(Math.max(clone.scrollHeight, clone.getBoundingClientRect().height));
-    if (!width || !height) throw new Error("图表尺寸为空，请等待图表绘制后重试。");
-    const ratio = Math.min(2, 12000 / width, 12000 / height, Math.sqrt(64000000 / (width * height)));
-    if (ratio < 1) throw new Error(`图表尺寸为 ${width} × ${height}，超出图片导出上限。请减少显示的数据后重试。`);
-    const blob = await toBlob(clone, {
-      backgroundColor, pixelRatio: ratio, fontEmbedCSS: await embedChartFonts(clone), width, height,
+    const [, fontEmbedCSS] = await Promise.all([inlineImages(clone), embedChartFonts(clone)]);
+    await document.fonts.ready;
+    const { width, height } = await stableCardSize(clone);
+    const imageWidth = width * ratio;
+    const imageHeight = height * ratio;
+    const { width: pixelWidth, height: pixelHeight, x, y } = pngCanvasPlacement(imageWidth, imageHeight, aspect);
+    if (pixelWidth > PNG_MAX_EDGE || pixelHeight > PNG_MAX_EDGE || pixelWidth * pixelHeight > 64_000_000) {
+      throw new Error(`${ratio}× 导出需要 ${pixelWidth} × ${pixelHeight} 像素，超出单边 12,000 像素或总计 6,400 万像素的上限。请改用原始比例、降低 PNG 分辨率或减少显示的数据后重试。`);
+    }
+    const svg = await toSvg(clone, {
+      backgroundColor, fontEmbedCSS, width, height,
       style: { position: "static", margin: "0" },
     });
-    if (!blob) throw new Error("浏览器未能生成 PNG 数据。");
-    return blob;
+    // SVG images have their own font lifecycle. Force a small raster before the final draw.
+    const warmImage = new Image();
+    warmImage.src = svg;
+    await warmImage.decode();
+    const warmCanvas = document.createElement("canvas");
+    warmCanvas.width = Math.min(256, width);
+    warmCanvas.height = Math.min(128, height);
+    const warmContext = warmCanvas.getContext("2d");
+    if (!warmContext) throw new Error("浏览器无法预载 PNG 导出字体。");
+    warmContext.drawImage(warmImage, 0, 0);
+    warmContext.getImageData(0, 0, 1, 1);
+    await nextFrame();
+    const image = new Image();
+    image.src = svg;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    try {
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error(`浏览器无法创建 ${pixelWidth} × ${pixelHeight} 的 PNG 画布。`);
+      context.fillStyle = backgroundColor;
+      context.fillRect(0, 0, pixelWidth, pixelHeight);
+      context.drawImage(image, x, y, imageWidth, imageHeight);
+      return await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error(`浏览器未能生成 ${pixelWidth} × ${pixelHeight} 的 PNG 数据。`));
+        }, "image/png");
+      });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     staging.remove();
   }
@@ -187,7 +284,7 @@ export async function exportChartPng(
 ): Promise<void> {
   try {
     const resolvedBg = backgroundColor ?? cardBackground(card);
-    const blob = await renderCardBlob(card, resolvedBg);
+    const blob = await renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -209,8 +306,9 @@ export async function copyChartPng(
   }
   try {
     const resolvedBg = backgroundColor ?? cardBackground(card);
-    const blob = renderCardBlob(card, resolvedBg);
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    const blob = renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    const write = navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    await Promise.all([blob, write]);
   } catch (error) {
     throw new Error(`复制图片失败：${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }

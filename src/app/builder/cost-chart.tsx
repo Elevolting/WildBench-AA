@@ -11,8 +11,9 @@ import {
 } from "recharts";
 
 import { ChartReadout } from "./chart-tooltip";
+import { splitModelLabel } from "./model-label";
 import { chartTheme } from "./chart-theme";
-import { type CostedModel, formatCost, formatScore, paretoFrontier, providerBrand, scoreAxis } from "./model-ranking";
+import { type CostedModel, formatSecondaryValue, formatScore, isTokenVolume, paretoFrontier, providerBrand, scoreAxis, type SortDirection } from "./model-ranking";
 import { PointLabels, type PlotGeometry } from "./point-labels";
 import { ChartSubBar, type ChartWatermarkOptions } from "./score-chart";
 import styles from "./builder.module.css";
@@ -25,8 +26,12 @@ interface PointShape {
 
 export type ScatterLabelMode = "none" | "frontier" | "all";
 
+export function visibleCostModels(models: CostedModel[], scale: "log" | "linear" | undefined): CostedModel[] {
+  return scale === "linear" ? models : models.filter((model) => model.cost > 0);
+}
+
 function familyName(name: string): string {
-  return name.replace(/\s*\((low|medium|high|xhigh|max|non-reasoning)\)$/i, "").trim();
+  return splitModelLabel(name).name.trim();
 }
 
 function effortFamily(model: CostedModel): string {
@@ -34,8 +39,9 @@ function effortFamily(model: CostedModel): string {
 }
 
 export function CostChart({
-  models,
+  models: knownModels,
   metric,
+  sortDirection,
   selectedProvider,
   labelMode,
   onLabelModeChange,
@@ -50,6 +56,7 @@ export function CostChart({
 }: {
   models: CostedModel[];
   metric: string;
+  sortDirection: SortDirection;
   selectedProvider: string | null;
   labelMode: ScatterLabelMode;
   connectEfforts?: boolean;
@@ -62,23 +69,27 @@ export function CostChart({
   dark?: boolean;
   styleOptions?: ChartWatermarkOptions;
 }) {
+  const isLinearX = xScaleMode === "linear";
+  const models = visibleCostModels(knownModels, xScaleMode);
+  const hiddenZeroCount = knownModels.length - models.length;
   if (!models.length) {
     return <>
       <ChartSubBar styleOptions={styleOptions} />
-      <div className={styles.empty}>填写正数成本后即可绘制散点图。</div>
+      <div className={styles.empty}>{hiddenZeroCount
+        ? "当前已知值均为 0。切换线性尺度可查看这些记录。"
+        : "当前没有已知的横轴数值。"}</div>
     </>;
   }
 
-  const isLinearX = xScaleMode === "linear";
   const axisCostLabel = costLabel
     ? `${costLabel}（${isLinearX ? "线性尺度" : "对数尺度"}）`
     : `每任务成本（USD，${isLinearX ? "线性尺度" : "对数尺度"}）`;
   const costs = models.map((model) => model.cost);
-  const firstDecade = Math.floor(Math.log10(Math.min(...costs)));
-  const lastDecade = Math.max(firstDecade + 1, Math.ceil(Math.log10(Math.max(...costs))));
+  const firstDecade = isLinearX ? 0 : Math.floor(Math.log10(Math.min(...costs)));
+  const lastDecade = isLinearX ? 0 : Math.max(firstDecade + 1, Math.ceil(Math.log10(Math.max(...costs))));
   const decades = Array.from({ length: lastDecade - firstDecade + 1 }, (_, i) => 10 ** (firstDecade + i));
   const linearAxis = scoreAxis(Math.max(...costs));
-  const tokenAxis = costLabel?.includes("(k)");
+  const tokenAxis = isTokenVolume(costLabel);
   const minCost = Math.min(...costs);
   const xMin = isLinearX ? 0 : tokenAxis ? minCost * 0.9 : decades[0];
   const xMax = isLinearX ? linearAxis.maximum : decades[decades.length - 1];
@@ -102,7 +113,8 @@ export function CostChart({
     : [...(negativeAxis?.ticks.slice(1).reverse().map(tick => -tick) ?? []), ...rawScoreTicks];
   const yMid = (yMin + yMax) / 2;
   const midpointCost = isLinearX ? (xMin + xMax) / 2 : Math.sqrt(xMin * xMax);
-  const frontier = paretoFrontier(models);
+  const frontier = paretoFrontier(models, sortDirection, "asc");
+  const lowerScoreIsBetter = sortDirection === "asc";
   const families = new Map<string, CostedModel[]>();
   if (connectEfforts) {
     for (const model of models) {
@@ -116,7 +128,7 @@ export function CostChart({
     .map(group => [...group].sort((a, b) => a.cost - b.cost));
   const singleton = (model: CostedModel) => families.get(effortFamily(model))?.length === 1;
   const seriesLabels = [...paths.map(path => path[path.length - 1]), ...models.filter(singleton)];
-  const formatX = (value: number) => tokenAxis ? `${formatScore(value)}k` : formatCost(value);
+  const formatX = (value: number) => formatSecondaryValue(value, costLabel);
   const labeledModels = labelMode === "none" ? [] : labelMode === "frontier" ? frontier : connectEfforts && paths.length ? seriesLabels : models;
 
   return (
@@ -136,6 +148,7 @@ export function CostChart({
         </div>
       )}
       <ChartSubBar styleOptions={styleOptions} />
+      {hiddenZeroCount > 0 && <p className={styles.scoreCaption}>对数轴省略 {hiddenZeroCount} 条零值记录。切换线性尺度可查看。</p>}
       {tokenAxis && <div aria-label="厂商图例" style={{ display: "flex", flexWrap: "wrap", gap: "3px 10px", fontSize: 11 }}>
         {[...new Set(models.map(model => model.provider))].map(provider => <span key={provider}>
           <span style={{ color: customColors?.[provider] ?? providerBrand(provider).color }}>●</span> {provider}
@@ -146,11 +159,11 @@ export function CostChart({
           <ScatterChart margin={{ top: 18, right: 28, bottom: 38, left: 22 }}>
             <CartesianGrid vertical={false} stroke={dark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid} strokeDasharray={chartTheme.gridDash} />
             <ReferenceArea
-              x1={xMin} x2={midpointCost} y1={yMid} y2={yMax}
+              x1={xMin} x2={midpointCost} y1={lowerScoreIsBetter ? yMin : yMid} y2={lowerScoreIsBetter ? yMid : yMax}
               fill={dark ? "rgba(52, 211, 153, 0.14)" : chartTheme.focusArea} fillOpacity={1} ifOverflow="hidden" stroke="none"
             />
             <ReferenceArea
-              x1={midpointCost} x2={xMax} y1={yMin} y2={yMid}
+              x1={midpointCost} x2={xMax} y1={lowerScoreIsBetter ? yMid : yMin} y2={lowerScoreIsBetter ? yMax : yMid}
               fill={dark ? "rgba(255, 255, 255, 0.03)" : chartTheme.opposingArea} stroke="none"
             />
             <XAxis

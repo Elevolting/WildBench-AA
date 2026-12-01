@@ -1,8 +1,25 @@
 import { aaTaskSnapshot } from "../aa-task-snapshot";
+import { ENTERTAINMENT_MODEL_PRESETS, WAI_MODEL_PRESETS, type ModelIdentity } from "../model-preset-entries";
 import type { ChartExample } from "./chart-examples";
+import type { MetricChartSpec } from "./chart-spec";
 
 export interface ReleaseChartPreset extends ChartExample {
   shortLabel: string;
+  separateDraft?: boolean;
+}
+
+function createModelMatrix(title: string, description: string, models: readonly ModelIdentity[], labels: string[]): MetricChartSpec {
+  return {
+    kind: "matrix",
+    title,
+    description,
+    source: "自定义评测模板 · 待填成绩",
+    referenceUrl: "#",
+    measures: labels.map((label) => ({ label, format: "number", better: "higher", scale: "linear", reversed: false })),
+    rows: models.map(({ name, provider }) => ({
+      name, provider, group: provider, values: labels.map(() => null), publicApi: null,
+    })),
+  };
 }
 
 export const releasePresets: ReleaseChartPreset[] = [
@@ -127,19 +144,19 @@ export const releasePresets: ReleaseChartPreset[] = [
     shortLabel: "长上下文衰减曲线",
     spec: {
       kind: "line",
-      title: "长上下文多针检索衰减曲线 (MRCR)",
-      description: "横轴为输入上下文长度（tokens，对数尺度），纵轴为 OpenAI-MRCR 2-needle 准确率（%）。",
-      source: "2026-11 参考模板（可直接替换为实测值）",
-      referenceUrl: "https://github.com/openai/mrcr",
+      title: "GPT-4.1 系列长上下文检索（MRCR）",
+      description: "OpenAI-MRCR 2-needle 实测对比，横轴为输入上下文长度（tokens，对数尺度），纵轴为准确率。",
+      source: "OpenAI GPT-4.1 发布报告 · Long context evals（2025-04-14）",
+      referenceUrl: "https://openai.com/index/gpt-4-1/",
       x: { label: "输入上下文长度（tokens）", format: "number", better: "higher", scale: "log", reversed: false },
       y: { label: "MRCR 2-needle 准确率", format: "percent", better: "higher", scale: "linear", reversed: false },
       points: [
-        { name: "GPT-6.2 Astra (max) (128K)", provider: "OpenAI", series: "GPT-6.2 Astra (max)", x: 128000, y: 57.2 },
-        { name: "GPT-6.2 Astra (max) (1M)", provider: "OpenAI", series: "GPT-6.2 Astra (max)", x: 1000000, y: 46.3 },
-        { name: "GPT-6.2 Sol (max) (128K)", provider: "OpenAI", series: "GPT-6.2 Sol (max)", x: 128000, y: 47.2 },
-        { name: "GPT-6.2 Sol (max) (1M)", provider: "OpenAI", series: "GPT-6.2 Sol (max)", x: 1000000, y: 33.3 },
-        { name: "GPT-6.1 Terra (max) (128K)", provider: "OpenAI", series: "GPT-6.1 Terra (max)", x: 128000, y: 36.6 },
-        { name: "GPT-6.1 Terra (max) (1M)", provider: "OpenAI", series: "GPT-6.1 Terra (max)", x: 1000000, y: 12 },
+        { name: "GPT-4.1 (128K)", provider: "OpenAI", series: "GPT-4.1", x: 128000, y: 57.2 },
+        { name: "GPT-4.1 (1M)", provider: "OpenAI", series: "GPT-4.1", x: 1000000, y: 46.3 },
+        { name: "GPT-4.1 mini (128K)", provider: "OpenAI", series: "GPT-4.1 mini", x: 128000, y: 47.2 },
+        { name: "GPT-4.1 mini (1M)", provider: "OpenAI", series: "GPT-4.1 mini", x: 1000000, y: 33.3 },
+        { name: "GPT-4.1 nano (128K)", provider: "OpenAI", series: "GPT-4.1 nano", x: 128000, y: 36.6 },
+        { name: "GPT-4.1 nano (1M)", provider: "OpenAI", series: "GPT-4.1 nano", x: 1000000, y: 12 },
       ],
     },
   },
@@ -396,8 +413,8 @@ export const releasePresets: ReleaseChartPreset[] = [
       referenceUrl: "https://artificialanalysis.ai/image/leaderboard/text-to-image",
       measures: [
         { label: "Elo", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 下界", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 上界", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 下界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 上界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
         { label: "USD / 千图", format: "usd", better: "lower", scale: "linear", reversed: false },
       ],
       rows: [
@@ -432,9 +449,9 @@ export const releasePresets: ReleaseChartPreset[] = [
       ],
       rows: [
         { name: "NovelAI 5.5", provider: "Anlatan", group: "Anlatan", values: [11, 11, 11, 11, 11], publicApi: null },
-        { name: "Noob2", provider: "DeepGHS", group: "DeepGHS", values: [10, 10, 10, 10, 10], publicApi: null },
+        { name: "Noob2", provider: "Laxhar Dream Lab", group: "Laxhar Dream Lab", values: [10, 10, 10, 10, 10], publicApi: null },
         { name: "MOSS Anime", provider: "OpenMOSS", group: "OpenMOSS", values: [9, 9, 9, 9, 9], publicApi: null },
-        { name: "Nibbles EP10", provider: "DeepGHS", group: "DeepGHS", values: [8, 8, 8, 8, 8], publicApi: null },
+        { name: "Nibbles EP10", provider: "NIBBLES", group: "NIBBLES", values: [8, 8, 8, 8, 8], publicApi: null },
         { name: "MOSS", provider: "OpenMOSS", group: "OpenMOSS", values: [7, 7, 7, 7, 7], publicApi: null },
         { name: "NovelAI 5", provider: "Anlatan", group: "Anlatan", values: [6, 6, 6, 6, 6], publicApi: null },
         { name: "Krea 2", provider: "Krea", group: "Krea", values: [5, 5, 5, 5, 5], publicApi: null },
@@ -444,6 +461,28 @@ export const releasePresets: ReleaseChartPreset[] = [
         { name: "NovelAI 4", provider: "Anlatan", group: "Anlatan", values: [1, 1, 1, 1, 1], publicApi: null },
       ],
     },
+  },
+  {
+    id: "release-wai-version-matrix",
+    shortLabel: "WAI v1–v17 自定义版本对比",
+    separateDraft: true,
+    spec: createModelMatrix(
+      "WAI v1–v17 版本对比",
+      "17 个自定义版本位，可改为手头的模型版本标识。请按统一测试条件填写成绩。",
+      WAI_MODEL_PRESETS,
+      ["画风美学", "角色一致性", "Tag 遵循", "手部与构图"],
+    ),
+  },
+  {
+    id: "release-entertainment-model-matrix",
+    shortLabel: "娱乐整活模型对比",
+    separateDraft: true,
+    spec: createModelMatrix(
+      "娱乐整活模型对比",
+      "社区玩梗与虚构模型名称，可随意编辑。请自行填写评比结果。",
+      ENTERTAINMENT_MODEL_PRESETS,
+      ["创意", "角色还原", "整活表现"],
+    ),
   },
   {
     id: "release-inference-cloud-comparison",
@@ -507,11 +546,11 @@ export const releasePresets: ReleaseChartPreset[] = [
   },
   {
     id: "release-lmarena-all-arenas",
-    shortLabel: "LMArena 全赛道 Elo 横评",
+    shortLabel: "LMArena Text、WebDev、Vision Elo",
     spec: {
       kind: "matrix",
-      title: "LMArena 跨榜 Elo 对比",
-      description: "按 Text 榜顺序取三榜均有同名、同机构配置的前 12 项。",
+      title: "LMArena Text、WebDev 与 Vision Elo 对比",
+      description: "按 Text 榜顺序选取同时出现在 Text、WebDev 和 Vision 榜的前 12 个同名、同机构模型配置。",
       source: "LMArena 官方导出 (2026-11)",
       referenceUrl: "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset",
       measures: [
@@ -546,9 +585,9 @@ export const releasePresets: ReleaseChartPreset[] = [
       referenceUrl: "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/resolve/87a0ab6f67ddfbb6b85d9c1e5715c4e5ff94501e/text_to_image/latest-00000-of-00001.parquet",
       measures: [
         { label: "Elo", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 下界", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 上界", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "模型对战数", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 下界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 上界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "模型对战数", role: "sample-count", format: "number", better: "higher", scale: "linear", reversed: false },
       ],
       rows: [
         { name: "GPT-Image-2.5 Sunburst", provider: "OpenAI", group: "OpenAI", values: [1429.7, 1425.1, 1434.2, 83564], publicApi: null },
@@ -578,9 +617,9 @@ export const releasePresets: ReleaseChartPreset[] = [
       referenceUrl: "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/resolve/87a0ab6f67ddfbb6b85d9c1e5715c4e5ff94501e/text_to_video/latest-00000-of-00001.parquet",
       measures: [
         { label: "Elo", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 下界", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "Elo 上界", format: "number", better: "higher", scale: "linear", reversed: false },
-        { label: "模型对战数", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 下界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "Elo 上界", role: "uncertainty", format: "number", better: "higher", scale: "linear", reversed: false },
+        { label: "模型对战数", role: "sample-count", format: "number", better: "higher", scale: "linear", reversed: false },
       ],
       rows: [
         { name: "Gemini Omni 1.2 Flash", provider: "Google", group: "Google", values: [1540.1, 1524.5, 1555.7, 1714], publicApi: null },
@@ -606,15 +645,15 @@ export const releasePresets: ReleaseChartPreset[] = [
     shortLabel: "AA 输出 Token 拆解 29模型",
     spec: {
       kind: "stack", title: "Output Tokens per Intelligence Index Task",
-      description: "每项智能指数任务的加权平均输出 Token。按截图图例，深色为 Answer、浅色为 Reasoning；AA 原始字段的命名顺序相反。分段与总数分别四舍五入。",
+      description: "每项智能指数任务的加权平均输出 Token，单位为千。分段为回答和推理用量。",
       source: "Artificial Analysis 2026-11 实拍快照", referenceUrl: "https://artificialanalysis.ai/",
       measures: [
         { label: "Answer (k)", format: "number", better: "lower", scale: "linear", reversed: false },
         { label: "Reasoning (k)", format: "number", better: "lower", scale: "linear", reversed: false },
       ],
-      rows: [...aaTaskSnapshot].sort((a, b) => (a.lowerK + a.upperK) - (b.lowerK + b.upperK))
-        .map(({ name, provider, lowerK, upperK, publicApi }) =>
-        ({ name, provider, group: provider, values: [lowerK, upperK], publicApi })),
+      rows: [...aaTaskSnapshot].sort((a, b) => a.totalTokens - b.totalTokens)
+        .map(({ name, provider, answerK, reasoningK, publicApi }) =>
+        ({ name, provider, group: provider, values: [answerK, reasoningK], publicApi })),
     },
   },
 ];

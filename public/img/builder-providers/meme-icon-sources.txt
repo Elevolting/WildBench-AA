@@ -1,0 +1,12 @@
+meme-gunmu.png
+The portrait on the Lost Media Chinese Wiki page matches the user-provided screenshot. The page image was resized with its aspect ratio and visible watermark preserved, then centered on a transparent 256 × 256 canvas.
+Page: https://lostmedia.wikidot.com/gun-mu
+Image: https://lostmedia.wdfiles.com/local--files/gun-mu/GunMu.png
+
+meme-naiwa.png
+The fan-made meme archive's head portrait shows the yellow, protruding green-eyed Naiwa. The archive identifies the image as its Naiwa logo. Southern Plus independently identifies the bulging eyes and pear-shaped body as features of this AI-derived Nailong meme. The chosen portrait is a community depiction; the first posting and creator of the character have not been established.
+Archive: https://naiwa.meme/wiki/naiwa/
+Image: https://naiwa.meme/logo.png
+Reporting: https://news.southcn.com/node_08203b6b14/5c38574ae9.shtml
+
+Default chart swatches sampled from visible pixels in the default icons: gunmu #5F9193 (jacket), naiwa #F4C24B (yellow body). The alternate card keeps its original artwork and uses the same chart series color.

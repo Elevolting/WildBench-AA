@@ -26,12 +26,38 @@ import styles from "./library.module.css";
 const chartExamples: ChartExample[] = [...existingExamples, ...comparisonExamples, ...personalityExamples];
 const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
 
-const collections: { label: string; kinds: ChartKind[] }[] = [
+const chartFamilies: { label: string; kinds: ChartKind[] }[] = [
   { label: "排名与构成", kinds: ["column", "category", "group", "stack", "share", "baseline"] },
   { label: "能力与基准", kinds: ["matrix", "multiples", "heatmap", "radar"] },
   { label: "个性与特质", kinds: ["personality-tree", "personality-ranking", "fingerprint", "trait-elo"] },
   { label: "指标关系", kinds: ["scatter", "frontier", "linked", "paired", "calibration"] },
   { label: "趋势与分布", kinds: ["line", "step", "quarter", "box", "interval"] },
+];
+
+const collections = chartFamilies.map((family) => ({
+  label: family.label,
+  examples: chartExamples.filter((item) => family.kinds.includes(item.spec.kind)),
+}));
+
+const releaseTopics = [
+  { id: "reasoning", label: "推理与综合", ids: ["reasoning-frontier", "pass1-vs-cons", "generation-delta", "china-comparison"] },
+  { id: "coding", label: "编程与 Agent", ids: ["agentic-work", "coding-agent", "coding-agent-products"] },
+  { id: "multimodal", label: "多模态与创作", ids: ["multimodal-understanding", "vision-five", "creative-generation", "anime-nibbles-vs-novelai5", "lmarena-all-arenas", "lmarena-creative-elo", "lmarena-video-elo"] },
+  { id: "efficiency", label: "上下文与成本", ids: ["context-retrieval", "thinking-scaling", "api-speed-cost", "inference-cloud-comparison", "aa-output-tokens-202611"] },
+  { id: "access", label: "开放权重", ids: ["open-vs-proprietary", "open-value"] },
+];
+
+const releaseFamilies = [
+  ...releaseTopics.map((family) => ({
+    id: family.id,
+    label: family.label,
+    examples: releasePresets.filter((item) => family.ids.some((id) => item.id === `release-${id}`)),
+  })),
+  {
+    id: "templates",
+    label: "自定义矩阵",
+    examples: releasePresets.filter((item) => item.separateDraft),
+  },
 ];
 
 function ChartView({ spec, onWeightsChange, onSelect, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void }) {
@@ -172,12 +198,13 @@ export function ChartLibrary() {
 
   const spec = current.spec;
   const isReleaseActive = releasePresets.some((item) => item.id === current.id);
+  const activeRelease = releaseFamilies.find((family) => family.examples.some((item) => item.id === current.id));
   const activeCollection =
     current.id === custom?.id
       ? "custom"
       : isReleaseActive
         ? "release"
-        : collections.findIndex((item) => item.kinds.includes(spec.kind));
+        : collections.findIndex((family) => family.examples.some((item) => item.spec.kind === spec.kind));
   return (
     <main className={`${builderStyles.workspace} ${styles.workspace}`} lang="zh-CN">
       <WorkspaceHeader current="charts" actions={<>
@@ -201,13 +228,13 @@ export function ChartLibrary() {
       <div className={styles.content}>
         {error && <p className={builderStyles.error} id="library-import-error" role="alert">{error}</p>}
         <div className={styles.dashboard}>
-          <nav className={styles.navigation} aria-label="图表类型">
-            <div className={styles.groupPicker} aria-label="图型分类">
+          <nav id="chart-navigation" className={styles.navigation} aria-label="图表类型">
+            <div className={styles.groupPicker} role="group" aria-label="图型分类">
               {collections.map((collection, index) => (
                 <button key={collection.label} type="button" data-testid={`chart-collection-${index}`}
                   aria-pressed={activeCollection === index}
                   onClick={() => {
-                    const first = chartExamples.find((item) => collection.kinds.includes(item.spec.kind));
+                    const first = collection.examples[0];
                     if (first && activeCollection !== index) selectChart(first);
                   }}>{collection.label}</button>
               ))}
@@ -219,14 +246,23 @@ export function ChartLibrary() {
                   if (activeCollection !== "release") selectChart(releasePresets[0]);
                 }}
               >
-                发布对比预设（{releasePresets.length}）
+                发布对比预设 <span>{releasePresets.length}</span>
               </button>
               {custom && <button type="button" data-testid="chart-collection-custom"
-                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>当前导入</button>}
+                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表</button>}
             </div>
-            <div className={styles.navGroup} data-active={activeCollection === "release"}>
-              <h2>模型发布对比预设</h2>
-              {releasePresets.map((item) => (
+            {isReleaseActive && <div className={styles.releasePicker} role="group" aria-label="发布对比预设主题">
+              {releaseFamilies.map((family) => (
+                <button key={family.id} type="button" data-testid={`chart-release-family-${family.id}`}
+                  aria-pressed={family.id === activeRelease?.id}
+                  onClick={() => {
+                    const first = family.examples[0];
+                    if (first && family.id !== activeRelease?.id) selectChart(first);
+                  }}>{family.label}</button>
+              ))}
+            </div>}
+            {isReleaseActive && <div className={styles.navGroup} role="group" aria-label={activeRelease?.label ?? "模型发布对比预设"}>
+              {(activeRelease?.examples ?? releasePresets).map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -237,17 +273,15 @@ export function ChartLibrary() {
                   {item.shortLabel}
                 </button>
               ))}
-            </div>
-            {custom && (
-              <div className={styles.navGroup} data-active={activeCollection === "custom"}>
-                <h2>当前导入</h2>
+            </div>}
+            {custom && activeCollection === "custom" && (
+              <div className={styles.navGroup} role="group" aria-label="自定义图表">
                 <button type="button" data-testid="library-custom" aria-current={current.id === custom.id ? "true" : undefined} onClick={() => selectChart(custom)} title={fileName}>{custom.spec.title}</button>
               </div>
             )}
-            {collections.map((collection, index) => (
-              <div key={collection.label} className={styles.navGroup} data-active={activeCollection === index}>
-                <h2>{collection.label}</h2>
-                {chartExamples.filter((item) => collection.kinds.includes(item.spec.kind)).map((item) => (
+            {typeof activeCollection === "number" && activeCollection >= 0 && (
+              <div className={styles.navGroup} role="group" aria-label={collections[activeCollection].label}>
+                {collections[activeCollection].examples.map((item) => (
                   <button
                     key={item.id}
                     type="button"
@@ -259,7 +293,7 @@ export function ChartLibrary() {
                   </button>
                 ))}
               </div>
-            ))}
+            )}
           </nav>
           <section ref={card} className={`${styles.card} ${builderStyles.aaCard}`} data-theme={cardTheme} aria-labelledby="library-chart-title" data-chart-kind={spec.kind}>
             <header className={styles.cardHead}>

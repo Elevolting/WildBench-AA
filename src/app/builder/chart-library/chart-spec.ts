@@ -20,6 +20,7 @@ export interface ChartInfo {
 }
 
 export interface ChartMeasure {
+  role?: "score" | "uncertainty" | "sample-count";
   label: string;
   format: ValueFormat;
   better: "higher" | "lower";
@@ -198,6 +199,7 @@ function measure(value: Json | undefined, label: string): ChartMeasure {
   if (format === "date" && scale !== "linear") throw new TypeError(`${label} 的日期轴必须用线性尺度。`);
   return {
     label: string(axis.label, `${label}.label`, 60),
+    ...(axis.role === undefined ? {} : { role: choice(axis.role, ["score", "uncertainty", "sample-count"] as const, `${label}.role`) }),
     format, scale,
     better: choice(axis.better, ["higher", "lower"], `${label}.better`),
     reversed: axis.reversed,

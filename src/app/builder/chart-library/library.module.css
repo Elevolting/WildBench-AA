@@ -5,57 +5,48 @@
 .selectionPanel label { display: flex; gap: 8px; align-items: center; min-height: 26px; }
 .selectionPanel button { text-align: left; color: var(--accent); cursor: pointer; }
 .selectionPanel > input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
-.content { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 14px 0 48px; }
-.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
+.content { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 16px 0 48px; }
+.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
 .navigation {
   display: grid;
-  gap: 10px;
-  padding: 0;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--soft-line);
+  border-radius: 10px;
 }
-.groupPicker {
+.groupPicker, .releasePicker, .navGroup {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--soft-line);
-  border-radius: 8px;
-  background: var(--control);
+  gap: 6px;
+  min-width: 0;
 }
-.groupPicker button {
-  flex: 1 0 auto;
+.releasePicker {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--soft-line);
+}
+.navigation button {
   border: 1px solid transparent;
   border-radius: 6px;
-  padding: 7px 12px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-.groupPicker button:hover { color: var(--ink); }
-.groupPicker button[aria-pressed="true"] {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-.navGroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
-.navGroup[data-active="false"], .navGroup h2 { display: none; }
-.navGroup button {
-  border: 1px solid transparent;
+  min-height: 36px;
   padding: 6px 12px;
-  border-radius: 6px;
-  overflow-wrap: anywhere;
   color: var(--ink-secondary);
   font-size: 13px;
+  overflow-wrap: anywhere;
+  text-align: start;
   font-weight: 500;
   cursor: pointer;
-  background: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
-.navGroup button:hover { background-color: var(--control); color: var(--ink); }
-.navGroup button[aria-current="true"] { background: var(--control); border-color: var(--line); color: var(--ink); font-weight: 600; }
+.navigation button:hover { background-color: var(--control); color: var(--ink); }
+.groupPicker button { border-color: var(--soft-line); background: var(--control); }
+.groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; }
+.groupPicker button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.releasePicker button[aria-pressed="true"], .navGroup button[aria-current="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent-tint);
+  color: var(--accent-plum);
+  font-weight: 650;
+}
 .card { min-width: 0; min-height: 450px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .cardHead {
   display: flex;
@@ -70,14 +61,15 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font: 500 clamp(20px, 2.2vw, 25px)/1.25 var(--heading-face);
+  font: 500 clamp(20px, 2vw, 24px)/1.333 var(--heading-face);
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
 .cardHead h2 > span { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.cardHeadTools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cardBody { min-width: 0; padding: 14px 4px 8px; }
+.cardHeadTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cardHeadTools :is(button, select) { min-height: 36px; }
+.cardBody { min-width: 0; padding: 18px 6px 12px; }
 .card :global(.recharts-tooltip-wrapper) [data-testid="builder-chart-tooltip"] { background: var(--surface); color: var(--ink); }
 .jsonEditorPanel table :is(input[type="text"], select) { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .jsonEditorPanel :is(section, fieldset, label) { min-width: 0; }
@@ -182,17 +174,20 @@
 
 @media (max-width: 985px) {
   .content { width: calc(100% - 32px); }
-  .dashboard { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .navigation { position: static; display: grid; min-height: 0; max-height: none; overflow: visible; gap: 7px; padding: 0 0 5px; }
-  .groupPicker { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 6px; background: var(--control); }
-  .groupPicker button { flex: 1 0 auto; border-radius: 4px; padding: 6px 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
-  .groupPicker button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 650; }
-  .navGroup { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-  .navGroup[data-active="false"], .navGroup h2 { display: none; }
+  .dashboard { gap: 16px; }
 }
 
 @media (max-width: 690px) {
+  .content { width: calc(100% - 24px); }
+  .navigation { gap: 8px; padding: 10px; }
+  .releasePicker { padding-bottom: 8px; }
+  .navigation button, .cardHeadTools :is(button, select) { min-height: 40px; }
+  .navigation button { padding-inline: 9px; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cardHead { padding-inline: 15px; }
   .plot { height: 350px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation button { transition: none; }
 }

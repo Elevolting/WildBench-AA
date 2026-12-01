@@ -9,7 +9,6 @@ export interface LeaderboardPreset {
   badge: string;
   accent: string;
   summary: string;
-  sortDirection?: "desc" | "asc";
   dataset: RankingDataset;
   customColors: Record<string, string>;
 }
@@ -44,8 +43,9 @@ const webDevModels: RankingDataset["models"] = [
 export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
   {
     id: "aa-time-per-task-202611", category: "aa-multimodal", badge: "AA 任务耗时", accent: "#1D4ED8",
-    summary: "27 个模型完成智能指数任务的加权平均耗时", sortDirection: "asc",
+    summary: "27 个模型完成智能指数任务的加权平均耗时",
     dataset: {
+      sortDirection: "asc",
       title: "AA 任务耗时榜 (Time per Task · 分钟)", metric: "分钟 / 任务",
       source: "Artificial Analysis 2026-11 实拍快照（越低越好）", sourceUrl: "https://artificialanalysis.ai/",
       models: aaTaskSnapshot.flatMap(({ name, provider, minutes, publicApi }) => minutes === null ? []
@@ -183,9 +183,9 @@ export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
       costLabel: "单图成本（USD）",
       models: [
         { name: "NovelAI 5.5", provider: "Anlatan", score: 11, cost: null, publicApi: null, featured: true },
-        { name: "Noob2", provider: "DeepGHS", score: 10, cost: null, publicApi: null, featured: true },
+        { name: "Noob2", provider: "Laxhar Dream Lab", score: 10, cost: null, publicApi: null, featured: true },
         { name: "MOSS Anime", provider: "OpenMOSS", score: 9, cost: null, publicApi: null, featured: true },
-        { name: "Nibbles EP10", provider: "DeepGHS", score: 8, cost: null, publicApi: null, featured: true },
+        { name: "Nibbles EP10", provider: "NIBBLES", score: 8, cost: null, publicApi: null, featured: true },
         { name: "MOSS", provider: "OpenMOSS", score: 7, cost: null, publicApi: null, featured: true },
         { name: "NovelAI 5", provider: "Anlatan", score: 6, cost: null, publicApi: null, featured: true },
         { name: "Krea 2", provider: "Krea", score: 5, cost: null, publicApi: null, featured: true },
@@ -551,8 +551,8 @@ export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
     badge: "首字延迟",
     accent: "#2563eb",
     summary: "从请求到首个 Token 的时间，越低越快；每个模型版本取该指标最优的实测配置。",
-    sortDirection: "asc",
     dataset: {
+      sortDirection: "asc",
       title: "前沿模型首 Token 延迟",
       metric: "TTFT (秒)",
       source: "Artificial Analysis 模型榜 (2026-11-30)",
@@ -841,11 +841,11 @@ export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
   {
     id: "lmarena-coding",
     category: "lmarena",
-    badge: "LMArena Coding",
+    badge: "LMArena Coding（WebDev 别名）",
     accent: "#4f46e5",
-    summary: "WebDev 总榜前 15 名，误差线为置信区间半宽，票数为模型参与的对战数。",
+    summary: "Coding 是 WebDev 榜的兼容入口，沿用其前 15 名与同一份对战数据。",
     dataset: {
-      title: "WebDev Arena Elo",
+      title: "WebDev Arena Elo（Coding 别名）",
       metric: "Arena Elo",
       source: "LMArena 官方榜单导出 (2026-11-23) · lmarena-ai/leaderboard-dataset",
       sourceUrl: "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/resolve/87a0ab6f67ddfbb6b85d9c1e5715c4e5ff94501e/webdev/latest-00000-of-00001.parquet",

@@ -4,6 +4,19 @@
 
 把一张模型测评表做成可分享的榜单。粘贴数据，在左栏调整指标、权重和配色，右栏即时预览，再导出图卡或保留可继续编辑的数据。
 
+[![Anime Image Generation Rankings 自定义榜单示例，展示模型图标、柱内分数和分行显示的档位](docs/images/anime-image-generation-rankings.png)](docs/images/anime-image-generation-rankings.png)
+
+*自定义榜单展示示例。图中名称和分数由制图者提供，点击可查看原图。*
+
+## 1.0.4 更新要点
+
+- 模型库和图标库可以分别搜索。新增二次元游戏与 Meme 分类，收录《少女前线》初代、原神、奶蛙等图标，滚木提供两种图案。
+- 模型名称和思考档位分行排版，支持自定义档位。副标题两段都能单独编辑，支持英文和自动计数。
+- PNG 可独立选择长宽比和 2×、3×、4× 清晰度，默认高清 3×。首次导出会等待字体就绪，长榜水印跟随完整绘图区。
+- JSON 备份保留所有模型和录入顺序。即使预览选了 Top 5，仍能导出并恢复整榜。两个标签页同时编辑时，单榜会合并互不冲突的字段，遇到冲突或存储空间不足时可下载未保存稿。矩阵草稿也支持冲突恢复。
+- 总览、领奖台和 Markdown 采用相同的并列名次。旧版 Arena 草稿升级后保留手改数据，投票数、置信区间不参与综合评分。PK 按副轴单位显示毫秒、Token 或对应货币。
+- 在总览或 Studio 用粘贴数据覆盖榜单时，来源会切换为自定义。图标库遇到损坏记录会保留原文，提供下载；新增同名图标时会提示编辑现有条目。
+
 ## 快速开始
 
 在项目根目录运行以下命令。本项目使用 Node.js 24 和 npm 完成构建验证。
@@ -22,9 +35,14 @@ npm install && npm run dev
 | AA 模型效率 | 在 29 个模型中选定对比对象，在同一张卡上切换每任务成本、耗时和输出 Token，观察同等智能指数下的效率差异。 |
 | OpenRouter 周流量 | 在周流量和份额之间切换。2026-11-29 当周为实测快照，前六周为趋势插值。 |
 | Pass@1 vs Cons@N | 双层增益柱图将单次作答分数与多数投票或工具辅助后的分数画在一起，读出同一模型的增量。 |
-| 预设与数据来源 | 31 个榜单预设和 20 个发布图表预设，含 2026 年 11 月 AA、LMArena、OpenRouter 快照及可替换的演示数据。读图时可查看来源和指标说明。 |
-| 离线厂商库 | 220 个厂商、研究机构、模型品牌及工具条目，资源目录含 202 个 SVG 和 1 个 JPG。支持自定义 Logo 与配色。 |
-| 导出 | 高分辨率 PNG 用于排版，Markdown 表格用于报告，CSV 用于表格处理，JSON 用于保存和交换榜单。 |
+| 预设与数据来源 | 32 个榜单预设和 23 个发布／自定义矩阵预设，含 2026 年 11 月 AA、LMArena、OpenRouter 快照及可替换的演示数据。读图时可查看来源和指标说明。 |
+| 模型与图标 | 模型库按类别搜索名称，自定义模型可跨榜复用。图标库单独收录厂商、工具、29 款二次元游戏和独立的 Meme 分区。奶蛙使用梗图头像，滚木可在棍母和皇室战争卡图之间切换。自选图标随浏览器保存，用于预览与 PNG。 |
+| 二次元与娱乐 | WAI v1–v17 使用独立的待填分矩阵，娱乐命名有单独模板。选中模型后填入自己的观测或评分。 |
+| 字体 | 工具栏可切换「AA 榜单」「编辑衬线」「现代无衬线」。字体随软件离线提供，切换结果也用于 PNG。 |
+| 名称与档位 | 在模型名下方选择思考档位，或选「自定义…」填入自己的文字。本榜其他行可以复用已填的档位，图表会将档位放在独立次行。 |
+| 图卡副标题 | 两段分别设置，可填中英文自由文本、调用指标或来源、选择自动数量，也可以留空。自定义文字中的 `{n}` 随展示数量更新。 |
+| 水印 | 在「样式与画布」里设置水印文字与顶部左、中、右位置。水印跟随完整绘图区，长榜滚动和 PNG 导出使用相同的对齐方式。 |
+| 导出 | PNG 默认使用图卡原比例和高清 3×。工具栏可独立设置 2×、3×、4× 清晰度，以及 16:9、4:3、1:1、3:4、9:16 或自定义比例。指定比例时用背景色补边，保留完整图卡。下载和复制图片共用设置。Markdown、CSV 和 JSON 也可单独导出。 |
 
 ## 生产运行
 
@@ -39,9 +57,9 @@ npm start
 
 WildBench-AA 源代码和项目标识采用 MIT 许可证。Copyright © 2026 Elevolting。[查看 LICENSE](LICENSE)
 
-内置开源字体 Inter、Newsreader 和 Noto Sans SC 通过 Fontsource 分发，均采用 SIL Open Font License 1.1。
+内置开源字体 Inter、Newsreader、Noto Sans SC 和 Noto Serif SC 通过 Fontsource 分发，均采用 SIL Open Font License 1.1。
 
-厂商名称与商标归各自权利人所有。内置的 `lobe-*` 图标来自 LobeHub，采用 MIT 许可证，Copyright (c) 2023 LobeHub；其许可条款与本项目 LICENSE 中的 MIT 条款相同。`si-*` 图标来自 Simple Icons，其图标库采用 CC0。图表中的来源字段标识所用数据。[LobeHub 许可](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) · [Simple Icons 许可](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)
+厂商名称与商标归各自权利人所有。内置的 `lobe-*` 图标来自 LobeHub，采用 MIT 许可证，Copyright (c) 2023 LobeHub；其许可条款与本项目 LICENSE 中的 MIT 条款相同。`si-*` 图标来自 Simple Icons，其图标库采用 CC0。[游戏原图与取色](public/img/builder-providers/game-icon-sources.txt)、[Meme 梗图](public/img/builder-providers/meme-icon-sources.txt)、[厂商标识与柱色](public/img/builder-providers/brand-icon-sources.txt)、[机构原图](public/img/builder-providers/first-party-icon-sources.txt)和[补充的品牌原图](public/img/builder-providers/provider-icon-sources.txt)可查阅每类素材的出处。图表中的来源字段标识所用数据。[LobeHub 许可](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) · [Simple Icons 许可](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)
 
 ## Trademarks & Non-Affiliation
 

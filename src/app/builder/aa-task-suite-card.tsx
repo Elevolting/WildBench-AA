@@ -21,7 +21,7 @@ type ChartProps = { metric: Metric; observations: Observation[]; hoveredModel: N
 
 const allNames = aaTaskSnapshot.map(row => row.name);
 const topNames = [...aaTaskSnapshot].sort((a, b) => b.rawIndex - a.rawIndex).slice(0, 12).map(row => row.name);
-const apiNames = aaTaskSnapshot.filter(row => row.publicApi !== false).map(row => row.name);
+const apiNames = aaTaskSnapshot.filter((row: { publicApi: boolean | null }) => row.publicApi === true).map(row => row.name);
 const tokens = chartSurfaceTokens(false);
 const button: CSSProperties = { border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, fontVariantNumeric: "tabular-nums", padding: "6px 10px", borderRadius: 6, cursor: "pointer", fontSize: 13 };
 const heading: CSSProperties = { fontFamily: tokens.headingFont, fontSize: 21, fontWeight: 500, color: tokens.ink, lineHeight: 1.3, margin: "18px 0 4px", letterSpacing: "-0.015em" };
@@ -77,7 +77,7 @@ function MetricBars({ metric, observations, hoveredModel, onHover }: ChartProps)
           const top = roundCoord(baseline - value * scale);
           const active = hoveredModel === row.name;
           const color = providerBrand(row.provider).color;
-          const lowerHeight = roundCoord(row.lowerK * scale);
+          const lowerHeight = roundCoord(row.reasoningK * scale);
           const upperHeight = roundCoord(baseline - top - lowerHeight);
           return <g key={row.name} transform={`translate(${roundCoord(leftPad + (i + .5) * slot)},0)`} opacity={hoveredModel && !active ? .45 : 1}
             onPointerEnter={() => onHover(row.name)} onPointerLeave={() => onHover(null)}>
@@ -88,8 +88,8 @@ function MetricBars({ metric, observations, hoveredModel, onHover }: ChartProps)
               <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={upperHeight} fill={color} />
               {row.publicApi === false && <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={roundCoord(baseline - top)} fill={`url(#${pattern})`} />}
               <g fill="#ffffff" fontWeight={600} fontSize={9.5} textAnchor="middle" dominantBaseline="central">
-                {lowerHeight >= 15 && <text y={roundCoord(baseline - lowerHeight / 2)}>{Math.round(row.lowerK)}k</text>}
-                {upperHeight >= 15 && <text y={roundCoord(top + upperHeight / 2)}>{Math.round(row.upperK)}k</text>}
+                {lowerHeight >= 15 && <text y={roundCoord(baseline - lowerHeight / 2)}>{Math.round(row.reasoningK)}k</text>}
+                {upperHeight >= 15 && <text y={roundCoord(top + upperHeight / 2)}>{Math.round(row.answerK)}k</text>}
               </g>
             </> : <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={roundCoord(baseline - top)} fill={color} />}
             {active && <rect x={roundCoord(-barWidth / 2)} y={top} width={barWidth} height={Math.min(3, Math.max(1, roundCoord(baseline - top)))} rx={1} fill="none" stroke={tokens.ink} pointerEvents="none" />}
@@ -253,8 +253,9 @@ export function AaTaskSuiteCard() {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {([{ id: "all", label: "全部 29 模型", names: allNames }, { id: "top", label: "Top 12 前沿", names: topNames },
           { id: "api", label: "仅公开 API", names: apiNames }] as const).map(preset =>
-          <button key={preset.id} type="button" id={`aa-suite-preset-${preset.id}`} style={button} onClick={() => setSelected(preset.names)}>{preset.label}</button>)}
+          <button key={preset.id} type="button" id={`aa-suite-preset-${preset.id}`} style={button} onClick={() => setSelected(preset.names)}>{preset.label}{preset.id === "api" && `（${apiNames.length}）`}</button>)}
       </div>
+      {apiNames.length === 0 && <p style={{ fontSize: 12, color: tokens.muted }}>该快照暂无确认提供公开 API 的模型。API 状态未知的模型可手动选择。</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))", gap: 6, maxHeight: 250, overflowY: "auto" }}>
         {aaTaskSnapshot.map((row, i) => <label key={row.name} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" id={`aa-suite-model-${i}`} checked={selected.includes(row.name)}
@@ -269,7 +270,7 @@ export function AaTaskSuiteCard() {
         {inspected ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 9px", borderRadius: 999, background: tokens.subtleSurface }}>
           <ProviderMark provider={inspected.row.provider} size={15} />
           <strong>{inspected.row.name}</strong> · Index {inspected.row.rawIndex.toFixed(1)} · {formatMetric(metric, inspected.value)}{metric === "time" && " min"}
-          {metric === "tokens" && ` (${Math.round(inspected.row.upperK)}k Answer + ${Math.round(inspected.row.lowerK)}k Reasoning)`}
+          {metric === "tokens" && ` (${Math.round(inspected.row.answerK)}k Answer + ${Math.round(inspected.row.reasoningK)}k Reasoning)`}
         </span> : <span style={{ color: tokens.muted }}>悬停柱条或散点可跨图联动高亮</span>}
       </div>
       {observations.length ? <>

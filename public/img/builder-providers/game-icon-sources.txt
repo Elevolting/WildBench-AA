@@ -1,0 +1,184 @@
+游戏图标来源
+
+图标直接保存 Apple App Store 官方发行条目的 artworkUrl512 JPEG 原始文件。保留 512 × 512 方形像素、原始配色和编码。
+目录代表色取自每张官方图标中央 75% 方形区域。按 RGB 分箱，优先选取原图中数量多且颜色明显的像素组，再取最接近组均值的原始像素。
+代表色用于目录配色，图标与商标权利归各自权利人所有。
+
+https://itunes.apple.com/lookup?id=895670960%2C1108397779%2C1143402987%2C1170457573%2C1258524226%2C1300107673%2C1423525213%2C1454663939%2C1461695441%2C1467190251%2C1495166402%2C1507863649%2C1523037824%2C1539331414%2C1554443522%2C1562260653%2C1590274853%2C1606311056%2C1606359076%2C1611712418%2C1618911882%2C1630904325%2C1658241152%2C6447541184%2C6450693428%2C6467825646%2C6753859465&country=cn&entity=software
+https://itunes.apple.com/lookup?id=1325457827&country=jp&entity=software
+https://itunes.apple.com/lookup?id=1313126006&country=us&entity=software
+
+原神（game-genshin-impact.jpg）
+原神 · miHoYo Games / Shanghai miHoYo YingTie Technology Co., Ltd.
+代表色 #8B6960
+https://apps.apple.com/cn/app/id1467190251
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/bf/ab/ae/bfabaee8-79c9-c80e-8cea-0aeb5a8f898d/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg
+
+崩坏：星穹铁道（game-honkai-star-rail.jpg）
+崩坏：星穹铁道 · miHoYo Games / Shanghai miHoYo YingTie Technology Co., Ltd.
+代表色 #E3B4BA
+https://apps.apple.com/cn/app/id1523037824
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/79/96/83/7996837b-22e5-4eec-f395-150b8cfc3ca1/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+绝区零（game-zenless-zone-zero.jpg）
+绝区零 · miHoYo Games / Shanghai miHoYo YingTie Technology Co., Ltd.
+代表色 #F4831B
+https://apps.apple.com/cn/app/id1606359076
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/96/68/b9/9668b943-f1f8-8a86-57b0-978e1527b35f/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+明日方舟（game-arknights.jpg）
+明日方舟 · Shanghai Hypergryph Network Technology Co., Ltd. / Shanghai Hypergryph Network Technology Co., Ltd.
+代表色 #62443A
+https://apps.apple.com/cn/app/id1454663939
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/61/7f/6d/617f6d74-5328-fd8c-6df4-0b709977abb9/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+明日方舟：终末地（game-arknights-endfield.jpg）
+明日方舟：终末地 · Shanghai Hypergryph Talos Network Technology Co.,Ltd. / Shanghai Hypergryph Talos Network Technology Co.,Ltd.
+代表色 #DFD2BF
+https://apps.apple.com/cn/app/id6753859465
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/27/37/a1/2737a1b0-5428-64a6-0c4e-6fb34fc02e05/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+鸣潮（game-wuthering-waves.jpg）
+鸣潮 · 库洛游戏 / Guangzhou Kuro Binaria Technology Co., Ltd
+代表色 #3A415E
+https://apps.apple.com/cn/app/id6450693428
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/21/b5/e7/21b5e794-b277-cbaa-406e-f93535bec0de/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+碧蓝航线（game-azur-lane.jpg）
+碧蓝航线 · Wuhu Sharejoy Network Technology Co.Ltd / Wuhu Sharejoy network technology Co. Ltd
+代表色 #F2B9C2
+https://apps.apple.com/cn/app/id1170457573
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/26/7d/f7/267df745-0833-b6d5-51ab-f62e47d6037a/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+蔚蓝档案（game-blue-archive.jpg）
+蔚蓝档案 · 上海星啸 / Shanghai Roaming Star Co., Ltd.
+代表色 #8483A5
+https://apps.apple.com/cn/app/id6447541184
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/7c/4f/1a/7c4f1a51-59e5-977c-42e2-6c980485044a/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+崩坏3（game-honkai-impact-3rd.jpg）
+崩坏3 · miHoYo Games / Shanghai miHoYo YingTie Technology Co., Ltd.
+代表色 #938FB0
+https://apps.apple.com/cn/app/id1143402987
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b2/54/9b/b2549b3c-6b8f-fd86-905f-e41d114094f9/AppIcon-1x_U007emarketing-0-10-0-85-220-0.png/512x512bb.jpg
+
+命运-冠位指定（game-fate-grand-order.jpg）
+命运-冠位指定（Fate/Grand Order） · Wuhu Sharejoy Network Technology Co.Ltd / Wuhu Sharejoy network technology Co. Ltd
+代表色 #DFAA68
+https://apps.apple.com/cn/app/id1108397779
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/db/d4/19/dbd4196a-68cb-8a74-ca0b-045d0795e10c/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+重返未来：1999（game-reverse-1999.jpg）
+重返未来：1999 · Bluepoch Games / Bluepoch Games Co. Ltd
+代表色 #92381E
+https://apps.apple.com/cn/app/id1611712418
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6d/46/d7/6d46d7b1-191c-edec-99a7-90de95ea11ca/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+少女前线2：追放（game-girls-frontline-2.jpg）
+少女前线2：追放 · Darkwinter Network Technology Co., Ltd. / Darkwinter Network Technology Co., Ltd.
+代表色 #E3B98F
+https://apps.apple.com/cn/app/id1590274853
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6e/24/ac/6e24aca1-ce07-8fb9-41cd-181220b6cff2/AppIcon-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg
+
+战双帕弥什（game-punishing-gray-raven.jpg）
+战双帕弥什 · 库洛游戏 / Guangzhou Kuro Binaria Technology Co., Ltd
+代表色 #B91931
+https://apps.apple.com/cn/app/id1461695441
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ba/c4/e6/bac4e69c-4d64-a34a-3804-c6a60d6531f0/AppIcon-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg
+
+无期迷途（game-path-to-nowhere.jpg）
+无期迷途-MBCC特别庆典 · AISNO Games / AISNO Games
+代表色 #E6AEB1
+https://apps.apple.com/cn/app/id1562260653
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c8/74/d6/c874d60d-65a2-cf52-6464-6d3701718247/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+深空之眼（game-aether-gazer.jpg）
+深空之眼 · Xiamen YongShi Technology Co.,Ltd. / Xiamen YongShi Technology Co.,Ltd.
+代表色 #673443
+https://apps.apple.com/cn/app/id1507863649
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/fa/23/6b/fa236b90-9fab-30b2-240a-9f3057506074/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+第七史诗（game-epic-seven.jpg）
+第七史诗 · Shanghai Zishun Information Technology Co., Ltd. / Shanghai Zishun Information Technology Co., Ltd.
+代表色 #95C3F7
+https://apps.apple.com/cn/app/id1630904325
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f3/bd/1d/f3bd1d6a-8a01-6400-d9e1-06cd53fab57c/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+胜利女神：新的希望（game-nikke.jpg）
+胜利女神：新的希望 · Shenzhen Tencent Tianyou Technology Ltd / Shenzhen Tencent Tianyou Technology Ltd
+代表色 #E5B0AA
+https://apps.apple.com/cn/app/id6467825646
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d0/95/b3/d095b330-7854-0e5b-7696-734d0373cfe0/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+赛马娘（game-umamusume.jpg）
+ウマ娘 プリティーダービー · Cygames, Inc. / Cygames, Inc.
+代表色 #673568
+https://apps.apple.com/jp/app/id1325457827
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/81/0b/2a/810b2af7-779a-052d-8099-a75b55a694e6/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+偶像梦幻祭2（game-ensemble-stars-2.jpg）
+偶像梦幻祭2 · 乐元素游戏 / Shanghai Happy Element World Technology Co., Ltd.
+代表色 #E74B3E
+https://apps.apple.com/cn/app/id1495166402
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/3e/64/c7/3e64c7bb-de06-4034-df64-a4272e1f5136/AppIcon-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg
+
+梦想协奏曲！少女乐团派对！（game-bang-dream.jpg）
+梦想协奏曲！少女乐团派对！ · Shanghai Hode Information Technology Co.,Ltd. / Shanghai Hode Information Technology Co.,Ltd.
+代表色 #623637
+https://apps.apple.com/cn/app/id1300107673
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/cb/ae/11/cbae1132-58ee-8b5c-3016-dfd2f5e91e51/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+初音未来：缤纷舞台（game-project-sekai.jpg）
+初音未来：缤纷舞台 · Beijing Zhaoxiguangnian Information Technology Co., Ltd / Beijing Zhaoxiguangnian Information Technology Co., Ltd.
+代表色 #8FB7DB
+https://apps.apple.com/cn/app/id1554443522
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/00/5c/7c/005c7c99-d162-1dc9-2c38-f5e5a50619e1/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+公主连结Re:Dive（game-princess-connect.jpg）
+公主连结Re:Dive · Shanghai Hode Information Technology Co.,Ltd. / Shanghai Hode Information Technology Co.,Ltd.
+代表色 #D0896D
+https://apps.apple.com/cn/app/id1423525213
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e2/84/d6/e284d6f6-c7d9-3f70-53e7-9c56de301188/AppIcon-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg
+
+恋与制作人（game-mr-love.jpg）
+恋与制作人 · Paper Games / PAPE Co.,Ltd
+代表色 #F5DFD2
+https://apps.apple.com/cn/app/id1258524226
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2b/33/5f/2b335f91-548b-a919-da1a-59f8f116c1f3/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+恋与深空（game-love-and-deepspace.jpg）
+恋与深空 · Paper Games / PAPE Co.,Ltd
+代表色 #E3B5B5
+https://apps.apple.com/cn/app/id1618911882
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e3/8d/48/e38d4881-0bdf-e2b1-41e6-dd2386beb412/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+阴阳师（game-onmyoji.jpg）
+阴阳师 · 网易移动游戏 / Hangzhou NetEase Leihuo Technology Co., Ltd.
+代表色 #5E3845
+https://apps.apple.com/cn/app/id895670960
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/51/fa/e3/51fae32d-6dc9-d06a-c031-ac2c870bca83/AppIcon-1x_U007emarketing-0-10-0-85-220-0.png/512x512bb.jpg
+
+尘白禁区（game-snowbreak.jpg）
+尘白禁区 · 西山居世游 / Chengdu Seasun Shiyou Technology Co., Ltd
+代表色 #8396B6
+https://apps.apple.com/cn/app/id1606311056
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d3/17/1d/d3171dac-6b6d-dd33-a5ce-d1b9dd303cf4/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg
+
+钢岚（game-mecharashi.jpg）
+钢岚 · Shanghai Zishun Information Technology Co., Ltd. / Shanghai Zishun Information Technology Co., Ltd.
+代表色 #D893AF
+https://apps.apple.com/cn/app/id1658241152
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/17/40/27/1740275a-4c60-13e1-c053-73546bfa682f/AppIcon-1x_U007emarketing-0-8-0-85-220-0.png/512x512bb.jpg
+
+少女前线：云图计划（game-neural-cloud.jpg）
+少女前线：云图计划 · Darkwinter Network Technology Co., Ltd. / Darkwinter Network Technology Co., Ltd.
+代表色 #D58A8F
+https://apps.apple.com/cn/app/id1539331414
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ba/55/fb/ba55fbf4-a994-81b3-2ea8-0c4004684f9f/AppIcon-1x_U007emarketing-0-7-0-85-220-0.png/512x512bb.jpg
+
+少女前线（game-girls-frontline.jpg）
+Girls' Frontline · Sunborn Network Technology Co., Ltd. / Sunborn Network Technology Co., Ltd.
+美国 App Store 国际服；国区原应用（1117273600）未返回条目。
+代表色 #CEAFAD
+https://apps.apple.com/us/app/id1313126006
+https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/c2/48/31/c2483172-0915-b935-4c0d-e3396e5476da/AppIcon-1x_U007emarketing-0-11-0-85-220-0.png/512x512bb.jpg

@@ -1,0 +1,128 @@
+机构与品牌图标来源
+
+图标来自官网站点标识、官网品牌素材、官方 GitHub 机构头像或发行方的 App Store 应用图标。为保留原始比例，横向及纵向素材以透明留白补成方形。离线资源为 PNG。
+目录代表色来自标识素材实际可见像素，优先选取出现频率较高的显著色；纯黑白标识取其原有中性色。目录代表色供图表使用。
+图标、商标与相关标识权利归各自权利人所有。
+
+jd-official.png · 京东官网站点标识
+目录代表色 #FF0400
+https://global.jd.com/
+https://storage.360buyimg.com/retail-mall/mall-common-component/favicon.ico
+
+modelbest-official.png · 面壁智能官网站点标识
+目录代表色 #3D4AC6
+https://www.modelbest.cn/
+https://www.modelbest.cn/favicon.ico
+
+netease-official.png · 网易游戏官网页眉标识
+目录代表色 #E60012
+https://www.neteasegames.com/
+https://www.neteasegames.com/pc/gw/20220314172214/img/logo1_e86bcf5.png
+
+tsinghua-thudm-official.png · THUKEG 官方 GitHub 机构头像
+目录代表色 #6B3278
+https://github.com/THUDM
+https://avatars.githubusercontent.com/u/48590610?v=4
+
+pku-official.png · 北京大学官网触屏图标
+目录代表色 #9A0000
+https://www.pku.edu.cn/
+https://www.pku.edu.cn/pku_logo_red.png
+
+casia-official.png · 中国科学院自动化研究所官网站点标识
+目录代表色 #0259E7
+https://ia.cas.cn/
+https://ia.cas.cn/images/favicon.png
+
+lmsys-official.png · LMSYS 官方 GitHub 机构头像
+目录代表色 #000000
+https://github.com/lm-sys
+https://avatars.githubusercontent.com/u/126381704?v=4
+
+stanford-crfm-official.png · Stanford CRFM 官方 GitHub 机构头像
+目录代表色 #8C1515
+https://github.com/stanford-crfm
+https://avatars.githubusercontent.com/u/75054807?v=4
+
+cmu-official.png · 卡内基梅隆大学官方品牌页大学标志
+目录代表色 #C41230
+https://brand.cmu.edu/visual-identity
+https://live-cmu-brand.pantheonsite.io/sites/default/files/cmu-brand-files/inline-images/visual-identity-university-logo-05_0.png
+
+safe-superintelligence-official.png · 官网分享图内的公司字标（裁去外围空白，再补透明方形边）
+目录代表色 #000000
+https://ssi.inc/
+https://ssi.inc/public/og-preview.jpg
+
+deepghs-official.png · DeepGHS 官方 GitHub 机构头像
+目录代表色 #FFBAC0
+https://github.com/deepghs
+https://avatars.githubusercontent.com/u/126587470?v=4
+
+higgsfield-official.png · Higgsfield 官网触屏图标
+目录代表色 #D1FE17
+https://higgsfield.ai/
+https://higgsfield.ai/apple-icon.png
+
+niji-official.png · Spellbrush 官方应用图标
+目录代表色 #B0DACC
+https://apps.apple.com/us/app/id6446376937
+https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a0/c2/71/a0c27122-fc41-f731-4acb-ba399bae0c7f/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg
+
+openmmlab-official.png · OpenMMLab 官方 GitHub 机构头像
+目录代表色 #0064A8
+https://github.com/open-mmlab
+https://avatars.githubusercontent.com/u/10245193?v=4
+
+laion-official.png · LAION 官网站点标识
+目录代表色 #1D374E
+https://laion.ai/
+https://laion.ai/favicon.svg
+
+world-labs-official.png · World Labs 官网站点标识
+目录代表色 #1A1A1A
+https://worldlabs.ai/
+https://worldlabs.ai/favicon.ico
+
+factory-official.png · Factory 官方文档站点标识
+目录代表色 #020202
+https://docs.factory.com/
+https://docs.factory.com/favicon.svg
+
+magic-official.png · Magic 官网站点标识
+目录代表色 #000000
+https://magic.dev/
+https://magic.dev/favicon/favicon.ico
+
+prime-intellect-official.png · Prime Intellect 官方 GitHub 机构头像
+目录代表色 #000000
+https://github.com/PrimeIntellect-ai
+https://avatars.githubusercontent.com/u/148051844?v=4
+
+eleutherai-official.png · EleutherAI 官网站点标识
+目录代表色 #000000
+https://www.eleuther.ai/
+https://www.eleuther.ai/favicon-192x192.png
+
+openmoss-official.png · OpenMOSS 官方 GitHub 机构头像
+目录代表色 #4BA0EE
+https://github.com/OpenMOSS
+https://avatars.githubusercontent.com/u/156300419?v=4
+
+shanghai-ai-lab-official.png · 上海人工智能实验室官网站点标识（16 × 16）
+目录代表色 #025F84
+https://www.shlab.org.cn/
+https://www.shlab.org.cn/static/asset/img/favicon.ico
+
+mit-csail-official.png · MIT CSAIL 官方全彩主标识
+目录代表色 #F0B323
+https://www.csail-dev-2025.csail.mit.edu/logo_asset_suite
+https://www.csail-dev-2025.csail.mit.edu/sites/default/files/CSAIL-logo-Server_Assets/Logo-Primary/CSAIL_Primary_Regular_RGB.svg
+
+尚未核实 Anima 独立模型标志。其发行方模型卡提供示例图和通用账户头像。
+https://huggingface.co/circlestone-labs/Anima
+
+AA 快照对应的厂商图标（保留来源原始字节）
+reflection.svg | https://artificialanalysis.ai/img/logos/reflection.svg
+thinking-machines.svg | https://artificialanalysis.ai/img/logos/thinking-machines.svg
+inclusionai.jpg | https://artificialanalysis.ai/img/logos/inclusionai.jpg
