@@ -7,6 +7,7 @@ import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangl
 import { ProviderMark } from "./chart-tooltip";
 import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
 import { providerBrand } from "./model-ranking";
+import { isPosterMetric, type MatrixPosterSettings } from "./matrix-store";
 import { useRowSelection } from "./use-row-selection";
 import { normalizeColumn } from "./weighted-ranking";
 
@@ -19,6 +20,7 @@ interface MatrixViewProps {
 interface ComparisonProps extends MatrixViewProps {
   rowColors: readonly string[];
   protagonistIndex: number | null;
+  comparisonIndex?: number | null;
 }
 
 const controlStyle = (tokens: ReturnType<typeof chartSurfaceTokens>) => ({
@@ -185,18 +187,21 @@ function modelOrder(spec: MetricChartSpec, protagonist: number | null): number[]
     : indices;
 }
 
-function ModelLegend({ spec, rowColors, protagonistIndex, order, dark }: ComparisonProps & { order: readonly number[] }) {
+function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order, dark }: ComparisonProps & { order: readonly number[] }) {
   const tokens = chartSurfaceTokens(dark);
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 12, marginTop: 4, borderBottom: `1px solid ${tokens.border}` }}>
-      {order.map(index => (
-        <span key={index} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
-          <i style={{ width: 9, height: 9, borderRadius: "50%", background: rowColors[index] }} />
-          <ProviderMark provider={spec.rows[index].provider} size={16} />
-          {spec.rows[index].name}
-          {index === protagonistIndex && <strong style={{ border: `1px solid ${tokens.border}`, borderRadius: 10, padding: "1px 6px", fontSize: 10 }}>★ 主角</strong>}
-        </span>
-      ))}
+      {order.map(index => {
+        const role = index === protagonistIndex ? "★ 主角" : index === comparisonIndex ? "对照" : null;
+        return (
+          <span key={index} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+            <i style={{ width: 9, height: 9, borderRadius: "50%", background: rowColors[index] }} />
+            <ProviderMark provider={spec.rows[index].provider} size={16} />
+            {spec.rows[index].name}
+            {role && <strong style={{ border: `1px solid ${tokens.border}`, borderRadius: 10, padding: "1px 6px", fontSize: 10 }}>{role}</strong>}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -317,17 +322,82 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps) {
   );
 }
 
-export function MatrixMultiPanelPosterView(props: ComparisonProps) {
-  const { spec, dark, rowColors, protagonistIndex } = props;
+interface PosterProps extends ComparisonProps {
+  posterSettings: MatrixPosterSettings;
+  onPosterSettingsChange: (patch: Partial<MatrixPosterSettings>) => void;
+}
+
+function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, comparisonIndex, col, order, range, overview, posterSettings }: ComparisonProps & {
+  col: number;
+  order: readonly number[];
+  range: { min: number; max: number };
+  overview: boolean;
+  posterSettings: MatrixPosterSettings;
+}) {
+  const tokens = chartSurfaceTokens(dark);
+  const measure = spec.measures[col];
+  const { min, max } = range;
+  const { showTopLogos, showBottomLogos } = posterSettings;
+  const plotHeight = overview ? 212 : 150;
+  const logoSize = 17;
+  const step = plotHeight / (max - min || 1);
+  const plotTop = showTopLogos && max * step < logoSize + 8 ? 53 : 27;
+  const baseline = -min * step;
+
+  return <div style={{ display: "grid", gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))`, columnGap: 5, position: "relative" }}>
+    <span aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: plotTop + plotHeight - baseline, height: 1, background: tokens.baseline }} />
+    {order.map(index => {
+      const row = spec.rows[index];
+      const value = row.values[col] ?? null;
+      const color = rowColors[index];
+      const endpoint = value === null ? baseline : (value - min) * step;
+      const bottom = Math.min(baseline, endpoint);
+      const top = Math.max(baseline, endpoint);
+      const height = top - bottom;
+      const drawLogo = showTopLogos && value !== null;
+      const logoInside = height >= logoSize + 8;
+      const logoBottom = logoInside ? top - logoSize - 4 : top + 5;
+      const scoreBottom = drawLogo && !logoInside ? logoBottom + logoSize + 4 : top + 5;
+      const label = nativeValue(value, measure);
+      const highlighted = index === protagonistIndex || index === comparisonIndex;
+      return <div key={index} data-poster-model={row.name} style={{ minWidth: 0, textAlign: "center" }}>
+        <div title={`${row.name} · ${label}`} style={{ position: "relative", height: plotTop + plotHeight, fontSize: 11 }}>
+          {height > 0 && <span aria-hidden="true" style={{ position: "absolute", bottom, left: "50%", width: "82%", maxWidth: overview ? 60 : 36, height,
+            transform: "translateX(-50%)", background: color, borderRadius: value !== null && value < 0 ? `0 0 ${tokens.barRadius}px ${tokens.barRadius}px` : `${tokens.barRadius}px ${tokens.barRadius}px 0 0`,
+            boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined }} />}
+          {value === 0 && <span aria-hidden="true" style={{ position: "absolute", bottom: baseline - 2, left: "50%", width: 5, height: 5, borderRadius: "50%", transform: "translateX(-50%)", background: color }} />}
+          <span data-poster-score style={{ position: "absolute", left: 0, right: 0, bottom: scoreBottom,
+            fontWeight: highlighted ? 750 : 600, lineHeight: 1.08, overflowWrap: "anywhere", color: value === null ? tokens.muted : tokens.ink }}>{label}</span>
+          {drawLogo && <span data-poster-top-logo style={{ position: "absolute", bottom: logoBottom, left: "50%", transform: "translateX(-50%)",
+            background: "#ffffff", borderRadius: 4, color: "#222222", boxShadow: "0 0 0 1px rgba(0,0,0,.12)" }}>
+            <ProviderMark provider={row.provider} size={logoSize} />
+          </span>}
+        </div>
+        {(showBottomLogos || posterSettings.showModelNames) && <div style={{ paddingTop: 5, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, color: tokens.inkSecondary, overflowWrap: "anywhere", fontSize: 10, lineHeight: 1.25 }}>
+          {showBottomLogos && <span data-poster-bottom-logo><ProviderMark provider={row.provider} size={15} /></span>}
+          {posterSettings.showModelNames && <span data-poster-model-name>{row.name}</span>}
+        </div>}
+      </div>;
+    })}
+  </div>;
+}
+
+export function MatrixMultiPanelPosterView(props: PosterProps) {
+  const { spec, dark, rowColors, protagonistIndex, comparisonIndex, posterSettings, onPosterSettingsChange: updateSettings } = props;
   const tokens = chartSurfaceTokens(dark);
   const order = modelOrder(spec, protagonistIndex);
-  const [facetBy, setFacetBy] = useState<"benchmark" | "model">("benchmark");
-  const [columns, setColumns] = useState<2 | 3>(2);
-  const [vertical, setVertical] = useState(false);
+  const { facetBy, columns, orientation, overviewMetricIndex, showTopLogos, showBottomLogos } = posterSettings;
+  const vertical = orientation === "vertical";
+  const measures = spec.measures.map((measure, col) => ({ measure, col }));
+  const overviewOptions = measures.filter(({ measure }) => isPosterMetric(measure));
+  const selectedOverview = overviewOptions.find(({ col }) => col === overviewMetricIndex);
+  const overview = facetBy === "benchmark" ? selectedOverview?.col ?? null : null;
+  const suggestedOverview = overviewOptions.find(({ measure }) => /^(overall|总览|总分|综合评分|综合得分)$/i.test(measure.label.trim())) ?? overviewOptions[0];
+  const panels = overview === null ? measures : [measures[overview], ...measures.filter(({ col }) => col !== overview)];
   const barCorners = vertical ? `${tokens.barRadius}px ${tokens.barRadius}px 0 0` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0`;
   const panelWidth = facetBy === "model"
     ? (vertical ? Math.max(240, spec.measures.length * 76 + 24) : 290)
-    : (vertical ? Math.max(240, order.length * 78 + 24) : 290);
+    : (vertical ? Math.max(214, order.length * (columns === 4 ? 43 : 58) + 24) : 290);
   const normalizedCols = spec.measures.map((measure, col) => normalizeColumn(spec.rows, col, measure.better));
   const ranksByCol = spec.measures.map((measure, col) => {
     const valid = [...new Set(spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]))];
@@ -338,20 +408,44 @@ export function MatrixMultiPanelPosterView(props: ComparisonProps) {
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
       <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-        <label>分面维度 <select id="studio-matrix-poster-facet" style={controlStyle(tokens)} value={facetBy} onChange={event => setFacetBy(event.target.value === "model" ? "model" : "benchmark")}>
+        <button id="studio-matrix-poster-preset-overview" type="button" style={controlStyle(tokens)} disabled={!suggestedOverview}
+          onClick={() => updateSettings({ facetBy: "benchmark", orientation: "vertical", columns: 2,
+            overviewMetricIndex: selectedOverview?.col ?? suggestedOverview.col, showTopLogos: true, showBottomLogos: false, showModelNames: true })}>总览＋分项</button>
+        <button id="studio-matrix-poster-preset-four-column" type="button" style={controlStyle(tokens)}
+          onClick={() => updateSettings({ facetBy: "benchmark", orientation: "vertical", columns: 4,
+            overviewMetricIndex: null, showTopLogos: true, showBottomLogos: false, showModelNames: false })}>四列领域对比</button>
+        <label>分面维度 <select id="studio-matrix-poster-facet" style={controlStyle(tokens)} value={facetBy} onChange={event => updateSettings({ facetBy: event.target.value === "model" ? "model" : "benchmark" })}>
           <option value="benchmark">按测评榜单（每卡=1 榜单）</option>
           <option value="model">按模型档案（每卡=1 模型）</option>
         </select></label>
-        <label>海报布局 <select id="studio-matrix-poster-columns" style={controlStyle(tokens)} value={columns} onChange={event => setColumns(event.target.value === "3" ? 3 : 2)}>
-          <option value={2}>2 列</option><option value={3}>3 列</option>
+        <label>海报布局 <select id="studio-matrix-poster-columns" style={controlStyle(tokens)} value={columns} onChange={event => {
+          const value = Number(event.target.value);
+          if (value === 2 || value === 3 || value === 4) updateSettings({ columns: value });
+        }}>
+          <option value={2}>2 列</option><option value={3}>3 列</option><option value={4}>4 列</option>
         </select></label>
-        <label>图形 <select id="studio-matrix-poster-orientation" style={controlStyle(tokens)} value={vertical ? "vertical" : "horizontal"} onChange={event => setVertical(event.target.value === "vertical")}>
+        <label>图形 <select id="studio-matrix-poster-orientation" style={controlStyle(tokens)} value={orientation} onChange={event => updateSettings({ orientation: event.target.value === "vertical" ? "vertical" : "horizontal" })}>
           <option value="horizontal">横向条形</option><option value="vertical">竖向柱图</option>
         </select></label>
+        {facetBy === "benchmark" && <>
+          <label>跨行总览 <select id="studio-matrix-poster-overview" style={controlStyle(tokens)} value={overview ?? ""}
+            onChange={event => updateSettings({ overviewMetricIndex: event.target.value === "" ? null : Number(event.target.value) })}>
+            <option value="">无</option>
+            {overviewOptions.map(({ measure, col }) => <option key={col} value={col}>{measure.label}</option>)}
+          </select></label>
+          {vertical && <>
+            <label><input id="studio-matrix-poster-top-logos" type="checkbox" checked={showTopLogos}
+              onChange={event => updateSettings({ showTopLogos: event.target.checked })} /> 柱顶 Logo</label>
+            <label><input id="studio-matrix-poster-bottom-logos" type="checkbox" checked={showBottomLogos}
+              onChange={event => updateSettings({ showBottomLogos: event.target.checked })} /> 柱底 Logo</label>
+            <label><input id="studio-matrix-poster-model-names" type="checkbox" checked={posterSettings.showModelNames}
+              onChange={event => updateSettings({ showModelNames: event.target.checked })} /> 柱底模型名</label>
+          </>}
+        </>}
       </div>
       {facetBy === "benchmark" && <ModelLegend {...props} order={order} />}
       <div style={{ overflowX: "auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, minWidth: panelWidth * columns + 12 * (columns - 1), gap: 12, paddingBlock: 12 }}>
+        <div id="studio-matrix-poster-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, minWidth: panelWidth * columns + 12 * (columns - 1), gap: 12, paddingBlock: 12 }}>
           {facetBy === "model" ? order.map(rowIndex => {
             const row = spec.rows[rowIndex];
             const color = rowColors[rowIndex];
@@ -363,7 +457,7 @@ export function MatrixMultiPanelPosterView(props: ComparisonProps) {
                     <ProviderMark provider={row.provider} size={18} />
                     <span>{row.name}</span>
                   </span>
-                  <span style={{ fontSize: 11, color: tokens.muted }}>{isHero ? "★ 主角" : row.provider}</span>
+                  <span style={{ fontSize: 11, color: tokens.muted }}>{isHero ? "★ 主角" : rowIndex === comparisonIndex ? "对照" : row.provider}</span>
                 </div>
                 <div style={{ display: "grid", gap: 8, gridTemplateColumns: vertical ? `repeat(${spec.measures.length}, minmax(0, 1fr))` : "1fr" }}>
                   {spec.measures.map((measure, col) => {
@@ -390,44 +484,43 @@ export function MatrixMultiPanelPosterView(props: ComparisonProps) {
                 </div>
               </section>
             );
-          }) : spec.measures.map((measure, col) => {
+          }) : panels.map(({ measure, col }) => {
             const values = spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]);
             const min = Math.min(0, ...values);
             const max = Math.max(0, ...values);
             const span = max - min || 1;
             const zero = -min / span * 100;
             return (
-              <section key={col} style={{ border: `1px solid ${tokens.border}`, borderRadius: 8, padding: 12 }}>
-                <h3 style={{ margin: 0, fontSize: 15 }}>{measure.label}</h3>
+              <section key={col} data-poster-metric={col} data-poster-overview={col === overview ? "true" : undefined}
+                style={{ gridColumn: col === overview ? "1 / -1" : undefined, border: `1px solid ${tokens.border}`, borderRadius: 8, padding: 12 }}>
+                <h3 style={{ margin: 0, fontSize: col === overview ? 18 : 15 }}>{measure.label}</h3>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11, margin: "6px 0 14px" }}>
                   <span style={{ background: tokens.subtleSurface, padding: "2px 6px", borderRadius: 4 }}>{measure.better === "higher" ? "↑ 越高越好" : "↓ 越低越好"}</span>
                   <span>{values.length ? `${nativeValue(min, measure)} – ${nativeValue(max, measure)}` : "暂无数据"}</span>
                 </div>
-                <div style={{ display: "grid", gap: 8, gridTemplateColumns: vertical ? `repeat(${order.length}, minmax(0, 1fr))` : "1fr" }}>
+                {vertical ? <PosterVerticalBars {...props} col={col} order={order} range={{ min, max }} overview={col === overview} /> :
+                <div style={{ display: "grid", gap: 8 }}>
                   {order.map(index => {
                     const row = spec.rows[index];
                     const value = row.values[col] ?? null;
                     const start = Math.min(zero, ((value ?? 0) - min) / span * 100);
                     const length = Math.abs(value ?? 0) / span * 100;
-                    const bar = <div style={{ position: "relative", height: vertical ? 100 : 8, background: tokens.subtleSurface, margin: vertical ? "0 auto" : "4px 0", width: vertical ? 32 : "100%" }}>
-                      {value !== null && <span style={{ position: "absolute", background: rowColors[index], borderRadius: barCorners, boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined, ...(vertical
-                        ? { left: 0, bottom: `${start}%`, height: `${length}%`, width: "100%" }
-                        : { left: `${start}%`, width: `${length}%`, height: "100%" }) }} />}
-                      <span style={{ position: "absolute", background: tokens.baseline, ...(vertical
-                        ? { left: 0, bottom: `${zero}%`, height: 1, width: "100%" }
-                        : { left: `${zero}%`, width: 1, height: "100%" }) }} />
-                      {value !== null && <i style={{ position: "absolute", background: rowColors[index], border: `1px solid ${tokens.ink}`, borderRadius: "50%", width: 6, height: 6, ...(vertical ? { left: "50%", bottom: `${(value - min) / span * 100}%`, transform: "translate(-50%,50%)" } : { top: "50%", left: `${(value - min) / span * 100}%`, transform: "translate(-50%,-50%)" }) }} />}
+                    const bar = <div style={{ position: "relative", height: 8, background: tokens.subtleSurface, margin: "4px 0" }}>
+                      {value !== null && <span style={{ position: "absolute", background: rowColors[index], borderRadius: barCorners, boxShadow: dark ? `inset 0 0 0 1px ${tokens.muted}` : undefined,
+                        left: `${start}%`, width: `${length}%`, height: "100%" }} />}
+                      <span style={{ position: "absolute", background: tokens.baseline, left: `${zero}%`, width: 1, height: "100%" }} />
+                      {value !== null && <i style={{ position: "absolute", background: rowColors[index], border: `1px solid ${tokens.ink}`, borderRadius: "50%", width: 6, height: 6,
+                        top: "50%", left: `${(value - min) / span * 100}%`, transform: "translate(-50%,-50%)" }} />}
                     </div>;
-                    const identity = <span style={{ display: "inline-flex", alignItems: "center", justifyContent: vertical ? "center" : "start", gap: 4, overflowWrap: "anywhere" }}>
+                    const identity = <span style={{ display: "inline-flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
                       <ProviderMark provider={row.provider} size={15} />{row.name}
                     </span>;
                     const amount = <strong>{nativeValue(value, measure)}</strong>;
-                    return <div key={index} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
-                      {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}{identity}</>
-                        : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>{identity}{amount}</div>{bar}</>}
+                    return <div key={index} style={{ fontSize: 11 }}>
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>{identity}{amount}</div>{bar}
                     </div>;
                   })}
-                </div>
+                </div>}
               </section>
             );
           })}

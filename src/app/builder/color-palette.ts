@@ -1,6 +1,6 @@
 import { providerBrand } from "./model-ranking";
 
-export type ColorPaletteMode = "provider" | "distinct" | "protagonist";
+export type ColorPaletteMode = "provider" | "distinct" | "protagonist" | "duo";
 
 // High-distinction editorial palette designed to keep adjacent bars legible in both light and dark themes.
 export const DISTINCT_PALETTE: readonly string[] = [
@@ -47,6 +47,12 @@ export function resolveModelColor(
   protagonistNames: readonly string[],
   dark: boolean,
 ): string {
+  if (mode === "duo") {
+    if (item.name === protagonistNames[0]) return "#2563EB";
+    if (item.name === protagonistNames[1]) return "#059669";
+    return dark ? "#475569" : "#CBD5E1";
+  }
+
   const explicit = modelColorOverrides[item.name];
   if (explicit) return explicit;
 

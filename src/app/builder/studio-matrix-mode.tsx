@@ -25,8 +25,9 @@ import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView
 import { useCustomProviders } from "./custom-logos";
 import { KNOWN_PROVIDERS } from "./leaderboard-store";
 import {
-  MatrixDraftConflict, exportMatrixCsv, loadSavedMatrix, parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
-  type MatrixDraft, type SavedMatrix,
+  MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isPosterMetric, loadSavedMatrix,
+  parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft,
+  type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type SavedMatrix,
 } from "./matrix-store";
 import { downloadJson } from "./download-json";
 import { ModelLibraryPicker } from "./model-library-picker";
@@ -76,7 +77,15 @@ const MATRIX_PRESETS: readonly MatrixPresetOption[] = releasePresets
   }));
 
 function createDraft(spec: MetricChartSpec, presetId: string): MatrixDraft {
-  return { spec: { ...spec, kind: "matrix" }, presetId, weights: defaultMeasureWeights(spec.measures), sortByWeighted: false };
+  return {
+    spec: { ...spec, kind: "matrix" }, presetId, weights: defaultMeasureWeights(spec.measures),
+    sortByWeighted: false, appearance: defaultMatrixAppearance,
+  };
+}
+
+function indexAfterRemoval(index: number | null, removed: number): number | null {
+  if (index === null || index === removed) return null;
+  return index > removed ? index - 1 : index;
 }
 
 function migrateLegacyDraft(spec: MetricChartSpec, draftId: string | null): MatrixDraft {
@@ -178,7 +187,7 @@ function MatrixCellInput({
   );
 }
 
-export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth> }) {
+export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitch: ReactNode; split: ReturnType<typeof useStudioSplitWidth>; initialView: "poster" | "table" }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const customProviders = useCustomProviders();
   const [saved, setSaved] = useState(() => readMatrixSlot(null));
@@ -187,13 +196,11 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   const activeDraftId = useRef<string | null>(null);
   const writes = useRef(new Map<string | null, MatrixWrite>());
   const [unsaved, setUnsaved] = useState<MatrixDraft[]>([]);
-  const { spec, presetId, weights, sortByWeighted } = saved.draft;
+  const { spec, presetId, weights, sortByWeighted, appearance } = saved.draft;
+  const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings } = appearance;
   const [conflict, setConflict] = useState(false);
-  const [viewMode, setViewMode] = useState<typeof MATRIX_TABS[number][0]>("table");
+  const [viewMode, setViewMode] = useState<typeof MATRIX_TABS[number][0]>(initialView);
   const [theme, setTheme] = useState<MatrixTheme>("aa");
-  const [paletteMode, setPaletteMode] = useState<ColorPaletteMode>("provider");
-  const [protagonistIndex, setProtagonistIndex] = useState<number | null>(null);
-  const [rowColorOverrides, setRowColorOverrides] = useState<Record<string, string>>({});
   const [cellStyle, setCellStyle] = useState<CellStyleMode>("academic");
   const [showAverage, setShowAverage] = useState(true);
   const [footerMode, setFooterMode] = useState<"export-hide" | "hidden" | "show">("export-hide");
@@ -214,10 +221,11 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   const themeBg = MATRIX_THEMES.find((t) => t.id === theme)?.bg ?? "#ffffff";
   // The palette resolver uses names as keys. Positional keys keep duplicate and editable names independent.
   const colorTargets = spec.rows.map((row, index) => ({ provider: row.provider, name: `row-${index}` }));
-  const protagonistName = protagonistIndex === null ? null : colorTargets[protagonistIndex]?.name;
+  const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null ? "" : colorTargets[index].name);
   const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
-  const rowColors = resolveModelColorList(colorTargets, paletteMode, rowColorOverrides, providerColors, protagonistName ? [protagonistName] : [], theme === "dark");
-  const comparisonProps = { spec, dark: theme === "dark", rowColors, protagonistIndex };
+  const paletteNames = paletteMode === "duo" ? highlightedNames : highlightedNames.slice(0, 1).filter(Boolean);
+  const rowColors = resolveModelColorList(colorTargets, paletteMode, rowColorOverrides, providerColors, paletteNames, theme === "dark");
+  const comparisonProps = { spec, dark: theme === "dark", rowColors, protagonistIndex, comparisonIndex };
   const effectiveWeights = spec.measures.map((measure, idx) => isScoreMeasure(measure) ? (weights[idx] ?? 50) : 0);
   const hasMetadata = spec.measures.some(measure => !isScoreMeasure(measure));
   const displayAverage = showAverage && !hasMetadata;
@@ -270,22 +278,32 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
     return commitDraft({ ...current, spec: updater(current.spec) });
   }
 
-  function resetRowAppearance() {
-    setRowColorOverrides({});
-    setProtagonistIndex(null);
+  function updateAppearance(patch: Partial<MatrixAppearance>) {
+    const current = currentDraft();
+    return commitDraft({ ...current, appearance: { ...current.appearance, ...patch } });
+  }
+
+  function selectHighlight(role: "protagonistIndex" | "comparisonIndex", value: string) {
+    const index = value === "" ? null : Number(value);
+    const other = role === "protagonistIndex" ? "comparisonIndex" : "protagonistIndex";
+    const current = currentDraft();
+    if (index !== null && index === current.appearance[other]) return;
+    updateAppearance({ [role]: index });
+  }
+
+  function savePosterSettings(patch: Partial<MatrixPosterSettings>) {
+    const { posterSettings } = currentDraft().appearance;
+    updateAppearance({ posterSettings: { ...posterSettings, ...patch } });
   }
 
   function setRowColor(index: number, value: string | null) {
-    setRowColorOverrides(current => {
-      const next = { ...current };
-      if (value === null) delete next[`row-${index}`];
-      else next[`row-${index}`] = value;
-      return next;
-    });
+    const next = { ...currentDraft().appearance.rowColorOverrides };
+    if (value === null) delete next[`row-${index}`];
+    else next[`row-${index}`] = value;
+    updateAppearance({ rowColorOverrides: next });
   }
 
   function openMatrix(id: string | null) {
-    resetRowAppearance();
     activeDraftId.current = id;
     setDraftId(id);
     displaySaved(readMatrixSlot(id));
@@ -298,7 +316,6 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   async function applyMatrixPreset(id: string) {
     const found = MATRIX_PRESETS.find((item) => item.id === id);
     if (!found || !await commitDraft(createDraft(found.spec, found.id))) return;
-    resetRowAppearance();
     setNotice("");
     if (found.separateDraft) setViewMode("table");
     if (found.id === "release-pass1-vs-cons") setViewMode("overlay-gain");
@@ -337,7 +354,6 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
       ],
     };
     if (!await commitDraft(createDraft(next, "custom-blank"))) return;
-    resetRowAppearance();
     setViewMode("table");
   }
 
@@ -356,8 +372,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
         rows: parsed.rows,
       };
       if (!await commitDraft(createDraft(next, "custom-saved"))) return;
-      resetRowAppearance();
-      setViewMode("table");
+      setViewMode(current => current === "poster" ? "poster" : "table");
       const warn = parsed.warnings.length ? `（${parsed.warnings.length} 条提示）` : "";
       setNotice(`已解析 ${parsed.rows.length} 行 × ${parsed.measures.length} 列基准数据${warn}，并自动保存到本地。`);
       setPasteText("");
@@ -368,10 +383,17 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   }
 
   function updateMeasure(index: number, patch: Partial<ChartMeasure>) {
-    commitSpec((current) => ({
+    const current = currentDraft();
+    const measures = current.spec.measures.map((m, idx) => idx === index ? { ...m, ...patch } : m);
+    const poster = current.appearance.posterSettings;
+    const nextPoster = poster.overviewMetricIndex === index && !isPosterMetric(measures[index])
+      ? { ...poster, overviewMetricIndex: null }
+      : poster;
+    commitDraft({
       ...current,
-      measures: current.measures.map((m, idx) => (idx === index ? { ...m, ...patch } : m)),
-    }));
+      spec: { ...current.spec, measures },
+      appearance: { ...current.appearance, posterSettings: nextPoster },
+    });
   }
 
   function addMeasure() {
@@ -405,6 +427,13 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
         rows: current.spec.rows.map((row) => ({ ...row, values: row.values.filter((_, idx) => idx !== index) })),
       },
       weights: current.weights.filter((_, idx) => idx !== index),
+      appearance: {
+        ...current.appearance,
+        posterSettings: {
+          ...current.appearance.posterSettings,
+          overviewMetricIndex: indexAfterRemoval(current.appearance.posterSettings.overviewMetricIndex, index),
+        },
+      },
     });
   }
 
@@ -460,20 +489,28 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   }
 
   function removeRow(index: number) {
-    if (spec.rows.length <= 1) {
+    const current = currentDraft();
+    if (current.spec.rows.length <= 1) {
       setError("对比表至少需要保留 1 行模型。");
       return;
     }
     setError("");
-    setProtagonistIndex(current => current === null || current === index ? null : current > index ? current - 1 : current);
-    setRowColorOverrides(current => Object.fromEntries(spec.rows.flatMap((_, i) => {
-      const color = current[`row-${i}`];
-      return i !== index && color ? [[`row-${i > index ? i - 1 : i}`, color]] : [];
-    })));
-    commitSpec((current) => ({
+    const { appearance } = current;
+    const rowColorOverrides = Object.fromEntries(
+      Object.entries(appearance.rowColorOverrides).flatMap(([key, color]) => {
+        const nextIndex = indexAfterRemoval(Number(key.slice(4)), index);
+        return nextIndex === null ? [] : [[`row-${nextIndex}`, color]];
+      }),
+    );
+    commitDraft({
       ...current,
-      rows: current.rows.filter((_, idx) => idx !== index),
-    }));
+      spec: { ...current.spec, rows: current.spec.rows.filter((_, idx) => idx !== index) },
+      appearance: {
+        ...appearance, rowColorOverrides,
+        protagonistIndex: indexAfterRemoval(appearance.protagonistIndex, index),
+        comparisonIndex: indexAfterRemoval(appearance.comparisonIndex, index),
+      },
+    });
   }
 
   async function savePng() {
@@ -706,8 +743,9 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                           </td>
                           <td>
                             <input type="color" id={`studio-matrix-color-${rIdx}`} aria-label={`${row.name} 自定义颜色`}
-                              value={rowColors[rIdx]} onChange={event => setRowColor(rIdx, event.target.value)} style={{ width: 32, padding: 1 }} />
-                            {rowColorOverrides[`row-${rIdx}`] && <button type="button" id={`studio-matrix-color-reset-${rIdx}`}
+                              value={rowColors[rIdx]} disabled={paletteMode === "duo"}
+                              onChange={event => setRowColor(rIdx, event.target.value)} style={{ width: 32, padding: 1 }} />
+                            {paletteMode !== "duo" && rowColorOverrides[`row-${rIdx}`] && <button type="button" id={`studio-matrix-color-reset-${rIdx}`}
                               aria-label={`重置 ${row.name} 颜色`} className={styles.chipBtn} onClick={() => setRowColor(rIdx, null)}><RotateCcw size={12} /></button>}
                           </td>
                           {spec.measures.map((measure, cIdx) => (
@@ -721,7 +759,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                             </td>
                           ))}
                           <td style={{ textAlign: "center" }}>
-                            <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} onClick={() => removeRow(rIdx)} aria-label={`删除 ${row.name}`}>
+                            <button type="button" id={`studio-matrix-remove-row-${rIdx}`} className={`${styles.chipBtn} ${styles.dangerBtn}`} onClick={() => removeRow(rIdx)} aria-label={`删除 ${row.name}`}>
                               <Trash2 size={13} />
                             </button>
                           </td>
@@ -863,13 +901,19 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                     ))}
                   </select>
                   <select id="studio-matrix-palette" className={styles.boardSelect} aria-label="配色" value={paletteMode}
-                    onChange={event => setPaletteMode(event.target.value as ColorPaletteMode)}>
+                    onChange={event => updateAppearance({ paletteMode: event.target.value as ColorPaletteMode })}>
                     <option value="provider">配色：按厂商色</option><option value="distinct">配色：高区分度多彩</option><option value="protagonist">配色：主角撞色</option>
+                    <option value="duo">配色：主模型蓝 / 对照版本绿</option>
                   </select>
-                  <select id="studio-matrix-protagonist" className={styles.boardSelect} aria-label="主角模型" value={protagonistIndex ?? ""}
-                    onChange={event => setProtagonistIndex(event.target.value === "" ? null : Number(event.target.value))}>
-                    <option value="">主角模型：无</option>
-                    {spec.rows.map((row, index) => <option key={index} value={index}>主角模型：{row.name}</option>)}
+                  <select id="studio-matrix-protagonist" className={styles.boardSelect} aria-label="主模型" value={protagonistIndex ?? ""}
+                    onChange={event => selectHighlight("protagonistIndex", event.target.value)}>
+                    <option value="">主模型：无</option>
+                    {spec.rows.map((row, index) => <option key={index} value={index} disabled={comparisonIndex === index}>主模型：{row.name}</option>)}
+                  </select>
+                  <select id="studio-matrix-comparison" className={styles.boardSelect} aria-label="对照版本" value={comparisonIndex ?? ""}
+                    onChange={event => selectHighlight("comparisonIndex", event.target.value)}>
+                    <option value="">对照版本：无</option>
+                    {spec.rows.map((row, index) => <option key={index} value={index} disabled={protagonistIndex === index}>对照版本：{row.name}</option>)}
                   </select>
                   <select
                     id="studio-matrix-cell-style"
@@ -944,6 +988,19 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
               </div>
             </div>
 
+            {paletteMode === "duo" && (viewMode === "table" || viewMode === "weighted-bar") &&
+              (protagonistIndex !== null || comparisonIndex !== null) && (
+              <ul id="studio-matrix-highlight-legend" aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
+                {([
+                  [protagonistIndex, "主模型"],
+                  [comparisonIndex, "对照版本"],
+                ] as const).map(([index, label]) => index !== null && (
+                  <li key={label}>
+                    <span aria-hidden="true" style={{ color: rowColors[index] }}>●</span> {label} · {spec.rows[index].name}
+                  </li>
+                ))}
+              </ul>
+            )}
             {viewMode === "table" ? (
               <div className={styles.paperTableWrap}>
                 <table className={styles.paperTable}>
@@ -1053,7 +1110,9 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
               </div>
             ) : <div className={styles.chartBody}>
               {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps} />}
-              {viewMode === "poster" && <MatrixMultiPanelPosterView {...comparisonProps} />}
+              {viewMode === "poster" && (
+                <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings} />
+              )}
               {viewMode === "dumbbell" && <MatrixDumbbellView {...comparisonProps} />}
               {viewMode === "winrate" && <MatrixWinRateMatrixView spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
               {viewMode === "raw-stack" && <MatrixAaRawStackView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}

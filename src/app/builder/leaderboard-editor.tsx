@@ -13,6 +13,7 @@ import styles from "./builder.module.css";
 
 interface EditableRow {
   id: string;
+  rowId?: string;
   name: string;
   provider: string;
   score: string;
@@ -28,6 +29,7 @@ let nextRowId = 0;
 function toEditableRows(models: RankedModel[]): EditableRow[] {
   return models.map((model) => ({
     id: `row-${nextRowId++}`,
+    rowId: model.rowId,
     name: model.name,
     provider: model.provider,
     score: String(model.score),
@@ -63,6 +65,7 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
     }
     const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
     result.push({
+      ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
       name,
       provider,
       score,

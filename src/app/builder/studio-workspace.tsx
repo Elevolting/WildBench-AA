@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { type CSSProperties, type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
@@ -41,7 +42,9 @@ import {
   KNOWN_PROVIDERS,
   createBlankDataset,
   createBoard,
+  defaultLeaderboardStore,
   deleteBoard,
+  disabledGenerationArrow,
   duplicateBoard,
   loadLeaderboardStore,
   mergeLeaderboardDataset,
@@ -51,8 +54,10 @@ import {
   updateLeaderboardStore,
   updateBoardCustomColors,
   updateBoardDataset,
+  updateBoardGenerationArrow,
   updateBoardWatermarkPosition,
   type LeaderboardStoreState,
+  type GenerationArrow,
   type WatermarkPosition,
 } from "./leaderboard-store";
 import {
@@ -73,7 +78,6 @@ import type { ModelPreset } from "./model-preset-entries";
 import { PresetGallery } from "./preset-gallery";
 import { ProviderLibraryModal } from "./provider-library-modal";
 import { ChartSubBar, ScoreChart } from "./score-chart";
-import { StudioMatrixMode } from "./studio-matrix-mode";
 import { SingleQuadrantMatrixView } from "./studio-advanced-comparisons";
 import { LollipopRankingChart, MultiModelCompareView, ProviderAggregateView } from "./studio-extra-views";
 import { WorkspaceHeader } from "./workspace-header";
@@ -165,13 +169,12 @@ function DraftNumericInput({
   );
 }
 
-export function StudioWorkspace({ example }: { example: RankingDataset }) {
+const StudioMatrixMode = dynamic(() => import("./studio-matrix-mode").then(module => module.StudioMatrixMode), { ssr: false });
+
+export function StudioWorkspace({ example, entry }: { example: RankingDataset; entry?: "progression" | "poster" }) {
   const split = useStudioSplitWidth();
   const serverSnapshot = useMemo<LeaderboardStoreState>(
-    () => ({
-      activeId: "default-example",
-      boards: [{ id: "default-example", updatedAt: "", dataset: example, customColors: {} }],
-    }),
+    () => defaultLeaderboardStore(example, ""),
     [example],
   );
   const store = useSyncExternalStore(
@@ -182,10 +185,10 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   const customProviders = useCustomProviders();
 
-  const [studioMode, setStudioMode] = useState<"ranking" | "matrix">("ranking");
+  const [studioMode, setStudioMode] = useState<"ranking" | "matrix">(entry === "poster" ? "matrix" : "ranking");
   const [topN, setTopN] = useState(0);
   const [previewTab, setPreviewTab] = useState<PreviewTab>("index");
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("data");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
   const [editorCollapsed, setEditorCollapsed] = useState(false);
 
   // Pro styling & canvas state
@@ -235,6 +238,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
   const sortDirection = dataset.sortDirection ?? "desc";
   const watermarkPosition = activeBoard.watermarkPosition ?? "right";
+  const generationArrow = activeBoard.generationArrow ?? disabledGenerationArrow;
   const watermarkOptions = { showWatermark, watermarkText, watermarkPosition };
   const customColors = activeBoard.customColors;
   const undoStack = undoByBoard[activeBoard.id] ?? [];
@@ -255,6 +259,11 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const orderedRows = preserveOrder ? coloredRows : [...coloredRows].sort((a, b) => compareScores(a.model, b.model));
   const displayRows = orderedRows.slice(0, topN || orderedRows.length);
   const displayModels = displayRows.map(({ model }) => model);
+  const arrowEndpoints = generationArrow.enabled && generationArrow.from && generationArrow.to
+    ? { from: generationArrow.from, to: generationArrow.to }
+    : undefined;
+  const arrowEndpointsVisible = arrowEndpoints && displayModels.some(({ rowId }) => rowId === arrowEndpoints.from) &&
+    displayModels.some(({ rowId }) => rowId === arrowEndpoints.to);
   const sorted = preserveOrder ? [...displayModels].sort(compareScores) : displayModels;
   const costed = knownCostModels(sorted);
   const visibleCostCount = previewTab === "cost" ? visibleCostModels(costed, xScaleMode).length : 0;
@@ -291,6 +300,10 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       setError(issue instanceof Error ? issue.message : String(issue));
       return null;
     }
+  }
+
+  function updateGenerationArrow(patch: Partial<GenerationArrow>) {
+    return updateStore((previous) => updateBoardGenerationArrow(previous, activeBoard.id, patch, new Date().toISOString()));
   }
 
   function stageDataset(boardId: string, draft: PendingRankingDraft | null) {
@@ -611,7 +624,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
       <div className={styles.studioContent}>
         {studioMode === "matrix" ? (
-          <StudioMatrixMode modeSwitch={modeSwitch} split={split} />
+          <StudioMatrixMode modeSwitch={modeSwitch} split={split} initialView={entry === "poster" ? "poster" : "table"} />
         ) : (
         <>
         <div className={styles.studioTopBar}>
@@ -1077,6 +1090,40 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 </section>
 
                 <section className={styles.editorSection}>
+                  <h3>代际箭头</h3>
+                  <label className={styles.field}>
+                    显示代际箭头
+                    <select id="studio-generation-arrow-enabled" value={generationArrow.enabled ? "on" : "off"}
+                      onChange={(event) => updateGenerationArrow({ enabled: event.currentTarget.value === "on" })}>
+                      <option value="off">关闭</option>
+                      <option value="on">开启</option>
+                    </select>
+                  </label>
+                  <div className={styles.metaGrid}>
+                    {([
+                      ["from", "FROM 旧版", generationArrow.to],
+                      ["to", "TO 新版", generationArrow.from],
+                    ] as const).map(([endpoint, label, other]) => (
+                      <label key={endpoint} className={styles.field}>
+                        {label}
+                        <select id={`studio-generation-arrow-${endpoint}`} value={generationArrow[endpoint]}
+                          onChange={(event) => updateGenerationArrow({ [endpoint]: event.currentTarget.value })}>
+                          <option value="">选择模型行</option>
+                          {dataset.models.map((model, index) => model.rowId && (
+                            <option key={model.rowId} value={model.rowId} disabled={model.rowId === other}>
+                              {index + 1}. {model.name} · {model.provider} · {formatStudioScore(model.score)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  {arrowEndpoints && !arrowEndpointsVisible && (
+                    <p data-testid="studio-generation-arrow-filtered">当前显示范围未包含两端模型，箭头已隐藏。</p>
+                  )}
+                </section>
+
+                <section className={styles.editorSection}>
                   <h3>数值单位后缀与自定义水印</h3>
                   <div className={styles.metaGrid}>
                     <label className={styles.field}>
@@ -1372,6 +1419,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                           ...watermarkOptions,
                           referenceLine: activeRefLine,
                           highlightNames,
+                          generationArrow: arrowEndpoints,
                         }}
                       />
                     </div>

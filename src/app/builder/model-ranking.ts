@@ -3,6 +3,7 @@ import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { findCatalogProvider } from "./provider-catalog";
 
 export interface RankedModel {
+  rowId?: string;
   name: string;
   provider: string;
   score: number;
@@ -191,6 +192,7 @@ export function readDataset(text: string): RankingDataset {
     (parsedTitle === "AA 任务耗时榜 (Time per Task · 分钟)" && parsedMetric === "分钟 / 任务") ||
     (parsedTitle === "前沿模型首 Token 延迟" && parsedMetric === "TTFT (秒)");
 
+  const rowIds = new Set<string>();
   return {
     title: parsedTitle,
     metric: parsedMetric,
@@ -202,6 +204,11 @@ export function readDataset(text: string): RankingDataset {
     models: models.map((value, index) => {
       const field = `models[${index}]`;
       const row = requireObject(value, field);
+      const rowId = row.rowId === undefined ? undefined : requireText(row.rowId, `${field}.rowId`, 80);
+      if (rowId !== undefined) {
+        if (rowIds.has(rowId)) throw new TypeError(`${field}.rowId 重复。`);
+        rowIds.add(rowId);
+      }
       if (row.publicApi !== null && typeof row.publicApi !== "boolean") {
         throw new TypeError(`${field}.publicApi 必须是 true、false 或 null。`);
       }
@@ -217,6 +224,7 @@ export function readDataset(text: string): RankingDataset {
         throw new TypeError(`${field}.votes 必须是非负整数。`);
       }
       return {
+        ...(rowId === undefined ? {} : { rowId }),
         name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
         provider: requireText(row.provider, `${field}.provider`, 60),
         score: requireNumber(row.score, `${field}.score`, -1e9),

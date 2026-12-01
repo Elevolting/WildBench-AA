@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
+import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
 import { ChartTooltip } from "./chart-tooltip";
+import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } from "./generation-arrow";
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
 import { splitModelLabel } from "./model-label";
@@ -69,6 +70,7 @@ export interface ScoreChartStyleOptions extends ChartWatermarkOptions {
   showGrid?: boolean;
   referenceLine?: { value: number; label: string } | null;
   highlightNames?: readonly string[];
+  generationArrow?: GenerationEndpoints;
 }
 
 export function ScoreChart({
@@ -95,6 +97,9 @@ export function ScoreChart({
   legend?: ReactNode;
 }) {
   const texture = useId();
+  const configuredArrow = styleOptions?.generationArrow;
+  const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
+    models.some(({ rowId }) => rowId === configuredArrow.to) ? configuredArrow : undefined;
   const isDark = Boolean(styleOptions?.dark);
   const showGrid = styleOptions?.showGrid !== false;
   const barRadius = styleOptions?.barRadius ?? 4;
@@ -127,7 +132,8 @@ export function ScoreChart({
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
-      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}>
+      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`}
+        style={arrow ? { position: "relative", paddingRight: 32 } : undefined}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
             参考线：{refLine.label}（{formatLabel(refLine.value)}）
@@ -147,7 +153,8 @@ export function ScoreChart({
           const end = (model.score - lower) / rangeSpan * 100;
           const barFill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : baseColor;
           return (
-            <div key={`${model.name}-${index}`} className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
+            <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
+              className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
               <span className={styles.hbarRank} style={{ color: mutedColor }}>
                 {String(index + 1).padStart(2, "0")}
               </span>
@@ -190,6 +197,7 @@ export function ScoreChart({
             </div>
           );
         })}
+        {arrow && <RowGenerationArrow endpoints={arrow} dark={isDark} />}
       </div>
     </>;
   }
@@ -203,7 +211,7 @@ export function ScoreChart({
   const labels = modelAxisLayout(models);
   const axisHeight = Math.max(isCategory ? 114 : 118, labels.height);
   const margin = {
-    top: 34, left: Math.max(isCategory ? 48 : 46, labels.left),
+    top: arrow ? 58 : 34, left: Math.max(isCategory ? 48 : 46, labels.left),
     right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
   };
   const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch) + margin.left + margin.right);
@@ -213,7 +221,7 @@ export function ScoreChart({
       <div
         id={plotId}
         className={styles.scorePlot}
-        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight }}
+        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0) }}
         aria-label={`${metric} 模型排名柱状图`}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -287,6 +295,7 @@ export function ScoreChart({
                 );
               }}
             />
+            {arrow && <Customized component={<ColumnGenerationArrow endpoints={arrow} dark={isDark} />} />}
             <Tooltip
               cursor={false} isAnimationActive={false}
               content={({ active, payload }) => {
