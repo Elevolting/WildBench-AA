@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
+import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "./catalog-display-name";
 import type { ModelPreset } from "./model-preset-entries";
 import styles from "./model-library.module.css";
 
@@ -63,10 +64,11 @@ export function ModelLibraryRankingAdd({ model }: { model: ModelPreset }) {
         if (!current || state.activeId !== target.id || current.dataset.metric !== target.metric || current.dataset.title !== target.title) {
           throw new Error("当前单榜或评分指标已变化。请重新读取目标榜单，再确认提交。");
         }
-        const { name, provider } = model;
-        const duplicate = current.dataset.models.some(row => row.name.trim().toLowerCase() === name.trim().toLowerCase()
-          && row.provider.trim().toLowerCase() === provider.trim().toLowerCase());
-        if (duplicate) throw new Error(`「${name}」已在当前单榜。请在工作台修改已有分数。`);
+        const name = catalogDisplayName(model);
+        const provider = catalogPublisherLabel(model);
+        if (hasRankingModel(current.dataset.models, { name, provider })) {
+          throw new Error(`「${name}」已在当前单榜。请在工作台修改已有分数。`);
+        }
         const models = [...current.dataset.models, { name, provider, score, cost: null, publicApi: null, featured: true }];
         return updateBoardDataset(state, current.id, { ...current.dataset, models }, new Date().toISOString());
       });

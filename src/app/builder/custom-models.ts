@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { catalogDisplayName, catalogPublisherLabel } from "./catalog-display-name";
 import type { ModelCardDetails, ModelIdentity, ModelPreset } from "./model-preset-entries";
 
 const customModelsKey = "wildbench-custom-models-v1";
@@ -10,16 +11,24 @@ export interface CustomModelInput extends ModelIdentity {
 
 export type ModelColorOverrides = Readonly<Record<string, string>>;
 
+export interface ModelDescriptionOverride {
+  summary?: string;
+  useCase?: string;
+}
+
+export type ModelDescriptionOverrides = Readonly<Partial<Record<string, ModelDescriptionOverride>>>;
+
 interface CustomModelData {
   models: ModelPreset[];
   colors: ModelColorOverrides;
+  descriptions: ModelDescriptionOverrides;
 }
 
 interface CustomModelLibrary extends CustomModelData {
   error: string;
 }
 
-const emptyLibrary: CustomModelLibrary = { models: [], colors: {}, error: "" };
+const emptyLibrary: CustomModelLibrary = { models: [], colors: {}, descriptions: {}, error: "" };
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedLibrary = emptyLibrary;
@@ -67,6 +76,16 @@ export function modelIdentityKey({ name, provider }: ModelIdentity): string {
   return JSON.stringify([provider.trim().toLowerCase(), name.trim().toLowerCase()]);
 }
 
+export function displayColorKey(model: ModelIdentity): string {
+  return modelIdentityKey({ name: catalogDisplayName(model), provider: catalogPublisherLabel(model) });
+}
+
+function storedDisplayColorKey(key: string): string {
+  // All stored keys pass readModelColors before lookup or editing.
+  const [provider, name]: [string, string] = JSON.parse(key);
+  return displayColorKey({ provider, name });
+}
+
 function readHexColor(value: unknown): string {
   if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) {
     throw new TypeError("模型颜色须为六位 Hex，例如 #2563EB。");
@@ -87,6 +106,31 @@ function readModelColors(value: unknown): ModelColorOverrides {
   }));
 }
 
+function readDescriptionOverrides(value: unknown): ModelDescriptionOverrides {
+  if (value === undefined) return emptyLibrary.descriptions;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("本机模型简介应为按模型 ID 保存的对象。");
+  }
+  return Object.fromEntries(Object.entries(value).map(([id, entry]: [string, unknown]) => {
+    if (!id || !entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new TypeError(`模型「${id}」的简介记录无效。`);
+    }
+    const summary = "summary" in entry ? entry.summary : undefined;
+    const useCase = "useCase" in entry ? entry.useCase : undefined;
+    if ((summary !== undefined && typeof summary !== "string") || (useCase !== undefined && typeof useCase !== "string")) {
+      throw new TypeError(`模型「${id}」的用途和简介须为文字。`);
+    }
+    return [id, { summary: summary?.trim(), useCase: useCase?.trim() }];
+  }));
+}
+
+export function modelDescription(model: ModelPreset, override: ModelDescriptionOverride | undefined): ModelDescriptionOverride {
+  return {
+    summary: override?.summary ?? model.details?.description ?? model.note,
+    useCase: override?.useCase ?? model.details?.purpose,
+  };
+}
+
 function parseCustomData(raw: string | null): CustomModelData {
   if (raw === null) return emptyLibrary;
   let entries: unknown;
@@ -100,26 +144,33 @@ function parseCustomData(raw: string | null): CustomModelData {
   const modelEntries = legacy ? entries : data?.models;
   if (!Array.isArray(modelEntries)) throw new TypeError("本机自定义模型库应包含模型条目列表。");
   const colors = legacy ? {} : readModelColors(data?.colors);
+  const descriptions = readDescriptionOverrides(data && "descriptions" in data ? data.descriptions : undefined);
+  const identities = new Set<string>();
   const models = modelEntries.map((entry: unknown, index) => {
     if (!entry || typeof entry !== "object" || !("name" in entry) || !("provider" in entry)
       || typeof entry.name !== "string" || typeof entry.provider !== "string") {
       throw new TypeError(`本机自定义模型库的第 ${index + 1} 条缺少有效的模型名称或厂商。`);
     }
     try {
-      return customModel({
+      const model = customModel({
         name: entry.name,
         provider: entry.provider,
         details: readDetails("details" in entry ? entry.details : undefined),
       });
+      const key = modelIdentityKey(model);
+      if (identities.has(key)) throw new TypeError(`「${model.provider}」已有同名模型卡。`);
+      identities.add(key);
+      return model;
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       throw new TypeError(`本机自定义模型库的第 ${index + 1} 条「${entry.name}」无法读取：${cause.message}`, { cause });
     }
   });
-  return { models, colors };
+  return { models, colors, descriptions };
 }
 
 export function loadCustomModels(): ModelPreset[] {
+  if (typeof window === "undefined") return [];
   return parseCustomData(window.localStorage.getItem(customModelsKey)).models;
 }
 
@@ -131,12 +182,12 @@ function changeColor(colors: ModelColorOverrides, identity: ModelIdentity, color
 }
 
 function updateCustomData(update: (state: CustomModelData) => CustomModelData): Promise<ModelPreset[]> {
-  if (!navigator.locks) return Promise.reject(new Error("浏览器未提供模型卡存储锁。请通过 localhost 或 HTTPS 打开工作台。"));
+  if (typeof window === "undefined" || !window.navigator.locks) return Promise.reject(new Error("浏览器未提供模型卡存储锁。请通过 localhost 或 HTTPS 打开工作台。"));
   return navigator.locks.request(customModelsKey, () => {
     const current = parseCustomData(window.localStorage.getItem(customModelsKey));
     const next = update(current);
     if (next === current) return current.models;
-    const raw = JSON.stringify({ models: next.models.map(({ name, provider, details }) => ({ name, provider, details })), colors: next.colors });
+    const raw = JSON.stringify({ ...next, models: next.models.map(({ name, provider, details }) => ({ name, provider, details })) });
     window.localStorage.setItem(customModelsKey, raw);
     listeners.forEach(listener => listener());
     return next.models;
@@ -149,7 +200,7 @@ export async function addCustomModel(input: CustomModelInput): Promise<ModelPres
     if (state.models.some(entry => modelIdentityKey(entry) === modelIdentityKey(model))) {
       throw new Error(`自建卡「${model.name}」已存在，请编辑已有卡片。`);
     }
-    return { models: [...state.models, model], colors: changeColor(state.colors, model, input.color) };
+    return { ...state, models: [...state.models, model], colors: changeColor(state.colors, model, input.color) };
   });
 }
 
@@ -160,7 +211,31 @@ export async function updateCustomModel(modelId: string, input: CustomModelInput
     if (state.models.some(entry => entry.id !== modelId && modelIdentityKey(entry) === modelIdentityKey(model))) {
       throw new TypeError(`同一厂商已存在「${model.name}」，请使用不同的模型名称。`);
     }
-    return { models: state.models.map(entry => entry.id === modelId ? model : entry), colors: changeColor(state.colors, model, input.color) };
+    return { ...state, models: state.models.map(entry => entry.id === modelId ? model : entry), colors: changeColor(state.colors, model, input.color) };
+  });
+}
+
+export async function updateCustomModelDescription(modelId: string, description: ModelDescriptionOverride): Promise<void> {
+  await updateCustomData(state => {
+    const model = state.models.find(({ id }) => id === modelId);
+    if (!model) throw new Error("要编辑简介的自建模型卡已不存在，请重新选择。");
+    const details = readDetails({ ...model.details, purpose: description.useCase, description: description.summary });
+    return { ...state, models: state.models.map(entry => entry.id === modelId ? { ...entry, details } : entry) };
+  });
+}
+
+export async function setModelDescriptionOverride(modelId: string, override: ModelDescriptionOverride | null): Promise<void> {
+  if (!modelId) throw new TypeError("设置简介需要有效的模型 ID。");
+  await updateCustomData(state => {
+    const descriptions = { ...state.descriptions };
+    if (override) {
+      const { summary, useCase } = override;
+      const next = { summary: summary?.trim(), useCase: useCase?.trim() };
+      return { ...state, descriptions: { ...descriptions, [modelId]: next } };
+    }
+    if (!Object.hasOwn(descriptions, modelId)) return state;
+    delete descriptions[modelId];
+    return { ...state, descriptions };
   });
 }
 
@@ -170,10 +245,18 @@ export function deleteCustomModel(modelId: string): Promise<ModelPreset[]> {
 
 export async function saveModelColor(identity: ModelIdentity, color: string | null): Promise<void> {
   if (!identity.name.trim() || !identity.provider.trim()) throw new TypeError("设置颜色需要有效的模型名称和厂商。");
-  await updateCustomData(state => ({ ...state, colors: changeColor(state.colors, identity, color) }));
+  await updateCustomData(state => {
+    const key = modelIdentityKey(identity);
+    const customKeys = new Set(state.models.map(modelIdentityKey));
+    const displayKey = displayColorKey(identity);
+    const colors = customKeys.has(key) ? state.colors : Object.fromEntries(Object.entries(state.colors)
+      .filter(([stored]) => customKeys.has(stored) || storedDisplayColorKey(stored) !== displayKey));
+    return { ...state, colors: changeColor(colors, identity, color) };
+  });
 }
 
 function readLibrary(): CustomModelLibrary {
+  if (typeof window === "undefined") return emptyLibrary;
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(customModelsKey);
@@ -185,7 +268,14 @@ function readLibrary(): CustomModelLibrary {
   }
   if (raw === cachedRaw) return cachedLibrary;
   try {
-    cachedLibrary = { ...parseCustomData(raw), error: "" };
+    const data = parseCustomData(raw);
+    const customKeys = new Set(data.models.map(modelIdentityKey));
+    const displayColors: Record<string, string> = {};
+    for (const [key, color] of Object.entries(data.colors)) {
+      if (customKeys.has(key)) continue;
+      displayColors[storedDisplayColorKey(key)] = color;
+    }
+    cachedLibrary = { ...data, colors: { ...displayColors, ...data.colors }, error: "" };
   } catch (issue) {
     cachedLibrary = { ...emptyLibrary, error: issue instanceof Error ? issue.message : String(issue) };
   }

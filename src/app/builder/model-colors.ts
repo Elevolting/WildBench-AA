@@ -1,5 +1,5 @@
 import { useCustomProviders } from "./custom-logos";
-import { modelIdentityKey, useCustomModelLibrary, type ModelColorOverrides } from "./custom-models";
+import { displayColorKey, modelIdentityKey, useCustomModelLibrary, type ModelColorOverrides } from "./custom-models";
 import type { ModelIdentity } from "./model-preset-entries";
 import { modelBrand } from "./model-brand";
 
@@ -16,7 +16,7 @@ export function useModelColors(): ModelColorsSnapshot {
 }
 
 export function modelColorOverride(model: ModelIdentity, colors: ModelColorOverrides): string | undefined {
-  return colors[modelIdentityKey(model)];
+  return colors[modelIdentityKey(model)] ?? colors[displayColorKey(model)];
 }
 
 export function resolveModelBrandColor(model: ModelIdentity, colors: ModelColorOverrides): string {

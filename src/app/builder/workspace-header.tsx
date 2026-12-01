@@ -1,13 +1,15 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
 import { PngQualitySelect } from "./png-quality-select";
+import { toggleUiTheme, useUiTheme } from "./ui-theme";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 export function WorkspaceHeader({
   current,
@@ -17,6 +19,8 @@ export function WorkspaceHeader({
   actions: ReactNode;
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const dark = useUiTheme() === "dark";
+  const themeLabel = dark ? "切换到阳之亮面（明亮模式）" : "切换到月之暗面（暗黑模式）";
 
   return (
     <header className={styles.header}>
@@ -50,6 +54,17 @@ export function WorkspaceHeader({
           <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
           <Link href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}>模型卡库</Link>
         </nav>
+        <button
+          type="button"
+          id="workspace-theme-toggle"
+          className={`${styles.themeToggle} ${motion.interactivePill}`}
+          title={themeLabel}
+          aria-label={themeLabel}
+          onClick={toggleUiTheme}
+        >
+          {dark ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
+          {dark ? "阳之亮面" : "月之暗面"}
+        </button>
         {current !== "models" && (
           <div
             id="workspace-tools"

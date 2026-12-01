@@ -7,6 +7,7 @@ import { ModelLibraryPicker } from "./model-library-picker";
 import type { ModelIdentity } from "./model-preset-entries";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import styles from "./model-library.module.css";
+import motion from "./motion.module.css";
 
 const fieldPrefix = "studio-matrix-poster-participants";
 const pageSize = 12;
@@ -135,7 +136,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
   const scoreLabel = measure.format === "date" ? "日期" : measure.format === "percent" ? "分数（%）" : measure.format === "usd" ? "分数（USD）" : "分数";
   const scoreType = measure.format === "date" ? "date" : "number";
 
-  return <dialog ref={dialogRef} id={`${fieldPrefix}-dialog`} data-export-exclude="true" className={styles.dialog}
+  return <dialog ref={dialogRef} id={`${fieldPrefix}-dialog`} data-export-exclude="true" className={`${styles.dialog} ${motion.dialogEnter}`}
     aria-labelledby={`${fieldPrefix}-title`} onCancel={event => { event.preventDefault(); if (!pending) onClose(); }}>
     <header className={styles.header}>
       <div>

@@ -1,0 +1,212 @@
+.editor {
+  --tier-accent: #7c3aed;
+  --tier-tint: #f3ecff;
+  min-width: 0;
+}
+
+.row,
+.customRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor .name[type="text"],
+.editor .customInput[type="text"] {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid #dce2eb;
+  border-radius: 7px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 12px;
+}
+
+.editor :is(input, button):focus-visible {
+  outline: 2px solid var(--tier-accent);
+  outline-offset: 1px;
+}
+
+.pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: min-content;
+  max-width: min(52%, 144px);
+  border: 1px solid #dce2eb;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.pill[data-has-effort="true"] {
+  min-width: 0;
+  border-color: #e1d3fc;
+  background: var(--tier-tint);
+  color: #5b21b6;
+}
+
+.trigger,
+.clearPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trigger {
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.trigger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.pillLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clearPill {
+  flex: none;
+  width: 23px;
+  font-size: 14px;
+}
+
+.trigger:hover:not(:disabled),
+.trigger[aria-expanded="true"],
+.clearPill:hover {
+  background: #e9ddff;
+  color: #5b21b6;
+}
+
+.popover {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  visibility: hidden;
+  border: 1px solid #e1d8f2;
+  border-radius: 13px;
+  background: #fff;
+  color: #1e293b;
+  box-shadow: 0 12px 30px rgb(30 41 59 / 18%), 0 2px 6px rgb(30 41 59 / 8%);
+}
+
+.popover:popover-open {
+  display: grid;
+  gap: 11px;
+}
+
+.popover h3,
+.sectionLabel {
+  display: block;
+  margin: 0 0 5px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip,
+.save {
+  min-height: 27px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chip:hover,
+.chip[aria-pressed="true"] {
+  border-color: #d9c3fb;
+  background: var(--tier-tint);
+  color: #5b21b6;
+}
+
+.save {
+  border-color: var(--tier-accent);
+  background: var(--tier-accent);
+  color: #fff;
+}
+
+.save:hover:not(:disabled) {
+  background: #6d28d9;
+}
+
+.save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.error {
+  display: block;
+  color: #991b1b;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+:global(html[data-ui-theme="dark"]) .editor {
+  --tier-accent: var(--accent);
+  --tier-tint: var(--accent-tint);
+}
+
+:global(html[data-ui-theme="dark"]) :is(.editor input[type="text"], .pill, .chip) {
+  background: var(--control);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}
+
+:global(html[data-ui-theme="dark"]) .popover {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: var(--ui-dialog-shadow);
+}
+
+:global(html[data-ui-theme="dark"]) :is(.popover h3, .sectionLabel) { color: var(--muted); }
+
+:global(html[data-ui-theme="dark"]) .pill[data-has-effort="true"],
+:global(html[data-ui-theme="dark"]) .chip:is(:hover, [aria-pressed="true"]),
+:global(html[data-ui-theme="dark"]) :is(.trigger:hover:not(:disabled), .trigger[aria-expanded="true"], .clearPill:hover) {
+  background: var(--tier-tint);
+  border-color: var(--accent);
+  color: var(--accent-plum);
+}
+
+:global(html[data-ui-theme="dark"]) .save { color: var(--ui-on-accent); }
+:global(html[data-ui-theme="dark"]) .save:hover:not(:disabled) { background: var(--accent-plum); }
+:global(html[data-ui-theme="dark"]) .error { color: var(--ui-danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .popover[class] {
+    animation: none;
+  }
+}

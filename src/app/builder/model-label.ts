@@ -1,10 +1,13 @@
-const effortLevels = [
-  "minimal", "low", "medium", "high", "xhigh", "max",
-  "non-reasoning", "reasoning", "non-thinking", "thinking", "adaptive",
+const effortLevels = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export const PRIMARY_MODEL_EFFORT_OPTIONS = [
+  ...effortLevels,
+  "thinking", "non-thinking", "reasoning", "non-reasoning", "adaptive",
 ] as const;
 
 export const MODEL_EFFORT_OPTIONS: readonly string[] = [
   ...effortLevels,
+  "non-reasoning", "reasoning", "non-thinking", "thinking", "adaptive",
   ...["low", "medium", "high", "xhigh", "max"].map(level => `${level}, Default Fallback`),
 ];
 

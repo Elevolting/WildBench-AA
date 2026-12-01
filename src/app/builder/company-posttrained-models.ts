@@ -231,7 +231,20 @@ const lineageByModel = new Map([...codingPostTrains, ...languagePostTrains].flat
   return [model.name, ...aliases ?? []].map(name => [lineageKey(model.provider, name), lineage] as const);
 }));
 
+const deepSeekDistillBases = new Map<string, Omit<ModelLineageBase, "sourceUrl">>(([
+  ["DeepSeek-R1-Distill-Qwen-1.5B", { repo: "Qwen/Qwen2.5-Math-1.5B", publisher: "Qwen", modelUrl: "https://huggingface.co/Qwen/Qwen2.5-Math-1.5B" }],
+  ["DeepSeek-R1-Distill-Qwen-7B", { repo: "Qwen/Qwen2.5-Math-7B", publisher: "Qwen", modelUrl: "https://huggingface.co/Qwen/Qwen2.5-Math-7B" }],
+  ["DeepSeek-R1-Distill-Qwen-14B", { repo: "Qwen/Qwen2.5-14B", publisher: "Qwen", modelUrl: "https://huggingface.co/Qwen/Qwen2.5-14B" }],
+  ["DeepSeek-R1-Distill-Qwen-32B", { repo: "Qwen/Qwen2.5-32B", publisher: "Qwen", modelUrl: "https://huggingface.co/Qwen/Qwen2.5-32B" }],
+  ["DeepSeek-R1-Distill-Llama-8B", { repo: "meta-llama/Llama-3.1-8B", publisher: "Meta", modelUrl: "https://huggingface.co/meta-llama/Llama-3.1-8B" }],
+  ["DeepSeek-R1-Distill-Llama-70B", { repo: "meta-llama/Llama-3.3-70B-Instruct", publisher: "Meta", modelUrl: "https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct" }],
+] as const).map(([name, base]) => [lineageKey("DeepSeek", name), base] as const));
+
 export function companyPosttrainedLineage(model: ModelIdentity): readonly ModelLineageBase[] {
+  if (/^deepseek(?:-ai)?$/i.test(model.provider.trim())) {
+    const base = deepSeekDistillBases.get(lineageKey("DeepSeek", splitModelLabel(model.name).name));
+    if (base) return [{ ...base, sourceUrl: "https://huggingface.co/deepseek-ai/DeepSeek-R1" }];
+  }
   const lineage = lineageByModel.get(lineageKey(model.provider, model.name))
     ?? lineageByModel.get(lineageKey(model.provider, splitModelLabel(model.name).name));
   return lineage ? [lineage] : [];

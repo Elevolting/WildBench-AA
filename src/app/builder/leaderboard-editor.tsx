@@ -15,6 +15,7 @@ import { modelColorOverride, useModelColors } from "./model-colors";
 import { compareMetric, providerBrand, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
 import { moveRankingRow, useRankingDrag } from "./ranking-reorder";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 interface EditableRow {
   id: string;
@@ -270,7 +271,7 @@ export function LeaderboardEditor({
           </button>
         </div>
         {error && <p className={styles.error} role="alert">{error}</p>}
-        {selectedRow && <div key={selectedRow.id} className={styles.metaGrid}>
+        {selectedRow && <div key={selectedRow.id} className={`${styles.metaGrid} ${motion.detailReveal}`}>
           <div className={styles.field}>
             <span>名称 / 思考档位</span>
             <ModelLabelEditor customEfforts={customEfforts} value={selectedRow.name} rowNumber={rows.indexOf(selectedRow) + 1}
@@ -328,7 +329,7 @@ export function LeaderboardEditor({
 
   return (
     <div className={styles.editorOverlay} role="dialog" aria-modal="true" aria-labelledby="editor-drawer-title">
-      <div className={styles.editorDrawer}>
+      <div className={`${styles.editorDrawer} ${motion.detailReveal}`}>
         <div className={styles.editorHead}>
           <div>
             <h2 id="editor-drawer-title">自定义榜单编辑器</h2>
@@ -389,12 +390,12 @@ export function LeaderboardEditor({
           <section className={styles.editorSection}>
             <h3>
               <span>批量粘贴表格（Excel / 飞书 / CSV / Markdown）</span>
-              <button type="button" id="editor-toggle-paste" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
+              <button type="button" id="editor-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((open) => !open)}>
                 <ClipboardPaste size={14} /> {pasteOpen ? "收起粘贴区" : "展开批量粘贴"}
               </button>
             </h3>
             {pasteOpen && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                 <textarea
                   id="editor-paste-input"
                   className={styles.pasteBox}
@@ -410,7 +411,7 @@ export function LeaderboardEditor({
                     追加到列表末尾
                   </button>
                 </div>
-              </>
+              </div>
             )}
           </section>
 

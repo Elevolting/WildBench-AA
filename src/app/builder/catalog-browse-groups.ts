@@ -1,5 +1,5 @@
+import { catalogPublisherLabel } from "./catalog-display-name";
 import type { ModelPreset } from "./model-preset-entries";
-import { findCatalogProvider } from "./provider-catalog";
 
 export type BrowseMode = "category" | "publisher" | "date";
 export type DateKind = NonNullable<ModelPreset["timelineDate"]>["kind"];
@@ -11,24 +11,16 @@ interface CatalogSection { id: string; label: string; models: readonly ModelPres
 interface Subgroup { label: string; items: CatalogItem[] }
 interface BrowseGroup { id: string; label: string; groups: Subgroup[] }
 
-const knownPublishers = new Map([
-  ["meta-llama", "Meta"], ["facebook", "Meta"], ["mistralai", "Mistral"],
-  ["deepseek-ai", "DeepSeek"], ["microsoft", "Microsoft AI"], ["zai-org", "Z AI"],
-  ["openbmb", "OpenBMB"], ["ibm-granite", "IBM"], ["wan-ai", "Wan-AI"],
-  ["baai", "BAAI"], ["allenai", "AllenAI"], ["paddlepaddle", "PaddlePaddle"],
-]);
 export function publisherName(model: Pick<ModelPreset, "provider">): string {
-  const name = model.provider.trim();
-  return knownPublishers.get(name.toLowerCase()) ?? findCatalogProvider(name)?.name ?? name;
+  return catalogPublisherLabel(model);
 }
 
 export function browseDate(model: ModelPreset, kind: DateKind | "all"): ModelPreset["timelineDate"] {
-  if (kind === "all") return model.timelineDate;
+  if (kind === "all" && model.timelineDate) return model.timelineDate;
   const refs = model.references;
-  const related = kind === "release" ? refs?.releases : kind === "registry" ? refs?.endpoints
-    : kind === "submission" && refs?.historical ? [refs.historical] : [];
-  const dates = [model.timelineDate, ...(related ?? []).map(record => record.timelineDate)]
-    .filter((date): date is NonNullable<ModelPreset["timelineDate"]> => date?.kind === kind);
+  const related = [...refs?.releases ?? [], ...refs?.endpoints ?? [], refs?.historical, refs?.omniDoc];
+  const dates = [model.timelineDate, ...related.map(record => record?.timelineDate)]
+    .filter((date): date is NonNullable<ModelPreset["timelineDate"]> => Boolean(date && (kind === "all" || date.kind === kind)));
   return dates.reduce<ModelPreset["timelineDate"]>((earliest, date) => !earliest || date.value < earliest.value ? date : earliest, undefined);
 }
 

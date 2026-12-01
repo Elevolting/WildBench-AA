@@ -41,6 +41,7 @@ import { MatrixOverlayGainView } from "./studio-overlay-views";
 import { MatrixWaterfallDeltaView } from "./studio-publishing-views";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 interface MatrixPresetOption {
   id: string;
@@ -899,19 +900,19 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       )}
 
       <div
-        className={`${styles.studioGrid} ${collapsed ? styles.studioGridCollapsed : ""}`}
+        className={`${styles.studioGrid} ${motion.panelSwitch} ${collapsed ? styles.studioGridCollapsed : ""}`}
         style={!collapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
       >
         {!collapsed && (
-          <div className={styles.studioEditorPane}>
+          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板">
               {MATRIX_INSPECTOR_TABS.map(([id, label]) => (
-                <button key={id} id={`studio-matrix-inspector-${id}`} type="button" role="tab"
+                <button key={id} id={`studio-matrix-inspector-${id}`} type="button" role="tab" className={motion.interactivePill}
                   aria-selected={inspectorTab === id} onClick={() => setInspectorTab(id)}>{label}</button>
               ))}
             </div>
             {inspectorTab === "data" && (
-              <section className={styles.editorSection}>
+              <section className={`${styles.editorSection} ${motion.panelSwitch}`}>
                 <div className={styles.editorActionHeader}>
                   <h3>数据表 · {spec.rows.length} 行</h3>
                   <div className={styles.toolRow}>
@@ -934,7 +935,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   </div>
                 </div>
                 {pasteOpen && (
-                  <>
+                  <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                     <textarea
                       id="studio-matrix-paste-input"
                       className={styles.pasteBox}
@@ -947,9 +948,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                         解析并替换当前对比表
                       </button>
                     </div>
-                  </>
+                  </div>
                 )}
-                {batchTableOpen && <div id="studio-matrix-batch-table" className={styles.editorTableWrap}>
+                {batchTableOpen && <div id="studio-matrix-batch-table" className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
                   <table className={styles.editorTable}>
                     <thead>
                       <tr>
@@ -1007,7 +1008,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
               </section>
             )}
             {inspectorTab === "columns" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>
                     <span>基准列配置（{spec.measures.length} 列）</span>
@@ -1104,10 +1105,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                     })}
                   </div>
                 </section>
-              </>
+              </div>
             )}
             {inspectorTab === "style" && (
-              <section className={styles.editorSection}>
+              <section className={`${styles.editorSection} ${motion.panelSwitch}`}>
                 <h3>对比表标题与来源（自动保存至本机）</h3>
                 <label className={styles.field}>
                   主标题
@@ -1214,11 +1215,11 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             <div className={`${styles.aaCardTabs} ${styles.studioPreviewTabs}`} role="tablist" data-export-exclude="true">
               {MATRIX_TABS.map(([id, label]) => (
                 <button key={id} type="button" role="tab" id={`studio-matrix-tab-${id === "weighted-bar" ? "weighted" : id}`}
-                  className={styles.tabBtn} aria-selected={viewMode === id} onClick={() => setViewMode(id)}>{label}</button>
+                  className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={viewMode === id} onClick={() => setViewMode(id)}>{label}</button>
               ))}
             </div>
 
-            <div className={styles.cardHeader}>
+            <div key={presetId} className={`${styles.cardHeader} ${motion.gridSwitch}`}>
               <div className={styles.cardTitleGroup}>
                 <h2 className={styles.scoreTitle}><span aria-hidden="true" />{spec.title}</h2>
                 {showSubtitle && <p className={styles.scoreCaption}>{spec.description}</p>}
@@ -1239,7 +1240,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
               </ul>
             )}
             {viewMode === "table" ? (
-              <div className={styles.paperTableWrap}>
+              <div key={viewMode} className={`${styles.paperTableWrap} ${motion.panelSwitch}`}>
                 <table className={styles.paperTable}>
                   <thead>
                     <tr>
@@ -1326,7 +1327,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                 </table>
               </div>
             ) : viewMode === "weighted-bar" ? (
-              <div className={styles.chartBody}>
+              <div key={viewMode} className={`${styles.chartBody} ${motion.panelSwitch}`}>
                 <ScoreChart
                   models={weightedChartModels}
                   metric={!isNormalizedWeighted ? "加权综合分" : "归一化加权指数 (0–100)"}
@@ -1342,10 +1343,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                 />
               </div>
             ) : viewMode === "group" ? (
-              <div id="studio-matrix-model-group" className={styles.chartBody}>
+              <div key={viewMode} id="studio-matrix-model-group" className={`${styles.chartBody} ${motion.panelSwitch}`}>
                 <MetricView spec={{ ...spec, kind: "group" }} rowColors={rowColors} />
               </div>
-            ) : <div className={styles.chartBody}>
+            ) : <div key={viewMode} className={`${styles.chartBody} ${motion.panelSwitch}`}>
               {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps} />}
               {viewMode === "poster" && (
                 <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}

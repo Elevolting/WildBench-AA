@@ -6,6 +6,7 @@ export interface CustomProviderEntry {
   color: string;
   logo: string | null;
   logoVariant?: string;
+  alias?: string;
 }
 
 const CUSTOM_PROVIDERS_KEY = "aa-builder-custom-providers-v1";
@@ -26,7 +27,7 @@ let cachedText: string | null | undefined;
 
 function storageProviderName(name: string): string {
   const catalog = findCatalogProvider(name);
-  return catalog?.name === "奶蛙" || catalog?.name === "滚木" ? catalog.name : name;
+  return catalog?.name === "奶蛙" || catalog?.name === "滚木" ? catalog.name : name.trim();
 }
 
 function storeLoadedEntry(
@@ -35,10 +36,11 @@ function storeLoadedEntry(
   color: string,
   logo: string | null,
   logoVariant: string | null,
+  alias: string | undefined,
 ): void {
   const name = storageProviderName(key);
   if (name !== key && Object.hasOwn(entries, name)) return;
-  entries[name] = { name, color, logo, ...(logoVariant ? { logoVariant } : {}) };
+  entries[name] = { name, color, logo, ...(logoVariant ? { logoVariant } : {}), ...(alias ? { alias } : {}) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,18 +52,20 @@ function parseProviderEntries(raw: string, key: string): Record<string, CustomPr
   if (!isRecord(parsed)) throw new TypeError("图标库须为按厂商名称保存的对象。");
   const entries: Record<string, CustomProviderEntry> = Object.create(null);
   for (const [name, value] of Object.entries(parsed)) {
+    if (!name.trim() || name.trim().length > 60) throw new RangeError("厂商名称需为 1 到 60 个字符。");
     if (key === LEGACY_LOGOS_KEY) {
       if (typeof value !== "string" || !value.startsWith("data:image/")) throw new TypeError(`「${name}」的旧版图片数据无效。`);
-      storeLoadedEntry(entries, name, "#475569", value, null);
+      storeLoadedEntry(entries, name, "#475569", value, null, undefined);
       continue;
     }
     if (!isRecord(value)
       || typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color)
       || !(value.logo === null || (typeof value.logo === "string" && value.logo.startsWith("data:image/")))
-      || (value.logoVariant !== undefined && typeof value.logoVariant !== "string")) {
-      throw new TypeError(`「${name}」的颜色或图标数据无效。`);
+      || (value.logoVariant !== undefined && typeof value.logoVariant !== "string")
+      || (value.alias !== undefined && typeof value.alias !== "string")) {
+      throw new TypeError(`「${name}」的颜色、图标或别名数据无效。`);
     }
-    storeLoadedEntry(entries, name, value.color, value.logo, value.logoVariant ?? null);
+    storeLoadedEntry(entries, name, value.color, value.logo, value.logoVariant ?? null, value.alias?.trim());
   }
   return entries;
 }
@@ -107,9 +111,14 @@ function writeStorage(next: Record<string, CustomProviderEntry>): void {
   listeners.forEach((listener) => listener());
 }
 
+function providerEntryKey(entries: Record<string, CustomProviderEntry>, provider: string): string {
+  const key = storageProviderName(provider);
+  return Object.hasOwn(entries, key) ? key : findCatalogProvider(key)?.name ?? key;
+}
+
 export function getCustomProvider(provider: string): CustomProviderEntry | null {
   const entries = readLibrary().entries;
-  const key = storageProviderName(provider);
+  const key = providerEntryKey(entries, provider);
   return Object.hasOwn(entries, key) ? entries[key] : null;
 }
 
@@ -121,43 +130,47 @@ export function upsertCustomProvider(
   name: string,
   color: string,
   logo: string | null,
+  alias: string | undefined,
 ): Record<string, CustomProviderEntry> {
-  const key = storageProviderName(name.trim());
+  const current = editableProviders();
+  const key = providerEntryKey(current, name);
   if (!key || key.length > 60) throw new Error("厂商名称需为 1 到 60 个字符。");
-  const cleanColor = /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? color.trim() : "#475569";
+  const cleanColor = color.trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(cleanColor)) throw new TypeError("厂商颜色须为六位 Hex，例如 #475569。");
   if (logo !== null && !logo.startsWith("data:image/")) {
     throw new Error("Logo 必须是有效的图片数据。");
   }
-  const current = editableProviders();
-  const next: Record<string, CustomProviderEntry> = {
+  const existing = Object.hasOwn(current, key) ? current[key] : undefined;
+  const cleanAlias = alias === undefined ? existing?.alias : alias.trim();
+  const logoVariant = existing?.logoVariant;
+  const catalog = alias !== undefined && !cleanAlias ? findCatalogProvider(key) : null;
+  const next = {
     ...current,
-    [key]: { ...current[key], name: key, color: cleanColor, logo },
+    [key]: { name: key, color: cleanColor, logo, ...(logoVariant ? { logoVariant } : {}), ...(cleanAlias ? { alias: cleanAlias } : {}) },
   };
+  if (catalog?.name === key && catalog.color.toLowerCase() === cleanColor.toLowerCase() && !logo && !logoVariant) {
+    delete next[key];
+  }
   writeStorage(next);
   return next;
 }
 
 export function setCustomLogo(provider: string, dataUrl: string): Record<string, CustomProviderEntry> {
   const existing = getCustomProvider(provider);
-  return upsertCustomProvider(provider, existing?.color ?? "#475569", dataUrl);
+  return upsertCustomProvider(provider, existing?.color ?? findCatalogProvider(provider)?.color ?? "#475569", dataUrl, undefined);
 }
 
 export function removeCustomLogo(provider: string): Record<string, CustomProviderEntry> {
   const current = editableProviders();
-  const key = storageProviderName(provider);
+  const key = providerEntryKey(current, provider);
   const existing = Object.hasOwn(current, key) ? current[key] : null;
   if (!existing) return current;
-  const next: Record<string, CustomProviderEntry> = {
-    ...current,
-    [key]: { ...existing, logo: null },
-  };
-  writeStorage(next);
-  return next;
+  return upsertCustomProvider(key, existing.color, null, existing.alias ?? "");
 }
 
 export function removeCustomProvider(provider: string): Record<string, CustomProviderEntry> {
   const current = editableProviders();
-  const key = storageProviderName(provider);
+  const key = providerEntryKey(current, provider);
   if (!Object.hasOwn(current, key)) return current;
   const next = { ...current };
   delete next[key];
@@ -174,13 +187,14 @@ export function setBuiltinLogoVariant(provider: string, file: string): void {
   const next = { ...current };
   const existing = getCustomProvider(catalog.name);
   const color = existing?.color ?? catalog.color;
-  if (file === catalog.logoFile && color === catalog.color) {
+  if (file === catalog.logoFile && color === catalog.color && !existing?.alias) {
     delete next[catalog.name];
   } else {
     next[catalog.name] = {
       name: catalog.name,
       color,
       logo: null,
+      ...(existing?.alias ? { alias: existing.alias } : {}),
       ...(file === catalog.logoFile ? {} : { logoVariant: file }),
     };
   }

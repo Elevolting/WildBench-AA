@@ -48,6 +48,7 @@ import { ProviderLibraryModal } from "./provider-library-modal";
 import { ScoreChart } from "./score-chart";
 import { WorkspaceHeader } from "./workspace-header";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 type ActiveTab = "index" | "cost" | "compare" | "table";
 type TableSort = "score-desc" | "score-asc" | "cost-asc" | "cost-desc";
@@ -360,7 +361,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               )}
             </div>
 
-            <div className={styles.sectionTitleRow}>
+            <div key={activeBoard.id} className={`${styles.sectionTitleRow} ${motion.panelSwitch}`}>
               <span className={styles.sectionSquare} aria-hidden="true" />
               <h1 id="builder-title">{dataset.title}</h1>
             </div>
@@ -426,7 +427,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-index"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "index"}
               onClick={() => setActiveTab("index")}
             >
@@ -437,7 +438,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-cost"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "cost"}
               onClick={() => setActiveTab("cost")}
             >
@@ -447,7 +448,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-compare"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "compare"}
               onClick={() => setActiveTab("compare")}
             >
@@ -457,7 +458,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               type="button"
               role="tab"
               id="tab-table"
-              className={styles.tabBtn}
+              className={`${styles.tabBtn} ${motion.interactivePill}`}
               aria-selected={activeTab === "table"}
               onClick={() => setActiveTab("table")}
             >
@@ -466,7 +467,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </div>
 
           {activeTab === "index" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-score-heading" className={styles.scoreTitle}>
@@ -531,11 +532,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>按厂商固定品牌色与 Logo 编码</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "cost" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-cost-heading" className={styles.scoreTitle}>
@@ -589,7 +590,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 </div>
 
                 <div className={styles.legend} aria-label="高亮厂商">
-                  <button id="builder-provider-all" type="button" onClick={() => setProvider(null)} aria-pressed={provider === null}>
+                  <button id="builder-provider-all" type="button" className={motion.interactivePill} onClick={() => setProvider(null)} aria-pressed={provider === null}>
                     全部
                   </button>
                   {providers.map((name, index) => (
@@ -597,6 +598,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       key={name}
                       type="button"
                       id={`builder-provider-${index}`}
+                      className={motion.interactivePill}
                       aria-pressed={provider === name}
                       onClick={() => setProvider(provider === name ? null : name)}
                     >
@@ -624,11 +626,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>绿色区域表示横轴值较低且{dataset.metric}较{sortDirection === "asc" ? "低" : "高"}</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "compare" && (
-            <>
+            <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitleGroup}>
                   <h2 id="builder-compare-heading" className={styles.scoreTitle}>
@@ -657,11 +659,11 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 <span>来源：{dataset.source}</span>
                 <span>点击「交换」可互换左右位置，点击「导出 PK 图 PNG」保存对比图卡</span>
               </div>
-            </>
+            </div>
           )}
 
           {activeTab === "table" && (
-            <div>
+            <div className={motion.panelSwitch}>
               <div className={styles.tableToolbar}>
                 <h2 id="builder-rank-heading">完整排行榜表（{tableRows.length} 项）</h2>
                 <div className={styles.tableControls} data-export-exclude="true">

@@ -1,3 +1,4 @@
+import { CODING_PLAN_CARDS } from "./coding-plan-entries";
 import { ADDITIONAL_AGENT_CARDS, type AgentLibraryCategory } from "./agent-library-entries";
 import { SWE_BENCH_RUN_CARDS } from "./agent-benchmark-results";
 import { assembleObjectCategories, type ModelCategory } from "./catalog-entities";
@@ -90,7 +91,7 @@ const sweBenchConfigurations = sweBenchModels
 export const MODEL_CATEGORIES = assembleObjectCategories([
   {
     id: "language",
-    label: "语言与多模态",
+    label: "语言与多模态模型",
     models: modelNames([
       ...OFFICIAL_QWEN_MODELS,
       ...COMPANY_POSTTRAINED_LANGUAGE_MODELS,
@@ -110,28 +111,9 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
     ]),
   },
   { id: "coding-model", label: "编程模型", models: modelNames([...COMPANY_POSTTRAINED_MODELS, ...agentLibraryCards("coding-model")]) },
-  { id: "document", label: "文档解析与 OCR 模型", models: modelNames(withOfficialModelFacts(DOCUMENT_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.document)) },
-  { id: "document-tools", label: "OCR 引擎与文档工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
-  {
-    id: "agent",
-    label: "Agent 智能体",
-    models: modelNames([...AGENT_PROJECT_CARDS.filter(({ id }) => !existingHarnessIds.has(id)), ...agentLibraryCards("agent")]),
-  },
-  {
-    id: "harness",
-    label: "Harness 运行框架",
-    models: modelNames([
-      ...AGENT_PROJECT_CARDS.filter(({ id }) => existingHarnessIds.has(id)),
-      ...agentLibraryCards("harness"),
-      { id: "Cognition:Devin Fusion CLI", name: "Devin Fusion CLI", provider: "Cognition",
-        note: "对比模板中的运行工具名称" },
-    ]),
-  },
-  { id: "agent-sdk", label: "Agent SDK 与开发框架", models: modelNames(agentLibraryCards("agent-sdk")) },
-  { id: "agent-platform", label: "Agent IDE 与相关平台", models: modelNames(agentLibraryCards("agent-platform")) },
   {
     id: "image",
-    label: "图像生成",
+    label: "图像生成模型",
     models: modelNames([
       ...withOfficialModelFacts(IMAGE_MODEL_PRESETS, OFFICIAL_MODEL_LIBRARY.image),
       ...modelNames([
@@ -141,18 +123,8 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
     ]),
   },
   {
-    id: "video",
-    label: "视频生成",
-    models: modelNames([...withOfficialModelFacts(VIDEO_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.video), ...leaderboardModels(["lmarena-video"])]),
-  },
-  {
-    id: "speech",
-    label: "语音合成与识别",
-    models: modelNames([...OFFICIAL_MODEL_LIBRARY.speech, ...leaderboardModels(["aa-speech-tts", "asr-accuracy"])]),
-  },
-  {
     id: "anime",
-    label: "二次元图像",
+    label: "二次元图像模型",
     models: modelNames([
       ...withOfficialModelFacts(ANIME_MODEL_PRESETS, OFFICIAL_MODEL_LIBRARY.anime),
       ...WAI_MODEL_PRESETS,
@@ -161,8 +133,38 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
       )).map((model) => ({ ...model, note: "对比模板名称" })),
     ]),
   },
-  { id: "embedding", label: "向量嵌入与重排序", models: modelNames(OFFICIAL_MODEL_LIBRARY.embedding) },
-  { id: "structured", label: "结构化决策", models: [] },
+  {
+    id: "video",
+    label: "视频生成模型",
+    models: modelNames([...withOfficialModelFacts(VIDEO_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.video), ...leaderboardModels(["lmarena-video"])]),
+  },
+  {
+    id: "speech",
+    label: "音频与语音模型",
+    models: modelNames([...OFFICIAL_MODEL_LIBRARY.speech, ...leaderboardModels(["aa-speech-tts", "asr-accuracy"])]),
+  },
+  { id: "document", label: "文档与 OCR 模型", models: modelNames(withOfficialModelFacts(DOCUMENT_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.document)) },
+  { id: "embedding", label: "向量与重排模型", models: modelNames(OFFICIAL_MODEL_LIBRARY.embedding) },
+  { id: "structured", label: "结构化决策模型", models: [] },
+  {
+    id: "agent",
+    label: "Agent 产品",
+    models: modelNames([...AGENT_PROJECT_CARDS.filter(({ id }) => !existingHarnessIds.has(id)), ...agentLibraryCards("agent")]),
+  },
+  {
+    id: "harness",
+    label: "CLI 与 Harness",
+    models: modelNames([
+      ...AGENT_PROJECT_CARDS.filter(({ id }) => existingHarnessIds.has(id)),
+      ...agentLibraryCards("harness"),
+      { id: "Cognition:Devin Fusion CLI", name: "Devin Fusion CLI", provider: "Cognition",
+        note: "对比模板中的运行工具名称" },
+    ]),
+  },
+  { id: "agent-sdk", label: "Agent SDK", models: modelNames(agentLibraryCards("agent-sdk")) },
+  { id: "agent-platform", label: "Agent IDE 与平台", models: modelNames(agentLibraryCards("agent-platform")) },
+  { id: "coding-plans", label: "订阅与 Coding Plan 渠道", models: modelNames(CODING_PLAN_CARDS) },
+  { id: "document-tools", label: "文档解析工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
   { id: "entertainment", label: "娱乐整活", models: ENTERTAINMENT_MODEL_PRESETS },
 ]);
 

@@ -12,6 +12,13 @@ interface HistoricalPublisherMark {
 
 // These Hub organizations are the listed companies or their identified model teams.
 const catalogPublishers = new Map<string, string>([
+  ["huggingfacetb", "Hugging Face"],
+  ["huggingfaceh4", "Hugging Face"],
+  ["internlm", "InternLM"],
+  ["liquidai", "Liquid AI"],
+  ["rekaai", "Reka AI"],
+  ["sakana", "Sakana AI"],
+  ["zai-org", "Z AI"],
   ["01-ai", "01.AI"],
   ["aidc-ai", "Alibaba"],
   ["ai21labs", "AI21 Labs"],

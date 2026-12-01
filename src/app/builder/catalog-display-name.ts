@@ -1,16 +1,65 @@
 import { formatModelLabel, splitModelLabel } from "./model-label";
 import type { ModelIdentity, ModelPreset } from "./model-preset-entries";
+import { findCatalogProvider } from "./provider-catalog";
 
 const publisherLabels: Readonly<Record<string, string>> = {
   google: "Google",
   deepmind: "Google DeepMind",
   "google deepmind": "Google DeepMind",
   openai: "OpenAI",
+  "openai-community": "OpenAI",
   "meta-llama": "Meta",
+  facebook: "Meta",
   meta: "Meta",
-  mistralai: "Mistral AI",
-  mistral: "Mistral AI",
-  "mistral ai": "Mistral AI",
+  mistralai: "Mistral",
+  mistral: "Mistral",
+  "mistral ai": "Mistral",
+  ibm: "IBM",
+  "ibm-granite": "IBM",
+  allenai: "AllenAI",
+  ai2: "AllenAI",
+  "allen institute for ai": "AllenAI",
+  "01-ai": "01.AI",
+  "01.ai": "01.AI",
+  nousresearch: "Nous Research",
+  nous: "Nous Research",
+  "arcee-ai": "Arcee AI",
+  cohereforai: "Cohere",
+  stabilityai: "Stability AI",
+  "lgai-exaone": "LG AI Research",
+  tencentarc: "Tencent",
+  "tencent youtu lab": "Tencent",
+  huggingfacetb: "Hugging Face",
+  huggingfaceh4: "Hugging Face",
+  ai21labs: "AI21 Labs",
+  bytedance: "ByteDance Seed",
+  "bytedance-seed": "ByteDance Seed",
+  amazon: "Amazon",
+  aws: "AWS",
+  databricks: "Databricks",
+  upstage: "Upstage",
+  naver: "Naver",
+  apple: "Apple",
+  tiiuae: "TII",
+  thudm: "Tsinghua THUDM",
+  internlm: "InternLM",
+  liquidai: "Liquid AI",
+  rekaai: "Reka AI",
+  sakana: "Sakana AI",
+  bigscience: "BigScience",
+  lmsys: "LMSYS",
+  amd: "AMD",
+  openbmb: "OpenBMB",
+  spacexai: "xAI",
+  "x-ai": "xAI",
+  xai: "xAI",
+  "zai-org": "Z AI",
+  zhipuai: "Z AI",
+  "wan-ai": "Wan-AI",
+  baai: "BAAI",
+  paddlepaddle: "PaddlePaddle",
+  primeintellect: "Prime Intellect",
+  "netease-youdao": "NetEase Youdao",
   microsoft: "Microsoft AI",
   "microsoft ai": "Microsoft AI",
   anthropic: "Anthropic",
@@ -27,10 +76,19 @@ function preset(model: ModelIdentity): ModelPreset | undefined {
   return "id" in model && typeof model.id === "string" ? model as ModelPreset : undefined;
 }
 
-export function catalogPublisherLabel(model: ModelIdentity): string {
-  if (preset(model)?.id.startsWith("custom:")) return model.provider;
-  const key = model.provider.trim().toLowerCase();
-  return Object.hasOwn(publisherLabels, key) ? publisherLabels[key] : model.provider;
+export function catalogPublisherLabel(model: Pick<ModelPreset, "provider"> & Partial<Pick<ModelPreset, "id">>): string {
+  const name = model.provider.trim();
+  if (model.id?.startsWith("custom:")) return name;
+  const key = name.normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
+  return Object.hasOwn(publisherLabels, key) ? publisherLabels[key] : findCatalogProvider(name)?.name ?? name;
+}
+
+export function hasRankingModel(rows: readonly ModelIdentity[], model: ModelIdentity): boolean {
+  const normalizeName = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, " ").trim();
+  const name = normalizeName(model.name);
+  const publisher = catalogPublisherLabel(model).trim().toLowerCase();
+  return rows.some(row => normalizeName(row.name) === name
+    && catalogPublisherLabel(row).trim().toLowerCase() === publisher);
 }
 
 function sameDisplayIdentity(left: string, right: string): boolean {
@@ -70,7 +128,8 @@ function vendorName(name: string, publisher: string): string {
     const gemma = /^gemma[ -](?:(\d+(?:\.\d+)?)[ -])?(e?\d+(?:\.\d+)?b)(?:[ -](it|pt))?$/i.exec(name);
     if (gemma) return ["Gemma", gemma[1], gemma[2].toUpperCase(), gemma[3]?.toUpperCase()].filter(Boolean).join(" ");
   }
-  if (publisher === "OpenAI" || publisher === "openai-community") {
+  if (publisher === "OpenAI") {
+    if (/^gpt[ -]image[ -]/i.test(name)) return name.replace(/^gpt[ -]image[ -]/i, "GPT Image ");
     const gpt = /^gpt[ -](\d+(?:\.\d+)?o?)[ -]([a-z]+)(?:[ -](pro))?$/i.exec(name);
     const edition = gpt?.[2].toLowerCase();
     if (gpt && edition && Object.hasOwn(gptEditions, edition)) {
@@ -80,7 +139,7 @@ function vendorName(name: string, publisher: string): string {
   }
   if (publisher === "Qwen") return name.replace(/^qwen(?=\d)/i, "Qwen").replace(/(\d)b(?=-|$)/gi, "$1B");
   if (publisher === "Meta") return name.replace(/^llama(?=[ -]|\d)/i, "Llama").replace(/(\d)b(?=-|$)/gi, "$1B");
-  if (publisher === "Mistral AI") return name.replace(/^mistral(?=[ -]|\d)/i, "Mistral").replace(/(\d)b(?=-|$)/gi, "$1B");
+  if (publisher === "Mistral") return name.replace(/^mistral(?=[ -]|\d)/i, "Mistral").replace(/(\d)b(?=-|$)/gi, "$1B");
   if (publisher === "Anthropic") return name.replace(/^claude(?=[ -]|\d)/i, "Claude");
   if (publisher === "Black Forest Labs") return name.replace(/^flux(?=[. -]|\d)/i, "FLUX");
   if (publisher === "DeepSeek") return name.replace(/^deepseek-ocr(?=$|[- ])/i, "DeepSeek-OCR");

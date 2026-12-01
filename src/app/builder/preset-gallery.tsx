@@ -10,6 +10,7 @@ import {
   type PresetCategory,
 } from "./leaderboard-presets";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 const groups = PRESET_CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
   ...item,
@@ -56,7 +57,7 @@ export function PresetGallery({
   }
 
   return (
-    <dialog ref={dialog} id="preset-gallery" className={styles.presetDialog} aria-labelledby="preset-gallery-title"
+    <dialog ref={dialog} id="preset-gallery" className={`${styles.presetDialog} ${motion.dialogEnter}`} aria-labelledby="preset-gallery-title"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -81,7 +82,7 @@ export function PresetGallery({
                 type="button"
                 data-testid={`preset-cat-${item.id}`}
                 aria-pressed={category === item.id}
-                className={styles.tabBtn}
+                className={`${styles.tabBtn} ${motion.interactivePill}`}
                 onClick={() => setCategory(item.id)}
               >
                 {item.label}
@@ -105,6 +106,7 @@ export function PresetGallery({
         </div>
 
         <div ref={results} className={styles.presetResults}>
+          <div key={category} className={motion.gridSwitch}>
           {!visible.length && <p role="status" className={styles.presetEmpty}>当前分类中没有匹配的榜单。</p>}
           {visible.map((group) => (
             <section key={group.id} className={styles.presetSection} aria-labelledby={`preset-group-${group.id}`}>
@@ -139,6 +141,7 @@ export function PresetGallery({
               </div>
             </section>
           ))}
+          </div>
         </div>
       </div>
     </dialog>

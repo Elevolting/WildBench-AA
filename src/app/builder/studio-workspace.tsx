@@ -25,6 +25,7 @@ import {
   Undo2,
 } from "lucide-react";
 
+import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "./catalog-display-name";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { resolveModelColor, type ColorPaletteMode } from "./color-palette";
 import { modelColorOverride, useModelColors } from "./model-colors";
@@ -92,6 +93,7 @@ import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView,
 import { formatStudioSubtitle, STUDIO_SUBTITLE_LABELS } from "./studio-subtitle";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "provider" | "multi" | "ci" | "tier" | "podium" | "gap" | "dot";
 type InspectorTab = "data" | "style" | "axes";
@@ -465,10 +467,17 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     patchDataset({ models: nextModels });
   }
 
-  function addPresetModel({ name, provider }: ModelPreset, score: number) {
+  function addPresetModel(model: ModelPreset, score: number) {
+    const name = catalogDisplayName(model);
+    const provider = catalogPublisherLabel(model);
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    if (hasRankingModel(current.models, { name, provider })) {
+      setError(`「${name}」已在当前单榜。请修改已有分数。`);
+      return;
+    }
     lastUndoRef.current = { boardId: "", ts: 0 };
     patchDataset({
-      models: [...dataset.models, { name, provider, score, cost: null, publicApi: null, featured: true }],
+      models: [...current.models, { name, provider, score, cost: null, publicApi: null, featured: true }],
     });
   }
 
@@ -619,7 +628,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
         type="button"
         role="tab"
         id="studio-mode-ranking"
-        className={styles.tabBtn}
+        className={`${styles.tabBtn} ${motion.interactivePill}`}
         aria-selected={studioMode === "ranking"}
         onClick={() => setStudioMode("ranking")}
       >
@@ -629,7 +638,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
         type="button"
         role="tab"
         id="studio-mode-matrix"
-        className={styles.tabBtn}
+        className={`${styles.tabBtn} ${motion.interactivePill}`}
         aria-selected={studioMode === "matrix"}
         onClick={() => setStudioMode("matrix")}
       >
@@ -782,25 +791,25 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
         )}
 
         <div
-          className={`${styles.studioGrid} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
+          className={`${styles.studioGrid} ${motion.panelSwitch} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
           style={!editorCollapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
         >
           {!editorCollapsed && (
-          <div className={styles.studioEditorPane}>
+          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换">
-              <button type="button" role="tab" id="inspector-tab-data" aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
+              <button type="button" role="tab" id="inspector-tab-data" className={motion.interactivePill} aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
                 1. 数据与排序
               </button>
-              <button type="button" role="tab" id="inspector-tab-style" aria-selected={inspectorTab === "style"} onClick={() => setInspectorTab("style")}>
+              <button type="button" role="tab" id="inspector-tab-style" className={motion.interactivePill} aria-selected={inspectorTab === "style"} onClick={() => setInspectorTab("style")}>
                 2. 样式与画布
               </button>
-              <button type="button" role="tab" id="inspector-tab-axes" aria-selected={inspectorTab === "axes"} onClick={() => setInspectorTab("axes")}>
+              <button type="button" role="tab" id="inspector-tab-axes" className={motion.interactivePill} aria-selected={inspectorTab === "axes"} onClick={() => setInspectorTab("axes")}>
                 3. 坐标与标注
               </button>
             </div>
 
             {inspectorTab === "data" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>榜单元信息</h3>
                   <div className={styles.metaGrid}>
@@ -879,12 +888,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 <section className={styles.editorSection}>
                   <h3>
                     <span>批量粘贴</span>
-                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
+                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((open) => !open)}>
                       <ClipboardPaste size={14} /> {pasteOpen ? "收起" : "展开粘贴"}
                     </button>
                   </h3>
                   {pasteOpen && (
-                    <>
+                    <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                       <textarea
                         id="studio-paste-input"
                         className={styles.pasteBox}
@@ -896,7 +905,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         <button type="button" id="studio-ranking-paste-replace" className={styles.chipBtn} onClick={() => applyPaste("replace")}>覆盖列表</button>
                         <button type="button" id="studio-ranking-paste-append" className={styles.chipBtn} onClick={() => applyPaste("append")}>追加到末尾</button>
                       </div>
-                    </>
+                    </div>
                   )}
                 </section>
 
@@ -923,7 +932,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       </button>
                     </div>
                   </div>
-                  {batchRowsOpen && <div className={styles.editorTableWrap}>
+                  {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
                     <table className={styles.editorTable} data-ranking-drag-zone>
                       <thead>
                         <tr>
@@ -1041,11 +1050,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     </table>
                   </div>}
                 </section>
-              </>
+              </div>
             )}
 
             {inspectorTab === "style" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>出片主题皮肤（导出 PNG 自动匹配底色）</h3>
                   <div className={styles.themeGrid}>
@@ -1220,11 +1229,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     </label>
                   </div>
                 </section>
-              </>
+              </div>
             )}
 
             {inspectorTab === "axes" && (
-              <>
+              <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
                 <section className={styles.editorSection}>
                   <h3>
                     <span>参考线 / 及格线 / 均值线</span>
@@ -1338,7 +1347,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     </div>
                   </section>
                 )}
-              </>
+              </div>
             )}
           </div>
           )}
@@ -1366,19 +1375,19 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
               <section ref={previewCardRef} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">
                 <div className={styles.previewHeader} data-export-exclude="true">
                   <div className={styles.aaCardTabs} role="tablist">
-                    <button type="button" role="tab" id="studio-tab-index" className={styles.tabBtn} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
+                    <button type="button" role="tab" id="studio-tab-index" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
                       {orientation === "horizontal" ? "横向条形榜" : "排名柱图"}
                     </button>
-                    <button type="button" role="tab" id="studio-tab-cost" className={styles.tabBtn} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
+                    <button type="button" role="tab" id="studio-tab-cost" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
                       成本前沿散点
                     </button>
-                    <button type="button" role="tab" id="studio-tab-compare" className={styles.tabBtn} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
+                    <button type="button" role="tab" id="studio-tab-compare" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
                       双模型 PK
                     </button>
                     {([
                       ["quadrant", "性价比四象限"], ["lollipop", "棒棒糖排名"], ["provider", "厂商汇总"], ["multi", "多模型对比"],
                       ["ci", "CI 误差棒"], ["tier", "S/A/B/C 梯队榜"], ["podium", "Top-3 领奖台"], ["gap", "距榜首差距"], ["dot", "极简圆点榜"],
-                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={styles.tabBtn} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
+                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
                   </div>
                   <div className={styles.previewControls}>
                     <select id="studio-sort-dir" aria-label="分数排名方向" className={styles.boardSelect} value={sortDirection}
@@ -1442,8 +1451,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 </div>
                 {reorderOpen && <RankingReorderList id="studio-ranking-reorder-list" models={orderedRows} onMove={movePreviewRows} />}
 
-                {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <>
-                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
+                {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
+                  <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
                   <div className={styles.chartBody}>
                     <ChartSubBar styleOptions={watermarkOptions} />
                     {previewTab === "tier" && <TierListRankingView {...rankingProps} models={sorted} />}
@@ -1456,12 +1465,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     {previewTab === "provider" && <ProviderAggregateView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} sortDirection={sortDirection} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
                   </div>
-                </>}
+                </div>}
 
                 {previewTab === "index" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
-                      <div className={styles.cardTitleGroup}>
+                      <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
                         {cardSubtitle}
                       </div>
@@ -1491,13 +1500,13 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         }}
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {previewTab === "cost" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
-                      <div className={styles.cardTitleGroup}>
+                      <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
                         {cardSubtitle}
                       </div>
@@ -1519,11 +1528,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         styleOptions={watermarkOptions}
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {previewTab === "compare" && (
-                  <>
+                  <div className={motion.panelSwitch}>
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
@@ -1539,7 +1548,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                       customColors={customColors}
                     />
-                  </>
+                  </div>
                 )}
                 {footerMode !== "hidden" && (
                   <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
@@ -1579,7 +1588,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
           onClose={() => setCapsule(null)}>
           {error && <p className={styles.error} role="alert">{error}</p>}
           {capsuleRow && capsuleRowId && (
-            <div key={capsuleRowId} className={styles.metaGrid}>
+            <div key={capsuleRowId} className={`${styles.metaGrid} ${motion.detailReveal}`}>
               <div className={styles.field}>
                 <span>名称 / 思考档位</span>
                 <ModelLabelEditor customEfforts={customEfforts} value={capsuleRow.name} rowNumber={capsuleIndex + 1}

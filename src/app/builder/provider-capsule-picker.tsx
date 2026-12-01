@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, type FocusEventHandler } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
-import { useProviderLibrary } from "./custom-logos";
+import { useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
 import { closeDialogFromSearch } from "./dialog-search";
+import { MODEL_CATEGORIES } from "./model-preset-catalog";
 import { providerBrand } from "./model-ranking";
-import { PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
+import { findCatalogProvider, PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
 import styles from "./provider-capsule-picker.module.css";
+import motion from "./motion.module.css";
 
 export type ProviderCapsuleCategory = "all" | "custom" | ProviderCategory;
 
@@ -18,65 +20,112 @@ export const providerCapsuleCategories = [
   { id: "custom" as const, label: "自定义与已修改" },
 ];
 
-const builtinNames = new Set(PROVIDER_CATALOG.map(({ name }) => name));
-const pageSize = 12;
+const providerCategoryByModelCategory = new Map<string, ProviderCategory>([
+  ["language", "foundation"],
+  ["coding", "foundation"],
+  ["coding-model", "foundation"],
+  ["coding-plans", "subscriptions"],
+  ["document", "foundation"],
+  ["embedding", "foundation"],
+  ["decision", "foundation"],
+  ["structured", "foundation"],
+  ["image", "creative"],
+  ["anime", "creative"],
+  ["video", "creative"],
+  ["speech", "audio"],
+  ["agent", "agents"],
+  ["harness", "agents"],
+  ["agent-sdk", "agents"],
+  ["agent-platform", "agents"],
+  ["document-tools", "agents"],
+]);
+
+function providerCategoriesByName(): Map<string, Set<ProviderCategory>> {
+  const categories = new Map(PROVIDER_CATALOG.map(({ name, category }) => [name, new Set([category])]));
+  for (const { id, models } of MODEL_CATEGORIES) {
+    const category = providerCategoryByModelCategory.get(id);
+    if (!category) continue;
+    for (const model of models) {
+      const provider = findCatalogProvider(model.provider);
+      if (provider) categories.get(provider.name)?.add(category);
+    }
+  }
+  return categories;
+}
+
+const categoriesByProvider = providerCategoriesByName();
 
 function normalizeSearch(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, "");
 }
 
-export function providerCapsuleOptions(custom: Readonly<Record<string, object>>, category: ProviderCapsuleCategory, query: string) {
+export function providerCapsuleOptions(custom: Readonly<Record<string, CustomProviderEntry>>, category: ProviderCapsuleCategory, query: string) {
   const normalized = normalizeSearch(query);
+  const isProviderCategory = category !== "all" && category !== "custom";
   const options = [
     ...PROVIDER_CATALOG,
-    ...Object.keys(custom).filter(name => !builtinNames.has(name)).map(name => ({ name, alias: "自定义图标", category: "custom" as const })),
-  ];
-  return options.filter(item => (category === "all" || (category === "custom" ? Object.hasOwn(custom, item.name) : item.category === category))
-    && [item.name, item.alias].some(text => normalizeSearch(text).includes(normalized)));
+    ...Object.keys(custom).filter(name => !categoriesByProvider.has(name)).map(name => ({ name, alias: "自定义图标", category: "custom" as const })),
+  ].flatMap(item => {
+    const modified = Object.hasOwn(custom, item.name);
+    if (category === "custom" && !modified) return [];
+    if (isProviderCategory && !categoriesByProvider.get(item.name)?.has(category)) return [];
+    const alias = modified ? custom[item.name].alias ?? item.alias : item.alias;
+    if (![item.name, alias, item.alias].some(text => normalizeSearch(text).includes(normalized))) return [];
+    return [{ ...item, alias }];
+  });
+  return isProviderCategory
+    ? options.sort((left, right) => Number(right.category === category) - Number(left.category === category))
+    : options;
 }
 
-function ProviderCapsuleMark({ name }: { name: string }) {
+function ProviderCapsuleMark({ name, size }: { name: string; size: number }) {
   const color = providerBrand(name).color;
-  return <span className={styles.mark} data-provider-color={color} style={{ borderColor: color }} aria-hidden="true"><ProviderMark provider={name} size={23} /></span>;
+  return <span className={styles.mark} data-provider-color={color} style={{ borderColor: color }} aria-hidden="true"><ProviderMark provider={name} size={size} /></span>;
 }
 
 export function ProviderCapsuleContent({ name, alias }: { name: string; alias?: string }) {
   return <span className={styles.content}>
-    <ProviderCapsuleMark name={name} />
+    <ProviderCapsuleMark name={name} size={23} />
     <span className={styles.words}><strong>{name}</strong>{alias && <small>{alias}</small>}</span>
   </span>;
 }
 
 type ProviderOption = ReturnType<typeof providerCapsuleOptions>[number];
 
-export function ProviderCapsuleGrid({ prefix, options, page, onPage, selected, onSelect }: {
+type ProviderCapsuleGridProps = {
   prefix: string;
+  switchKey: string;
   options: readonly ProviderOption[];
-  page: number;
-  onPage: (page: number) => void;
   selected: string | null;
   onSelect: (name: string) => void;
-}) {
-  const pageCount = Math.max(1, Math.ceil(options.length / pageSize));
-  const current = Math.min(page, pageCount - 1);
+} & ({ pageSize: null } | { pageSize: number; page: number; onPage: (page: number) => void });
+
+export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
+  const { prefix, switchKey, options, selected, onSelect } = props;
+  const paging = props.pageSize === null ? null : props;
+  const pageCount = paging ? Math.max(1, Math.ceil(options.length / paging.pageSize)) : 1;
+  const current = paging ? Math.min(paging.page, pageCount - 1) : 0;
+  const visible = paging ? options.slice(current * paging.pageSize, (current + 1) * paging.pageSize) : options;
   return <>
     <div className={styles.pager}>
       <span role="status" id={`${prefix}-count`}>{options.length} 项</span>
-      {pageCount > 1 && <nav aria-label="厂商分页">
-        <button type="button" id={`${prefix}-previous`} disabled={current === 0} onClick={() => onPage(current - 1)}>上一页</button>
+      {paging && pageCount > 1 && <nav aria-label="厂商分页">
+        <button type="button" id={`${prefix}-previous`} disabled={current === 0} onClick={() => paging.onPage(current - 1)}>上一页</button>
         <span id={`${prefix}-page`} aria-live="polite">{current + 1} / {pageCount}</span>
-        <button type="button" id={`${prefix}-next`} disabled={current + 1 >= pageCount} onClick={() => onPage(current + 1)}>下一页</button>
+        <button type="button" id={`${prefix}-next`} disabled={current + 1 >= pageCount} onClick={() => paging.onPage(current + 1)}>下一页</button>
       </nav>}
     </div>
-    {options.length ? <ul className={styles.grid}>
-      {options.slice(current * pageSize, (current + 1) * pageSize).map(option => <li key={option.name}>
-        <button type="button" className={styles.capsule} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
-          data-icon-key={option.name}
-          aria-pressed={selected === option.name} onClick={() => onSelect(option.name)}>
-          <ProviderCapsuleContent name={option.name} alias={option.alias} />
-        </button>
-      </li>)}
-    </ul> : <p className={styles.empty} role="status">当前分类中没有匹配的厂商或品牌。</p>}
+    <div key={switchKey} className={motion.gridSwitch}>
+      {options.length ? <ul className={styles.grid}>
+        {visible.map(option => <li key={option.name}>
+          <button type="button" className={`${styles.capsule} ${motion.interactiveCard}`} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
+            data-icon-key={option.name}
+            aria-pressed={selected === option.name} onClick={() => onSelect(option.name)}>
+            <ProviderCapsuleContent name={option.name} alias={option.alias} />
+          </button>
+        </li>)}
+      </ul> : <p className={styles.empty} role="status">当前分类中没有匹配的厂商或品牌。</p>}
+    </div>
   </>;
 }
 
@@ -88,9 +137,9 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const { entries, error } = useProviderLibrary();
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
   const [category, setCategory] = useState<ProviderCapsuleCategory>("all");
   const options = providerCapsuleOptions(entries, category, query);
   useEffect(() => {
@@ -99,32 +148,34 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
     search.current?.focus();
     return () => element?.close();
   }, []);
+  useEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [category, query]);
 
   function close() {
     dialog.current?.close();
     onClose();
   }
 
-  return createPortal(<dialog ref={dialog} id={`${prefix}-dialog`} className={styles.dialog} aria-labelledby={`${prefix}-title`}
+  return createPortal(<dialog ref={dialog} id={`${prefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} aria-labelledby={`${prefix}-title`}
     onKeyDown={event => closeDialogFromSearch(event, close)}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <header className={styles.header}>
       <h2 id={`${prefix}-title`}>选择厂商、Agent 或品牌</h2>
       <button type="button" id={`${prefix}-close`} className={styles.close} aria-label="关闭厂商选择" onClick={close}><X size={19} /></button>
     </header>
-    <div className={styles.body}>
-      <div className={styles.filters}>
-        <input ref={search} id={`${prefix}-search`} type="search" aria-label="搜索名称或别名" placeholder="搜索名称或别名"
-          value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
-        <select id={`${prefix}-category`} value={category} aria-label="厂商分类" onChange={event => {
-          const choice = providerCapsuleCategories.find(item => item.id === event.target.value);
-          if (choice) { setCategory(choice.id); setPage(0); }
-        }}>
-          {providerCapsuleCategories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
+    <div className={styles.filters}>
+      <input ref={search} id={`${prefix}-search`} type="search" aria-label="搜索名称或别名" placeholder="搜索名称或别名"
+        value={query} onChange={event => setQuery(event.target.value)} />
+      <div className={styles.categories} id={`${prefix}-category`} role="group" aria-label="厂商分类">
+        {providerCapsuleCategories.map(item => <button key={item.id} id={`${prefix}-category-${item.id}`} type="button"
+          className={motion.interactivePill}
+          aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}</button>)}
       </div>
+    </div>
+    <div className={styles.body} ref={results}>
       {error && <p role="alert">{error}</p>}
-      <ProviderCapsuleGrid prefix={prefix} options={options} page={page} onPage={setPage} selected={value} onSelect={name => {
+      <ProviderCapsuleGrid prefix={prefix} switchKey={`${category}:${normalizeSearch(query)}`} options={options} pageSize={null} selected={value} onSelect={name => {
         onSelect(name);
         close();
       }} />
@@ -184,7 +235,7 @@ export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, 
   }
 
   return <span className={styles.field} data-compact={compact ? "true" : undefined}>
-    {liveValue.trim() && <ProviderCapsuleMark name={liveValue.trim()} />}
+    {liveValue.trim() && <ProviderCapsuleMark name={liveValue.trim()} size={compact ? 20 : 23} />}
     <input ref={inputRef} id={id} name={name} type="text" value={value} defaultValue={value === undefined ? defaultValue : undefined}
       required={required} maxLength={maxLength} disabled={disabled}
       aria-label={ariaLabel} onChange={event => update(event.target.value)} onBlur={event => {

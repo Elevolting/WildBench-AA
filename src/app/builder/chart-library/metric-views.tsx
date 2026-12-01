@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
+import motion from "../motion.module.css";
 import {
-  Bar, BarChart, CartesianGrid, LabelList, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle,
+  Bar, BarChart, CartesianGrid, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
@@ -8,8 +9,10 @@ import { resolveModelColorList } from "../color-palette";
 import { ChartReadout } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "../model-axis-tick";
+import { splitModelLabel } from "../model-label";
 import { scoreAxis } from "../model-ranking";
 import { ApiPattern, ScoreChart, type ColumnAxis } from "../score-chart";
+import { CenteredSvgModelAttribution } from "../svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
 import { modelSeriesStyle } from "./series-identity";
 import { SeriesLegend } from "./series-legend";
@@ -242,13 +245,18 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
 }
 
 function GroupView({ spec, rowColors }: MetricProps) {
-  const [byBenchmark, setByBenchmark] = useState(false);
+  const [axisMode, setAxisMode] = useState<"model" | "benchmark" | null>(null);
+  const byBenchmark = axisMode === "benchmark";
   return <>
     <div className={styles.controls} data-export-exclude="true" role="group" aria-label="横坐标">
-      <button type="button" id="group-axis-model" aria-pressed={!byBenchmark} onClick={() => setByBenchmark(false)}>横坐标：按模型（柱=测评）</button>
-      <button type="button" id="group-axis-benchmark" aria-pressed={byBenchmark} onClick={() => setByBenchmark(true)}>横坐标：按测评榜单（柱=模型）</button>
+      <button type="button" id="group-axis-model" className={motion.interactivePill} aria-pressed={!byBenchmark}
+        onClick={() => { if (byBenchmark) setAxisMode("model"); }}>横坐标：按模型（柱=测评）</button>
+      <button type="button" id="group-axis-benchmark" className={motion.interactivePill} aria-pressed={byBenchmark}
+        onClick={() => setAxisMode("benchmark")}>横坐标：按测评榜单（柱=模型）</button>
     </div>
-    {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} />}
+    <div key={axisMode} className={axisMode === null ? undefined : motion.panelSwitch}>
+      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} />}
+    </div>
   </>;
 }
 
@@ -258,20 +266,20 @@ function BenchmarkGroups({ spec, rowColors }: MetricProps) {
   const measures = spec.measures.map((measure, index) => ({ ...measure, index, values: spec.rows.map(row => row.values[index]) }));
   const legend = spec.rows.map((row, index) => ({ label: row.name, provider: row.provider, color: rowColors[index] }));
   const groupWidth = Math.max(...measures.map(measure => {
-    const labelWidth = Math.max(28, ...spec.rows.map(row => {
+    const labelWidth = Math.max(36, ...spec.rows.map(row => {
       const value = row.values[measure.index];
-      return value === null ? 0 : formatValue(value, measure.format).length * 7 + 6;
+      return value === null ? 0 : formatValue(value, measure.format).length * 7 + 8;
     }));
-    return Math.max(measure.label.length * 9, (labelWidth + 3) * spec.rows.length / 0.82);
+    return Math.max(measure.label.length * 10, (labelWidth + 4) * spec.rows.length / 0.82);
   }));
   return <>
     <SeriesLegend items={legend} selected={selected} onSelect={setSelected} />
     <div className={styles.scrollChart}>
-      <div className={styles.plot} style={{ minWidth: Math.max(490, groupWidth * measures.length + 90) }}>
+      <div className={styles.plot} style={{ minWidth: Math.max(490, groupWidth * measures.length + 110), minHeight: 410 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={measures} margin={{ top: 30, left: 10, right: 20, bottom: 8 }} barCategoryGap="9%" barGap={3}>
+          <BarChart data={measures} margin={{ top: 44, left: 14, right: 24, bottom: 10 }} barCategoryGap="10%" barGap={4}>
             <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
-            <XAxis dataKey="label" interval={0} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} />
+            <XAxis dataKey="label" interval={0} height={122} tick={{ ...chartTheme.tick, fill: "var(--ink)", fontWeight: 650, fontSize: 12, dy: 96 }} tickLine={false} />
             <YAxis domain={axis.domain} ticks={axis.ticks} tickFormatter={value => formatValue(value, measures[0].format)} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} />
             <Tooltip cursor={false} isAnimationActive={false} content={({ active, label }) => {
               const measure = measures.find(item => item.label === label);
@@ -281,13 +289,70 @@ function BenchmarkGroups({ spec, rowColors }: MetricProps) {
                 return { label: row.name, value: value === null ? "—" : formatValue(value, measure.format) };
               })} />;
             }} />
-            {spec.rows.map((row, index) => (
-              <Bar key={index} name={row.name} dataKey={`values[${index}]`}
-                fill={rowColors[index]} opacity={selected && selected !== row.name ? 0.23 : 1} radius={[3, 3, 0, 0]} isAnimationActive={false}>
-                <LabelList position="top" dataKey={`values[${index}]`}
-                  formatter={(value: number | null) => value === null ? "" : formatValue(value, measures[0].format)} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2} paintOrder="stroke" fontSize={11} fontWeight={600} />
-              </Bar>
-            ))}
+            {spec.rows.map((row, index) => {
+              const shortLabel = splitModelLabel(row.name).name;
+              const trimmedLabel = shortLabel.length > 18 ? shortLabel.slice(0, 17) + "…" : shortLabel;
+              return (
+                <Bar
+                  key={index}
+                  name={row.name}
+                  dataKey={`values[${index}]`}
+                  fill={rowColors[index]}
+                  isAnimationActive={false}
+                  shape={({ x, y, width, height, payload }: {
+                    x?: number;
+                    y?: number;
+                    width?: number;
+                    height?: number;
+                    payload?: typeof measures[number];
+                  }) => {
+                    if (x === undefined || y === undefined || width === undefined || height === undefined || !payload) return <g />;
+                    const value = payload.values[index];
+                    if (value === null) return <g />;
+                    const top = Math.min(y, y + height);
+                    const bottom = Math.max(y, y + height);
+                    const cx = x + width / 2;
+                    const logoSize = width >= 24 ? 16 : 14;
+                    const formatted = formatValue(value, payload.format);
+                    const faded = Boolean(selected && selected !== row.name);
+                    return (
+                      <g opacity={faded ? 0.23 : 1}>
+                        <Rectangle x={x} y={y} width={width} height={height} radius={[3, 3, 0, 0]} fill={rowColors[index]} />
+                        <text
+                          x={cx}
+                          y={top - 7}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          fill="var(--ink)"
+                          stroke="var(--surface)"
+                          strokeWidth={2}
+                          paintOrder="stroke"
+                          pointerEvents="none"
+                        >
+                          {formatted}
+                        </text>
+                        <CenteredSvgModelAttribution model={row} x={cx} y={top - 16 - logoSize} size={logoSize} />
+                        <text
+                          x={cx}
+                          y={bottom + 8}
+                          transform={`rotate(-40, ${cx}, ${bottom + 8})`}
+                          textAnchor="end"
+                          dominantBaseline="central"
+                          fontSize={10}
+                          fontWeight={500}
+                          fill="var(--ink)"
+                          pointerEvents="none"
+                        >
+                          {trimmedLabel}
+                        </text>
+                      </g>
+                    );
+                  }}
+                />
+              );
+            })}
           </BarChart>
         </ResponsiveContainer>
       </div>

@@ -14,6 +14,7 @@ import grokMark from "./model-marks/grok.svg";
 import type { ModelIdentity } from "./model-preset-entries";
 import { findCatalogProvider } from "./provider-catalog";
 import styles from "./model-capsule-editor.module.css";
+import motion from "./motion.module.css";
 
 const pageSize = 12;
 const productMarks = { Grok: grokMark, Claude: claudeMark } as const;
@@ -128,7 +129,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSel
   const page = Math.min(requestedPage, pages - 1);
   const selected = models.find(model => model.key === selectedKey);
 
-  return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={styles.dialog} data-export-exclude="true"
+  return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
     aria-labelledby={`${idPrefix}-title`} onKeyDown={event => closeDialogFromSearch(event, closeEditor)}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); closeEditor(); }}>
     <header className={styles.header}>
@@ -159,7 +160,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSel
         {filtered.length > 0 ? <ul className={styles.capsules}>
           {filtered.slice(page * pageSize, (page + 1) * pageSize).map(({ model, nameKey, identityKey, ordinal }) => (
             <li key={model.key}>
-              <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={styles.capsule}
+              <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={`${styles.capsule} ${motion.interactiveCard}`}
                 aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
                 <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
                   disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />

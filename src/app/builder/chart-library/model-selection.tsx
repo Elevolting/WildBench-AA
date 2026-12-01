@@ -1,4 +1,5 @@
 import { useState } from "react";
+import motion from "../motion.module.css";
 import type { MetricChartSpec } from "./chart-spec";
 import styles from "./library.module.css";
 
@@ -15,7 +16,7 @@ export function ModelSelection({ spec, onSelect }: { spec: MetricChartSpec; onSe
     if (next.length) onSelect(next);
   }
   return (
-    <details className={styles.modelSelection} data-export-exclude>
+    <details className={`${styles.modelSelection} ${motion.detailsDisclosure}`} data-export-exclude="true">
       <summary id="library-model-selection">选择对象 · {selected.size} / {all.length}</summary>
       <div className={styles.selectionPanel}>
         <input id="library-model-search" aria-label="搜索模型或提供方" placeholder="搜索模型或提供方" value={query} onChange={e => setQuery(e.target.value)} />

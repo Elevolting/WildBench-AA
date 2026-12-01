@@ -18,10 +18,15 @@ interface CatalogEntity {
 
 const publisherAliases: Readonly<Record<string, string>> = {
   metallama: "meta", googledeepmind: "google", deepmind: "google",
-  deepseekai: "deepseek", zaiorg: "zai", zhipuai: "zai",
+  deepseekai: "deepseek", zaiorg: "zai", zhipuai: "zai", spacexai: "xai",
   mistralai: "mistral", qwenlm: "qwen", paddlepaddle: "baidu",
   moonshot: "moonshotai", kimi: "moonshotai", tencentyoutulab: "tencent",
   microsoftai: "microsoft", bytedanceseed: "bytedance", ai2: "allenai",
+};
+
+const modelNameAliases: Readonly<Partial<Record<string, string>>> = {
+  "minimax:minimaxh3": "h3",
+  "elevenlabs:elevenlabsv3": "elevenv3",
 };
 
 function normalized(value: string): string {
@@ -31,7 +36,7 @@ function normalized(value: string): string {
 function modelKey({ name, provider }: ModelIdentity): string {
   const label = name.normalize("NFKC").trim().toLowerCase();
   const normalizedPublisher = normalized(provider);
-  const publisher = /^(?:alibaba|alibabacloud)$/.test(normalizedPublisher) && /^qwen[ -]?3\.[5-8]\b/.test(label)
+  const publisher = /^(?:alibaba|alibabacloud)$/.test(normalizedPublisher) && /^qwen[ -]?(?:3\.[5-8]|4)\b/.test(label)
     ? "qwen"
     : normalizedPublisher;
   const officialName = publisher === "anthropic"
@@ -39,7 +44,11 @@ function modelKey({ name, provider }: ModelIdentity): string {
     : label;
   const modelName = officialName
     .replace(/[\s_-]+|(?<!\d)\.|\.(?!\d)/g, "");
-  return JSON.stringify([publisherAliases[publisher] ?? publisher, modelName]);
+  return JSON.stringify([Object.hasOwn(publisherAliases, publisher) ? publisherAliases[publisher] : publisher, modelNameAliases[`${publisher}:${modelName}`] ?? modelName]);
+}
+
+function normalizeHuggingFaceLocator(locator: string): string {
+  return locator.toLowerCase().replace(/^meta-llama\/meta-llama-/, "meta-llama/llama-");
 }
 
 function huggingFaceLocator(model: ModelPreset): string | undefined {
@@ -47,14 +56,14 @@ function huggingFaceLocator(model: ModelPreset): string | undefined {
   const match = /^https:\/\/huggingface\.co\/([^/?#]+\/[^/?#]+)(?:\/([^?#]+))?/i.exec(url);
   if (!match || /^(?:spaces|datasets|collections)\//i.test(match[1])) return;
   const file = /^(?:blob|resolve)\/[^/]+\/(.+)$/i.exec(match[2] ?? "")?.[1];
-  return (file && !/^README\.md$/i.test(file) ? match[1] + "/" + file : match[1]).toLowerCase();
+  return normalizeHuggingFaceLocator(file && !/^README\.md$/i.test(file) ? match[1] + "/" + file : match[1]);
 }
 
 const hfArtifactOwners = new Set(["openai", "qwen", "meta-llama", "deepseek-ai", "mistralai"]);
 function releaseRepo(model: ModelPreset): string | undefined {
   const artifact = model.details?.version?.split(" / ")[0];
   if (artifact && /^[\w.-]+\/[\w.-]+$/.test(artifact) && hfArtifactOwners.has(artifact.split("/")[0].toLowerCase())) {
-    return artifact.toLowerCase();
+    return normalizeHuggingFaceLocator(artifact);
   }
 }
 
@@ -162,7 +171,7 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   }
 
   for (const record of MODEL_RELEASE_HISTORY) {
-    const name = releaseTargets[record.name] ?? record.name;
+    const name = Object.hasOwn(releaseTargets, record.name) ? releaseTargets[record.name] : record.name;
     const locator = releaseRepo(record);
     const model = { ...record, name, id: `${record.provider}:${name}` };
     const existing = findModel(model, locator);
@@ -205,7 +214,7 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   }
 
   for (const { model, category, endpoints, repo } of openRouterModelGroups) {
-    const locator = repo?.toLowerCase() ?? huggingFaceLocator(model);
+    const locator = repo ? normalizeHuggingFaceLocator(repo) : huggingFaceLocator(model);
     const identifier = model.id.split("/")[1];
     const releaseMatch = identifier ? byReleaseIdentifier.get(modelKey({ provider: model.provider, name: identifier })) : undefined;
     const entity = findModel(model, locator) ?? releaseMatch ?? add(capability(category, model), model, locator);
@@ -222,7 +231,7 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   }
   return categories.map(category => ({
     ...category,
-    models: category.id === "language"
+    models: modelCategoryIds.has(category.id)
       ? groupReasoningModels((cards.get(category.id) ?? []).sort(byLabel), modelKey)
       : (cards.get(category.id) ?? []).sort(byLabel),
   }));

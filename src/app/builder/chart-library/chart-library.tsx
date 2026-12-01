@@ -16,6 +16,7 @@ import { releasePresets } from "./release-presets";
 import { BaselineView, PairedView, QuarterView } from "./comparison-views";
 import { PersonalityView } from "./personality-views";
 import { copyChartPng, exportChartPng } from "./export-chart-png";
+import motion from "../motion.module.css";
 import { chartLabels, readChartSpec, type ChartKind, type ChartSpec } from "./chart-spec";
 import { BoxView, IntervalView } from "./interval-views";
 import { MetricView, type MetricAppearance } from "./metric-views";
@@ -86,7 +87,9 @@ export function ChartLibrary() {
   const card = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editor, setEditor] = useState<{ session: number; open: boolean } | null>(null);
+  const editorToggle = useRef<HTMLButtonElement>(null);
+  const editorOpen = editor?.open === true;
   const [providerLibOpen, setProviderLibOpen] = useState(false);
   const [cardTheme, setCardTheme] = useState<"aa" | "dark" | "warm" | "academic">("aa");
   const [paletteMode, setPaletteMode] = useState<NonNullable<MetricAppearance["paletteMode"]>>("provider");
@@ -104,7 +107,7 @@ export function ChartLibrary() {
       if (linked) {
         latestImport.current += 1;
         setCurrent(linked);
-        setEditorOpen(false);
+        setEditor(null);
         setError("");
       }
     }
@@ -168,7 +171,7 @@ export function ChartLibrary() {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setCustom(next);
       setFileName(file.name);
-      setEditorOpen(false);
+      setEditor(null);
       setError("");
     } catch (issue) {
       if (revision !== latestImport.current) return;
@@ -182,7 +185,7 @@ export function ChartLibrary() {
     const isRelease = releasePresets.some((item) => item.id === chart.id);
     const fragment = chart.id === custom?.id ? "" : isRelease ? `#${chart.id}` : `#${chart.spec.kind}`;
     window.history.replaceState(null, "", window.location.pathname + window.location.search + fragment);
-    setEditorOpen(false);
+    setEditor(null);
     setError("");
   }
 
@@ -192,8 +195,13 @@ export function ChartLibrary() {
     setCustom(next);
     setFileName("可视化编辑");
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    setEditorOpen(false);
+    setEditor(null);
     setError("");
+  }
+
+  function closeEditor() {
+    setEditor(previous => previous?.open ? { ...previous, open: false } : previous);
+    editorToggle.current?.focus();
   }
 
   const spec = current.spec;
@@ -232,6 +240,7 @@ export function ChartLibrary() {
             <div className={styles.groupPicker} role="group" aria-label="图型分类">
               {collections.map((collection, index) => (
                 <button key={collection.label} type="button" data-testid={`chart-collection-${index}`}
+                  className={motion.interactivePill}
                   aria-pressed={activeCollection === index}
                   onClick={() => {
                     const first = collection.examples[0];
@@ -241,6 +250,7 @@ export function ChartLibrary() {
               <button
                 type="button"
                 data-testid="chart-collection-release"
+                className={motion.interactivePill}
                 aria-pressed={activeCollection === "release"}
                 onClick={() => {
                   if (activeCollection !== "release") selectChart(releasePresets[0]);
@@ -249,11 +259,13 @@ export function ChartLibrary() {
                 发布对比预设 <span>{releasePresets.length}</span>
               </button>
               {custom && <button type="button" data-testid="chart-collection-custom"
+                className={motion.interactivePill}
                 aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表</button>}
             </div>
-            {isReleaseActive && <div className={styles.releasePicker} role="group" aria-label="发布对比预设主题">
+            {isReleaseActive && <div className={`${styles.releasePicker} ${motion.gridSwitch}`} role="group" aria-label="发布对比预设主题">
               {releaseFamilies.map((family) => (
                 <button key={family.id} type="button" data-testid={`chart-release-family-${family.id}`}
+                  className={motion.interactivePill}
                   aria-pressed={family.id === activeRelease?.id}
                   onClick={() => {
                     const first = family.examples[0];
@@ -261,11 +273,12 @@ export function ChartLibrary() {
                   }}>{family.label}</button>
               ))}
             </div>}
-            {isReleaseActive && <div className={styles.navGroup} role="group" aria-label={activeRelease?.label ?? "模型发布对比预设"}>
+            {isReleaseActive && <div key={activeRelease?.id} className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label={activeRelease?.label ?? "模型发布对比预设"}>
               {(activeRelease?.examples ?? releasePresets).map((item) => (
                 <button
                   key={item.id}
                   type="button"
+                  className={motion.interactivePill}
                   data-testid={`library-${item.id}`}
                   aria-current={current.id === item.id ? "true" : undefined}
                   onClick={() => selectChart(item)}
@@ -275,16 +288,17 @@ export function ChartLibrary() {
               ))}
             </div>}
             {custom && activeCollection === "custom" && (
-              <div className={styles.navGroup} role="group" aria-label="自定义图表">
-                <button type="button" data-testid="library-custom" aria-current={current.id === custom.id ? "true" : undefined} onClick={() => selectChart(custom)} title={fileName}>{custom.spec.title}</button>
+              <div className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label="自定义图表">
+                <button type="button" className={motion.interactivePill} data-testid="library-custom" aria-current={current.id === custom.id ? "true" : undefined} onClick={() => selectChart(custom)} title={fileName}>{custom.spec.title}</button>
               </div>
             )}
             {typeof activeCollection === "number" && activeCollection >= 0 && (
-              <div className={styles.navGroup} role="group" aria-label={collections[activeCollection].label}>
+              <div key={activeCollection} className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label={collections[activeCollection].label}>
                 {collections[activeCollection].examples.map((item) => (
                   <button
                     key={item.id}
                     type="button"
+                    className={motion.interactivePill}
                     data-testid={`library-${item.id}`}
                     aria-current={current.id === item.id ? "true" : undefined}
                     onClick={() => selectChart(item)}
@@ -326,7 +340,12 @@ export function ChartLibrary() {
                   <option value="top">柱值：全部柱顶</option>
                   <option value="inside">柱值：全部柱内</option>
                 </select>}
-                <button type="button" id="library-toggle-editor" className={builderStyles.iconBtn} onClick={() => setEditorOpen((open) => !open)}>
+                <button ref={editorToggle} type="button" id="library-toggle-editor" className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
+                  aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
+                  onClick={() => {
+                    if (editorOpen) closeEditor();
+                    else setEditor(previous => ({ session: (previous?.session ?? 0) + 1, open: true }));
+                  }}>
                   <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : "可视化编辑 / 坐标轴"}
                 </button>
                 <button type="button" className={builderStyles.iconBtn} disabled={exporting} onClick={handleCopyPng}>
@@ -337,15 +356,14 @@ export function ChartLibrary() {
                 </button>
               </div>
             </header>
-            {editorOpen && (
-              <ChartVisualEditor
-                key={`editor-${current.id}`}
-                spec={spec}
-                onApply={applyEditedSpec}
-                onClose={() => setEditorOpen(false)}
-              />
+            {editor && (
+              <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={!editorOpen} data-export-exclude="true">
+                <div key={editor.session}>
+                  <ChartVisualEditor spec={spec} onApply={applyEditedSpec} onClose={closeEditor} />
+                </div>
+              </div>
             )}
-            <div className={styles.cardBody} key={`body-${current.id}`} id="library-chart-body"><ChartView paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
+            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body"><ChartView paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
             <footer className={styles.source}>
               <span>{spec.source}</span>
               {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}

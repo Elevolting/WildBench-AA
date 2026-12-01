@@ -1,5 +1,6 @@
 import sourceData from "./official-model-library-data.json";
 import type { ModelPreset } from "./model-preset-entries";
+import { officialModelDetails } from "./published-model-details";
 
 // Snapshot fields come from the Hub model-info API and the named config file at each pinned revision.
 interface OfficialModelSource {
@@ -80,12 +81,51 @@ function modelFromSource(source: OfficialModelSource): ModelPreset {
   };
 }
 
+const OFFICIAL_AUDIO_MODELS: readonly ModelPreset[] = [
+  { id: "OpenMOSS:MOSS-TTS", name: "MOSS-TTS", provider: "OpenMOSS", keywords: "MOSS MOSS-TTS OpenMOSS 复旦 开源 语音合成 TTS",
+    details: officialModelDetails("MOSS-TTS", "开源语音合成", "OpenMOSS 团队发布的开源语音合成模型。", "https://github.com/OpenMOSS") },
+  { id: "OpenMOSS:MOSS-TTSD", name: "MOSS-TTSD", provider: "OpenMOSS", keywords: "MOSS MOSS-TTSD OpenMOSS 复旦 播客 对话 语音合成 TTS",
+    details: officialModelDetails("MOSS-TTSD", "双人对话与播客语音合成", "OpenMOSS 团队发布的开源长文本双人对话与播客语音合成模型。", "https://github.com/OpenMOSS/MOSS-TTSD") },
+  { id: "GPT-SoVITS:GPT-SoVITS v2", name: "GPT-SoVITS v2", provider: "GPT-SoVITS", keywords: "GPT-SoVITS v2 开源 语音合成 TTS",
+    details: officialModelDetails("GPT-SoVITS v2", "语音合成", "GPT-SoVITS 项目的语音合成模型。", "https://github.com/RVC-Boss/GPT-SoVITS") },
+  { id: "GPT-SoVITS:GPT-SoVITS v3", name: "GPT-SoVITS v3", provider: "GPT-SoVITS", keywords: "GPT-SoVITS v3 开源 语音合成 TTS",
+    details: officialModelDetails("GPT-SoVITS v3", "语音合成", "GPT-SoVITS 项目的语音合成模型。", "https://github.com/RVC-Boss/GPT-SoVITS") },
+  { id: "GPT-SoVITS:GPT-SoVITS v4", name: "GPT-SoVITS v4", provider: "GPT-SoVITS", keywords: "GPT-SoVITS v4 开源 语音合成 TTS",
+    details: officialModelDetails("GPT-SoVITS v4", "语音合成", "GPT-SoVITS 项目的语音合成模型。", "https://github.com/RVC-Boss/GPT-SoVITS") },
+  { id: "F5-TTS:F5-TTS", name: "F5-TTS", provider: "F5-TTS", keywords: "F5-TTS 开源 语音合成 TTS",
+    details: officialModelDetails("F5-TTS", "语音合成", "F5-TTS 项目的语音合成模型。", "https://github.com/SWivid/F5-TTS") },
+  { id: "ChatTTS:ChatTTS", name: "ChatTTS", provider: "ChatTTS", keywords: "ChatTTS 开源 语音合成 TTS",
+    details: officialModelDetails("ChatTTS", "语音合成", "ChatTTS 项目的语音合成模型。", "https://github.com/2noise/ChatTTS") },
+  { id: "Kokoro:Kokoro-82M", name: "Kokoro-82M", provider: "Kokoro", keywords: "Kokoro-82M 开源 语音合成 TTS",
+    details: officialModelDetails("Kokoro-82M", "语音合成", "Kokoro 项目的语音合成模型。", "https://huggingface.co/hexgrad/Kokoro-82M") },
+  { id: "Suno:Suno v4", name: "Suno v4", provider: "Suno", keywords: "Suno v4 Suno 音频生成",
+    details: officialModelDetails("Suno v4", "音频生成", "Suno 发布的音频生成模型。", "https://suno.com/blog/v4") },
+  { id: "Suno:Suno v4.5", name: "Suno v4.5", provider: "Suno", keywords: "Suno v4.5 Suno 音频生成",
+    details: officialModelDetails("Suno v4.5", "音频生成", "Suno 发布的音频生成模型。", "https://suno.com/release-notes/v4-5-levels-up-creativity") },
+  { id: "Suno:Suno v5", name: "Suno v5", provider: "Suno", keywords: "Suno v5 Suno 音频生成",
+    details: officialModelDetails("Suno v5", "音频生成", "Suno 发布的音频生成模型。", "https://suno.com/release-notes/introducing-v5-the-world-s-best-music-model") },
+  { id: "Udio:Udio v1.5", name: "Udio v1.5", provider: "Udio", keywords: "Udio v1.5 Udio 音频生成",
+    details: officialModelDetails("Udio v1.5", "音频生成", "Udio 发布的音频生成模型。", "https://www.udio.com/blog/introducing-v1-5") },
+  { id: "OpenAI:TTS-1", name: "TTS-1", provider: "OpenAI", keywords: "TTS-1 OpenAI 音频生成",
+    details: officialModelDetails("TTS-1", "音频生成", "OpenAI 发布的音频生成模型。", "https://developers.openai.com/api/docs/guides/text-to-speech") },
+  { id: "OpenAI:TTS-1 HD", name: "TTS-1 HD", provider: "OpenAI", keywords: "TTS-1 HD OpenAI 音频生成",
+    details: officialModelDetails("TTS-1 HD", "音频生成", "OpenAI 发布的音频生成模型。", "https://developers.openai.com/api/docs/guides/text-to-speech") },
+  { id: "OpenAI:GPT-4o Mini TTS", name: "GPT-4o Mini TTS", provider: "OpenAI", keywords: "GPT-4o Mini TTS OpenAI 音频生成",
+    details: officialModelDetails("GPT-4o Mini TTS", "音频生成", "OpenAI 发布的音频生成模型。", "https://developers.openai.com/api/docs/guides/text-to-speech") },
+  { id: "Alibaba:CosyVoice 3", name: "CosyVoice 3", provider: "Alibaba", keywords: "CosyVoice 3 Alibaba 音频生成",
+    details: officialModelDetails("CosyVoice 3", "音频生成", "Alibaba 发布的音频生成模型。", "https://github.com/FunAudioLLM/CosyVoice") },
+  { id: "MiniMax:Music 1.5", name: "Music 1.5", provider: "MiniMax", keywords: "Music 1.5 MiniMax 音频生成",
+    details: officialModelDetails("Music 1.5", "音频生成", "MiniMax 发布的音频生成模型。", "https://www.minimax.io/news/minimax-music-15") },
+  { id: "MiniMax:Speech 02 HD", name: "Speech 02 HD", provider: "MiniMax", keywords: "Speech 02 HD MiniMax 音频生成",
+    details: officialModelDetails("Speech 02 HD", "音频生成", "MiniMax 发布的音频生成模型。", "https://www.minimax.io/news/speech-02-series") },
+];
+
 export const OFFICIAL_MODEL_LIBRARY = {
   language: sourceData.language.map(modelFromSource),
   image: sourceData.image.map(modelFromSource),
   anime: sourceData.anime.map(modelFromSource),
   video: sourceData.video.map(modelFromSource),
-  speech: sourceData.speech.map(modelFromSource),
+  speech: [...sourceData.speech.map(modelFromSource), ...OFFICIAL_AUDIO_MODELS],
   document: sourceData.document.map(modelFromSource),
   embedding: sourceData.embedding.map(modelFromSource),
 };

@@ -1,4 +1,5 @@
 import { getCustomProvider } from "./custom-logos";
+import { splitModelLabel } from "./model-label";
 import type { ModelIdentity } from "./model-preset-entries";
 import { providerBrand } from "./model-ranking";
 import { AGENT_PROJECT_CARDS } from "./published-model-details";
@@ -11,10 +12,10 @@ const toolsByName = new Map([
 ].map(tool => [tool.name.toLowerCase(), tool]));
 
 function toolBrandName(name: string, provider: string): string | null {
-  const entry = name.split(/ (?:-|\+) /, 1)[0].toLowerCase();
+  const entry = splitModelLabel(name).name.normalize("NFKC").split(/\s+[-+]\s+/, 1)[0].trim().replace(/\s+/g, " ").toLowerCase();
   const tool = toolsByName.get(entry === "codex cli" ? "codex" : entry);
   if (!tool) return null;
-  const issuer = provider.toLowerCase();
+  const issuer = provider.normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
   if (issuer === tool.provider.toLowerCase() || issuer === tool.name.toLowerCase()) return tool.name;
   return tool.name === "Gemini CLI" && (issuer === "google" || issuer === "gemini") ? tool.name : null;
 }
@@ -43,14 +44,16 @@ export function modelBrand(model: ModelIdentity) {
   const modelLogo = getCustomProvider(name)?.logo;
   const family = toolBrandName(name, provider) ?? familyBrandName(name, provider);
   const history = family ? null : historicalPublisherMark(model);
-  const brand = family ? providerBrand(family) : publisherBrand;
+  const familyBrand = family ? providerBrand(family) : null;
+  const brandedFamily = family && (familyBrand?.logo || getCustomProvider(family)) ? family : null;
+  const brand = (brandedFamily && familyBrand) || publisherBrand;
   const publisherLogo = publisherOverride?.logo || publisherOverride?.logoVariant ? publisherBrand.logo : null;
   return {
-    mark: modelLogo ? name : publisherLogo ? provider : family ?? history?.mark ?? provider,
+    mark: modelLogo ? name : publisherLogo ? provider : brandedFamily ?? history?.mark ?? provider,
     sourceOnly: Boolean(!modelLogo && !publisherLogo && history?.sourceOnly),
     logo: modelLogo ?? publisherLogo ?? history?.logo ?? brand.logo,
     color: publisherOverride?.color ?? history?.color ?? brand.color,
     colorSource: history?.color ? "provider" as const : brand.colorSource,
-    colorProvider: publisherOverride ? provider : family ?? (history?.color ? history.mark : provider),
+    colorProvider: publisherOverride ? provider : brandedFamily ?? (history?.color ? history.mark : provider),
   };
 }

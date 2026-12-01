@@ -9,6 +9,7 @@ import { closeDialogFromSearch } from "./dialog-search";
 import { ModelLibraryBrowser } from "./model-library-browser";
 import type { ModelPreset } from "./model-preset-entries";
 import styles from "./model-library.module.css";
+import motion from "./motion.module.css";
 
 type ModelLibraryPickerProps = { onClose: () => void } & (
   | { mode: "ranking"; onAdd: (model: ModelPreset, score: number) => void }
@@ -49,7 +50,7 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
   }
 
   return <dialog ref={dialogRef} id="studio-model-library-dialog" aria-labelledby="studio-model-library-title"
-    className={styles.dialog} onKeyDown={event => closeDialogFromSearch(event, closePicker)}
+    className={`${styles.dialog} ${motion.dialogEnter}`} onKeyDown={event => closeDialogFromSearch(event, closePicker)}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); closePicker(); }}>
     <header className={styles.header}>
       <h2 id="studio-model-library-title">模型卡预设库</h2>
@@ -58,7 +59,7 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
     <div className={styles.pickerBrowser} hidden={selected !== null}>
       <ModelLibraryBrowser onSelect={select} />
     </div>
-    {selected && <form className={styles.scoreForm} onSubmit={addRankedModel}>
+    {selected && <form className={`${styles.scoreForm} ${motion.detailReveal}`} onSubmit={addRankedModel}>
       <p className={styles.selection}><ModelAttributionMark model={selected} size={20} /> {catalogDisplayName(selected)}</p>
       <label htmlFor="studio-model-library-score">分数</label>
       <input id="studio-model-library-score" name="score" type="number" step="any" min={-1e9} max={1e9} required autoFocus />

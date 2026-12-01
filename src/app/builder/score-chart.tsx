@@ -147,7 +147,7 @@ export function ScoreChart({
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
       <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
-        style={listStyle}>
+        data-ranking-drag-axis="y" style={listStyle}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
             参考线：{refLine.label}（{formatLabel(refLine.value)}）
@@ -166,10 +166,11 @@ export function ScoreChart({
           const zero = Math.max(0, -lower / rangeSpan * 100);
           const end = (model.score - lower) / rangeSpan * 100;
           const barFill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : baseColor;
+          const rowProps = drag.rowProps(model.rowId);
           return (
             <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
-              {...drag.rowProps(model.rowId)} {...drag.handleProps(model.rowId)}
-              className={styles.hbarRow} style={{ opacity: dimmed ? 0.45 : 1 }}>
+              {...rowProps} {...drag.handleProps(model.rowId)} className={styles.hbarRow}
+              style={{ ...rowProps.style, opacity: rowProps["data-ranking-dragging"] ? undefined : dimmed ? 0.45 : 1 }}>
               <span className={styles.hbarRank} style={{ color: mutedColor }}>
                 {String(index + 1).padStart(2, "0")}
               </span>
@@ -240,6 +241,7 @@ export function ScoreChart({
       <div
         id={plotId}
         data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
+        data-ranking-drag-axis="x"
         className={styles.scorePlot}
         style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0) }}
         aria-label={`${metric} 模型排名柱状图`}
@@ -289,16 +291,25 @@ export function ScoreChart({
                 const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
                 const formatted = formatLabel(payload.score);
-                const plotHeight = background && typeof background === "object" && "height" in background &&
-                  typeof background.height === "number" ? background.height : 0;
+                const plot = background && typeof background === "object" && "y" in background && "height" in background &&
+                  typeof background.y === "number" && typeof background.height === "number"
+                  ? { y: background.y, height: background.height } : null;
+                const plotHeight = plot?.height ?? 0;
                 const inBar = styleOptions?.labelPosition === "inside" || (
                   styleOptions?.labelPosition !== "top" && longestLabel <= 4 &&
                   shortestFraction * plotHeight >= 26 && width >= longestLabel * 6.5 + 6
                 );
                 const labelFill = inBar && height !== 0 ? insideLabelColor(fill) : inkColor;
+                const rowProps = drag.rowProps(payload.rowId);
                 return (
-                  <g data-model-column={payload.provider} {...drag.rowProps(payload.rowId)} {...drag.handleProps(payload.rowId)}
+                  <g data-model-column={payload.provider} {...rowProps} {...drag.handleProps(payload.rowId)}
                     opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
+                    {rowProps["data-ranking-row-id"] && plot && (
+                      <rect data-ranking-column-hit-area x={x} y={plot.y} width={width} height={plotHeight} fill="transparent" />
+                    )}
+                    {rowProps["data-ranking-drop-target"] && plot && (
+                      <line className={styles.rankingColumnIndicator} x1={x - 3} y1={plot.y} x2={x - 3} y2={plot.y + plotHeight} />
+                    )}
                     <Rectangle
                       {...dims}
                       fill={fill}

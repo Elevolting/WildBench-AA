@@ -1,40 +1,97 @@
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
-import { useRef, useState, type PointerEvent } from "react";
+import { useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import type { RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
+import motion from "./motion.module.css";
 
 type MoveRow = (from: string, to: string) => void;
 
 export function moveRankingRow<T>(rows: readonly T[], from: number, to: number): T[] | null {
-  if (from < 0 || to < 0 || from >= rows.length || to >= rows.length || from === to) return null;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= rows.length || to >= rows.length || from === to) return null;
   const next = [...rows];
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
   return next;
 }
 
+type DragAxis = "x" | "y";
+
 interface DragStart {
   row: string;
   pointer: number;
+  handle: Element;
   x: number;
   y: number;
+  zone: HTMLElement;
+  axis: DragAxis;
+  originalCenter: number;
+}
+
+interface DraggingRow {
+  row: string;
+  dx: number;
+  dy: number;
 }
 
 const rowSelector = "[data-ranking-row-id]";
+const zoneSelector = "[data-ranking-drag-zone]";
 
-function dropRow(event: PointerEvent<Element>): string | undefined {
-  const zone = event.currentTarget.closest("[data-ranking-drag-zone]");
-  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement | SVGElement>(rowSelector);
-  return zone && target && target.closest("[data-ranking-drag-zone]") === zone ? target.dataset.rankingRowId : undefined;
+function rowBounds(zone: HTMLElement, axis: DragAxis) {
+  const bounds = new Map<string, { start: number; end: number; column: boolean }>();
+  for (const element of zone.querySelectorAll<HTMLElement | SVGElement>(rowSelector)) {
+    const row = element.dataset.rankingRowId;
+    if (!row || element.closest(zoneSelector) !== zone) continue;
+    // A column slot is centered on its bar, while its angled axis label is not.
+    const slot = element.querySelector("[data-ranking-column-hit-area]");
+    const previous = bounds.get(row);
+    if (previous?.column && !slot) continue;
+    const rect = (slot ?? element).getBoundingClientRect();
+    const start = axis === "x" ? rect.left : rect.top;
+    const end = axis === "x" ? rect.right : rect.bottom;
+    if (slot || !previous) bounds.set(row, { start, end, column: Boolean(slot) });
+    else bounds.set(row, { start: Math.min(start, previous.start), end: Math.max(end, previous.end), column: false });
+  }
+  return bounds;
+}
+
+function zoneOrigin(zone: HTMLElement, axis: DragAxis, rect: DOMRect): number {
+  return axis === "x" ? rect.left - zone.scrollLeft : rect.top - zone.scrollTop;
+}
+
+function dropRow(start: DragStart, event: PointerEvent<Element>): string | null {
+  const { zone, axis } = start;
+  const rect = zone.getBoundingClientRect();
+  const { clientX, clientY } = event;
+  if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+
+  const coordinate = axis === "x" ? clientX : clientY;
+  const originalCenter = start.originalCenter + zoneOrigin(zone, axis, rect);
+  let closest = start.row;
+  let distance = Math.abs(coordinate - originalCenter);
+  for (const [row, bounds] of rowBounds(zone, axis)) {
+    if (row === start.row) continue;
+    const nextDistance = Math.abs(coordinate - (bounds.start + bounds.end) / 2);
+    if (nextDistance < distance) {
+      closest = row;
+      distance = nextDistance;
+    }
+  }
+  return closest === start.row ? null : closest;
 }
 
 export function useRankingDrag(onMove: MoveRow | undefined) {
   const drag = useRef<DragStart | null>(null);
+  const [dragging, setDragging] = useState<DraggingRow | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
-  function clear() {
+  function clearDragState() {
     drag.current = null;
+    setDragging(null);
     setOver(null);
+  }
+
+  function clear(event: PointerEvent<Element>) {
+    if (drag.current?.pointer === event.pointerId) clearDragState();
   }
 
   function crossedThreshold(start: DragStart, event: PointerEvent<Element>): boolean {
@@ -42,27 +99,51 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
   }
 
   return {
-    rowProps: (row: string | undefined) => ({ "data-ranking-row-id": onMove ? row : undefined, "data-ranking-drop-target": Boolean(row && row === over) || undefined }),
+    rowProps: (row: string | undefined) => {
+      const active = onMove && dragging && row === dragging.row ? dragging : null;
+      const style = active ? { "--ranking-drag-x": `${active.dx}px`, "--ranking-drag-y": `${active.dy}px` } as CSSProperties : undefined;
+      return {
+        "data-ranking-row-id": onMove ? row : undefined,
+        "data-ranking-dragging": active ? true : undefined,
+        "data-ranking-drop-target": Boolean(onMove && row && row === over) || undefined,
+        style,
+      };
+    },
     handleProps: (row: string | undefined) => !onMove || !row ? {} : ({
       "data-ranking-grip": true,
       onPointerDown(event: PointerEvent<Element>) {
         if (!event.isPrimary || event.button !== 0) return;
-        drag.current = { row, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+        const previous = drag.current;
+        if (previous?.handle.isConnected && previous.handle.hasPointerCapture(previous.pointer)) return;
+        const zone = event.currentTarget.closest<HTMLElement>(zoneSelector);
+        if (!zone) return;
+        const axis = zone.dataset.rankingDragAxis === "x" ? "x" : "y";
+        const bounds = rowBounds(zone, axis).get(row);
+        if (!bounds) return;
+        const originalCenter = (bounds.start + bounds.end) / 2 - zoneOrigin(zone, axis, zone.getBoundingClientRect());
+        if (previous) clearDragState();
+        drag.current = { row, pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, zone, axis, originalCenter };
+        if (!(event.currentTarget instanceof HTMLButtonElement)) event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove(event: PointerEvent<Element>) {
         const start = drag.current;
-        if (start?.pointer !== event.pointerId || !crossedThreshold(start, event)) return;
-        const target = dropRow(event);
-        setOver(target && target !== start.row ? target : null);
+        if (start?.pointer !== event.pointerId || (!dragging && !crossedThreshold(start, event))) return;
+        setDragging({
+          row: start.row,
+          dx: start.axis === "x" ? event.clientX - start.x : 0,
+          dy: start.axis === "y" ? event.clientY - start.y : 0,
+        });
+        setOver(dropRow(start, event));
       },
       onPointerUp(event: PointerEvent<Element>) {
         const start = drag.current;
         if (start?.pointer !== event.pointerId) return;
-        const target = crossedThreshold(start, event) ? dropRow(event) : undefined;
-        clear();
-        if (target && target !== start.row) onMove(start.row, target);
+        const target = dragging || crossedThreshold(start, event) ? dropRow(start, event) : null;
+        clear(event);
+        if (target) onMove(start.row, target);
       },
+      onDragStart: (event: DragEvent<Element>) => event.preventDefault(),
       onPointerCancel: clear,
       onLostPointerCapture: clear,
     }),
@@ -71,7 +152,7 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
 
 export function RankingReorderList({ id, models, onMove }: { id: string; models: readonly RankedModel[]; onMove: MoveRow }) {
   const drag = useRankingDrag(onMove);
-  return <ol id={id} className={styles.rankingReorderList} data-ranking-drag-zone data-export-exclude="true" aria-label="调整榜单显示顺序">
+  return <ol id={id} className={`${styles.rankingReorderList} ${motion.detailReveal}`} data-ranking-drag-zone data-ranking-drag-axis="y" data-export-exclude="true" aria-label="调整榜单显示顺序">
     {models.map((row, index) => {
       const rowId = row.rowId;
       if (!rowId) return null;

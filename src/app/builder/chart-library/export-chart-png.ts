@@ -219,14 +219,13 @@ async function stableCardSize(card: HTMLElement): Promise<{ width: number; heigh
 
 async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
   if (!card.isConnected) throw new Error("图表尚未挂载，无法导出。请等待图表显示后重试。");
-  await nextFrame();
-  await document.fonts.ready;
-  await stableCardSize(card);
+  // Capture the selected chart before asynchronous work lets the live view change.
   const clone = prepareClone(card);
   const parent = card.parentElement;
   if (!parent) throw new Error("找不到图表容器，无法导出。");
   const staging = document.createElement("div");
   staging.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none";
+  staging.dataset.pngCapture = "";
   staging.setAttribute("aria-hidden", "true");
   staging.appendChild(clone);
   parent.appendChild(staging);
