@@ -61,6 +61,7 @@ import {
   type WatermarkPosition,
 } from "./leaderboard-store";
 import {
+  serializeLeaderboardBackup,
   type RankedModel,
   type RankingDataset,
   type StudioSubtitle,
@@ -107,7 +108,12 @@ function currentTimestampMs(): number {
   return new Date().getTime();
 }
 
-type PendingRankingDraft = { boardId: string; base: RankingDataset; dataset: RankingDataset };
+type PendingRankingDraft = {
+  boardId: string;
+  base: RankingDataset;
+  dataset: RankingDataset;
+  customColors: Record<string, string>;
+};
 
 function DraftNumericInput({
   value,
@@ -350,6 +356,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
       boardId: activeBoard.id,
       base: previous?.base ?? dataset,
       dataset: { ...(previous?.dataset ?? dataset), ...patch },
+      customColors,
     });
   }
 
@@ -586,7 +593,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
   function exportJson() {
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
-    downloadJson(JSON.stringify(dataset, null, 2), `${slug}.json`);
+    downloadJson(serializeLeaderboardBackup(dataset, customColors), `${slug}.json`);
   }
 
   const modeSwitch = (
@@ -738,7 +745,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
           <div key={pendingDraft.boardId} className={styles.notice}>
             <span>「{pendingDraft.dataset.title}」有未保存的修改。</span>
             <button type="button" data-testid="studio-ranking-export-unsaved" className={styles.chipBtn}
-              onClick={() => downloadJson(JSON.stringify(pendingDraft.dataset, null, 2), "ranking-unsaved.json")}>
+              onClick={() => {
+                const colors = store.boards.find(({ id }) => id === pendingDraft.boardId)?.customColors ?? pendingDraft.customColors;
+                downloadJson(serializeLeaderboardBackup(pendingDraft.dataset, colors), "ranking-unsaved.json");
+              }}>
               下载未保存稿
             </button>
             <button type="button" data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn}

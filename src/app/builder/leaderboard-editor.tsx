@@ -11,7 +11,7 @@ import { ModelCapsuleEditor } from "./model-capsule-editor";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import { modelColorOverride, useModelColors } from "./model-colors";
-import { compareMetric, providerBrand, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
+import { compareMetric, providerBrand, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 
 interface EditableRow {
@@ -235,7 +235,7 @@ export function LeaderboardEditor({
 
   function exportDraft() {
     try {
-      downloadJson(JSON.stringify(buildDraft(), null, 2), "leaderboard-unsaved.json");
+      downloadJson(serializeLeaderboardBackup(buildDraft(), colors), "leaderboard-unsaved.json");
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
     }

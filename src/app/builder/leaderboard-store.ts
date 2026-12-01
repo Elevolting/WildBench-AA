@@ -1,6 +1,6 @@
 import { parseRows } from "./delimited-table";
 import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
-import { readDataset, type RankedModel, type RankingDataset } from "./model-ranking";
+import { readDataset, readLeaderboardColors, type RankedModel, type RankingDataset } from "./model-ranking";
 import { PROVIDER_CATALOG } from "./provider-catalog";
 
 export type WatermarkPosition = "left" | "center" | "right";
@@ -80,19 +80,6 @@ export const LEADERBOARD_STORAGE_KEY = "aa-builder-leaderboards-v2";
 
 export const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((entry) => entry.name);
 
-function readColors(input: unknown): Record<string, string> {
-  if (input === undefined) return {};
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new TypeError("榜单配色必须是厂商与颜色的映射。");
-  }
-  return Object.fromEntries(Object.entries(input).map(([provider, value]) => {
-    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
-      throw new TypeError(`厂商「${provider}」的配色必须为六位十六进制颜色。`);
-    }
-    return [provider, value.trim()];
-  }));
-}
-
 export function createBlankDataset(title: string, metric: string): RankingDataset {
   return {
     title,
@@ -150,7 +137,7 @@ function parseLeaderboardStore(example: RankingDataset, nowIso: string, raw: str
           id,
           updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : nowIso,
           dataset,
-          customColors: readColors(entry.customColors),
+          customColors: readLeaderboardColors(entry.customColors),
           watermarkPosition: parseWatermarkPosition(entry.watermarkPosition),
           generationArrow: readGenerationArrow(entry.generationArrow, dataset),
         });
@@ -364,7 +351,7 @@ export function updateBoardCustomColors(
   return {
     activeId: state.activeId,
     boards: state.boards.map((board) =>
-      board.id === boardId ? { ...board, customColors: readColors(customColors), updatedAt: nowIso } : board,
+      board.id === boardId ? { ...board, customColors: readLeaderboardColors(customColors), updatedAt: nowIso } : board,
     ),
   };
 }

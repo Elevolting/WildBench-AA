@@ -39,7 +39,8 @@ import {
   formatScore,
   knownCostModels,
   providerBrand,
-  readDataset,
+  readLeaderboardBackup,
+  serializeLeaderboardBackup,
   scoreScale,
 } from "./model-ranking";
 import { PresetGallery } from "./preset-gallery";
@@ -164,9 +165,9 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
 
   const chartMode = chartSelection === "featured" && !featured.length ? "all" : chartSelection;
   const chartModels = chartMode === "all"
-    ? sorted.slice(0, 28)
+    ? sorted
     : chartMode === "featured"
-      ? featured.slice(0, 28)
+      ? featured
       : sorted.slice(0, Number(chartMode));
 
   const cheapest = costed.reduce<(typeof costed)[number] | null>(
@@ -195,9 +196,13 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     const sequence = ++importSequence.current;
     try {
       if (file.size > 2 * 1024 * 1024) throw new RangeError("JSON 文件需小于或等于 2 MB。");
-      const imported = readDataset(await file.text());
+      const imported = readLeaderboardBackup(await file.text());
       if (sequence !== importSequence.current) return;
-      if (!await updateStore((previous) => createBoard(previous, imported, crypto.randomUUID(), new Date().toISOString()))) return;
+      if (!await updateStore((previous) => {
+        const now = new Date().toISOString();
+        const created = createBoard(previous, imported.dataset, crypto.randomUUID(), now);
+        return updateBoardCustomColors(created, created.activeId, imported.customColors, now);
+      })) return;
       setProvider(null);
       setChartSelection("all");
       setError("");
@@ -265,7 +270,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   function downloadData() {
-    const json = JSON.stringify(dataset, null, 2);
+    const json = serializeLeaderboardBackup(dataset, customColors);
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
     downloadJson(json, `${slug}.json`);
   }
@@ -486,7 +491,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                       value={chartMode}
                       onChange={(event) => setChartSelection(event.target.value)}
                     >
-                      <option value="all">全部前 {Math.min(sorted.length, 28)} 项</option>
+                      <option value="all">全部（{sorted.length} 项）</option>
                       {featured.length > 0 && <option value="featured">精选配置（{featured.length}）</option>}
                       {sorted.length > 12 && <option value="12">分数前 12</option>}
                       {sorted.length > 20 && <option value="20">分数前 20</option>}

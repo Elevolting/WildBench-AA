@@ -1,5 +1,8 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
@@ -13,6 +16,8 @@ export function WorkspaceHeader({
   current: "builder" | "charts" | "studio" | "models";
   actions: ReactNode;
 }) {
+  const [toolsOpen, setToolsOpen] = useState(false);
+
   return (
     <header className={styles.header}>
       <div className={styles.headerInner}>
@@ -27,13 +32,38 @@ export function WorkspaceHeader({
           </span>
           <span>WildBench-AA · 野榜</span>
         </Link>
+        {current !== "models" && (
+          <button
+            type="button"
+            id="workspace-tools-toggle"
+            className={styles.toolsToggle}
+            aria-expanded={toolsOpen}
+            aria-controls="workspace-tools"
+            onClick={() => setToolsOpen((open) => !open)}
+          >
+            工具 <ChevronDown size={15} aria-hidden="true" />
+          </button>
+        )}
         <nav className={styles.workspaceNav} aria-label="工作台导航">
           <Link href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}>榜单总览</Link>
           <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>图表库</Link>
           <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
           <Link href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}>模型卡库</Link>
         </nav>
-        {current !== "models" && <div className={styles.actions}><ChartFontSelect /><PngQualitySelect /><PngAspectSelect />{actions}</div>}
+        {current !== "models" && (
+          <div
+            id="workspace-tools"
+            className={styles.actions}
+            role="group"
+            aria-label="当前页面工具"
+            data-expanded={toolsOpen}
+          >
+            <ChartFontSelect />
+            <PngQualitySelect />
+            <PngAspectSelect />
+            {actions}
+          </div>
+        )}
       </div>
     </header>
   );

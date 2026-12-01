@@ -172,7 +172,34 @@ function readStudioSubtitle(value: JsonValue | undefined): StudioSubtitle | unde
 
 export function readDataset(text: string): RankingDataset {
   const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
-  const { title, metric, source, sourceUrl, costLabel, sortDirection, studioSubtitle, models } = requireObject(input, "榜单");
+  return readDatasetFields(requireObject(input, "榜单"));
+}
+
+export function readLeaderboardColors(input: unknown): Record<string, string> {
+  if (input === undefined) return {};
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("榜单配色必须是厂商与颜色的映射。");
+  }
+  return Object.fromEntries(Object.entries(input).map(([provider, value]) => {
+    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+      throw new TypeError(`厂商「${provider}」的配色必须为六位十六进制颜色。`);
+    }
+    return [provider, value.trim()];
+  }));
+}
+
+export function readLeaderboardBackup(text: string): { dataset: RankingDataset; customColors: Record<string, string> } {
+  const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const record = requireObject(input, "榜单");
+  return { dataset: readDatasetFields(record), customColors: readLeaderboardColors(record.customColors) };
+}
+
+export function serializeLeaderboardBackup(dataset: RankingDataset, customColors: Record<string, string>): string {
+  const backup = Object.keys(customColors).length ? { ...dataset, customColors } : dataset;
+  return JSON.stringify(backup, null, 2);
+}
+
+function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, studioSubtitle, models }: JsonObject): RankingDataset {
   if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
     throw new RangeError("models 必须包含 1 到 500 条模型。");
   }
