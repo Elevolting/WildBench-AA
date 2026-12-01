@@ -143,6 +143,8 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
   const [weights, setWeights] = useState<number[]>(() => spec.measures.map(() => 50));
   const [sortByWeighted, setSortByWeighted] = useState(false);
   const [showAverage, setShowAverage] = useState(true);
+  const [footerMode, setFooterMode] = useState<"export-hide" | "hidden" | "show">("export-hide");
+  const [showSubtitle, setShowSubtitle] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -482,7 +484,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
             {inspectorTab === "data" && (
               <section className={styles.editorSection}>
                 <h3>
-                  <span>模型对比数据表（{spec.rows.length} 行）</span>
+                  <span>数据表 · {spec.rows.length} 行</span>
                   <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
                     <Plus size={13} /> 添加模型行
                   </button>
@@ -708,6 +710,27 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                     <option value="heatmap">单元格：列内热力色阶</option>
                     <option value="bars">单元格：内联数据条</option>
                   </select>
+                  <select
+                    id="studio-matrix-export-footer"
+                    aria-label="底部来源栏"
+                    className={styles.boardSelect}
+                    value={footerMode}
+                    onChange={(e) => setFooterMode(e.target.value as typeof footerMode)}
+                  >
+                    <option value="export-hide">底部来源栏：仅导出隐藏</option>
+                    <option value="hidden">底部来源栏：全部隐藏</option>
+                    <option value="show">底部来源栏：全部显示</option>
+                  </select>
+                  <select
+                    id="studio-matrix-show-subtitle"
+                    aria-label="副标题说明"
+                    className={styles.boardSelect}
+                    value={showSubtitle ? "show" : "hidden"}
+                    onChange={(e) => setShowSubtitle(e.target.value === "show")}
+                  >
+                    <option value="show">副标题说明：显示</option>
+                    <option value="hidden">副标题说明：全部隐藏</option>
+                  </select>
                 </div>
               </section>
             )}
@@ -745,7 +768,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
             <div className={styles.cardHeader}>
               <div className={styles.cardTitleGroup}>
                 <h2 className={styles.scoreTitle}><span aria-hidden="true" />{spec.title}</h2>
-                <p className={styles.scoreCaption}>{spec.description}</p>
+                {showSubtitle && <p className={styles.scoreCaption}>{spec.description}</p>}
               </div>
             </div>
 
@@ -869,7 +892,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
               {viewMode === "delta" && <MatrixDeltaBaselineView key={presetId} spec={spec} dark={theme === "dark"} rowColors={rowColors} />}
             </div>}
 
-            <div className={styles.cardFooter}>
+            {footerMode !== "hidden" && <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
               <span>来源：{spec.source}</span>
               <span>
                 {viewMode === "overlay-gain" ? "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计" : viewMode === "bench-group" ? "按基准并列对比 · 模型排榜工作台" : viewMode === "poster" ? "各分面使用独立原始刻度 · 模型排榜工作台" : viewMode === "dumbbell" ? "每项基准独立刻度并标注极差 Δ · 模型排榜工作台" : viewMode === "winrate" ? "按非平局共同基准计算两两胜率 · 模型排榜工作台" : viewMode === "stacked" ? "按方向归一化与正权重汇总能力构成 · 模型排榜工作台" : viewMode === "group" ? "按模型分组对比 · 模型排榜工作台" : viewMode === "radar" ? "各指标按优劣方向归一化 · 模型排榜工作台" : viewMode === "slope" ? "各列独立排名 · 模型排榜工作台" : viewMode === "delta" ? "差值按优劣方向计算 · 模型排榜工作台" : viewMode === "weighted-bar"
@@ -880,7 +903,7 @@ export function StudioMatrixMode({ modeSwitch, split }: { modeSwitch: ReactNode;
                       ? "列内归一化数据条（按模型配色） · 模型排榜工作台"
                       : "粗体高亮为该列最优，下划线为次优 · 模型排榜工作台"}
               </span>
-            </div>
+            </div>}
           </section>
         </div>
       </div>

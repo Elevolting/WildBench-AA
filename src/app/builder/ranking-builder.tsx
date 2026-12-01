@@ -510,7 +510,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 />
               </div>
 
-              <div className={styles.cardFooter}>
+              <div className={styles.cardFooter} data-export-exclude="true">
                 <span>来源：{dataset.source}</span>
                 <span>按厂商固定品牌色与 Logo 编码</span>
               </div>
@@ -602,7 +602,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 />
               </div>
 
-              <div className={styles.cardFooter}>
+              <div className={styles.cardFooter} data-export-exclude="true">
                 <span>来源：{dataset.source}</span>
                 <span>绿色区域按当前数据对数成本中点与分数中点划分</span>
               </div>
@@ -633,7 +633,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                 customColors={customColors}
               />
-              <div className={styles.cardFooter}>
+              <div className={styles.cardFooter} data-export-exclude="true">
                 <span>来源：{dataset.source}</span>
                 <span>点击「交换」可互换左右位置，点击「导出 PK 图 PNG」保存对比图卡</span>
               </div>

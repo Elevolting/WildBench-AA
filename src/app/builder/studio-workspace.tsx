@@ -74,6 +74,7 @@ type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "prov
 type InspectorTab = "data" | "style" | "axes";
 type StudioTheme = "aa" | "dark" | "warm" | "academic";
 type CanvasRatio = "auto" | "16:9" | "4:3" | "3:4";
+type FooterMode = "export-hide" | "hidden" | "show";
 
 const THEME_OPTIONS: readonly { id: StudioTheme; label: string; bg: string; swatch: string }[] = [
   { id: "aa", label: "AA 经典白", bg: "#ffffff", swatch: "linear-gradient(135deg, #ffffff 55%, #8842fd 55%)" },
@@ -212,12 +213,16 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
   const [modelColors, setModelColors] = useState<Record<string, string>>({});
   const [barRadius, setBarRadius] = useState<number>(4);
   const [showGrid, setShowGrid] = useState(true);
+  const [footerMode, setFooterMode] = useState<FooterMode>("export-hide");
+  const [showWatermark, setShowWatermark] = useState(true);
+  const [showSubtitle, setShowSubtitle] = useState(true);
   const [scoreSuffix, setScoreSuffix] = useState("");
-  const [watermarkText, setWatermarkText] = useState("模型排榜工作台");
+  const [watermarkText, setWatermarkText] = useState("");
   const [sortDirection, setSortDirection] = useState<"desc" | "asc">("desc");
   const [connectEfforts, setConnectEfforts] = useState(false);
   const [preserveOrder, setPreserveOrder] = useState(false);
   const [undoByBoard, setUndoByBoard] = useState<Record<string, RankingDataset[]>>({});
+  const [initialByBoard, setInitialByBoard] = useState<Record<string, RankingDataset>>({});
   const lastUndoRef = useRef<{ boardId: string; ts: number }>({ boardId: "", ts: 0 });
 
   // Axes & annotation state
@@ -242,6 +247,9 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
   const dataset = activeBoard.dataset;
+  const footerNote = previewTab === "index"
+    ? canvasRatio === "auto" ? "" : `画布 ${canvasRatio}`
+    : showWatermark ? watermarkText.trim() : "";
   const customColors = activeBoard.customColors;
   const undoStack = undoByBoard[activeBoard.id] ?? [];
 
@@ -282,6 +290,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
     const now = currentTimestampMs();
     const shouldPush =
       lastUndoRef.current.boardId !== activeBoard.id || now - lastUndoRef.current.ts > 700;
+    setInitialByBoard((prev) => (prev[activeBoard.id] ? prev : { ...prev, [activeBoard.id]: dataset }));
     if (shouldPush) {
       setUndoByBoard((prev) => ({
         ...prev,
@@ -302,6 +311,24 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
       [activeBoard.id]: (prev[activeBoard.id] ?? []).slice(0, -1),
     }));
     updateStore((previous) => updateBoardDataset(previous, activeBoard.id, previousDataset, new Date().toISOString()));
+  }
+
+  const initialDataset = initialByBoard[activeBoard.id] ?? null;
+
+  function handleRevertAll() {
+    if (!initialDataset) return;
+    lastUndoRef.current = { boardId: "", ts: 0 };
+    setUndoByBoard((prev) => {
+      const next = { ...prev };
+      delete next[activeBoard.id];
+      return next;
+    });
+    setInitialByBoard((prev) => {
+      const next = { ...prev };
+      delete next[activeBoard.id];
+      return next;
+    });
+    updateStore((previous) => updateBoardDataset(previous, activeBoard.id, initialDataset, new Date().toISOString()));
   }
 
   function formatStudioScore(value: number): string {
@@ -577,6 +604,16 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
             </button>
             <button
               type="button"
+              id="studio-revert-all"
+              className={styles.chipBtn}
+              disabled={!initialDataset}
+              onClick={handleRevertAll}
+              title="一键还原当前榜单至编辑前的原始数据"
+            >
+              <RotateCcw size={13} /> 一键还原
+            </button>
+            <button
+              type="button"
               className={styles.chipBtn}
               onClick={() => updateStore((previous) => duplicateBoard(previous, activeBoard.id, new Date().toISOString()))}
             >
@@ -673,7 +710,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
                 <section className={styles.editorSection}>
                   <h3>
-                    <span>快速批量粘贴（Excel / 飞书 / CSV / Markdown）</span>
+                    <span>批量粘贴</span>
                     <button type="button" className={styles.chipBtn} onClick={() => setPasteOpen((open) => !open)}>
                       <ClipboardPaste size={14} /> {pasteOpen ? "收起" : "展开粘贴"}
                     </button>
@@ -697,7 +734,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
 
                 <section className={styles.editorSection}>
                   <h3>
-                    <span>数据表（{dataset.models.length} 条 · 点 ★ 高亮主角）</span>
+                    <span>数据表 · {dataset.models.length} 条</span>
                     <span className={styles.toolRow}>
                       <button type="button" className={styles.chipBtn} onClick={sortModels}>
                         <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按分升序" : "按分降序"}
@@ -880,6 +917,28 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         <option value="off">隐藏网格（更纯净）</option>
                       </select>
                     </label>
+                    <label className={styles.field}>
+                      底部来源栏
+                      <select id="studio-export-footer" value={footerMode} onChange={(e) => setFooterMode(e.target.value as FooterMode)}>
+                        <option value="export-hide">仅导出隐藏</option>
+                        <option value="hidden">预览和导出都隐藏</option>
+                        <option value="show">预览和导出都显示</option>
+                      </select>
+                    </label>
+                    <label className={styles.field}>
+                      右上角水印
+                      <select id="studio-show-watermark" value={showWatermark ? "show" : "hidden"} onChange={(e) => setShowWatermark(e.target.value === "show")}>
+                        <option value="show">显示</option>
+                        <option value="hidden">预览和导出都隐藏</option>
+                      </select>
+                    </label>
+                    <label className={styles.field}>
+                      副标题 / 项数
+                      <select id="studio-show-subtitle" value={showSubtitle ? "show" : "hidden"} onChange={(e) => setShowSubtitle(e.target.value === "show")}>
+                        <option value="show">显示</option>
+                        <option value="hidden">预览和导出都隐藏</option>
+                      </select>
+                    </label>
                   </div>
                 </section>
 
@@ -898,13 +957,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       </select>
                     </label>
                     <label className={styles.field}>
-                      右上角水印文字（留空隐藏）
+                      右上角水印文字
                       <input
                         id="studio-watermark-input"
                         type="text"
                         value={watermarkText}
                         onChange={(e) => setWatermarkText(e.target.value)}
-                        placeholder="输入你的 ID / 公众号 / 团队名"
+                        placeholder="WildBench-AA"
                         maxLength={40}
                       />
                     </label>
@@ -1079,6 +1138,35 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       <option value={0}>显示全部</option>
                       {[5, 10, 15, 20].map(n => <option key={n} value={n}>Top {n}</option>)}
                     </select>
+                    <button
+                      type="button"
+                      id="studio-quick-watermark"
+                      className={styles.chipBtn}
+                      aria-pressed={showWatermark}
+                      title="点击切换右上角水印显示/隐藏（预览与导出同步）"
+                      onClick={() => setShowWatermark(v => !v)}
+                    >
+                      {showWatermark ? "水印：显" : "水印：隐"}
+                    </button>
+                    <button
+                      type="button"
+                      id="studio-quick-subtitle"
+                      className={styles.chipBtn}
+                      aria-pressed={showSubtitle}
+                      title="点击切换副标题显示/隐藏（预览与导出同步）"
+                      onClick={() => setShowSubtitle(v => !v)}
+                    >
+                      {showSubtitle ? "副标题：显" : "副标题：隐"}
+                    </button>
+                    <button
+                      type="button"
+                      id="studio-quick-footer"
+                      className={styles.chipBtn}
+                      title="点击循环切换底部来源栏：仅导出隐藏 → 全部隐藏 → 全部显示"
+                      onClick={() => setFooterMode(m => m === "export-hide" ? "hidden" : m === "hidden" ? "show" : "export-hide")}
+                    >
+                      {footerMode === "export-hide" ? "来源：仅导出隐" : footerMode === "hidden" ? "来源：全隐" : "来源：全显"}
+                    </button>
                     {highlightNames.length > 0 && (
                       <button type="button" className={styles.chipBtn} onClick={() => setHighlightNames([])}>
                         已高亮 {highlightNames.length} 个主角 · 清除高亮 ×
@@ -1088,7 +1176,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                 </div>
 
                 {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <>
-                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2><p className={styles.scoreCaption}>{dataset.metric}</p></div></div>
+                  <div className={styles.cardHeader}><div className={styles.cardTitleGroup}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{showSubtitle && <p className={styles.scoreCaption}>{dataset.metric}</p>}</div></div>
                   <div className={styles.chartBody}>
                     {previewTab === "tier" && <TierListRankingView {...rankingProps} />}
                     {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
@@ -1099,7 +1187,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={highlightNames} referenceLine={activeRefLine ?? null} />}
                     {previewTab === "provider" && <ProviderAggregateView models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} models={sorted} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
-                  </div><div className={styles.cardFooter}><span>来源：{dataset.source}</span><span>{watermarkText.trim() || "实时预览"}</span></div>
+                  </div>
                 </>}
 
                 {previewTab === "index" && (
@@ -1107,24 +1195,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
-                        <p className={styles.scoreCaption}>
+                        {showSubtitle && <p className={styles.scoreCaption}>
                           {dataset.metric} · 共 {displayModels.length} 项
                           {highlightNames.length > 0 && ` · 高亮 ${highlightNames.join(" / ")}`}
-                        </p>
+                        </p>}
                       </div>
                     </div>
                     <div className={styles.chartBody}>
-                      <div className={styles.chartSubBar}>
-                        {displayModels.some((model) => model.publicApi === false) ? (
-                          <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
-                        ) : <span />}
-                        {watermarkText.trim() && (
-                          <span className={styles.watermark}>
-                            <span className={styles.watermarkDot} aria-hidden="true" />
-                            {watermarkText.trim()}
-                          </span>
-                        )}
-                      </div>
                       <ScoreChart
                         models={displayModels}
                         metric={dataset.metric}
@@ -1132,20 +1209,21 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         plotId="studio-score-plot"
                         formatLabel={formatStudioScore}
                         customColors={customColors}
+                        legend={displayModels.some((model) => model.publicApi === false) && (
+                          <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
+                        )}
                         styleOptions={{
                           orientation,
                           labelPosition,
                           barRadius,
                           dark: theme === "dark",
                           showGrid,
+                          showWatermark,
+                          watermarkText,
                           referenceLine: activeRefLine,
                           highlightNames,
                         }}
                       />
-                    </div>
-                    <div className={styles.cardFooter}>
-                      <span>来源：{dataset.source}</span>
-                      <span>{canvasRatio === "auto" ? "实时预览" : `画布 ${canvasRatio}`}</span>
                     </div>
                   </>
                 )}
@@ -1155,7 +1233,7 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                     <div className={styles.cardHeader}>
                       <div className={styles.cardTitleGroup}>
                         <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {dataset.costLabel ?? "每任务成本（USD）"}</h2>
-                        <p className={styles.scoreCaption}>{costed.length} 项 · {dataset.costLabel ?? "每任务成本（USD）"}</p>
+                        {showSubtitle && <p className={styles.scoreCaption}>{costed.length} 项 · {dataset.costLabel ?? "每任务成本（USD）"}</p>}
                       </div>
                     </div>
                     <div className={styles.chartBody}>
@@ -1171,11 +1249,8 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                         xScaleMode={xScaleMode}
                         yBaselineMode={yBaselineMode}
                         dark={theme === "dark"}
+                        styleOptions={{ showWatermark, watermarkText }}
                       />
-                    </div>
-                    <div className={styles.cardFooter}>
-                      <span>来源：{dataset.source}</span>
-                      <span>{watermarkText.trim() || "实时预览"}</span>
                     </div>
                   </>
                 )}
@@ -1193,11 +1268,13 @@ export function StudioWorkspace({ example }: { example: RankingDataset }) {
                       costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                       customColors={customColors}
                     />
-                    <div className={styles.cardFooter}>
-                      <span>来源：{dataset.source}</span>
-                      <span>{watermarkText.trim() || "实时预览"}</span>
-                    </div>
                   </>
+                )}
+                {footerMode !== "hidden" && (
+                  <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
+                    <span>来源：{dataset.source}</span>
+                    <span data-export-exclude={footerNote ? undefined : "true"}>{footerNote || "实时预览"}</span>
+                  </div>
                 )}
               </section>
             </div>
