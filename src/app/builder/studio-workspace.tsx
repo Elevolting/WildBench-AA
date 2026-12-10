@@ -92,6 +92,7 @@ import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
 import { formatStudioSubtitle, STUDIO_SUBTITLE_LABELS } from "./studio-subtitle";
 import { StudioColumnHeader, StudioHiddenRows, StudioRowVisibility } from "./studio-table-controls";
+import { RankingNumberInput, useRankingNumberDrafts, type RankingNumberField } from "./studio-number-drafts";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -119,68 +120,6 @@ type PendingRankingDraft = {
   dataset: RankingDataset;
   customColors: Record<string, string>;
 };
-
-function DraftNumericInput({
-  value,
-  allowEmpty,
-  allowNegative,
-  placeholder,
-  ariaLabel,
-  inputId,
-  onCommit,
-}: {
-  value: number | null;
-  allowEmpty: boolean;
-  allowNegative: boolean;
-  placeholder: string;
-  ariaLabel: string;
-  inputId: string;
-  onCommit: (next: number | null) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const edit = useRef<{ initial: number | null; commit: (next: number | null) => void } | null>(null);
-
-  return (
-    <input
-      type="text"
-      id={inputId}
-      inputMode="decimal"
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      value={draft ?? (value === null ? "" : String(value))}
-      onFocus={() => {
-        edit.current = { initial: value, commit: onCommit };
-      }}
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onBlur={() => {
-        const before = edit.current;
-        edit.current = null;
-        if (draft === null || !before) return;
-        const trimmed = draft.trim().replace(/^[$¥]/, "").replace(/[% ,]/g, "");
-        if (trimmed === "") {
-          if (allowEmpty) {
-            setDraft(null);
-            if (before.initial !== null) before.commit(null);
-          }
-          return;
-        }
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed) && (allowNegative || parsed >= 0)) {
-          setDraft(null);
-          if (parsed !== before.initial) before.commit(parsed);
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
-        if (event.key === "Escape") {
-          edit.current = null;
-          setDraft(null);
-          event.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
 
 const StudioMatrixMode = dynamic(() => import("./studio-matrix-mode").then(module => module.StudioMatrixMode), { ssr: false });
 
@@ -249,6 +188,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const previewCardRef = useRef<HTMLElement>(null);
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
+  const numericDrafts = useRankingNumberDrafts(store.boards);
+  const invalidNumber = numericDrafts.invalidFor(activeBoard.id);
+  const numberInputProps = { board: activeBoard, editor: numericDrafts, onCommit: commitNumber,
+    rowExists: (boardId: string, rowId: string) => loadLeaderboardStore(example, "").boards
+      .some(board => board.id === boardId && board.dataset.models.some(row => row.rowId === rowId)) };
   const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
   const preserveOrder = dataset.displayOrder === "manual";
   const capsuleRows = dataset.models.flatMap((row) => row.rowId ? [{ key: row.rowId, name: row.name, provider: row.provider }] : []);
@@ -436,6 +380,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     const rows = (pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset).models;
     if (!rows.some(row => row.rowId === rowId)) return;
     patchDataset({ models: rows.map(row => row.rowId === rowId ? { ...row, ...patch } : row) });
+  }
+
+  function commitNumber(rowId: string, field: RankingNumberField, value: number | null) {
+    if (field === "cost") updateCapsuleRow(rowId, { cost: value });
+    else if (value !== null) updateCapsuleRow(rowId, { score: value });
   }
 
   function moveRows(rows: readonly RankedModel[], from: string, to: string) {
@@ -760,27 +709,34 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             )}
           </div>
           <div className={styles.toolRow}>
-            <button id="studio-export-csv" type="button" className={styles.iconBtn} onClick={exportCsv}>
+            <button id="studio-export-csv" type="button" className={styles.iconBtn} onClick={exportCsv} disabled={Boolean(invalidNumber)}>
               <Download size={14} /> CSV
             </button>
-            <button id="studio-copy-md" aria-label="复制 Markdown" type="button" className={styles.iconBtn} onClick={copyMarkdown}>
+            <button id="studio-copy-md" aria-label="复制 Markdown" type="button" className={styles.iconBtn} onClick={copyMarkdown} disabled={Boolean(invalidNumber)}>
               {copiedMarkdown ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copiedMarkdown ? "已复制 Markdown" : "Markdown"}
             </button>
-            <button id="studio-export-json" type="button" className={styles.iconBtn} title="下载完整榜单 JSON，包含全部模型和原始顺序" onClick={exportJson}>
+            <button id="studio-export-json" type="button" className={styles.iconBtn} title="下载完整榜单 JSON，包含全部模型和原始顺序" onClick={exportJson} disabled={Boolean(invalidNumber)}>
               <Download size={14} /> JSON
             </button>
-            <button id="studio-copy-png" type="button" className={styles.iconBtn} onClick={handleCopyPng} disabled={exporting}>
+            <button id="studio-copy-png" type="button" className={styles.iconBtn} onClick={handleCopyPng} disabled={exporting || Boolean(invalidNumber)}>
               {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copiedPng ? "已复制图片" : "复制图片"}
             </button>
-            <button id="studio-export-png" type="button" className={styles.presetApplyBtn} onClick={savePreviewPng} disabled={exporting}>
+            <button id="studio-export-png" type="button" className={styles.presetApplyBtn} onClick={savePreviewPng} disabled={exporting || Boolean(invalidNumber)}>
               <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
             </button>
           </div>
         </div>
 
         {store.readError && <p id="studio-storage-read-error" className={styles.error} role="alert">{store.readError}</p>}
+        {invalidNumber && <p id="studio-invalid-number" className={styles.error} role="alert">
+          {invalidNumber.label}尚未通过校验，请修正或取消输入后再导出。
+        </p>}
+        {numericDrafts.removed.map(([key, draft]) => <div key={key} data-testid="studio-removed-numeric-draft" className={styles.notice} role="status">
+          <span>{draft.label}有未提交输入「{draft.text}」。此行已移除，恢复原行后可继续编辑。</span>
+          <button type="button" className={styles.chipBtn} onClick={() => numericDrafts.discard(key)}>放弃此输入</button>
+        </div>)}
         {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
         {modelColorsError && <p id="studio-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
         {[...pendingDrafts.values()].map((pendingDraft) => (
@@ -1033,30 +989,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                                   }} />
                               </td>
                               <td>
-                                <DraftNumericInput
-                                  key={activeBoard.id}
-                                  inputId={`studio-model-score-${index}`}
-                                  value={row.score}
-                                  allowEmpty={false}
-                                  allowNegative={true}
-                                  placeholder="0"
-                                  ariaLabel={`第 ${index + 1} 行分数`}
-                                  onCommit={(next) => {
-                                    if (next !== null) updateModel(index, { score: next });
-                                  }}
-                                />
+                                <RankingNumberInput {...numberInputProps} row={row} field="score" inputId={`studio-model-score-${index}`}
+                                  ariaLabel={`第 ${index + 1} 行分数`} />
                               </td>
                               <td>
-                                <DraftNumericInput
-                                  key={activeBoard.id}
-                                  inputId={`studio-model-cost-${index}`}
-                                  value={row.cost}
-                                  allowEmpty={true}
-                                  allowNegative={false}
-                                  placeholder="留空"
-                                  ariaLabel={`第 ${index + 1} 行成本`}
-                                  onCommit={(next) => updateModel(index, { cost: next })}
-                                />
+                                <RankingNumberInput {...numberInputProps} row={row} field="cost" inputId={`studio-model-cost-${index}`}
+                                  ariaLabel={`第 ${index + 1} 行成本`} />
                               </td>
                               <td>
                                 <span style={{ display: "inline-flex", gap: 2 }}>
@@ -1642,14 +1580,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                   }} />
               </div>
               <label className={styles.field}>分数
-                <DraftNumericInput inputId="studio-ranking-capsule-score" value={capsuleRow.score} allowEmpty={false}
-                  allowNegative={true} placeholder="0" ariaLabel="分数"
-                  onCommit={score => { if (score !== null) updateCapsuleRow(capsuleRowId, { score }); }} />
+                <RankingNumberInput {...numberInputProps} row={capsuleRow} field="score" inputId="studio-ranking-capsule-score" ariaLabel="分数" />
               </label>
               <label className={styles.field}>成本
-                <DraftNumericInput inputId="studio-ranking-capsule-cost" value={capsuleRow.cost} allowEmpty={true}
-                  allowNegative={false} placeholder="留空" ariaLabel="成本"
-                  onCommit={cost => updateCapsuleRow(capsuleRowId, { cost })} />
+                <RankingNumberInput {...numberInputProps} row={capsuleRow} field="cost" inputId="studio-ranking-capsule-cost" ariaLabel="成本" />
               </label>
               <div className={styles.field}>
                 <label htmlFor="studio-ranking-capsule-color">行色</label>

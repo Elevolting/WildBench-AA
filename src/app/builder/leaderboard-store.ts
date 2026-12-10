@@ -77,6 +77,7 @@ export interface ParsedTableResult {
 }
 
 export const LEADERBOARD_STORAGE_KEY = "aa-builder-leaderboards-v2";
+const TAB_BOARD_KEY = "aa-builder-active-leaderboard";
 
 export const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((entry) => entry.name);
 
@@ -171,20 +172,22 @@ export function subscribeLeaderboardStore(listener: () => void): () => void {
 }
 
 export function loadLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
-  let raw: string | null;
   try {
-    raw = window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
+    const raw = window.localStorage.getItem(LEADERBOARD_STORAGE_KEY);
+    const tabId = window.sessionStorage.getItem(TAB_BOARD_KEY);
+    if (cachedState && !cachedState.readError && raw === cachedRaw && tabId === cachedState.activeId) return cachedState;
+    const shared = parseLeaderboardStore(example, nowIso, raw);
+    const activeId = tabId && shared.boards.some(board => board.id === tabId) ? tabId : shared.activeId;
+    if (tabId !== activeId) window.sessionStorage.setItem(TAB_BOARD_KEY, activeId);
+    cachedRaw = raw;
+    cachedState = { ...shared, activeId };
   } catch (issue) {
     const detail = issue instanceof Error ? issue.message : String(issue);
     const readError = `无法读取本地榜单，当前无法保存。请检查浏览器存储权限。 ${detail}`;
     if (cachedState?.readError !== readError) {
       cachedState = { ...(cachedState ?? parseLeaderboardStore(example, nowIso, null)), readError };
     }
-    return cachedState;
   }
-  if (cachedState && !cachedState.readError && raw === cachedRaw) return cachedState;
-  cachedRaw = raw;
-  cachedState = parseLeaderboardStore(example, nowIso, raw);
   return cachedState;
 }
 
@@ -194,10 +197,12 @@ function assertLeaderboardWritable(state: LeaderboardStoreState): void {
 }
 
 function saveLeaderboardStore(state: LeaderboardStoreState): void {
+  if (!state.boards.some(board => board.id === state.activeId)) throw new Error("所选榜单已删除，请重新选择。");
   for (const board of state.boards) {
     readDataset(JSON.stringify(board.dataset));
   }
   const raw = JSON.stringify(state);
+  if (state.activeId !== cachedState?.activeId) window.sessionStorage.setItem(TAB_BOARD_KEY, state.activeId);
   window.localStorage.setItem(LEADERBOARD_STORAGE_KEY, raw);
   cachedRaw = raw;
   cachedState = state;

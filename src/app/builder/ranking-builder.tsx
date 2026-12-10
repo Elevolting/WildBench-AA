@@ -347,7 +347,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                   </option>
                 ))}
               </select>
-              <button type="button" className={styles.chipBtn} onClick={handleDuplicate} title="复制当前榜单为新副本">
+              <button type="button" id="builder-duplicate-board" className={styles.chipBtn} onClick={handleDuplicate} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份
               </button>
               {store.boards.length > 1 ? (

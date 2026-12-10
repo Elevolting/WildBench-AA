@@ -21,6 +21,7 @@ interface EditableRow {
   id: string;
   rowId?: string;
   customColor?: string;
+  hidden?: boolean;
   name: string;
   provider: string;
   score: string;
@@ -38,6 +39,7 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
     id: `row-${nextRowId++}`,
     rowId: model.rowId,
     customColor: model.customColor,
+    hidden: model.hidden,
     name: model.name,
     provider: model.provider,
     score: String(model.score),
@@ -75,6 +77,7 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
     result.push({
       ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
       ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
+      ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
       name,
       provider,
       score,
