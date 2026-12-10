@@ -105,6 +105,10 @@
   list-style: none;
 }
 
+.grid[data-has-universities] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
+}
+
 .capsule {
   width: 100%;
   min-height: 56px;

@@ -6,7 +6,7 @@ import { fileToLogoDataUrl, getCustomProvider, removeCustomLogo, removeCustomPro
 import { downloadJson } from "./download-json";
 import { closeDialogFromSearch } from "./dialog-search";
 import { providerBrand } from "./model-ranking";
-import { UNIVERSITY_CATEGORY, otherUniversityNames, universityByName, type UniversityFilter } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, otherUniversityNames, universityByName, type UniversityFilter } from "./university-entries";
 import { UniversityMembershipSelect } from "./university-membership-select";
 import { ProviderCapsuleContent, ProviderCapsuleGrid, providerCapsuleCategories, providerCapsuleOptions, type ProviderCapsuleCategory } from "./provider-capsule-picker";
 import { findCatalogProvider } from "./provider-catalog";
@@ -202,7 +202,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
       </div>}
       {university && <dl className={library.universityNames}>
         <dt>中文简称</dt><dd>{university.shortName}</dd>
-        <dt>英文缩写</dt><dd>{university.abbreviation}</dd>
+        <dt>英文标识</dt><dd>{university.abbreviation}</dd>
         {otherUniversityNames(university).map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       </dl>}
       <label htmlFor="provider-lib-selected-alias" className={library.variant}>简介 / 别名</label>
@@ -252,8 +252,8 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
             className={library.search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={category === UNIVERSITY_CATEGORY ? "搜索学校名称、简称或曾用名" : "搜索厂商、产品、高校或图标"}
-            aria-label="搜索图标"
+            placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索厂商、产品、高校或图标"}
+            aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索图标"}
           />
           <button
             id="provider-lib-toggle-add"

@@ -4,6 +4,7 @@ import { UNIVERSITY_DATA } from "./university-data";
 
 export const UNIVERSITY_CATEGORY = "universities";
 export const UNIVERSITY_LABEL = "中国高校";
+export const UNIVERSITY_SEARCH_HINT = "搜索校名、简称、英文标识或曾用名";
 export const UNIVERSITY_MEMBERSHIPS = [
   { id: "985", label: "985" },
   { id: "211", label: "211" },

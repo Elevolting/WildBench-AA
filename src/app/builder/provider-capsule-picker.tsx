@@ -6,7 +6,7 @@ import { ChevronDown, X } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
 import { useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
 import { closeDialogFromSearch } from "./dialog-search";
-import { UNIVERSITY_CATEGORY, universityByName, universityCount, universityMatchesMembership, universitySearchTerms, type UniversityFilter } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, universityByName, universityCount, universityMatchesMembership, universitySearchTerms, type UniversityFilter } from "./university-entries";
 import { UniversityCardLabel } from "./university-card-label";
 import { UniversityMembershipSelect } from "./university-membership-select";
 import { MODEL_CATEGORIES } from "./model-preset-catalog";
@@ -125,7 +125,7 @@ export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
       </nav>}
     </div>
     <div key={switchKey} className={motion.gridSwitch}>
-      {options.length ? <ul className={styles.grid}>
+      {options.length ? <ul className={styles.grid} data-has-universities={visible.some(option => option.category === UNIVERSITY_CATEGORY) ? "" : undefined}>
         {visible.map(option => <li key={option.name}>
           <button type="button" className={`${styles.capsule} ${motion.interactiveCard}`} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
             data-icon-key={option.name}
@@ -175,7 +175,8 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
       <button type="button" id={`${prefix}-close`} className={styles.close} aria-label="关闭厂商选择" onClick={close}><X size={19} /></button>
     </header>
     <div className={styles.filters}>
-      <input ref={search} id={`${prefix}-search`} type="search" aria-label="搜索名称或别名" placeholder="搜索名称或别名"
+      <input ref={search} id={`${prefix}-search`} type="search" aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索名称或别名"}
+        placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索名称或别名"}
         value={query} onChange={event => setQuery(event.target.value)} />
       <div className={styles.categories} id={`${prefix}-category`} role="group" aria-label="厂商分类">
         {providerCapsuleCategories.map(item => <button key={item.id} id={`${prefix}-category-${item.id}`} type="button"

@@ -3,8 +3,13 @@
   min-width: 0;
   gap: 2px;
   line-height: 1.25;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   text-align: left;
+}
+
+.label > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .label [data-university-name] {
@@ -13,7 +18,7 @@
   font-weight: 650;
 }
 
-.label :is([data-university-memberships], [data-university-abbreviations]) {
+.label [data-university-memberships] {
   color: var(--muted);
   font-size: 11px;
 }

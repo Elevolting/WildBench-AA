@@ -27,7 +27,7 @@ import type { ModelPreset } from "./model-preset-entries";
 import { providerBrand } from "./model-ranking";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { ProviderLibraryPanel } from "./provider-library-modal";
-import { UNIVERSITY_CATEGORY, UNIVERSITY_LABEL, universityByName, universityCount, universityMatchesMembership, type UniversityEntry, type UniversityFilter } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, UNIVERSITY_LABEL, universityByName, universityCount, universityMatchesMembership, type UniversityEntry, type UniversityFilter } from "./university-entries";
 import { UniversityCardLabel } from "./university-card-label";
 import { UniversityMembershipSelect } from "./university-membership-select";
 import capsuleStyles from "./model-capsule-editor.module.css";
@@ -150,7 +150,7 @@ function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, 
           </span>}
           <Info size={16} aria-hidden="true" />
         </>}
-        {showDate && date && <small className={styles.dateCaption}>{date.value} · {dateLabels[date.kind]}</small>}
+        {!university && showDate && date && <small className={styles.dateCaption}>{date.value} · {dateLabels[date.kind]}</small>}
       </button>
       {onSelect && <button type="button" className={styles.itemAction} data-testid={detailId}
         aria-label={`查看 ${model.name} 详情`} title={university ? "查看高校资料" : "查看版本与来源"} onClick={() => onDetail(model, category, detailId)}><Info size={15} /></button>}
@@ -599,8 +599,8 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
     <div className={styles.filters} inert={!interactive} aria-busy={!interactive}>
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
-        <input id={`${prefix}-search`} disabled={!interactive} aria-label={category === UNIVERSITY_CATEGORY ? "搜索学校名称、简称或曾用名" : "搜索模型名称、厂商、版本或用途"} type="search" value={query}
-          placeholder={category === UNIVERSITY_CATEGORY ? "搜索学校名称、简称或曾用名" : "搜索模型、厂商、高校或评测"} onChange={event => {
+        <input id={`${prefix}-search`} disabled={!interactive} aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型名称、厂商、版本或用途"} type="search" value={query}
+          placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型、厂商、高校或评测"} onChange={event => {
             setQuery(event.target.value);
             scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
           }} autoFocus={modal && returnModelId === null} />
