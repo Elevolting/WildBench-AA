@@ -6,10 +6,11 @@ import { fileToLogoDataUrl, getCustomProvider, removeCustomLogo, removeCustomPro
 import { downloadJson } from "./download-json";
 import { closeDialogFromSearch } from "./dialog-search";
 import { providerBrand } from "./model-ranking";
-import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, otherUniversityNames, universityByName, type UniversityFilter } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, otherUniversityNames, universityByName, universityMembershipLabel, type UniversityFilter } from "./university-entries";
 import { UniversityMembershipSelect } from "./university-membership-select";
-import { ProviderCapsuleContent, ProviderCapsuleGrid, providerCapsuleCategories, providerCapsuleOptions, type ProviderCapsuleCategory } from "./provider-capsule-picker";
+import { ProviderCapsuleGrid, providerCapsuleCategories, providerCapsuleOptions, type ProviderCapsuleCategory } from "./provider-capsule-picker";
 import { findCatalogProvider } from "./provider-catalog";
+import { ProviderMark } from "./provider-mark";
 import styles from "./builder.module.css";
 import library from "./icon-library.module.css";
 import motion from "./motion.module.css";
@@ -54,6 +55,10 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
 
 export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((providerName: string) => void) | undefined }) {
   const { entries: customProviders, error: storageError, raw: recoveryRaw } = useProviderLibrary();
+  const settingsRef = useRef<HTMLDialogElement>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const addToggleRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState("");
   const [alias, setAlias] = useState("");
   const [color, setColor] = useState("#2563eb");
@@ -69,6 +74,24 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
   const options = providerCapsuleOptions(customProviders, category, query, membership);
   const selectedCatalog = selected ? findCatalogProvider(selected) : null;
   const selectedEntry = selected && Object.hasOwn(customProviders, selected) ? customProviders[selected] : undefined;
+  const settingsOpen = Boolean(selectedCatalog || selectedEntry);
+
+  useEffect(() => {
+    const dialog = settingsRef.current;
+    if (!settingsOpen || !dialog) return;
+    settingsTrigger.current?.focus({ preventScroll: true });
+    dialog.showModal();
+    return () => dialog.close();
+  }, [settingsOpen]);
+
+  function closeSettings() {
+    settingsRef.current?.close();
+    const trigger = settingsTrigger.current;
+    (trigger?.isConnected ? trigger : searchRef.current)?.focus({ preventScroll: true });
+    setSelected(null);
+    setError("");
+    setNotice("");
+  }
 
   function reportError(issue: Error | string) {
     setError(issue instanceof Error ? issue.message : issue);
@@ -113,6 +136,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
       setLogo(null);
       setAdding(false);
       setCategory("custom");
+      settingsTrigger.current = addToggleRef.current;
       setSelected(cleanName);
       setQuery("");
       setError("");
@@ -134,6 +158,10 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
   function handleRemove(providerName: string) {
     try {
       removeCustomProvider(providerName);
+      if (!findCatalogProvider(providerName)) {
+        closeSettings();
+        searchRef.current?.focus({ preventScroll: true });
+      }
       setError("");
       setNotice("");
     } catch (issue) {
@@ -183,63 +211,74 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
     const variants = catalog?.logoVariants;
     const activeVariant = variants?.find(variant => variant.file === customEntry?.logoVariant)?.file ?? catalog?.logoFile;
     const resetLabel = catalog ? `恢复 ${providerName} 默认` : `删除 ${providerName}`;
-    return <article key={providerName} id="provider-lib-selected" className={`${library.card} ${motion.detailReveal}`} aria-label={`${providerName} 图标设置`}>
-      <div className={library.searchRow} style={{ justifyContent: "space-between" }}>
-        <ProviderCapsuleContent name={providerName} alias={`${alias}${catalog && !resolved.logo ? " · 原标待核" : ""}`} />
-        <div className={library.cardActions}>
+    return <dialog ref={settingsRef} id="provider-lib-selected" className={`${library.dialog} ${library.settingsDialog} ${motion.dialogEnter}`}
+      aria-labelledby="provider-lib-selected-title"
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); closeSettings(); }}>
+      <header className={`${styles.editorHead} ${library.settingsHeader}`}>
+        <div className={library.settingsIdentity}>
+          <div id="provider-lib-selected-preview" className={library.settingsPreview}><ProviderMark provider={providerName} size={72} /></div>
+          <div>
+            <h2 id="provider-lib-selected-title">{providerName}</h2>
+            {university ? <p className={library.hint} data-university-memberships="">{universityMembershipLabel(university)}</p> :
+              <p className={library.hint}>{alias}{catalog && !resolved.logo ? " · 原标待核" : ""}</p>}
+          </div>
+        </div>
+        <button id="provider-lib-selected-close" type="button" className={styles.iconBtn} onClick={closeSettings} aria-label="关闭图标设置">
+          <X size={16} /> 关闭
+        </button>
+      </header>
+      <div className={library.settingsBody}>
+        {(error || storageError) && <p id="provider-lib-error" className={styles.error} role="alert">{error || storageError}</p>}
+        {notice && <p className={styles.notice} role="status">{notice}</p>}
+        {(onBrowseModels || university?.website) && <div className={library.cardActions}>
           {onBrowseModels && (
-            <button id="provider-lib-browse-models" type="button" className={styles.chipBtn} onClick={() => onBrowseModels(providerName)}>
+            <button id="provider-lib-browse-models" type="button" className={styles.chipBtn} onClick={() => { closeSettings(); onBrowseModels(providerName); }}>
               {university ? "查看高校卡" : "查看旗下模型"}
             </button>
           )}
-          <button type="button" className={styles.iconBtn} onClick={() => { setSelected(null); setNotice(""); }} aria-label="收起编辑">
-            <X size={14} /> 收起
-          </button>
+          {university?.website && <a id="provider-lib-university-website" href={university.website} target="_blank" rel="noopener noreferrer">学校官网</a>}
+        </div>}
+        {university && <dl className={library.universityNames}>
+          <dt>中文简称</dt><dd>{university.shortName}</dd>
+          <dt>英文标识</dt><dd>{university.abbreviation}</dd>
+          {otherUniversityNames(university).map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
+        </dl>}
+        <label htmlFor="provider-lib-selected-alias" className={library.variant}>简介 / 别名</label>
+        <form key={`${providerName}:${customEntry?.alias ?? ""}`} className={styles.providerAddRow}
+          onSubmit={event => handleAliasChange(event, providerName)}>
+          <input id="provider-lib-selected-alias" name="alias" type="text" defaultValue={customEntry?.alias ?? catalog?.alias ?? ""}
+            placeholder={catalog?.alias ?? "输入简介 / 别名"} />
+          <button id="provider-lib-save-alias" type="submit" className={styles.chipBtn}>保存别名</button>
+        </form>
+        {variants && <label className={library.variant}>
+          <span>图标版本</span>
+          <select aria-label={`${providerName} 图标版本`} data-testid="provider-logo-variant"
+            value={customEntry?.logo ? "" : activeVariant ?? ""} onChange={event => handleBuiltinLogoChange(providerName, event.target.value)}>
+            {customEntry?.logo && <option value="" disabled>已上传图标</option>}
+            {variants.map(variant => <option key={variant.file} value={variant.file}>{variant.label}</option>)}
+          </select>
+        </label>}
+        <div className={library.cardActions}>
+          <label className={library.color}>
+            <input id="provider-lib-selected-color" type="color" aria-label={`${providerName} 图表颜色`} value={resolved.color}
+              onChange={event => handleColorChange(providerName, event.target.value, customEntry?.logo ?? null)} />
+            <span title="榜单颜色">{resolved.color.toUpperCase()}</span>
+          </label>
+          <label className={`${styles.logoUploadBtn} ${library.upload}`}>
+            <ImagePlus size={12} />
+            <span>{resolved.logo ? "换图标" : "上传图标"}</span>
+            <input id="provider-lib-selected-file" type="file" aria-label={`上传 ${providerName} 图标`} accept={logoFileTypes}
+              onChange={event => void handleReplaceLogo(providerName, event)} className={library.fileInput} />
+          </label>
+          {customEntry?.logo && <button type="button" className={styles.chipBtn} data-testid="provider-clear-uploaded-logo"
+            aria-label={`清除 ${providerName} 的上传图标`} onClick={() => handleClearLogo(providerName)}>清除上传</button>}
+          {customEntry && <button type="button" className={`${styles.chipBtn} ${catalog ? "" : styles.dangerBtn}`}
+            onClick={() => handleRemove(providerName)} title={resetLabel} aria-label={resetLabel} data-testid="provider-lib-reset-selected">
+            {catalog ? <RotateCcw size={12} /> : <Trash2 size={13} />}
+          </button>}
         </div>
       </div>
-      {university?.website && <div className={library.cardActions}>
-        <a id="provider-lib-university-website" href={university.website} target="_blank" rel="noopener noreferrer">学校官网</a>
-      </div>}
-      {university && <dl className={library.universityNames}>
-        <dt>中文简称</dt><dd>{university.shortName}</dd>
-        <dt>英文标识</dt><dd>{university.abbreviation}</dd>
-        {otherUniversityNames(university).map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
-      </dl>}
-      <label htmlFor="provider-lib-selected-alias" className={library.variant}>简介 / 别名</label>
-      <form key={`${providerName}:${customEntry?.alias ?? ""}`} className={styles.providerAddRow}
-        onSubmit={event => handleAliasChange(event, providerName)}>
-        <input id="provider-lib-selected-alias" name="alias" type="text" defaultValue={customEntry?.alias ?? catalog?.alias ?? ""}
-          placeholder={catalog?.alias ?? "输入简介 / 别名"} />
-        <button id="provider-lib-save-alias" type="submit" className={styles.chipBtn}>保存别名</button>
-      </form>
-      {variants && <label className={library.variant}>
-        <span>图标版本</span>
-        <select aria-label={`${providerName} 图标版本`} data-testid="provider-logo-variant"
-          value={customEntry?.logo ? "" : activeVariant ?? ""} onChange={event => handleBuiltinLogoChange(providerName, event.target.value)}>
-          {customEntry?.logo && <option value="" disabled>已上传图标</option>}
-          {variants.map(variant => <option key={variant.file} value={variant.file}>{variant.label}</option>)}
-        </select>
-      </label>}
-      <div className={library.cardActions}>
-        <label className={library.color}>
-          <input id="provider-lib-selected-color" type="color" aria-label={`${providerName} 图表颜色`} value={resolved.color}
-            onChange={event => handleColorChange(providerName, event.target.value, customEntry?.logo ?? null)} />
-          <span title="榜单颜色">{resolved.color.toUpperCase()}</span>
-        </label>
-        <label className={`${styles.logoUploadBtn} ${library.upload}`}>
-          <ImagePlus size={12} />
-          <span>{resolved.logo ? "换图标" : "上传图标"}</span>
-          <input id="provider-lib-selected-file" type="file" aria-label={`上传 ${providerName} 图标`} accept={logoFileTypes}
-            onChange={event => void handleReplaceLogo(providerName, event)} className={library.fileInput} />
-        </label>
-        {customEntry?.logo && <button type="button" className={styles.chipBtn} data-testid="provider-clear-uploaded-logo"
-          aria-label={`清除 ${providerName} 的上传图标`} onClick={() => handleClearLogo(providerName)}>清除上传</button>}
-        {customEntry && <button type="button" className={`${styles.chipBtn} ${catalog ? "" : styles.dangerBtn}`}
-          onClick={() => handleRemove(providerName)} title={resetLabel} aria-label={resetLabel} data-testid="provider-lib-reset-selected">
-          {catalog ? <RotateCcw size={12} /> : <Trash2 size={13} />}
-        </button>}
-      </div>
-    </article>;
+    </dialog>;
   }
 
   return (
@@ -247,6 +286,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
       <div className={library.toolbar}>
         <div className={library.searchRow}>
           <input
+            ref={searchRef}
             id="provider-lib-search"
             type="search"
             className={library.search}
@@ -256,6 +296,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
             aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索图标"}
           />
           <button
+            ref={addToggleRef}
             id="provider-lib-toggle-add"
             type="button"
             className={`${styles.chipBtn} ${motion.interactivePill}`}
@@ -302,8 +343,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
           {recoveryRaw !== null && <button type="button" id="provider-lib-export-recovery" className={styles.chipBtn}
             onClick={() => downloadJson(recoveryRaw, "provider-library-recovery.json")}>下载图标库原稿</button>}
         </div>}
-        {error && error !== storageError && <p id="provider-lib-error" className={styles.error} role="alert">{error}</p>}
-        {notice && <p className={styles.notice} role="status">{notice}</p>}
+        {!settingsOpen && error && error !== storageError && <p id="provider-lib-error" className={styles.error} role="alert">{error}</p>}
 
         {adding && (
           <form id="provider-lib-add-form" className={`${styles.providerAddRow} ${motion.detailReveal}`} onSubmit={handleAddProvider}>
@@ -347,7 +387,8 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
           category={category}
           pageSize={null}
           selected={selected}
-          onSelect={(nextName) => {
+          onSelect={(nextName, trigger) => {
+            settingsTrigger.current = trigger;
             setSelected(nextName);
             setNotice("");
             setError("");

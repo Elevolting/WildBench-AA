@@ -106,7 +106,7 @@ type ProviderCapsuleGridProps = {
   options: readonly ProviderOption[];
   category: ProviderCapsuleCategory;
   selected: string | null;
-  onSelect: (name: string) => void;
+  onSelect: (name: string, trigger: HTMLButtonElement) => void;
 } & ({ pageSize: null } | { pageSize: number; page: number; onPage: (page: number) => void });
 
 export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
@@ -117,7 +117,10 @@ export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
   const visible = paging ? options.slice(current * paging.pageSize, (current + 1) * paging.pageSize) : options;
   return <>
     <div className={styles.pager}>
-      <span role="status" id={`${prefix}-count`}>{category === UNIVERSITY_CATEGORY ? universityCount(options.length) : `${options.length} 项`}</span>
+      <span>
+        <span role="status" id={`${prefix}-count`}>{category === UNIVERSITY_CATEGORY ? universityCount(options.length) : `${options.length} 项`}</span>
+        {category === UNIVERSITY_CATEGORY && " · 按教育部第二轮“双一流”名单顺序"}
+      </span>
       {paging && pageCount > 1 && <nav aria-label="厂商分页">
         <button type="button" id={`${prefix}-previous`} disabled={current === 0} onClick={() => paging.onPage(current - 1)}>上一页</button>
         <span id={`${prefix}-page`} aria-live="polite">{current + 1} / {pageCount}</span>
@@ -129,7 +132,7 @@ export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
         {visible.map(option => <li key={option.name}>
           <button type="button" className={`${styles.capsule} ${motion.interactiveCard}`} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
             data-icon-key={option.name}
-            aria-pressed={selected === option.name} onClick={() => onSelect(option.name)}>
+            aria-pressed={selected === option.name} onClick={event => onSelect(option.name, event.currentTarget)}>
             <ProviderCapsuleContent name={option.name} alias={option.alias} />
           </button>
         </li>)}
