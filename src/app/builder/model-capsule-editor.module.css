@@ -208,7 +208,7 @@
 
 @media (max-width: 760px) {
   .body {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
     overflow: auto;
   }
 

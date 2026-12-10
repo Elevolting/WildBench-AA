@@ -1,5 +1,8 @@
 import { formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-import { competitionRanks, formatSecondaryValue, type RankedModel, type RankingDataset } from "./model-ranking";
+import { competitionRanks, type RankedModel, type RankingDataset } from "./model-ranking";
+import { publicationSource } from "./ranking-publication";
+import { serviceLabel } from "./ranking-browser-state";
+import { hasMeasurementEdit } from "./score-measurement";
 import type { WeightedRowResult } from "./weighted-ranking";
 
 function escapeText(text: string): string {
@@ -21,14 +24,18 @@ export function rankingToMarkdown(dataset: RankingDataset, models: readonly Rank
   const headers = ["排名", "模型", "厂商", dataset.metric, dataset.costLabel ?? "成本(USD)"];
   const ranks = competitionRanks(models, dataset.sortDirection ?? "desc");
   return [
-    `# ${escapeText(dataset.title)}`, "", sourceLine(dataset.source, dataset.sourceUrl), "",
+    `# ${escapeText(dataset.title)}`, "", sourceLine(publicationSource(dataset, models), dataset.sourceUrl), "",
     tableRow(headers.map(escapeText)), tableRow(["---:", ":---", ":---", "---:", "---:"]),
     ...models.map((model) => {
       const rank = ranks.get(model.score);
       const ci = model.ci == null ? "" : ` ± ${escapeText(formatScoreFn(model.ci))}`;
       const votes = model.votes == null ? "" : `（${model.votes} 票）`;
-      return tableRow([rank === 1 ? "**#1**" : `#${rank}`, escapeText(model.name), escapeText(model.provider),
-        escapeText(formatScoreFn(model.score)) + ci + votes, escapeText(formatSecondaryValue(model.cost, dataset.costLabel))]);
+      return tableRow([rank === 1 ? "**#1**" : `#${rank}`, escapeText(serviceLabel(model)), escapeText(model.provider),
+        String(model.score) + ci + votes, model.cost === null ? "—" : String(model.cost)]);
+    }),
+    ...models.filter(hasMeasurementEdit).flatMap(model => {
+      const origin = model.originalMeasurement!;
+      return ["", `- ${escapeText(serviceLabel(model))} 已编辑，原始分数 ${origin.score}，原始成本 ${origin.cost ?? "—"}。 ${sourceLine(origin.source, origin.sourceUrl)}`];
     }),
   ].join("\n");
 }
@@ -52,9 +59,9 @@ export function matrixToMarkdown(spec: MetricChartSpec, weightedRows: readonly W
   return [
     `# ${escapeText(spec.title)}`, "", ...(spec.description ? [escapeText(spec.description), ""] : []),
     tableRow(headers.map(escapeText)), tableRow(headers.map((_, index) => index < 2 ? ":---" : "---:")),
-    ...weightedRows.map(({ row, weightedScore }) => tableRow([escapeText(row.name), escapeText(row.provider),
+    ...weightedRows.map(({ row, weightedScore, measured, possible }) => tableRow([escapeText(row.name), escapeText(row.provider),
       ...spec.measures.map((measure, index) => scoreCell(row.values[index], measure.format, leaders[index])),
-      ...(showWeighted ? [scoreCell(weightedScore, weightedFormat, bestWeighted)] : []),
+      ...(showWeighted ? [`${scoreCell(weightedScore, weightedFormat, bestWeighted)}（覆盖 ${measured}/${possible}）`] : []),
     ])), "", sourceLine(spec.source, spec.referenceUrl),
   ].join("\n");
 }

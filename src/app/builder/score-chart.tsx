@@ -23,7 +23,7 @@ interface ScoreRect {
   payload?: ColumnModel;
 }
 
-export type ColumnModel = RankedModel & { color?: string; faded?: boolean };
+export type ColumnModel = RankedModel & { color?: string; faded?: boolean; scoreNote?: string };
 export interface ColumnAxis { maximum: number; ticks: number[] }
 
 export function ApiPattern({ id }: { id: string }) {
@@ -126,12 +126,13 @@ export function ScoreChart({
   const eloLower = Math.max(0, Math.floor((minVal - spread * 0.45) / 50) * 50);
   const eloUpper = Math.ceil((maxVal + spread * 0.22) / 25) * 25;
   const axis = valueAxis ?? scoreAxis(Math.max(0, maxVal) * 1.12);
-  const lower = isEloRange ? eloLower : minimum < 0 ? -scoreAxis(-minimum).maximum : 0;
+  const negativeAxis = minimum < 0 ? scoreAxis(-minimum * 1.12) : null;
+  const lower = isEloRange ? eloLower : negativeAxis ? -negativeAxis.maximum : 0;
   const upper = isEloRange ? eloUpper : axis.maximum;
   const ticks = isEloRange
     ? undefined
-    : lower < 0
-      ? [...scoreAxis(-minimum).ticks.slice(1).reverse().map((tick) => -tick), ...axis.ticks]
+    : negativeAxis
+      ? [...negativeAxis.ticks.slice(1).reverse().map((tick) => -tick), ...axis.ticks]
       : axis.ticks;
 
   if (styleOptions?.orientation === "horizontal") {
@@ -212,7 +213,7 @@ export function ScoreChart({
                 )}
               </div>
               <strong className={styles.hbarValue} style={{ color: inkColor }}>
-                {formatLabel(model.score)}
+                {formatLabel(model.score)}{model.scoreNote}
               </strong>
             </div>
           );
@@ -222,7 +223,7 @@ export function ScoreChart({
     </>;
   }
 
-  const longestLabel = Math.max(0, ...scores.map((score) => formatLabel(score).length));
+  const longestLabel = Math.max(0, ...models.map(model => formatLabel(model.score).length + (model.scoreNote?.length ?? 0)));
   const baseline = Math.min(upper, Math.max(lower, 0));
   const shortestFraction = upper > lower
     ? Math.min(...scores.map((score) => Math.abs(score - baseline) / (upper - lower)))
@@ -234,7 +235,7 @@ export function ScoreChart({
     top: arrow ? 58 : 34, left: Math.max(isCategory ? 48 : 46, labels.left),
     right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
   };
-  const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch) + margin.left + margin.right);
+  const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch, longestLabel * 7 + 8) + margin.left + margin.right);
   return (
     <div className={styles.chartScroll}>
       <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
@@ -290,7 +291,7 @@ export function ScoreChart({
                 const isFocused = !hasHighlight || highlightSet.has(payload.name);
                 const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
-                const formatted = formatLabel(payload.score);
+                const formatted = formatLabel(payload.score) + (payload.scoreNote ?? "");
                 const plot = background && typeof background === "object" && "y" in background && "height" in background &&
                   typeof background.y === "number" && typeof background.height === "number"
                   ? { y: background.y, height: background.height } : null;
@@ -299,7 +300,13 @@ export function ScoreChart({
                   styleOptions?.labelPosition !== "top" && longestLabel <= 4 &&
                   shortestFraction * plotHeight >= 26 && width >= longestLabel * 6.5 + 6
                 );
-                const labelFill = inBar && height !== 0 ? insideLabelColor(fill) : inkColor;
+                const lowerEdge = Math.max(y, y + height);
+                const crossesBottom = negative && plot !== null && lowerEdge + 20 > plot.y + plotHeight;
+                const labelWidth = formatted.length * (width >= 30 ? 8 : 7) + 6;
+                const placeInside = inBar || (crossesBottom && Math.abs(height) >= 22 && width >= labelWidth);
+                const labelY = placeInside ? y + height / 2 :
+                  negative && !crossesBottom ? lowerEdge + 12 : Math.min(y, y + height) - 11;
+                const labelFill = placeInside && height !== 0 ? insideLabelColor(fill) : inkColor;
                 const rowProps = drag.rowProps(payload.rowId);
                 return (
                   <g data-model-column={payload.provider} {...rowProps} {...drag.handleProps(payload.rowId)}
@@ -318,7 +325,7 @@ export function ScoreChart({
                     />
                     {payload.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
                     <text
-                      x={x + width / 2} y={inBar ? y + height / 2 : negative ? Math.max(y, y + height) + 12 : Math.min(y, y + height) - 11}
+                      x={x + width / 2} y={labelY}
                       textAnchor="middle" dominantBaseline="central" fontSize={width >= 30 ? 13 : 12} fontWeight={500}
                       fill={labelFill} pointerEvents="none"
                     >

@@ -7,7 +7,7 @@ import { Rectangle } from "recharts";
 import { useState } from "react";
 import type { MetricChartSpec } from "./chart-library/chart-spec";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import { type RankedModel } from "./model-ranking";
+import { competitionRanks, type RankedModel, type SortDirection } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 import styles from "./builder.module.css";
 
@@ -119,12 +119,22 @@ interface WhiskerProps {
   highlightNames: readonly string[];
 }
 
-export function SingleCiWhiskerView({ models, metric, formatLabel, customColors, dark, highlightNames }: WhiskerProps) {
+function currentInterval(model: RankedModel): [number, number] | null {
+  if (model.ci === undefined) return null;
+  const origin = model.originalMeasurement;
+  if (origin && origin.score === model.score && origin.low !== undefined && origin.high !== undefined) return [origin.low, origin.high];
+  return [model.score - model.ci, model.score + model.ci];
+}
+
+export function SingleCiWhiskerView({ models, metric, formatLabel, customColors, dark, highlightNames, sortDirection }: WhiskerProps & { sortDirection: SortDirection }) {
   const tokens = chartSurfaceTokens(dark);
   if (!models.length) return <p className={styles.empty}>请添加模型以绘制置信区间。</p>;
-  const [leader] = models;
-  const low = Math.min(...models.map(model => model.score - (model.ci ?? 0)));
-  const high = Math.max(...models.map(model => model.score + (model.ci ?? 0)));
+  const ranks = competitionRanks(models, sortDirection);
+  const leader = models.find(model => ranks.get(model.score) === 1)!;
+  const leaderInterval = currentInterval(leader);
+  const intervals = models.map(currentInterval);
+  const low = Math.min(...models.map((model, i) => Math.min(model.score, intervals[i]?.[0] ?? model.score)));
+  const high = Math.max(...models.map((model, i) => Math.max(model.score, intervals[i]?.[1] ?? model.score)));
   const position = (value: number) => high === low ? 50 : 4 + (value - low) / (high - low) * 92;
   return <figure style={{ margin: 0, fontVariantNumeric: "tabular-nums", color: tokens.ink }}>
     <strong>置信区间误差棒榜 · {metric}</strong>
@@ -135,20 +145,21 @@ export function SingleCiWhiskerView({ models, metric, formatLabel, customColors,
       <div style={{ minWidth: 490, fontVariantNumeric: "tabular-nums" }}>
         {models.map((model, index) => {
           const { score, ci } = model;
-          const overlaps = ci != null && leader.ci != null && score - ci <= leader.score + leader.ci && score + ci >= leader.score - leader.ci;
+          const interval = intervals[index];
+          const overlaps = interval && leaderInterval && interval[0] <= leaderInterval[1] && interval[1] >= leaderInterval[0];
           const color = "color" in model && typeof model.color === "string" ? model.color : customColors[model.provider] ?? modelBrand(model).color;
           const center = position(score);
-          const left = position(score - (ci ?? 0));
-          const right = position(score + (ci ?? 0));
-          return <div key={index} style={{ display: "grid", gridTemplateColumns: "3ch minmax(110px, 1.1fr) minmax(160px, 2fr) minmax(90px, .8fr)", gap: 8, alignItems: "center", borderBottom: `1px solid ${tokens.border}`, minHeight: 46 }}>
-            <small style={{ color: tokens.muted }}>#{index + 1}</small>
+          const left = position(interval?.[0] ?? score);
+          const right = position(interval?.[1] ?? score);
+          return <div key={model.rowId ?? index} data-testid="studio-ci-row" data-row-id={model.rowId} style={{ display: "grid", gridTemplateColumns: "3ch minmax(110px, 1.1fr) minmax(160px, 2fr) minmax(90px, .8fr)", gap: 8, alignItems: "center", borderBottom: `1px solid ${tokens.border}`, minHeight: 46 }}>
+            <small data-testid="studio-ci-rank" style={{ color: tokens.muted }}>#{ranks.get(score)}</small>
             <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: highlightNames.includes(model.name) ? 750 : 500, overflowWrap: "anywhere" }}>
               <ModelAttributionMark model={model} size={18} />{model.name}
             </span>
             <div style={{ position: "relative", alignSelf: "stretch" }}>
-              {overlaps && leader.ci != null && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leader.score - leader.ci)}%`, width: `${position(leader.score + leader.ci) - position(leader.score - leader.ci)}%`, minWidth: 2, background: tokens.focusArea }} />}
+              {overlaps && leaderInterval && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leaderInterval[0])}%`, width: `${position(leaderInterval[1]) - position(leaderInterval[0])}%`, minWidth: 2, background: tokens.focusArea }} />}
               <span style={{ position: "absolute", top: "50%", width: "100%", height: 1, background: tokens.baseline }} />
-              {ci != null && <span style={{ position: "absolute", top: "50%", left: `${left}%`, width: `${right - left}%`, height: 10, transform: "translateY(-50%)", borderInline: `2px solid ${tokens.muted}` }}>
+              {ci != null && <span data-testid="studio-ci-whisker" style={{ position: "absolute", top: "50%", left: `${left}%`, width: `${right - left}%`, height: 10, transform: "translateY(-50%)", borderInline: `2px solid ${tokens.muted}` }}>
                 <span style={{ position: "absolute", top: 4, width: "100%", height: 2, background: tokens.muted }} />
               </span>}
               <span style={{ position: "absolute", top: "50%", left: `${center}%`, transform: "translate(-50%, -50%)", width: 10, height: 10, borderRadius: "50%", background: color, border: `1px solid ${tokens.muted}` }} />

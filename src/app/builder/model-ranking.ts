@@ -1,6 +1,7 @@
 import { getCustomProvider } from "./custom-logos";
 import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { findCatalogProvider } from "./provider-catalog";
+import { applyMeasurement, snapshotMeasurement, type SourceMeasurement } from "./score-measurement";
 
 export interface RankedModel {
   rowId?: string;
@@ -14,6 +15,10 @@ export interface RankedModel {
   featured?: boolean;
   ci?: number;
   votes?: number;
+  originalMeasurement?: SourceMeasurement;
+  endpoint?: string;
+  serviceTier?: string;
+  taskMinutes?: number;
 }
 
 export interface RankingDataset {
@@ -55,6 +60,7 @@ const providerAliases = new Map([
 
 const palette = ["#336b90", "#a25155", "#497642", "#78519e", "#9a601f", "#2a7772"];
 const scoreFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
+const smallScoreFormatter = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5, useGrouping: false });
 const costFormatter = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
 const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
 
@@ -86,7 +92,7 @@ export function providerMonogram(provider: string): string {
 }
 
 export function formatScore(score: number): string {
-  return scoreFormatter.format(score);
+  return score !== 0 && Math.abs(score) < 0.01 ? smallScoreFormatter.format(score) : scoreFormatter.format(score);
 }
 
 export function formatCost(cost: number | null): string {
@@ -201,6 +207,26 @@ export function serializeLeaderboardBackup(dataset: RankingDataset, customColors
   return JSON.stringify(backup, null, 2);
 }
 
+function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
+  const raw = requireObject(value, field);
+  const sourceUrl = requireText(raw.sourceUrl, `${field}.sourceUrl`, 2048);
+  if (sourceUrl !== "#" && !/^https?:\/\//i.test(sourceUrl)) throw new TypeError(`${field}.sourceUrl 必须是 HTTP(S) 地址或 #。`);
+  const origin: SourceMeasurement = {
+    score: requireNumber(raw.score, `${field}.score`, -1e9),
+    cost: raw.cost === null || raw.cost === 0 ? raw.cost : requireNumber(raw.cost, `${field}.cost`, 1e-6),
+    source: requireText(raw.source, `${field}.source`, 160), sourceUrl,
+  };
+  for (const key of ["estimate", "low", "high", "ci", "votes"] as const) {
+    if (raw[key] !== undefined) origin[key] = requireNumber(raw[key], `${field}.${key}`, key === "ci" || key === "votes" ? 0 : -1e9);
+  }
+  if ((origin.low === undefined) !== (origin.high === undefined) ||
+    (origin.low !== undefined && origin.high !== undefined && origin.low > origin.high)) {
+    throw new RangeError(`${field} 的区间须同时包含有序上下界。`);
+  }
+  if (origin.votes !== undefined && !Number.isInteger(origin.votes)) throw new TypeError(`${field}.votes 必须为整数。`);
+  return origin;
+}
+
 function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, models }: JsonObject): RankingDataset {
   if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
     throw new RangeError("models 必须包含 1 到 500 条模型。");
@@ -263,7 +289,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
       if (votes !== undefined && !Number.isInteger(votes)) {
         throw new TypeError(`${field}.votes 必须是非负整数。`);
       }
-      return {
+      const model: RankedModel = {
         ...(rowId === undefined ? {} : { rowId }),
         ...(customColor === undefined ? {} : { customColor }),
         name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
@@ -271,11 +297,18 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
+        ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, 120) }),
+        ...(row.serviceTier === undefined ? {} : { serviceTier: requireText(row.serviceTier, `${field}.serviceTier`, 60) }),
+        ...(row.taskMinutes === undefined ? {} : { taskMinutes: requireNumber(row.taskMinutes, `${field}.taskMinutes`, 0) }),
         ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
         ...(row.featured === undefined ? {} : { featured: row.featured }),
         ...(ci === undefined ? {} : { ci }),
         ...(votes === undefined ? {} : { votes }),
       };
+      const original = row.originalMeasurement === undefined
+        ? snapshotMeasurement(model, requireText(source, "source", 160), url)
+        : readMeasurement(row.originalMeasurement, `${field}.originalMeasurement`);
+      return original ? applyMeasurement(model, original) : model;
     }),
   };
 }

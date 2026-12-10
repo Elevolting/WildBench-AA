@@ -74,6 +74,8 @@ export interface LeaderboardStoreState {
 export interface ParsedTableResult {
   models: RankedModel[];
   warnings: string[];
+  metric?: string;
+  costLabel?: string;
 }
 
 export const LEADERBOARD_STORAGE_KEY = "aa-builder-leaderboards-v2";
@@ -267,10 +269,12 @@ export function mergeLeaderboardColors(base: Record<string, string>, draft: Reco
   return mergeFields(base, draft, latest, "厂商颜色");
 }
 
-export function pastedLeaderboard(dataset: RankingDataset, models: RankedModel[], mode: "replace" | "append"): RankingDataset {
+export function pastedLeaderboard(dataset: RankingDataset, parsed: ParsedTableResult, mode: "replace" | "append"): RankingDataset {
   return {
     ...dataset,
-    models: mode === "replace" ? models : [...dataset.models, ...models],
+    ...(mode === "replace" && parsed.metric ? { metric: parsed.metric } : {}),
+    ...(mode === "replace" && parsed.costLabel ? { costLabel: parsed.costLabel } : {}),
+    models: mode === "replace" ? parsed.models : [...dataset.models, ...parsed.models],
     title: mode === "replace" && dataset.sourceUrl !== "#" ? "自定义榜单" : dataset.title,
     source: mode === "replace" ? "用户导入数据" : "原榜数据与用户导入数据",
     sourceUrl: "#",
@@ -403,6 +407,9 @@ interface ColumnMap {
 }
 
 function detectHeader(cells: readonly string[]): ColumnMap | null {
+  if (cells.length === 5 && cells[0] === "排名" && cells[1] === "模型" && cells[2] === "厂商") {
+    return { name: 1, provider: 2, score: 3, cost: 4, publicApi: -1, featured: -1 };
+  }
   // The Studio CSV uses fixed outer columns and editable metric labels.
   if (cells.length === 5 && cells[0] === "模型" && cells[1] === "厂商" && cells[4] === "公开API") {
     return { name: 0, provider: 1, score: 2, cost: 3, publicApi: 4, featured: -1 };
@@ -422,7 +429,7 @@ function detectHeader(cells: readonly string[]): ColumnMap | null {
     name: name >= 0 ? name : 0,
     provider: provider >= 0 ? provider : 1,
     score: score >= 0 ? score : 2,
-    cost: find([/^(成本|价格|费用|cost|price|usd)$/]),
+    cost: find([/^(?:每任务)?(?:成本|价格|费用|cost|price|usd)(?:[(（][^)）]+[)）])?$/]),
     publicApi: find([/^(api|公开api|publicapi|public_api|api状态)$/]),
     featured: find([/^(精选|推荐|featured)$/]),
   };
@@ -466,6 +473,11 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
   };
 
   const startIndex = detectedHeader ? 1 : 0;
+  if (detectedHeader) {
+    const mapped = new Set(Object.values(detectedHeader));
+    const extra = rows[0].filter((label, index) => !mapped.has(index) && !(index === 0 && label === "排名"));
+    if (extra.length) throw new Error(`无法识别列「${extra.join("、")}」。请调整表头或移除多余列后再导入。`);
+  }
   const models: RankedModel[] = [];
   const warnings: string[] = [];
 
@@ -474,7 +486,8 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
 
     const name = (cells[map.name] ?? "").trim();
     const provider = (cells[map.provider] ?? "").trim() || "Custom";
-    const score = parseNumeric(cells[map.score] ?? "");
+    const rawScore = cells[map.score] ?? "";
+    const score = parseNumeric(detectedHeader && rows[0][0] === "排名" ? rawScore.split(/\s*±|（\d+ 票）/)[0] : rawScore);
 
     if (!name || score === null) {
       warnings.push(`第 ${index + 1} 行格式不完整，已跳过。`);
@@ -512,5 +525,6 @@ export function parsePastedTable(rawText: string): ParsedTableResult {
     throw new Error("未能解析出有效模型行，请确认每行至少包含「模型名、厂商、分数」三列。");
   }
 
-  return { models, warnings };
+  const studioColumns = detectedHeader && (rows[0][0] === "排名" || (rows[0][0] === "模型" && rows[0][4] === "公开API"));
+  return { models, warnings, ...(studioColumns ? { metric: rows[0][map.score], costLabel: rows[0][map.cost] } : {}) };
 }

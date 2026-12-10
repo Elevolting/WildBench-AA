@@ -1,6 +1,7 @@
 import { frontierModels } from "./frontier-snapshot";
 import { omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscience-snapshot";
 import example from "../example.json";
+import { taskReleaseMinutes } from "../aa-task-snapshot";
 import { brandExamples } from "../brand-examples";
 import { calibrationPoints, thresholdPoints, type CalibrationObservation } from "./aggregate-series";
 import type { ChartMeasure, ChartSpec, MetricRow, PlotPoint } from "./chart-spec";
@@ -41,12 +42,12 @@ const costPoints = example.models.flatMap((model) => model.cost !== null && mode
 );
 
 const releaseRows = [
-  row("Claude Fable 5.2 (max)", "Anthropic", "Claude Fable 5.2", [65, 26.54, 40.6, 235.02, 1_000_000]),
-  row("GPT-6.2 Astra (max)", "OpenAI", "GPT-6.2 Astra", [62, 4, 17, 188.56, 1_000_000]),
-  row("Claude Fable 5.2 (high)", "Anthropic", "Claude Fable 5.2", [62, 9.08, 14.8, 26.62, 1_000_000]),
-  row("GPT-6.2 Astra (high)", "OpenAI", "GPT-6.2 Astra", [60, 2.07, 7.4, 26.72, 1_000_000]),
-  row("Claude Fable 5.2 (low)", "Anthropic", "Claude Fable 5.2", [54, 3.10, 5.4, 8.91, 1_000_000]),
-  row("GPT-6.2 Astra (low)", "OpenAI", "GPT-6.2 Astra", [46, 0.66, 2.3, 2.98, 1_000_000]),
+  row("Claude Fable 5.2 (max)", "Anthropic", "Claude Fable 5.2", [65, 26.54, taskReleaseMinutes.get("Claude Fable 5.2 (max)" + "\n" + "Anthropic")!, 235.02, 1_000_000]),
+  row("GPT-6.2 Astra (max)", "OpenAI", "GPT-6.2 Astra", [62, 4, taskReleaseMinutes.get("GPT-6.2 Astra (max)" + "\n" + "OpenAI")!, 188.56, 1_000_000]),
+  row("Claude Fable 5.2 (high)", "Anthropic", "Claude Fable 5.2", [62, 9.08, taskReleaseMinutes.get("Claude Fable 5.2 (high)" + "\n" + "Anthropic")!, 26.62, 1_000_000]),
+  row("GPT-6.2 Astra (high)", "OpenAI", "GPT-6.2 Astra", [60, 2.07, taskReleaseMinutes.get("GPT-6.2 Astra (high)" + "\n" + "OpenAI")!, 26.72, 1_000_000]),
+  row("Claude Fable 5.2 (low)", "Anthropic", "Claude Fable 5.2", [54, 3.10, taskReleaseMinutes.get("Claude Fable 5.2 (low)" + "\n" + "Anthropic")!, 8.91, 1_000_000]),
+  row("GPT-6.2 Astra (low)", "OpenAI", "GPT-6.2 Astra", [46, 0.66, taskReleaseMinutes.get("GPT-6.2 Astra (low)" + "\n" + "OpenAI")!, 2.98, 1_000_000]),
 ];
 
 const benchmarkMeasures = ["AutomationBench-AA", "Terminal-Bench 4.1", "FrontierCode-AA 2.0", "HLE-Diamond"].map((label) => axis(label, "percent", "higher", "linear"));

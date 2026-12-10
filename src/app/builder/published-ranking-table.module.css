@@ -1,0 +1,10 @@
+.scroll { overflow-x: auto; width: 100%; }
+.table { width: 100%; border-collapse: collapse; text-align: left; color: var(--ink); font-size: 13px; }
+.table th, .table td { padding: 8px 12px; vertical-align: middle; }
+.table thead th { background: var(--control); color: var(--ink-secondary); white-space: nowrap; }
+.table tbody tr { border-top: 1px solid var(--soft-line); }
+.table tbody tr[data-dimmed="true"] { opacity: .4; }
+.table tbody th { font-weight: 500; }
+.identity, .pick { display: flex; align-items: center; gap: 8px; }
+.identity { min-width: 160px; }
+.pick button[aria-pressed="true"] { outline: 2px solid var(--ink-secondary); }

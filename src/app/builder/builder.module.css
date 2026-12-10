@@ -2297,6 +2297,13 @@
   margin-bottom: 10px;
 }
 
+.mobileDrawerLabel { display: none; }
+
+@media (max-width: 760px) {
+  .mobileDrawerLabel { display: inline; }
+  .studioTopBar button:has(.mobileDrawerLabel) { width: auto; gap: 4px; padding-inline: 8px; }
+}
+
 .studioTopBar .boardSwitcherRow {
   min-width: 0;
   margin: 0;

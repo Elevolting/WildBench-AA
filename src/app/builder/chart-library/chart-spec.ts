@@ -20,6 +20,8 @@ export interface ChartInfo {
 }
 
 export interface ChartMeasure {
+  comparisonGroup?: string;
+  componentOf?: string;
   role?: "score" | "uncertainty" | "sample-count";
   label: string;
   format: ValueFormat;
@@ -147,10 +149,11 @@ export const chartLabels: Record<ChartKind, string> = {
 };
 
 const decimal = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
+const smallDecimal = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5, useGrouping: false });
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
 
 export function formatValue(value: number, format: ValueFormat): string {
-  const numeric = value !== 0 && Math.abs(value) < 0.0001 ? value.toExponential(2) : decimal.format(value);
+  const numeric = value !== 0 && Math.abs(value) < 0.01 ? smallDecimal.format(value) : decimal.format(value);
   switch (format) {
     case "usd": return `$${numeric}`;
     case "percent": return `${numeric}%`;
@@ -200,6 +203,8 @@ function measure(value: Json | undefined, label: string): ChartMeasure {
   if (format === "date" && scale !== "linear") throw new TypeError(`${label} 的日期轴必须用线性尺度。`);
   return {
     label: string(axis.label, `${label}.label`, 60),
+    ...(axis.comparisonGroup === undefined ? {} : { comparisonGroup: string(axis.comparisonGroup, `${label}.comparisonGroup`, 80) }),
+    ...(axis.componentOf === undefined ? {} : { componentOf: string(axis.componentOf, `${label}.componentOf`, 80) }),
     ...(axis.role === undefined ? {} : { role: choice(axis.role, ["score", "uncertainty", "sample-count"] as const, `${label}.role`) }),
     format, scale,
     better: choice(axis.better, ["higher", "lower"], `${label}.better`),

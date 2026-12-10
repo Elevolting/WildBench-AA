@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
 import { modelBrand } from "./model-brand";
 import { visibleBasePublishers } from "./model-attribution-mark";
 import type { ModelIdentity } from "./model-preset-entries";
@@ -30,12 +32,13 @@ export function SvgModelAttribution({ model, upstreams, x, y, size, publisherCol
   size: number;
   publisherColor: string | undefined;
 }) {
-  const primary = modelBrand(model);
+  const artwork = useContext(MatrixArtworkContext);
+  const primary = localArtworkBrand(artwork, model, modelBrand(model));
   const display = upstreams.slice(0, upstreamLimit);
   const overflow = upstreams.length - display.length;
   const marks = [
     { ...primary, color: publisherColor ?? primary.color },
-    ...display.map(publisher => ({ ...providerBrand(publisher), mark: publisher })),
+    ...display.map(provider => localArtworkBrand(artwork, { name: "", provider }, { ...providerBrand(provider), mark: provider })),
   ];
   const label = [
     `发布方：${model.provider}`,

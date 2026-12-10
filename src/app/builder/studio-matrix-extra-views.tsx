@@ -495,9 +495,11 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
   const panelWidth = facetBy === "model"
     ? (vertical ? Math.max(240, spec.measures.length * 76 + 24) : 290)
     : (hasVerticalPanels ? Math.max(214, Math.min(widestPanel, bandSize) * (gridCount === 4 ? 43 : 52) + 24) : 290);
-  const normalizedCols = spec.measures.map((measure, col) => normalizeColumn(spec.rows, col, measure.better));
+  const participatingRows = spec.measures.map((_, col) => new Set(participation[col] ?? order));
+  const normalizedCols = spec.measures.map((measure, col) => normalizeColumn(
+    spec.rows.map((row, index) => participatingRows[col].has(index) ? row : { ...row, values: [] }), col, measure.better));
   const ranksByCol = spec.measures.map((measure, col) => {
-    const valid = [...new Set(spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]))];
+    const valid = spec.rows.flatMap((row, index) => !participatingRows[col].has(index) || row.values[col] == null ? [] : [row.values[col]]);
     valid.sort((a, b) => (measure.better === "higher" ? b - a : a - b));
     return valid;
   });
@@ -549,6 +551,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
           <strong>{spec.rows[index].name}</strong>
         </li>)}
       </ul>}
+      <p data-testid="studio-poster-coverage-legend" style={{ fontSize: 12, color: tokens.muted }}>已测数按本领域参评名单统计。— 为未测，0 为有效分数。</p>
       <div style={{ overflowX: "auto" }}>
         <div id="studio-matrix-poster-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
           {facetBy === "model" ? order.map(rowIndex => {
@@ -566,7 +569,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                 </div>
                 <div style={{ display: "grid", gap: 8, gridTemplateColumns: vertical ? `repeat(${spec.measures.length}, minmax(0, 1fr))` : "1fr" }}>
                   {spec.measures.map((measure, col) => {
-                    const value = row.values[col] ?? null;
+                    const included = participatingRows[col].has(rowIndex);
+                    const value = included ? row.values[col] ?? null : null;
                     const norm = normalizedCols[col][rowIndex] ?? null;
                     const pct = norm === null ? 0 : Math.max(8, Math.round(norm * 100));
                     const rankIdx = value === null ? -1 : ranksByCol[col].indexOf(value);
@@ -578,7 +582,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                         )}
                       </div>
                     );
-                    const amount = <strong>{nativeValue(value, measure)} <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small></strong>;
+                    const amount = <strong>{included ? nativeValue(value, measure) : "未参评"} {rankIdx >= 0 && <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small>}</strong>;
                     return (
                       <div key={col} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
                         {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={styles.posterBenchmarkBadge}>{measure.label}</div></>
@@ -609,6 +613,13 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     {enhancedCol === undefined ? "参评对象" : position === 0 ? "基础参评" : "增强参评"} · {count} 项
                   </button>;
                 })}</div>
+                <small data-testid={`studio-poster-coverage-${col}`} style={{ color: tokens.muted }}>
+                  {columnIndices.map((index, position) => {
+                    const measured = [...participatingRows[index]].filter(row => spec.rows[row].values[index] != null).length;
+                    const label = enhancedCol === undefined ? "" : position === 0 ? "基础" : "增强";
+                    return `${label}已测 ${measured}/${participatingRows[index].size}`;
+                  }).join(" · ")}
+                </small>
                 {members.length === 0 ? <p data-poster-empty-roster style={{ margin: 0, fontSize: 12, color: tokens.muted }}>暂无参评对象</p>
                   : vertical || enhancedCol !== undefined ? <PosterVerticalBars {...props} col={col} enhancedCol={enhancedCol} scores={scores} order={members} numbered={numbered}
                     range={{ min, max }} overview={col === overview} capacity={bandSize * (col === overview ? gridCount : 1)} /> :

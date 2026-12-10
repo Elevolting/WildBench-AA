@@ -1,6 +1,7 @@
 "use client";
 
 import { modelBrand } from "./model-brand";
+import { preserveMeasurement } from "./score-measurement";
 import { type ChangeEvent, useState } from "react";
 import { ArrowDownWideNarrow, ClipboardPaste, GripVertical, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
@@ -26,10 +27,13 @@ interface EditableRow {
   provider: string;
   score: string;
   cost: string;
+  endpoint?: string;
+  serviceTier?: string;
+  taskMinutes?: string;
   publicApi: "true" | "false" | "null";
   featured: boolean | undefined;
-  ci?: number | null;
-  votes?: number | null;
+  ci?: number;
+  votes?: number;
 }
 
 let nextRowId = 0;
@@ -44,6 +48,9 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
     provider: model.provider,
     score: String(model.score),
     cost: model.cost === null ? "" : String(model.cost),
+    endpoint: model.endpoint,
+    serviceTier: model.serviceTier,
+    taskMinutes: model.taskMinutes === undefined ? undefined : String(model.taskMinutes),
     publicApi: model.publicApi === null ? "null" : model.publicApi ? "true" : "false",
     featured: model.featured,
     ci: model.ci,
@@ -51,8 +58,9 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
   }));
 }
 
-function parseEditableRows(rows: EditableRow[]): RankedModel[] {
+function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): RankedModel[] {
   const result: RankedModel[] = [];
+  const originalRows = new Map(dataset.models.map(model => [model.rowId, model]));
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
     const name = row.name.trim();
@@ -73,8 +81,12 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
       }
       cost = parsedCost;
     }
+    const minutes = row.taskMinutes?.trim();
+    if (minutes && (!Number.isFinite(Number(minutes)) || Number(minutes) < 0)) {
+      throw new RangeError(`第 ${index + 1} 行（${name}）的每任务耗时必须是非负数字或留空。`);
+    }
     const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
-    result.push({
+    const next: RankedModel = {
       ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
       ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
       ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
@@ -83,10 +95,15 @@ function parseEditableRows(rows: EditableRow[]): RankedModel[] {
       score,
       cost,
       publicApi,
+      ...(row.endpoint?.trim() ? { endpoint: row.endpoint.trim() } : {}),
+      ...(row.serviceTier?.trim() ? { serviceTier: row.serviceTier.trim() } : {}),
+      ...(minutes ? { taskMinutes: Number(minutes) } : {}),
       ...(row.featured === undefined ? {} : { featured: row.featured }),
       ...(row.ci !== undefined ? { ci: row.ci } : {}),
       ...(row.votes !== undefined ? { votes: row.votes } : {}),
-    } as RankedModel);
+    };
+    const original = row.rowId === undefined ? undefined : originalRows.get(row.rowId);
+    result.push(original ? preserveMeasurement(original, next, dataset) : next);
   }
   if (!result.length) {
     throw new Error("榜单至少需要保留 1 条有效模型数据。");
@@ -195,7 +212,9 @@ export function LeaderboardEditor({
       const parsed = parsePastedTable(pasteText);
       const nextRows = toEditableRows(parsed.models);
       setRows((previous) => (mode === "replace" ? nextRows : [...previous, ...nextRows]));
-      const pasted = pastedLeaderboard({ ...dataset, title, source, sourceUrl }, parsed.models, mode);
+      const pasted = pastedLeaderboard({ ...dataset, title, source, sourceUrl, metric, costLabel }, parsed, mode);
+      setMetric(pasted.metric);
+      setCostLabel(pasted.costLabel ?? costLabel);
       setTitle(pasted.title);
       setSource(pasted.source);
       setSourceUrl(pasted.sourceUrl);
@@ -226,7 +245,7 @@ export function LeaderboardEditor({
       source: source === dataset.source ? dataset.source : source.trim() || "自定义榜单",
       sourceUrl: sourceUrl === dataset.sourceUrl ? dataset.sourceUrl : cleanUrl,
       costLabel: costLabel === (dataset.costLabel ?? "每任务成本（USD）") ? dataset.costLabel : costLabel.trim() || undefined,
-      models: rows === baseRows ? dataset.models : parseEditableRows(rows),
+      models: rows === baseRows ? dataset.models : parseEditableRows(rows, dataset),
     };
   }
 
@@ -293,6 +312,18 @@ export function LeaderboardEditor({
           <label className={styles.field}>成本
             <input type="text" id="editor-capsule-cost" value={selectedRow.cost} placeholder="留空为无"
               onChange={event => updateRow(selectedRow.id, { cost: event.currentTarget.value })} />
+          </label>
+          <label className={styles.field}>API 端点
+            <input id="editor-capsule-endpoint" value={selectedRow.endpoint ?? ""} maxLength={120}
+              onChange={event => updateRow(selectedRow.id, { endpoint: event.currentTarget.value })} />
+          </label>
+          <label className={styles.field}>服务档位
+            <input id="editor-capsule-service-tier" value={selectedRow.serviceTier ?? ""} maxLength={60}
+              onChange={event => updateRow(selectedRow.id, { serviceTier: event.currentTarget.value })} />
+          </label>
+          <label className={styles.field}>每任务耗时（分钟）
+            <input id="editor-capsule-task-minutes" type="number" min="0" step="any" value={selectedRow.taskMinutes ?? ""}
+              onChange={event => updateRow(selectedRow.id, { taskMinutes: event.currentTarget.value })} />
           </label>
           <label className={styles.field}>API 状态
             <select id="editor-capsule-api" value={selectedRow.publicApi}
