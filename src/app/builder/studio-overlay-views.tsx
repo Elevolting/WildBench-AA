@@ -6,6 +6,7 @@ import { formatValue, type MetricChartSpec, type ValueFormat } from "./chart-lib
 import { chartSurfaceTokens } from "./chart-theme";
 import { CenteredSvgModelAttribution } from "./svg-model-attribution";
 import type { MatrixOverlayPair } from "./matrix-store";
+import { gainIssue } from "./matrix-chart-compatibility";
 
 interface OverlayProps {
   spec: MetricChartSpec;
@@ -40,7 +41,8 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
   const { base: baseIndex, enhanced: upperIndex } = pair;
   const baseMeasure = spec.measures[baseIndex];
   const upperMeasure = spec.measures[upperIndex];
-  const pairs = spec.rows.flatMap((row, index) => {
+  const issue = gainIssue(spec.measures, pair);
+  const pairs = issue ? [] : spec.rows.flatMap((row, index) => {
     const base = row.values[baseIndex];
     const upper = row.values[upperIndex];
     return base == null || upper == null ? [] : [{ row, index, base, upper, gain: upper - base }];
@@ -76,6 +78,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
           {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
       </div>
+      {issue ? <p id="studio-overlay-incompatible" role="status">{issue}</p> : <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 18, margin: "16px 0 4px", fontSize: 13 }}>
         <span>■ {baseMeasure.label}</span>
         <span><svg width="12" height="12" aria-hidden="true">
@@ -104,7 +107,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
             const radius = roundCoord(Math.min(tokens.barRadius, extensionHeight / 2));
             const extension = `M-28 ${y(base)} V${roundCoord(y(upper) + radius)} q0 -${radius} ${radius} -${radius} h${roundCoord(56 - 2 * radius)} q${radius} 0 ${radius} ${radius} V${y(base)} Z`;
             const name = `${index === protagonistIndex ? "★ " : ""}${row.name}`;
-            const delta = `${gain > 0 ? "+" : ""}${formatValue(roundCoord(gain), "number")}`;
+            const delta = `${gain > 0 ? "+" : ""}${formatValue(gain, baseMeasure.format === "percent" ? "number" : baseMeasure.format)}${baseMeasure.format === "percent" ? " 个百分点" : ""}`;
 
             return <g key={index} transform={`translate(${x} 0)`} textAnchor="middle">
               <title>{name} · {baseMeasure.label} {scoreLabel(base, baseMeasure.format)} · {upperMeasure.label} {scoreLabel(upper, upperMeasure.format)} · Δ {delta}</title>
@@ -122,6 +125,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
           })}
         </svg>
       )}
+      </>}
     </section>
   );
 }

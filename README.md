@@ -8,6 +8,13 @@
 
 *自定义榜单展示示例。图中名称和分数由制图者提供，点击可查看原图。*
 
+## 1.1.0 · 跨榜编辑、发布与作品恢复
+
+- **编辑与撤销**。两个标签页可以各自选榜。Studio 按作品及行保存分数和成本，按 Enter 或 Tab 提交，按 Esc 取消。隐藏行在总览修改成本后仍然隐藏。撤销本人操作时会保留其他标签页写入的字段。
+- **排榜与发布**。加权排序使用未舍入的数值，图上同时显示已测指标数和参与计分的指标数。发布前可确定范围、顺序和 Top N。手改数据带有编辑标记，围绕旧测量计算的置信区间保留在原始记录中。
+- **筛选与 PK**。总览可按每任务预算、耗时和 API 状态筛选，直接从表格选择两个档位。内置榜的分享链接能在另一个浏览器中恢复筛选和 PK 配置。
+- **作品文件**。Studio 的「导出可编辑矩阵」可以带走矩阵、权重、模型配色和海报参评名单。导入作品或 1.0.6 的矩阵冲突恢复文件会打开独立副本。手机上点「预览」可定位图卡，点「编辑」可回到刚才的字段。
+
 ## v1.0.6 · 工作台精修、全站暗黑模式与双库全量同步
 
 - **自定义工作台（`/builder/studio`）**：
@@ -81,6 +88,14 @@ npm start
 ```
 
 构建会把服务端入口、静态资源和厂商图标整理到 `.next/standalone/`。将整个目录复制到另一台同平台、装有兼容 Node.js 的机器，在目录内执行 `node server.js` 即可启动。
+
+Windows x64 便携版自带 Node.js。解压后运行 `启动野榜.cmd`，在浏览器打开 [localhost:3000/builder](http://localhost:3000/builder)。使用原浏览器配置和原地址可继续编辑本地作品。
+
+在 Windows x64 上从当前提交构建便携包，先运行 `npm ci` 和 `npm run build`，再用 PowerShell 7 生成 ZIP 文件。
+
+```powershell
+./scripts/package-windows.ps1 -OutputPath ./WildBench-AA-win-x64.zip -SourceCommit (git rev-parse HEAD) -NodeExecutable (Get-Command node.exe).Source
+```
 
 ## 许可证
 

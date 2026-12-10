@@ -1,7 +1,7 @@
 "use client";
 
 import { type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpDown, Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { AaTaskSuiteCard } from "./aa-task-suite-card";
 import { OpenRouterShareCard } from "./openrouter-share-card";
@@ -31,7 +31,6 @@ import {
   type StoredLeaderboard,
 } from "./leaderboard-store";
 import {
-  type RankedModel,
   type RankingDataset,
   compareMetric,
   competitionRanks,
@@ -44,60 +43,15 @@ import {
   scoreScale,
 } from "./model-ranking";
 import { PresetGallery } from "./preset-gallery";
+import { PublishedRankingTable, type ComparisonSide, type RankingSort } from "./published-ranking-table";
+import { RankingFilters } from "./ranking-filters";
+import { builtinSnapshot, changeRankingQuery, currentTab, matchesRankingQuery, snapshotId, taskMeasures, useRankingQuery, type BrowserTab } from "./ranking-browser-state";
+import { metricDirectionCaption, publicationOrderLabel, publicationRows, publicationSource } from "./ranking-publication";
 import { ProviderLibraryModal } from "./provider-library-modal";
 import { ScoreChart } from "./score-chart";
 import { WorkspaceHeader } from "./workspace-header";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
-
-type ActiveTab = "index" | "cost" | "compare" | "table";
-type TableSort = "score-desc" | "score-asc" | "cost-asc" | "cost-desc";
-
-function RankingRow({
-  costLabel,
-  model,
-  rank,
-  scorePosition,
-  dimmed,
-}: {
-  costLabel: string | undefined;
-  model: RankedModel & { color: string };
-  rank: number;
-  scorePosition: (value: number) => number;
-  dimmed: boolean;
-}) {
-  const barColor = model.color;
-  return (
-    <li className={styles.row} data-dimmed={dimmed} data-provider={model.provider}>
-      <span className={styles.placement}>{String(rank).padStart(2, "0")}</span>
-      <ModelAttributionMark model={model} size={22} />
-      <div className={styles.model}>
-        <strong>{model.name}</strong>
-        <span>
-          {model.provider}
-          {model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}
-        </span>
-      </div>
-      <div className={styles.score}>
-        <span className={styles.track} aria-hidden="true">
-          <span
-            className={styles.bar}
-            data-texture={model.publicApi === false}
-            style={{ marginLeft: `${Math.min(scorePosition(0), scorePosition(model.score))}%`, width: `${Math.abs(scorePosition(model.score) - scorePosition(0))}%`, backgroundColor: barColor }}
-          />
-        </span>
-        <strong>
-          {formatScore(model.score)}
-          {model.ci !== undefined && <span className={styles.ciMeta}>±{model.ci}</span>}
-        </strong>
-      </div>
-      <span className={styles.cost}>{formatSecondaryValue(model.cost, costLabel)}</span>
-      <span className={`${styles.apiBadge} ${model.publicApi === false ? styles.apiBadgePrivate : ""}`}>
-        {model.publicApi === false ? "无公开 API" : model.publicApi === true ? "公开 API" : "—"}
-      </span>
-    </li>
-  );
-}
 
 export function RankingBuilder({ example }: { example: RankingDataset }) {
   const serverSnapshot = useMemo<LeaderboardStoreState>(
@@ -112,14 +66,18 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     () => loadLeaderboardStore(example, ""),
     () => serverSnapshot,
   );
-  const [activeTab, setActiveTab] = useState<ActiveTab>("index");
+  const query = useRankingQuery();
+  const activeTab = currentTab(query);
+  const setActiveTab = (tab: BrowserTab) => changeRankingQuery({ tab: tab === "index" ? "" : tab });
+  const chartSelection = query.get("top") ?? "all";
+  const setChartSelection = (top: string) => changeRankingQuery({ top: top === "all" ? "" : top });
+  const scope = query.get("scope") === "all" ? "all" : "visible";
+  const showSource = query.get("source") !== "hide";
+  const [shareStatus, setShareStatus] = useState("");
   const [provider, setProvider] = useState<string | null>(null);
-  const [chartSelection, setChartSelection] = useState("all");
   const [labelPreference, setLabelMode] = useState<ScatterLabelMode | null>(null);
   const [xScaleMode, setXScaleMode] = useState<"log" | "linear">("log");
   const [yBaselineMode, setYBaselineMode] = useState<"auto" | "zero">("auto");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [tableSort, setTableSort] = useState<{ boardId: string; order: TableSort } | null>(null);
   const [editorBoard, setEditorBoard] = useState<StoredLeaderboard | null>(null);
   const [presetOpen, setPresetOpen] = useState(false);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
@@ -143,53 +101,87 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     }
   }
 
-  const activeBoard = store.boards.find((item) => item.id === store.activeId) ?? store.boards[0];
+  const sharedId = query.get("snapshot");
+  const shared = sharedId ? builtinSnapshot(sharedId, example) : undefined;
+  const localBoard = store.boards.find((item) => item.id === store.activeId) ?? store.boards[0];
+  const activeBoard: StoredLeaderboard = shared ? { id: sharedId!, dataset: shared, updatedAt: "", customColors: {} } : localBoard;
   const dataset = activeBoard.dataset;
   const customColors = activeBoard.customColors;
   const { colors: modelColors, error: modelColorsError } = useModelColors();
 
   const sortDirection = dataset.sortDirection ?? "desc";
-  const activeTableSort = tableSort?.boardId === activeBoard.id ? tableSort.order : `score-${sortDirection}`;
+  const explicitSort = query.get("order");
+  const activeTableSort: RankingSort | null = explicitSort === "score-desc" || explicitSort === "score-asc" ||
+    explicitSort === "cost-asc" || explicitSort === "cost-desc" ? explicitSort :
+    dataset.displayOrder === "manual" ? null : `score-${sortDirection}`;
+  const shareable = Object.keys(customColors).length === 0 ? snapshotId(dataset, example) : undefined;
+  const pickPrefix = shared ? `snapshot-${activeBoard.id}` : activeBoard.id;
   const coloredRows = dataset.models.map((model, index) => ({
     ...model,
+    selectionKey: shared ? `snapshot-${index}` : model.rowId ?? `legacy-${index}`,
     color: model.customColor ?? resolveModelColor(
       { ...model, cardColor: modelColorOverride(model, modelColors) },
       index, "provider", {}, customColors, [], false,
     ),
   }));
-  const sorted = [...coloredRows].sort((a, b) => compareMetric(a.score, b.score, sortDirection));
-  const ranks = competitionRanks(dataset.models, sortDirection);
+  const previewRows = publicationRows(coloredRows, dataset, scope, "all");
+  const matched = previewRows.filter(model => matchesRankingQuery(model, dataset, query));
+  const featured = matched.filter(model => model.featured);
+  const selectedRows = publicationRows(matched, dataset, scope, chartSelection);
+  const sorted = explicitSort && activeTableSort ? [...selectedRows].sort((a, b) => {
+    const ascending = activeTableSort.endsWith("-asc");
+    if (activeTableSort.startsWith("score-")) return compareMetric(a.score, b.score, ascending ? "asc" : "desc");
+    if (a.cost === null) return b.cost === null ? 0 : 1;
+    if (b.cost === null) return -1;
+    return compareMetric(a.cost, b.cost, ascending ? "asc" : "desc");
+  }) : selectedRows;
+  const best = sorted.reduce<(typeof sorted)[number] | undefined>((leader, model) =>
+    !leader || compareMetric(model.score, leader.score, sortDirection) < 0 ? model : leader, undefined);
+  const ranks = competitionRanks(sorted, sortDirection);
   const costed = knownCostModels(sorted);
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
-  const providers = [...new Set(sorted.map((model) => model.provider))];
-  const scorePosition = scoreScale(sorted.map((model) => model.score));
-  const previewRows = dataset.displayOrder === "manual" ? coloredRows : sorted;
-  const featured = previewRows.filter((model) => model.featured);
-
-  const chartMode = chartSelection === "featured" && !featured.length ? "all" : chartSelection;
-  const chartModels = chartMode === "all"
-    ? previewRows
-    : chartMode === "featured"
-      ? featured
-      : previewRows.slice(0, Number(chartMode));
-
+  const providers = [...new Set(sorted.map(model => model.provider))];
+  const scorePosition = scoreScale(sorted.map(model => model.score));
   const cheapest = costed.reduce<(typeof costed)[number] | null>(
-    (lowest, model) => (lowest === null || model.cost < lowest.cost ? model : lowest),
-    null,
-  );
+    (lowest, model) => lowest === null || model.cost < lowest.cost ? model : lowest, null);
+  const left = query.get(`${pickPrefix}-left`) ?? "";
+  const right = query.get(`${pickPrefix}-right`) ?? "";
+  const leftIndex = left ? sorted.findIndex(row => row.selectionKey === left) : sorted.indexOf(previewRows[0]);
+  const rightIndex = right ? sorted.findIndex(row => row.selectionKey === right) : sorted.indexOf(previewRows[1]);
+  const footerSource = <div id="builder-publication-source" className={styles.cardFooter} data-export-exclude={showSource ? undefined : "true"}>
+    <span>来源：{publicationSource(dataset, activeTab === "compare" ? sorted.filter((_, index) => index === leftIndex || index === rightIndex) : sorted)}</span>
+  </div>;
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const tableRows = sorted
-    .filter((model) => {
-      if (!normalizedQuery) return true;
-      return model.name.toLowerCase().includes(normalizedQuery) || model.provider.toLowerCase().includes(normalizedQuery);
-    })
-    .sort((a, b) => {
-      if (activeTableSort === "score-asc") return a.score - b.score;
-      if (activeTableSort === "cost-asc") return (a.cost ?? Infinity) - (b.cost ?? Infinity);
-      if (activeTableSort === "cost-desc") return (b.cost ?? -Infinity) - (a.cost ?? -Infinity);
-      return b.score - a.score;
-    });
+  function choose(side: ComparisonSide, key: string) {
+    changeRankingQuery({ [`${pickPrefix}-${side}`]: (side === "left" ? left : right) === key ? "" : key });
+  }
+
+  async function copyShareLink() {
+    if (!shareable) return;
+    const url = new URL(window.location.href);
+    for (const key of [...url.searchParams.keys()]) {
+      if (key.endsWith("-left") || key.endsWith("-right")) url.searchParams.delete(key);
+    }
+    url.searchParams.set("snapshot", shareable);
+    for (const [side, key] of [["left", left], ["right", right]]) {
+      const index = coloredRows.findIndex(row => row.selectionKey === key);
+      if (index >= 0) url.searchParams.set(`snapshot-${shareable}-${side}`, `snapshot-${index}`);
+    }
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setShareStatus("已复制分享链接");
+    } catch (issue) {
+      setShareStatus(`无法复制分享链接。 ${issue instanceof Error ? issue.message : String(issue)}`);
+    }
+  }
+
+  function downloadPublication() {
+    const models = sorted.map(model => dataset.models[coloredRows.indexOf(model)]);
+    downloadJson(serializeLeaderboardBackup({ ...dataset, displayOrder: "manual", models }, customColors), "leaderboard-publication.json");
+  }
+
+  const rankingTable = <PublishedRankingTable rows={sorted} dataset={dataset} ranks={ranks} position={scorePosition}
+    provider={provider} left={left} right={right} order={activeTableSort} sort={toggleSort} choose={choose} />;
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -207,7 +199,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
         return updateBoardCustomColors(created, created.activeId, imported.customColors, now);
       })) return;
       setProvider(null);
-      setChartSelection("all");
+      changeRankingQuery({ snapshot: "", top: "", order: "" });
       setError("");
     } catch (issue) {
       if (sequence !== importSequence.current) return;
@@ -221,7 +213,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     const next = await updateStore((previous) => createBoard(previous, nextDataset, crypto.randomUUID(), new Date().toISOString()));
     if (!next) return;
     setProvider(null);
-    setChartSelection("all");
+    changeRankingQuery({ snapshot: "", top: "", order: "" });
     setEditorBoard(next.boards.find((board) => board.id === next.activeId) ?? null);
     setError("");
   }
@@ -234,7 +226,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
       return updateBoardCustomColors(created, created.activeId, preset.customColors, now);
     })) return;
     setProvider(null);
-    setChartSelection("all");
+    changeRankingQuery({ snapshot: "", top: "", order: "" });
     setActiveTab("index");
     setError("");
   }
@@ -252,8 +244,10 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   async function handleResetDefault() {
-    if (!await updateStore((previous) => updateBoardDataset(previous, activeBoard.id, example, new Date().toISOString()))) return;
+    const sample = { ...example, title: ("示例 · " + example.title).slice(0, 100) };
+    if (!await updateStore(previous => createBoard(previous, sample, crypto.randomUUID(), new Date().toISOString()))) return;
     setProvider(null);
+    changeRankingQuery({ snapshot: "", order: "" });
     setError("");
   }
 
@@ -292,11 +286,8 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   function toggleSort(column: "score" | "cost") {
-    if (column === "score") {
-      setTableSort({ boardId: activeBoard.id, order: activeTableSort === "score-desc" ? "score-asc" : "score-desc" });
-    } else {
-      setTableSort({ boardId: activeBoard.id, order: activeTableSort === "cost-asc" ? "cost-desc" : "cost-asc" });
-    }
+    const direction = activeTableSort === `${column}-asc` ? "desc" : activeTableSort === `${column}-desc` || column === "cost" ? "asc" : "desc";
+    changeRankingQuery({ order: `${column}-${direction}` });
   }
 
   return (
@@ -311,7 +302,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
             <button id="builder-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>
-            <button id="builder-edit-board" type="button" className={styles.darkBtn} onClick={() => setEditorBoard(activeBoard)}>
+            <button id="builder-edit-board" type="button" disabled={Boolean(shared)} className={styles.darkBtn} onClick={() => setEditorBoard(activeBoard)}>
               <Pencil size={14} /> 编辑榜单数据
             </button>
             <button id="builder-export" type="button" onClick={downloadData}>
@@ -334,28 +325,30 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 id="builder-board-select"
                 aria-label="切换当前榜单"
                 className={styles.boardSelect}
-                value={activeBoard.id}
+                value={shared ? "shared-snapshot" : activeBoard.id}
                 onChange={(event) => {
                   const boardId = event.target.value;
+                  changeRankingQuery({ snapshot: "", order: "" });
                   void updateStore((previous) => ({ ...previous, activeId: boardId }));
                   setProvider(null);
                 }}
               >
+                {shared && <option value="shared-snapshot">{shared.title}</option>}
                 {store.boards.map((board) => (
                   <option key={board.id} value={board.id}>
                     {board.dataset.title}（{board.dataset.models.length} 项）
                   </option>
                 ))}
               </select>
-              <button type="button" className={styles.chipBtn} onClick={handleDuplicate} title="复制当前榜单为新副本">
+              <button type="button" id="builder-duplicate-board" disabled={Boolean(shared)} className={styles.chipBtn} onClick={handleDuplicate} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份
               </button>
               {store.boards.length > 1 ? (
-                <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} onClick={handleDeleteBoard} title="删除当前榜单">
+                <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} disabled={Boolean(shared)} onClick={handleDeleteBoard} title="删除当前榜单">
                   <Trash2 size={13} /> 删除
                 </button>
               ) : (
-                <button type="button" id="builder-reset" className={styles.chipBtn} onClick={handleResetDefault} title="恢复默认示例数据">
+                <button type="button" id="builder-reset" className={styles.chipBtn} onClick={handleResetDefault} title="新建示例榜并保留当前作品">
                   <RotateCcw size={13} /> 恢复示例
                 </button>
               )}
@@ -379,13 +372,13 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </div>
 
           <div className={styles.highlights} aria-label="榜单摘要">
-            {sorted[0] && (
+            {best && (
               <a href="#builder-main-card" onClick={() => setActiveTab("index")}>
                 <span>{sortDirection === "asc" ? "最低" : "最高"} {dataset.metric}</span>
-                <strong>{formatScore(sorted[0].score)}</strong>
-                <span title={sorted[0].name}>
-                  <ModelAttributionMark model={sorted[0]} size={16} />
-                  {sorted[0].name}
+                <strong>{formatScore(best.score)}</strong>
+                <span title={best.name}>
+                  <ModelAttributionMark model={best} size={16} />
+                  {best.name}
                 </span>
               </a>
             )}
@@ -421,7 +414,30 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </p>
         )}
 
-        <section id="builder-main-card" ref={cardRef} className={styles.aaCard} aria-labelledby="builder-score-heading">
+        <section id="builder-publication-settings" data-export-exclude="true" aria-label="发布与筛选" className={styles.tableSection}>
+          <div className={styles.toolRow}>
+            <select id="builder-publication-scope" className={styles.toolSelect} aria-label="发布范围" value={scope}
+              onChange={event => changeRankingQuery({ scope: event.currentTarget.value === "all" ? "all" : "" })}>
+              <option value="visible">发布可见名单</option>
+              <option value="all">看全榜（含隐藏项）</option>
+            </select>
+            <select id="builder-score-selection" aria-label="发布名单数量" className={styles.toolSelect}
+              value={chartSelection} onChange={event => setChartSelection(event.currentTarget.value)}>
+              <option value="all">全部（{matched.length} 项）</option>
+              {(featured.length > 0 || chartSelection === "featured") && <option value="featured">精选配置（{featured.length}）</option>}
+              {[5, 12, 20].map(n => <option key={n} value={n}>Top {n} · {publicationOrderLabel(dataset)}</option>)}
+            </select>
+            <label><input id="builder-show-source" type="checkbox" checked={showSource}
+              onChange={event => changeRankingQuery({ source: event.currentTarget.checked ? "" : "hide" })} /> PNG 带来源</label>
+            <button id="builder-export-publication" className={styles.chipBtn} type="button" disabled={!sorted.length} onClick={downloadPublication}>下载发布 JSON</button>
+            {shareable && <button id="builder-share" className={styles.chipBtn} type="button" onClick={copyShareLink}>复制分享链接</button>}
+            {shareStatus && <span role="status">{shareStatus}</span>}
+          </div>
+          <RankingFilters query={query} models={previewRows} />
+        </section>
+
+        <section id="builder-main-card" ref={cardRef} className={styles.aaCard}
+          aria-labelledby={`builder-${{ index: "score", cost: "cost", compare: "compare", table: "rank" }[activeTab]}-heading`}>
           <div className={styles.aaCardTabs} role="tablist" aria-label="榜单视图切换" data-export-exclude="true">
             <button
               type="button"
@@ -462,7 +478,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               aria-selected={activeTab === "table"}
               onClick={() => setActiveTab("table")}
             >
-              完整排行榜表（{sorted.length}）
+              排行榜（{sorted.length}）
             </button>
           </div>
 
@@ -475,37 +491,26 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                     {dataset.metric}
                   </h2>
                   <p className={styles.scoreCaption}>
-                    分数越高越好<span aria-hidden="true">·</span>当前展示 {chartModels.length} / {sorted.length} 个模型配置
+                    {metricDirectionCaption(dataset)}<span aria-hidden="true">·</span>当前展示 {sorted.length} / {previewRows.length} 个模型配置
                   </p>
                 </div>
 
                 <div className={styles.cardTools} data-export-exclude="true">
                   <div className={styles.toolRow}>
-                    <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting}>
+                    <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting} id="builder-export-png">
                       <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
                     </button>
-                    <button type="button" className={styles.iconBtn} onClick={() => setEditorBoard(activeBoard)}>
+                    <button type="button" className={styles.iconBtn} disabled={Boolean(shared)} onClick={() => setEditorBoard(activeBoard)}>
                       <Pencil size={14} /> 自定义数据
                     </button>
-                    <select
-                      id="builder-score-selection"
-                      aria-label="柱状图显示范围"
-                      className={styles.toolSelect}
-                      value={chartMode}
-                      onChange={(event) => setChartSelection(event.target.value)}
-                    >
-                      <option value="all">全部（{sorted.length} 项）</option>
-                      {featured.length > 0 && <option value="featured">精选配置（{featured.length}）</option>}
-                      {sorted.length > 12 && <option value="12">分数前 12</option>}
-                      {sorted.length > 20 && <option value="20">分数前 20</option>}
-                    </select>
+
                   </div>
                 </div>
               </div>
 
               <div className={styles.chartBody}>
                 <div className={styles.chartSubBar}>
-                  {chartModels.some((model) => model.publicApi === false) ? (
+                  {sorted.some((model) => model.publicApi === false) ? (
                     <p className={`${styles.patternKey} ${styles.scoreKey}`}>
                       <span /> 无公开 API
                     </p>
@@ -519,7 +524,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 </div>
 
                 <ScoreChart
-                  models={chartModels}
+                  models={sorted}
                   metric={dataset.metric}
                   selectedProvider={provider}
                   plotId="builder-score-plot"
@@ -528,10 +533,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 />
               </div>
 
-              <div className={styles.cardFooter} data-export-exclude="true">
-                <span>来源：{dataset.source}</span>
-                <span>按厂商固定品牌色与 Logo 编码</span>
-              </div>
+              {footerSource}
             </div>
           )}
 
@@ -550,7 +552,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
 
                 <div className={styles.cardTools} data-export-exclude="true">
                   <div className={styles.toolRow}>
-                    <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting}>
+                    <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting} id="builder-export-png">
                       <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
                     </button>
                     <select
@@ -622,10 +624,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                 />
               </div>
 
-              <div className={styles.cardFooter} data-export-exclude="true">
-                <span>来源：{dataset.source}</span>
-                <span>绿色区域表示横轴值较低且{dataset.metric}较{sortDirection === "asc" ? "低" : "高"}</span>
-              </div>
+              {footerSource}
             </div>
           )}
 
@@ -638,73 +637,44 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                     双模型正面 PK 对比
                   </h2>
                   <p className={styles.scoreCaption}>
-                    任选当前榜单内任意两个对象，比较指标差距、投入倍数和单位投入得分
+                    从当前发布名单选两项，比较指标和成本
                   </p>
                 </div>
                 <div className={styles.cardTools} data-export-exclude="true">
-                  <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting}>
+                  <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting} id="builder-export-png">
                     <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PK 图 PNG"}
                   </button>
                 </div>
               </div>
               <CompareView
                 key={activeBoard.id}
-                sorted={sorted}
+                sorted={sorted.map(row => {
+                  const { minutes } = taskMeasures(row, dataset);
+                  return minutes === null ? row : { ...row, taskMinutes: minutes };
+                })}
+                selection={{ left: leftIndex, right: rightIndex, change: (a, b) => changeRankingQuery({
+                  [`${pickPrefix}-left`]: sorted[a]?.selectionKey ?? left,
+                  [`${pickPrefix}-right`]: sorted[b]?.selectionKey ?? right,
+                }) }}
                 metric={dataset.metric}
                 sortDirection={sortDirection}
                 costLabel={dataset.costLabel ?? "每任务成本（USD）"}
                 customColors={customColors}
               />
-              <div className={styles.cardFooter} data-export-exclude="true">
-                <span>来源：{dataset.source}</span>
-                <span>点击「交换」可互换左右位置，点击「导出 PK 图 PNG」保存对比图卡</span>
-              </div>
+              {footerSource}
             </div>
           )}
 
           {activeTab === "table" && (
             <div className={motion.panelSwitch}>
               <div className={styles.tableToolbar}>
-                <h2 id="builder-rank-heading">完整排行榜表（{tableRows.length} 项）</h2>
-                <div className={styles.tableControls} data-export-exclude="true">
-                  <input
-                    id="builder-table-search"
-                    type="search"
-                    className={styles.searchInput}
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="搜索模型或厂商…"
-                    aria-label="搜索模型或厂商"
-                  />
-                  <button type="button" className={styles.iconBtn} onClick={() => setEditorBoard(activeBoard)}>
-                    <Pencil size={14} /> 编辑表格
-                  </button>
-                </div>
-              </div>
-              <div className={styles.tableHead}>
-                <span>模型与厂商</span>
-                <button type="button" className={styles.sortBtn} onClick={() => toggleSort("score")}>
-                  {dataset.metric} <ArrowUpDown size={13} />
+                <h2 id="builder-rank-heading">排行榜（{sorted.length} 项）</h2>
+                <button id="builder-export-png" data-export-exclude="true" type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting}>
+                  <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
                 </button>
-                <button type="button" className={styles.sortBtn} style={{ justifySelf: "end" }} onClick={() => toggleSort("cost")}>
-                  {dataset.costLabel ?? "成本"} <ArrowUpDown size={13} />
-                </button>
-                <span style={{ justifySelf: "end" }}>API 状态</span>
               </div>
-              <ol id="builder-ranking" className={styles.ranking}>
-                {tableRows.map((model, index) => {
-                  const scoreRank = ranks.get(model.score)!;
-                  return (
-                    <RankingRow costLabel={dataset.costLabel}
-                      key={`${model.name}-${index}`}
-                      model={model}
-                      rank={scoreRank}
-                      scorePosition={scorePosition}
-                      dimmed={provider !== null && model.provider !== provider}
-                    />
-                  );
-                })}
-              </ol>
+              {rankingTable}
+              {footerSource}
             </div>
           )}
         </section>
@@ -712,47 +682,9 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
         {activeTab !== "table" && (
           <section className={styles.tableSection} aria-labelledby="builder-quick-rank-heading">
             <div className={styles.tableToolbar}>
-              <h2 id="builder-quick-rank-heading">全部排名明细（{tableRows.length} / {sorted.length}）</h2>
-              <div className={styles.tableControls}>
-                <input
-                  type="search"
-                  className={styles.searchInput}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="快速筛选模型或厂商…"
-                  aria-label="快速筛选模型或厂商"
-                />
-                {provider && (
-                  <button type="button" className={styles.chipBtn} onClick={() => setProvider(null)}>
-                    清除厂商筛选：{provider} ×
-                  </button>
-                )}
-              </div>
+              <h2 id="builder-quick-rank-heading">排名明细（{sorted.length} 项）</h2>
             </div>
-            <div className={styles.tableHead}>
-              <span>模型与厂商</span>
-              <button type="button" className={styles.sortBtn} onClick={() => toggleSort("score")}>
-                {dataset.metric} <ArrowUpDown size={13} />
-              </button>
-              <button type="button" className={styles.sortBtn} style={{ justifySelf: "end" }} onClick={() => toggleSort("cost")}>
-                {dataset.costLabel ?? "成本"} <ArrowUpDown size={13} />
-              </button>
-              <span style={{ justifySelf: "end" }}>API 状态</span>
-            </div>
-            <ol className={styles.ranking}>
-              {tableRows.map((model, index) => {
-                const scoreRank = ranks.get(model.score)!;
-                return (
-                  <RankingRow costLabel={dataset.costLabel}
-                    key={`${model.name}-${index}`}
-                    model={model}
-                    rank={scoreRank}
-                    scorePosition={scorePosition}
-                    dimmed={provider !== null && model.provider !== provider}
-                  />
-                );
-              })}
-            </ol>
+            {rankingTable}
           </section>
         )}
 

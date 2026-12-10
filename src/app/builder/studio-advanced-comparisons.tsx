@@ -49,6 +49,30 @@ function spreadLabel(delta: number, measure: ChartMeasure) {
 
 export function MatrixDumbbellView({ spec, dark, rowColors, protagonistIndex }: MatrixProps & { protagonistIndex: number | null }) {
   const tokens = chartSurfaceTokens(dark);
+  const lower = spec.measures.findIndex(m => m.role === "uncertainty" && /下界|lower/i.test(m.label));
+  const upper = spec.measures.findIndex(m => m.role === "uncertainty" && /上界|upper/i.test(m.label));
+  if (lower >= 0 && upper >= 0) {
+    const measure = spec.measures[lower];
+    const ends = spec.rows.flatMap(row => [row.values[lower], row.values[upper]]).filter((v): v is number => v != null);
+    const minimum = Math.min(...ends);
+    const span = Math.max(...ends) - minimum || 1;
+    const x = (value: number) => 4 + 292 * (value - minimum) / span;
+    return <Figure dark={dark} title="模型测量区间" note={`${measure.label} 至 ${spec.measures[upper].label}，各行共用原始刻度。`}>
+      {spec.rows.map((row, index) => {
+        const low = row.values[lower], high = row.values[upper];
+        return <div key={index} style={rowGrid}>
+          <strong>{index === protagonistIndex && "★ "}{row.name}</strong>
+          {low == null || high == null || low > high ? <span>区间待核对</span> : <>
+            <svg width="100%" height="18" viewBox="0 0 300 18" aria-label={`${row.name}测量区间`}>
+              <path d={`M${x(low)} 9H${x(high)} M${x(low)} 3v12 M${x(high)} 3v12`}
+                stroke={rowColors[index] ?? tokens.ink} strokeWidth={3} fill="none" />
+            </svg>
+            <span>{formatValue(low, measure.format)} – {formatValue(high, measure.format)}</span>
+          </>}
+        </div>;
+      })}
+    </Figure>;
+  }
   return <Figure dark={dark} title="哑铃区间对比图" note="每行独立线性刻度，向右数值增大。Δ 为本行极差，箭头标示优选方向。">
     <div style={legend}>{spec.rows.map((row, i) => <span key={i}><Mark color={rowColors[i] ?? segmentColor(i)} />{i === protagonistIndex && "★ "}{row.name}</span>)}</div>
     <div style={{ overflowX: "auto" }}><div style={{ minWidth: 530 }}>

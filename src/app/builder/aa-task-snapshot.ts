@@ -60,3 +60,14 @@ export const aaEffortSnapshot = [
   { name: "DeepSeek V4.1 Flash 1017 (non-reasoning)", provider: "DeepSeek", score: 19, cost: 65.357570, publicApi: null, featured: true },
   { name: "Muse Wonder (high)", provider: "Meta", score: 41, cost: 67.926879, publicApi: null, featured: true },
 ];
+
+
+// Artificial Analysis, November 29 release comparison, in minutes per task.
+export const taskReleaseMinutes = new Map([
+  ["Claude Fable 5.2 (max)\nAnthropic", 40.6],
+  ["GPT-6.2 Astra (max)\nOpenAI", 17],
+  ["Claude Fable 5.2 (high)\nAnthropic", 14.8],
+  ["GPT-6.2 Astra (high)\nOpenAI", 7.4],
+  ["Claude Fable 5.2 (low)\nAnthropic", 5.4],
+  ["GPT-6.2 Astra (low)\nOpenAI", 2.3],
+]);

@@ -1,13 +1,17 @@
+import { readMatrixArtwork, type MatrixArtwork } from "./matrix-artwork";
+import { readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
 import { parseRows, csvCell } from "./delimited-table";
 import { type ColorPaletteMode } from "./color-palette";
 import { readChartSpec, type ChartMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
 
-import { defaultMeasureWeights, isScoreMeasure } from "./weighted-ranking";
+import { defaultMeasureWeights, isScoreMeasure, type WeightedRowResult } from "./weighted-ranking";
+import { releasePresets } from "./chart-library/release-presets";
 
 const storageKey = "aa-builder-matrix-v2";
 
 export interface ParsedMatrixResult {
   measures: ChartMeasure[];
+  weights: number[];
   rows: MetricRow[];
   warnings: string[];
 }
@@ -24,7 +28,10 @@ export interface MatrixDraft {
   spec: MetricChartSpec;
   weights: number[];
   sortByWeighted: boolean;
+  completeOnly?: boolean;
   appearance: MatrixAppearance;
+  presentation?: MatrixPresentation;
+  artwork?: MatrixArtwork;
 }
 
 export interface MatrixPosterSettings {
@@ -93,6 +100,30 @@ export class MatrixDraftConflict extends Error {
 
 function draftStorageKey(draftId: string | null): string {
   return draftId === null ? storageKey : `${storageKey}:${draftId}`;
+}
+
+export function listMatrixDocuments(): { id: string; title: string }[] {
+  const storage = window.localStorage;
+  const prefix = `${storageKey}:`;
+  const documents = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (key === null || (key !== storageKey && !key.startsWith(prefix))) continue;
+    const id = key === storageKey ? "" : key.slice(prefix.length);
+    const raw = storage.getItem(key);
+    if (raw === null) continue;
+    let title = "需要恢复的矩阵";
+    try {
+      const value: unknown = JSON.parse(raw);
+      const spec = value && typeof value === "object" && "spec" in value ? value.spec : value;
+      if (spec && typeof spec === "object" && "title" in spec && typeof spec.title === "string") title = spec.title;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Keep damaged documents accessible through the existing raw recovery download.
+    }
+    documents.push({ id, title });
+  }
+  return documents.sort((left, right) => left.id.localeCompare(right.id));
 }
 
 export function validateMatrixColumnNames(labels: readonly string[], firstColumn: number): void {
@@ -212,6 +243,43 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
   };
 }
 
+function readVersionedMatrixDraft(stored: object): MatrixDraft {
+  if (!("version" in stored) || stored.version !== 1 || !("spec" in stored) ||
+      !("presetId" in stored) || typeof stored.presetId !== "string" || !stored.presetId.trim()) {
+    throw new TypeError("草稿版本或模板 ID 无效。");
+  }
+  const spec = readDraftSpec(stored.spec);
+  const weights = readWeights("weights" in stored ? stored.weights : undefined, spec.measures);
+  const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
+  if (typeof sortByWeighted !== "boolean") throw new TypeError("草稿的加权排序选项必须为布尔值。");
+  const completeOnly = "completeOnly" in stored ? stored.completeOnly : false;
+  if (typeof completeOnly !== "boolean") throw new TypeError("仅完整记录选项必须为布尔值。");
+  const appearance = readAppearance("appearance" in stored ? stored.appearance : undefined, spec);
+  const presentation = "presentation" in stored ? readMatrixPresentation(stored.presentation) : undefined;
+  const artwork = "artwork" in stored ? readMatrixArtwork(stored.artwork) : undefined;
+  return { spec, presetId: stored.presetId, weights, sortByWeighted, completeOnly, appearance,
+    ...(presentation ? { presentation } : {}), ...(artwork ? { artwork } : {}) };
+}
+
+const matrixFileType = "wildbench-matrix";
+
+export function readMatrixFile(text: string): MatrixDraft {
+  const stored: unknown = JSON.parse(text);
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) throw new TypeError("矩阵文件须为 JSON 对象。");
+  if ("type" in stored) {
+    if (stored.type !== matrixFileType) throw new TypeError("此文件不是 WildBench 矩阵作品。");
+    if (!("presentation" in stored) || !("artwork" in stored) || !("weights" in stored) ||
+        !("sortByWeighted" in stored) || !("completeOnly" in stored) || !("appearance" in stored)) {
+      throw new TypeError("矩阵作品缺少视图、素材、权重、排序或外观设置。");
+    }
+  }
+  return readVersionedMatrixDraft(stored);
+}
+
+export function serializeMatrixFile(draft: MatrixDraft): string {
+  return JSON.stringify({ type: matrixFileType, version: 1, ...draft, completeOnly: draft.completeOnly ?? false }, null, 2);
+}
+
 export function loadSavedMatrix(
   fallback: MatrixDraft,
   draftId: string | null,
@@ -225,15 +293,7 @@ export function loadSavedMatrix(
     if (raw === null) return { draft: fallback, raw, issue: null };
     const stored: unknown = JSON.parse(raw);
     if (stored !== null && typeof stored === "object" && "version" in stored) {
-      if (stored.version !== 1 || !("spec" in stored) || !("presetId" in stored) || typeof stored.presetId !== "string") {
-        throw new TypeError("草稿版本或模板 ID 无效。");
-      }
-      const spec = readDraftSpec(stored.spec);
-      const weights = readWeights("weights" in stored ? stored.weights : undefined, spec.measures);
-      const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
-      if (typeof sortByWeighted !== "boolean") throw new TypeError("草稿的加权排序选项必须为布尔值。");
-      const appearance = readAppearance("appearance" in stored ? stored.appearance : undefined, spec);
-      return { draft: { spec, presetId: stored.presetId, weights, sortByWeighted, appearance }, raw, issue: null };
+      return { draft: readVersionedMatrixDraft(stored), raw, issue: null };
     }
     const legacy = stored && typeof stored === "object" ? { ...stored, kind: "matrix" } : stored;
     const spec = readDraftSpec(legacy);
@@ -254,6 +314,8 @@ export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null
   readAppearance(draft.appearance, draft.spec);
   const key = draftStorageKey(draftId);
   const raw = serializeMatrixDraft(draft);
+  if (draft.presentation) readMatrixPresentation(draft.presentation);
+  if (draft.artwork) readMatrixArtwork(draft.artwork);
   if (!navigator.locks) throw new Error("浏览器未提供草稿写入锁。请通过 localhost 或 HTTPS 打开工作台。");
   return navigator.locks.request(key, () => {
     if (window.localStorage.getItem(key) !== expectedRaw) throw new MatrixDraftConflict();
@@ -277,21 +339,39 @@ function detectFormat(cells: readonly string[]): ValueFormat {
   return "number";
 }
 
+const csvFormats = { number: "数值", usd: "美元", percent: "百分比", date: "日期" } as const;
+const csvRoles = { score: "计分", uncertainty: "区间", "sample-count": "样本数" } as const;
+
+function readCsvMeasure(header: string, cells: string[], known: ChartMeasure | undefined): { measure: ChartMeasure; weight: number } {
+  const match = /^(.*)〔(数值|美元|百分比|日期)·(越高越好|越低越好)·(计分|区间|样本数)·权重 (\d+(?:\.\d+)?)〕$/u.exec(header);
+  if (match) {
+    const [, label, unit, direction, roleLabel, weightText] = match;
+    const format = (Object.keys(csvFormats) as ValueFormat[]).find(key => csvFormats[key] === unit)!;
+    const role = (Object.keys(csvRoles) as (keyof typeof csvRoles)[]).find(key => csvRoles[key] === roleLabel)!;
+    const weight = Number(weightText);
+    if (weight > 100) throw new RangeError(`「${label}」的列权重须为 0 到 100。`);
+    return { measure: { label, format, role, better: direction === "越低越好" ? "lower" : "higher", scale: "linear", reversed: false }, weight };
+  }
+  if (known) return { measure: known, weight: isScoreMeasure(known) ? 50 : 0 };
+  const format = /\bUSD\b|美元/i.test(header) ? "usd" : detectFormat(cells);
+  const lower = format === "usd" || /成本|耗时|延迟|用时|\b(?:cost|latency|duration)\b/i.test(header);
+  return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false }, weight: 50 };
+}
+
 export function parsePastedMatrix(rawText: string): ParsedMatrixResult {
   const [header, ...data] = parseRows(rawText);
   const hasProvider = /^(厂商|提供商|公司|provider|creator|vendor|lab)$/i.test(header?.[1] ?? "");
   const firstMeasure = hasProvider ? 2 : 1;
   if (!header || header.length <= firstMeasure) throw new Error("表格至少需要一列基准指标。");
   const warnings: string[] = [];
-  const labels = header.slice(firstMeasure);
-  validateMatrixColumnNames(labels, firstMeasure + 1);
-  const measures: ChartMeasure[] = labels.map((label, index) => ({
-    label,
-    format: detectFormat(data.map((row) => row[firstMeasure + index] ?? "")),
-    better: "higher",
-    scale: "linear",
-    reversed: false,
-  }));
+  const computedColumns = header.at(-2) === "加权综合分〔计算结果〕" && header.at(-1) === "已测/计分〔覆盖数〕";
+  const labels = header.slice(firstMeasure, computedColumns ? -2 : undefined);
+  const known = releasePresets.map(item => item.spec).find((candidate): candidate is MetricChartSpec =>
+    "measures" in candidate && candidate.measures.length === labels.length &&
+    candidate.measures.every((measure, index) => measure.label === labels[index]));
+  const definitions = labels.map((label, index) => readCsvMeasure(label, data.map(row => row[firstMeasure + index] ?? ""), known?.measures[index]));
+  const measures = definitions.map(({ measure }) => measure);
+  validateMatrixColumnNames(measures.map(({ label }) => label), firstMeasure + 1);
   const rows: MetricRow[] = [];
   data.forEach((cells, index) => {
     const name = cells[0]?.trim() ?? "";
@@ -311,13 +391,15 @@ export function parsePastedMatrix(rawText: string): ParsedMatrixResult {
     rows.push({ name, provider: provider || "Custom", group: provider || "未分组", values });
   });
   if (!rows.length) throw new Error("未能解析出有效模型行，请至少提供一行模型数据。");
-  return { measures, rows, warnings };
+  return { measures, weights: definitions.map(({ weight }) => weight), rows, warnings };
 }
 
-export function exportMatrixCsv(spec: MetricChartSpec): string {
+export function exportMatrixCsv(spec: MetricChartSpec, weights: readonly number[], results: readonly WeightedRowResult[]): string {
+  const headers = spec.measures.map((measure, index) => `${measure.label}〔${csvFormats[measure.format]}·${measure.better === "higher" ? "越高越好" : "越低越好"}·${csvRoles[measure.role ?? "score"]}·权重 ${weights[index]}〕`);
   const rows = [
-    ["模型", "厂商", ...spec.measures.map((measure) => measure.label)],
-    ...spec.rows.map((row) => [row.name, row.provider, ...spec.measures.map((_, index) => String(row.values[index] ?? ""))]),
+    ["模型", "厂商", ...headers, "加权综合分〔计算结果〕", "已测/计分〔覆盖数〕"],
+    ...results.map(({ row, weightedScore, measured, possible }) => [row.name, row.provider,
+      ...spec.measures.map((_, index) => String(row.values[index] ?? "")), String(weightedScore ?? ""), `${measured}/${possible}`]),
   ];
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
 }

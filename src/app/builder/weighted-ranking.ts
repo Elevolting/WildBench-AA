@@ -5,7 +5,8 @@ export interface WeightedRowResult {
   row: MetricRow;
   originalIndex: number;
   weightedScore: number | null;
-  coverage: number;
+  measured: number;
+  possible: number;
 }
 
 export function normalizeColumn(rows: readonly MetricRow[], colIndex: number, better: "higher" | "lower"): (number | null)[] {
@@ -39,6 +40,7 @@ export function computeWeightedRanking(
   measures: readonly ChartMeasure[],
   weights: readonly number[],
   sortByWeighted: boolean,
+  completeOnly: boolean,
 ): WeightedRowResult[] {
   const positiveIndices = measures.flatMap((measure, index) => weights[index] > 0 && isScoreMeasure(measure) ? [index] : []);
   const useNormalized = usesNormalizedWeightedScore(measures, weights);
@@ -47,18 +49,21 @@ export function computeWeightedRanking(
     let sum = 0;
     let totalWeight = 0;
     let count = 0;
+    let singleValue = 0;
     for (const index of positiveIndices) {
       const value = useNormalized ? normalized[index][originalIndex] : row.values[index];
       if (value == null) continue;
-      sum += (useNormalized ? value * 100 : value) * weights[index];
+      singleValue = useNormalized ? value * 100 : value;
+      sum += singleValue * weights[index];
       totalWeight += weights[index];
       count++;
     }
     return {
       row,
       originalIndex,
-      weightedScore: totalWeight > 0 ? Math.round(sum / totalWeight * 100) / 100 : null,
-      coverage: positiveIndices.length > 0 ? count / positiveIndices.length : 0,
+      weightedScore: totalWeight > 0 && (!completeOnly || count === positiveIndices.length) ? (count === 1 ? singleValue : sum / totalWeight) : null,
+      measured: count,
+      possible: positiveIndices.length,
     };
   });
   if (!sortByWeighted) return results;

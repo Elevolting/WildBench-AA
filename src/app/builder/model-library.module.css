@@ -305,6 +305,16 @@
   margin-block-start: 8px;
 }
 
+.blockPlaceholder { position: relative; min-height: 65px; }
+.pickerSection .blockPlaceholder { flex: 0 1 180px; min-height: 53px; }
+.blockFocus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .capsuleMarkPlaceholder {
   flex: 0 0 35px;
   height: 35px;

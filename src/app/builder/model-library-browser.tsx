@@ -81,7 +81,8 @@ function ModelListDescription({ model, overrides }: { model: ModelPreset; overri
   });
 }
 
-function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, onSelect, onDetail, onDelete }: {
+function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, onSelect, onDetail, onDelete, returnModelId }: {
+  returnModelId: string | null;
   scrollRoot: RefObject<HTMLDivElement | null> | null;
   items: readonly CatalogItem[];
   showDate: boolean;
@@ -93,17 +94,38 @@ function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, 
 }) {
   const list = useRef<HTMLUListElement>(null);
   const [showMarks, setShowMarks] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const keyboardEntry = useRef<"first" | "last" | null>(null);
+  const renderCards = opened || items.some(item => item.model.id === returnModelId);
+  useLayoutEffect(() => {
+    if (!renderCards || !keyboardEntry.current) return;
+    const buttons = list.current?.querySelectorAll<HTMLButtonElement>("button");
+    buttons?.[keyboardEntry.current === "first" ? 0 : buttons.length - 1]?.focus();
+    keyboardEntry.current = null;
+  }, [renderCards]);
   useEffect(() => {
     const target = list.current;
     if (!target) return;
-    const observer = new IntersectionObserver(([entry]) => setShowMarks(entry.isIntersecting), {
+    const observer = new IntersectionObserver(([entry]) => {
+      setShowMarks(entry.isIntersecting);
+      if (entry.isIntersecting) setOpened(true);
+    }, {
       root: scrollRoot?.current ?? null,
       rootMargin: "240px 0px",
     });
     observer.observe(target);
     return () => observer.disconnect();
   }, [scrollRoot]);
-  return <ul ref={list} className={styles.modelBlock}>{items.map(({ model, category, date }) => {
+  return <ul ref={list} className={styles.modelBlock}>{!renderCards ? items.map(({ model }, index) =>
+    <li key={model.id} aria-hidden={index !== 0 || undefined} className={styles.blockPlaceholder}>
+      {index === 0 && <button type="button" className={styles.blockFocus}
+        aria-label={`浏览从 ${model.name} 开始的模型`}
+        onFocus={event => {
+          const previous = event.relatedTarget;
+          keyboardEntry.current = previous instanceof Node && (event.target.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING) ? "last" : "first";
+          setOpened(true);
+        }}>浏览模型</button>}
+    </li>) : items.map(({ model, category, date }) => {
     const detailId = `studio-model-detail-${model.id}`;
     const mainId = onSelect ? `studio-model-preset-${model.id}` : detailId;
     const color = !onSelect && showMarks ? resolveModelBrandColor(model, colors) : undefined;
@@ -393,7 +415,7 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
   const [customPending, setCustomPending] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const lastListView = useRef<{ top: number; trigger: string } | null>(null);
-  const [hasOpenedDetail, setHasOpenedDetail] = useState(false);
+  const [returnModelId, setReturnModelId] = useState<string | null>(null);
   const modal = onSelect !== null;
   const scrollRoot = modal ? resultsRef : null;
   const categories = useMemo(() => {
@@ -469,8 +491,8 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
   }
 
   function showDetail(model: ModelPreset, section: string, trigger: string) {
+    setReturnModelId(model.id);
     lastListView.current = { top: modal ? resultsRef.current?.scrollTop ?? 0 : window.scrollY, trigger };
-    setHasOpenedDetail(true);
     setError("");
     setNotice("");
     setEditing(null);
@@ -564,7 +586,7 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
           placeholder="搜索模型、厂商、版本或评测" onChange={event => {
             setQuery(event.target.value);
             scrollRoot?.current?.scrollTo({ top: 0, behavior: "instant" });
-          }} autoFocus={modal && !hasOpenedDetail} />
+          }} autoFocus={modal && returnModelId === null} />
       </label>
       <select id={`${prefix}-browse-mode`} disabled={!interactive} aria-label="浏览方式" value={browseMode} onChange={event => {
         const next = event.target.value;
@@ -667,7 +689,7 @@ export function ModelLibraryBrowser({ onSelect }: { onSelect: ((model: ModelPres
           {subgroups.map(group => <Fragment key={group.label}>
             {group.label && <h4 className={styles.subgroup}>{group.label}</h4>}
             {Array.from({ length: Math.ceil(group.items.length / modelBlockSize) }, (_, block) =>
-              <CatalogModelBlock key={block} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors} descriptions={custom.descriptions} onSelect={onSelect}
+              <CatalogModelBlock key={block} returnModelId={returnModelId} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors} descriptions={custom.descriptions} onSelect={onSelect}
                 items={group.items.slice(block * modelBlockSize, (block + 1) * modelBlockSize)} onDetail={showDetail}
                 onDelete={model => { setDeleting(model); setNotice(""); setError(""); }} />
             )}

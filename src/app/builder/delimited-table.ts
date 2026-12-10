@@ -34,6 +34,15 @@ export function parseRows(rawText: string): string[][] {
   const firstLine = text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
   if (!firstLine.startsWith("模型,厂商,") && firstLine.includes("\t")) return splitDelimited(text, "\t");
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const tableStart = lines.findIndex((line, index) => line.trim().startsWith("|") &&
+    /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[index + 1] ?? ""));
+  if (tableStart >= 0) {
+    const block = lines.slice(tableStart);
+    const end = block.findIndex(line => !line.trim().startsWith("|"));
+    const table = block.slice(0, end === -1 ? block.length : end).filter((_, index) => index !== 1);
+    return table.map(line => line.trim().slice(1).replace(/\|$/, "").split(/(?<!\\)\|/)
+      .map(cell => cell.trim().replace(/\\([\\|`*_\[\]~])/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")));
+  }
   const divider = lines[1]?.trim().replace(/^\|/, "").replace(/\|$/, "");
   const markdown = (!firstLine.includes(",") && firstLine.includes("|")) || firstLine.trim().startsWith("|") || (divider?.includes("|") && divider.split("|").every((cell) => /^:?-{3,}:?$/.test(cell.trim())));
   if (!markdown) return splitDelimited(text, ",");

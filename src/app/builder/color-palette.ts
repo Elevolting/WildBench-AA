@@ -27,6 +27,7 @@ export interface ColorTarget {
   provider: string;
   colorKey?: string;
   cardColor?: string;
+  brandColor?: string;
 }
 
 export function isNearBlackHex(hex: string): boolean {
@@ -72,7 +73,7 @@ export function resolveModelColor(
 
   if (item.cardColor) return item.cardColor;
   const brand = modelBrand(item);
-  const base = providerColorOverrides[item.provider] ?? providerColorOverrides[brand.colorProvider] ?? brand.color;
+  const base = item.brandColor ?? providerColorOverrides[item.provider] ?? providerColorOverrides[brand.colorProvider] ?? brand.color;
   if (dark && isNearBlackHex(base)) return "#94A3B8";
   return base;
 }
