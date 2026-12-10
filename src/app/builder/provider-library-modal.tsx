@@ -1,11 +1,13 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { ImagePlus, RotateCcw, Trash2, X } from "lucide-react";
 import { fileToLogoDataUrl, getCustomProvider, removeCustomLogo, removeCustomProvider, setBuiltinLogoVariant, upsertCustomProvider, useProviderLibrary } from "./custom-logos";
 import { downloadJson } from "./download-json";
 import { closeDialogFromSearch } from "./dialog-search";
 import { providerBrand } from "./model-ranking";
+import { UNIVERSITY_CATEGORY, otherUniversityNames, universityByName, type UniversityFilter } from "./university-entries";
+import { UniversityMembershipSelect } from "./university-membership-select";
 import { ProviderCapsuleContent, ProviderCapsuleGrid, providerCapsuleCategories, providerCapsuleOptions, type ProviderCapsuleCategory } from "./provider-capsule-picker";
 import { findCatalogProvider } from "./provider-catalog";
 import styles from "./builder.module.css";
@@ -63,7 +65,8 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const options = providerCapsuleOptions(customProviders, category, query);
+  const [membership, setMembership] = useState<UniversityFilter>("all");
+  const options = providerCapsuleOptions(customProviders, category, query, membership);
   const selectedCatalog = selected ? findCatalogProvider(selected) : null;
   const selectedEntry = selected && Object.hasOwn(customProviders, selected) ? customProviders[selected] : undefined;
 
@@ -176,6 +179,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
     const resolved = providerBrand(providerName);
     const customEntry = customProviders[providerName];
     const catalog = findCatalogProvider(providerName);
+    const university = catalog?.category === UNIVERSITY_CATEGORY ? universityByName(providerName) : undefined;
     const variants = catalog?.logoVariants;
     const activeVariant = variants?.find(variant => variant.file === customEntry?.logoVariant)?.file ?? catalog?.logoFile;
     const resetLabel = catalog ? `恢复 ${providerName} 默认` : `删除 ${providerName}`;
@@ -184,8 +188,8 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
         <ProviderCapsuleContent name={providerName} alias={`${alias}${catalog && !resolved.logo ? " · 原标待核" : ""}`} />
         <div className={library.cardActions}>
           {onBrowseModels && (
-            <button type="button" className={styles.chipBtn} onClick={() => onBrowseModels(providerName)}>
-              查看旗下模型
+            <button id="provider-lib-browse-models" type="button" className={styles.chipBtn} onClick={() => onBrowseModels(providerName)}>
+              {university ? "查看高校卡" : "查看旗下模型"}
             </button>
           )}
           <button type="button" className={styles.iconBtn} onClick={() => { setSelected(null); setNotice(""); }} aria-label="收起编辑">
@@ -193,6 +197,14 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
           </button>
         </div>
       </div>
+      {university?.website && <div className={library.cardActions}>
+        <a id="provider-lib-university-website" href={university.website} target="_blank" rel="noopener noreferrer">学校官网</a>
+      </div>}
+      {university && <dl className={library.universityNames}>
+        <dt>中文简称</dt><dd>{university.shortName}</dd>
+        <dt>英文缩写</dt><dd>{university.abbreviation}</dd>
+        {otherUniversityNames(university).map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
+      </dl>}
       <label htmlFor="provider-lib-selected-alias" className={library.variant}>简介 / 别名</label>
       <form key={`${providerName}:${customEntry?.alias ?? ""}`} className={styles.providerAddRow}
         onSubmit={event => handleAliasChange(event, providerName)}>
@@ -240,7 +252,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
             className={library.search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索厂商、产品或图标，如 OpenAI、DeepSeek、智谱、原神"
+            placeholder={category === UNIVERSITY_CATEGORY ? "搜索学校名称、简称或曾用名" : "搜索厂商、产品、高校或图标"}
             aria-label="搜索图标"
           />
           <button
@@ -267,7 +279,7 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
                 setNotice("");
                 setError("");
                 if (selected) {
-                  const nextOptions = providerCapsuleOptions(customProviders, filter.id, query);
+                  const nextOptions = providerCapsuleOptions(customProviders, filter.id, query, membership);
                   if (!nextOptions.some(option => option.name === selected)) setSelected(null);
                 }
               }}
@@ -276,6 +288,12 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
             </button>
           ))}
         </div>
+        {category === UNIVERSITY_CATEGORY && <UniversityMembershipSelect id="provider-lib-university-membership" value={membership} onChange={value => {
+            setMembership(value);
+            setNotice("");
+            setError("");
+            if (selected && !providerCapsuleOptions(customProviders, category, query, value).some(option => option.name === selected)) setSelected(null);
+          }} />}
       </div>
 
       <div className={styles.editorBody}>
@@ -324,8 +342,9 @@ export function ProviderLibraryPanel({ onBrowseModels }: { onBrowseModels: ((pro
           && renderProviderSettings(selected, selectedEntry?.alias ?? selectedCatalog?.alias ?? "自定义图标")}
         <ProviderCapsuleGrid
           prefix="provider-lib"
-          switchKey={category}
+          switchKey={`${category}:${membership}`}
           options={options}
+          category={category}
           pageSize={null}
           selected={selected}
           onSelect={(nextName) => {

@@ -1,0 +1,19 @@
+.label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.label [data-university-name] {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.label :is([data-university-memberships], [data-university-abbreviations]) {
+  color: var(--muted);
+  font-size: 11px;
+}

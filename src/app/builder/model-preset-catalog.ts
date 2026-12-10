@@ -1,3 +1,4 @@
+import { UNIVERSITY_CARDS, UNIVERSITY_CATEGORY, UNIVERSITY_LABEL } from "./university-entries";
 import { CODING_PLAN_CARDS } from "./coding-plan-entries";
 import { ADDITIONAL_AGENT_CARDS, type AgentLibraryCategory } from "./agent-library-entries";
 import { SWE_BENCH_RUN_CARDS } from "./agent-benchmark-results";
@@ -166,6 +167,7 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
   { id: "coding-plans", label: "订阅与 Coding Plan 渠道", models: modelNames(CODING_PLAN_CARDS) },
   { id: "document-tools", label: "文档解析工具", models: modelNames(DOCUMENT_TOOL_CARDS) },
   { id: "entertainment", label: "娱乐整活", models: ENTERTAINMENT_MODEL_PRESETS },
+  { id: UNIVERSITY_CATEGORY, label: UNIVERSITY_LABEL, models: UNIVERSITY_CARDS },
 ]);
 
 export const RECORD_CATEGORIES: readonly ModelCategory[] = [

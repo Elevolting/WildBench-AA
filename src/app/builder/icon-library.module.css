@@ -128,7 +128,8 @@
   font-size: 12px;
 }
 
-.variant select {
+.variant select,
+.universityFilter {
   min-width: 0;
   width: 100%;
   padding: 6px 8px;
@@ -136,6 +137,12 @@
   border-radius: 8px;
   color: var(--ink);
   background: var(--surface);
+}
+
+.universityFilter {
+  width: fit-content;
+  min-height: 32px;
+  font-size: 13px;
 }
 
 .color {
@@ -204,4 +211,17 @@
 :global(html[data-ui-theme="dark"]) .card:hover {
   border-color: var(--accent);
   background: var(--surface-subtle);
+}
+
+.universityNames {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.universityNames dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
