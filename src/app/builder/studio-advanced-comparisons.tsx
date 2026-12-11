@@ -5,8 +5,9 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
 import { DISTINCT_PALETTE, resolveModelColor } from "./color-palette";
+import { isMatrixEvaluationMeasure } from "./matrix-store";
 import { compareMetric, formatSecondaryValue, secondaryMeasure, knownCostModels, paretoFrontier, type CostedModel, type RankedModel, type SortDirection } from "./model-ranking";
-import { isScoreMeasure, normalizeColumn } from "./weighted-ranking";
+import { normalizeColumn } from "./weighted-ranking";
 
 type MatrixProps = { spec: MetricChartSpec; dark: boolean; rowColors: readonly string[] };
 type SingleProps = {
@@ -123,7 +124,7 @@ const emptyCount: RecordCount = { wins: 0, losses: 0, ties: 0 };
 function headToHead(a: MetricRow, b: MetricRow, measures: readonly ChartMeasure[]): RecordCount {
   let wins = 0, losses = 0, ties = 0;
   measures.forEach((m, i) => {
-    if (!isScoreMeasure(m)) return;
+    if (!isMatrixEvaluationMeasure(m)) return;
     const left = a.values[i], right = b.values[i];
     if (left == null || right == null) return;
     if (left === right) ties++;
@@ -133,24 +134,25 @@ function headToHead(a: MetricRow, b: MetricRow, measures: readonly ChartMeasure[
   return { wins, losses, ties };
 }
 
-export function MatrixWinRateMatrixView({ spec, dark, rowColors }: MatrixProps) {
+export function MatrixWinRateMatrixView({ spec, dark, rowColors, rowLabels }: MatrixProps & { rowLabels: readonly string[] }) {
   const tokens = chartSurfaceTokens(dark);
   const cell: CSSProperties = { padding: "9px 12px", textAlign: "center", borderRadius: 4, whiteSpace: "nowrap" };
   function result({ wins, losses, ties }: RecordCount, key: number) {
     const decisions = wins + losses;
+    const common = decisions + ties;
     const background = wins === losses ? tokens.subtleSurface : wins > losses ? tokens.positiveBg : tokens.negativeBg;
     return <td key={key} style={{ ...cell, background }}>
-      {decisions ? <><b>{Math.round(wins / decisions * 100)}%</b> · {wins}-{losses}</> : ties ? "全平 · 0-0" : "无交集"}
-      {ties > 0 && <small style={{ display: "block", color: tokens.muted }}>{ties} 平</small>}
+      {decisions ? <><b>{Math.round(wins / decisions * 100)}%</b> · {wins} / {decisions}</> : common ? "全平" : "无共同评测"}
+      {common > 0 && <small style={{ display: "block", color: tokens.muted }}>{common} 项共有 · {ties} 平</small>}
     </td>;
   }
-  return <Figure dark={dark} title="两两胜率矩阵" note="行模型对列模型，按共同基准的优选方向计胜负。胜率 = 胜 /（胜 + 负），平局单列。综合胜率汇总该行所有对手的胜负场数。">
+  return <Figure dark={dark} title="两两胜率矩阵" note="行模型对列模型，按双方都有原值的评测指标计胜负；各项按自身优劣方向比较。胜率 = 胜 /（胜 + 负），共有项包含平局。综合胜率汇总该行所有对手的胜负场次。">
     <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderSpacing: 3, borderCollapse: "separate" }}>
-      <thead><tr><th scope="col" style={cell}>模型 / 对手</th>{spec.rows.map((row, i) => <th scope="col" key={i} style={{ padding: 6, minWidth: 82, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{row.name}</th>)}<th scope="col" style={cell}>综合胜率</th></tr></thead>
+      <thead><tr><th scope="col" style={cell}>模型 / 对手</th>{rowLabels.map((label, i) => <th scope="col" key={i} style={{ padding: 6, minWidth: 82, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{label}</th>)}<th scope="col" style={cell}>综合胜率</th></tr></thead>
       <tbody>{spec.rows.map((row, i) => {
         const records = spec.rows.map((opponent, j) => i === j ? emptyCount : headToHead(row, opponent, spec.measures));
         const overall = records.reduce((a, b) => ({ wins: a.wins + b.wins, losses: a.losses + b.losses, ties: a.ties + b.ties }), emptyCount);
-        return <tr key={i}><th scope="row" style={{ textAlign: "left", minWidth: 100, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{row.name}</th>
+        return <tr key={i}><th scope="row" style={{ textAlign: "left", minWidth: 100, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{rowLabels[i]}</th>
           {records.map((record, j) => i === j ? <td key={j} style={cell} aria-label="自身">—</td> : result(record, j))}
           {result(overall, records.length)}
         </tr>;

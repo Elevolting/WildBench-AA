@@ -3,6 +3,13 @@ import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
 import { findCatalogProvider } from "./provider-catalog";
 import { applyMeasurement, snapshotMeasurement, type SourceMeasurement } from "./score-measurement";
 
+export const RANKING_TEXT_LIMITS = {
+  provider: 60,
+  endpoint: 120,
+  serviceTier: 60,
+} as const;
+export const RANKING_MODEL_LIMIT = 500;
+
 export interface RankedModel {
   rowId?: string;
   customColor?: string;
@@ -30,7 +37,20 @@ export interface RankingDataset {
   sortDirection?: SortDirection;
   displayOrder?: "manual";
   studioSubtitle?: StudioSubtitle;
+  studioPreview?: StudioPreview;
   models: RankedModel[];
+}
+
+const studioPreviewViews = ["index", "cost", "compare", "quadrant", "lollipop", "provider", "provider-distribution", "multi", "ci", "tier", "podium", "gap", "dot", "distribution", "budget"] as const;
+const studioScoreSuffixes = ["", "%", " 分", " Elo", " tok/s", " ms"] as const;
+
+export type StudioPreviewView = typeof studioPreviewViews[number];
+export type StudioScoreSuffix = typeof studioScoreSuffixes[number];
+
+export interface StudioPreview {
+  view: StudioPreviewView;
+  budgetLimit?: number;
+  scoreSuffix?: StudioScoreSuffix;
 }
 
 export const STUDIO_SUBTITLE_PRESETS = ["auto", "metric", "count-zh", "count-en", "source", "highlight", "custom", "hidden"] as const;
@@ -178,6 +198,20 @@ function readStudioSubtitle(value: JsonValue | undefined): StudioSubtitle | unde
   };
 }
 
+function readStudioPreview(value: JsonValue | undefined): StudioPreview | undefined {
+  if (value === undefined) return undefined;
+  const fields = requireObject(value, "studioPreview");
+  const view = studioPreviewViews.find(option => option === fields.view);
+  if (!view) throw new TypeError("studioPreview.view 须为已有的单榜视图。");
+  const scoreSuffix = studioScoreSuffixes.find(option => option === fields.scoreSuffix);
+  if (fields.scoreSuffix !== undefined && scoreSuffix === undefined) throw new TypeError("studioPreview.scoreSuffix 须为已有的分数单位后缀。");
+  const { budgetLimit } = fields;
+  if (budgetLimit !== undefined && (typeof budgetLimit !== "number" || !Number.isFinite(budgetLimit) || budgetLimit < 0)) {
+    throw new RangeError("studioPreview.budgetLimit 须为非负有限数字。");
+  }
+  return { view, ...(budgetLimit === undefined ? {} : { budgetLimit }), ...(scoreSuffix ? { scoreSuffix } : {}) };
+}
+
 export function readDataset(text: string): RankingDataset {
   const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
   return readDatasetFields(requireObject(input, "榜单"));
@@ -227,9 +261,9 @@ function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
   return origin;
 }
 
-function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, models }: JsonObject): RankingDataset {
-  if (!Array.isArray(models) || models.length < 1 || models.length > 500) {
-    throw new RangeError("models 必须包含 1 到 500 条模型。");
+function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, studioPreview, models }: JsonObject): RankingDataset {
+  if (!Array.isArray(models) || models.length > RANKING_MODEL_LIMIT) {
+    throw new RangeError(`models 必须是最多包含 ${RANKING_MODEL_LIMIT} 条模型的数组。`);
   }
 
   const url = requireText(sourceUrl, "sourceUrl", 2048);
@@ -240,6 +274,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
 
   const parsedCostLabel = costLabel === undefined ? undefined : requireText(costLabel, "costLabel", 60);
   const parsedStudioSubtitle = readStudioSubtitle(studioSubtitle);
+  const parsedStudioPreview = readStudioPreview(studioPreview);
   if (sortDirection !== undefined && sortDirection !== "asc" && sortDirection !== "desc") {
     throw new TypeError("sortDirection 必须是 asc（越低越好）或 desc（越高越好）。");
   }
@@ -258,6 +293,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
     sourceUrl: url,
     ...(parsedCostLabel === undefined ? {} : { costLabel: parsedCostLabel }),
     ...(parsedStudioSubtitle === undefined ? {} : { studioSubtitle: parsedStudioSubtitle }),
+    ...(parsedStudioPreview === undefined ? {} : { studioPreview: parsedStudioPreview }),
     ...(displayOrder === undefined ? {} : { displayOrder }),
     sortDirection: sortDirection ?? (legacyLowMetric ? "asc" : "desc"),
     models: models.map((value, index) => {
@@ -293,12 +329,12 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
         ...(rowId === undefined ? {} : { rowId }),
         ...(customColor === undefined ? {} : { customColor }),
         name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
-        provider: requireText(row.provider, `${field}.provider`, 60),
+        provider: requireText(row.provider, `${field}.provider`, RANKING_TEXT_LIMITS.provider),
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
-        ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, 120) }),
-        ...(row.serviceTier === undefined ? {} : { serviceTier: requireText(row.serviceTier, `${field}.serviceTier`, 60) }),
+        ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, RANKING_TEXT_LIMITS.endpoint) }),
+        ...(row.serviceTier === undefined ? {} : { serviceTier: requireText(row.serviceTier, `${field}.serviceTier`, RANKING_TEXT_LIMITS.serviceTier) }),
         ...(row.taskMinutes === undefined ? {} : { taskMinutes: requireNumber(row.taskMinutes, `${field}.taskMinutes`, 0) }),
         ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
         ...(row.featured === undefined ? {} : { featured: row.featured }),

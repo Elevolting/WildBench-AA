@@ -106,6 +106,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   const localBoard = store.boards.find((item) => item.id === store.activeId) ?? store.boards[0];
   const activeBoard: StoredLeaderboard = shared ? { id: sharedId!, dataset: shared, updatedAt: "", customColors: {} } : localBoard;
   const dataset = activeBoard.dataset;
+  const blank = dataset.models.length === 0;
   const customColors = activeBoard.customColors;
   const { colors: modelColors, error: modelColorsError } = useModelColors();
 
@@ -177,7 +178,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
 
   function downloadPublication() {
     const models = sorted.map(model => dataset.models[coloredRows.indexOf(model)]);
-    downloadJson(serializeLeaderboardBackup({ ...dataset, displayOrder: "manual", models }, customColors), "leaderboard-publication.json");
+    downloadJson(serializeLeaderboardBackup({ ...dataset, studioPreview: undefined, displayOrder: "manual", models }, customColors), "leaderboard-publication.json");
   }
 
   const rankingTable = <PublishedRankingTable rows={sorted} dataset={dataset} ranks={ranks} position={scorePosition}
@@ -273,7 +274,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   async function saveCardPng() {
-    if (!cardRef.current || exporting) return;
+    if (!cardRef.current || exporting || blank) return;
     setExporting(true);
     setError("");
     try {
@@ -482,6 +483,21 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
             </button>
           </div>
 
+          {blank ? (
+            <div id="builder-empty-board" className={styles.chartBody}>
+              <div className={styles.cardHeader}>
+                <div className={styles.cardTitleGroup}>
+                  <h2 id={`builder-${{ index: "score", cost: "cost", compare: "compare", table: "rank" }[activeTab]}-heading`} className={styles.scoreTitle}>
+                    <span aria-hidden="true" />{dataset.title}
+                  </h2>
+                  <p className={styles.scoreCaption}>录入或粘贴模型后即可预览和导出。双模型 PK 需要至少两项。</p>
+                </div>
+                <button type="button" id="builder-empty-edit" className={styles.presetApplyBtn} onClick={() => setEditorBoard(activeBoard)}>
+                  <Pencil size={14} /> 编辑榜单数据
+                </button>
+              </div>
+            </div>
+          ) : <>
           {activeTab === "index" && (
             <div className={motion.panelSwitch}>
               <div className={styles.cardHeader}>
@@ -677,9 +693,10 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               {footerSource}
             </div>
           )}
+          </>}
         </section>
 
-        {activeTab !== "table" && (
+        {!blank && activeTab !== "table" && (
           <section className={styles.tableSection} aria-labelledby="builder-quick-rank-heading">
             <div className={styles.tableToolbar}>
               <h2 id="builder-quick-rank-heading">排名明细（{sorted.length} 项）</h2>
@@ -688,12 +705,14 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </section>
         )}
 
-        <div style={{ marginTop: 28 }}>
-          <AaTaskSuiteCard />
-        </div>
-        <div style={{ marginTop: 28 }}>
-          <OpenRouterShareCard />
-        </div>
+        {!blank && <>
+          <div style={{ marginTop: 28 }}>
+            <AaTaskSuiteCard />
+          </div>
+          <div style={{ marginTop: 28 }}>
+            <OpenRouterShareCard />
+          </div>
+        </>}
       </div>
 
       {providerLibOpen && (

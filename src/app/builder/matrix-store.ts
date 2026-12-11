@@ -14,6 +14,7 @@ export interface ParsedMatrixResult {
   weights: number[];
   rows: MetricRow[];
   warnings: string[];
+  retainedColumns: number;
 }
 
 function repairSavedGroup(row: unknown): unknown {
@@ -143,7 +144,7 @@ function readDraftSpec(value: unknown): MetricChartSpec {
     ? { ...value, rows: value.rows.map(repairSavedGroup) }
     : value;
   const spec = readChartSpec(JSON.stringify(repaired));
-  if (!("measures" in spec)) throw new TypeError("草稿不是可编辑的多指标表。");
+  if (!("measures" in spec) || spec.kind === "benchmark-editions") throw new TypeError("草稿不是可编辑的多指标表。");
   return spec;
 }
 
@@ -160,7 +161,7 @@ function isIndex(value: unknown, length: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < length;
 }
 
-export function isPosterMetric(measure: ChartMeasure): boolean {
+export function isMatrixEvaluationMeasure(measure: ChartMeasure): boolean {
   return isScoreMeasure(measure) && measure.format !== "date";
 }
 
@@ -170,7 +171,7 @@ function readPosterSettings(value: unknown, measures: readonly ChartMeasure[]): 
       !("columns" in value) || (value.columns !== 2 && value.columns !== 3 && value.columns !== 4) ||
       !("orientation" in value) || (value.orientation !== "horizontal" && value.orientation !== "vertical") ||
       !("overviewMetricIndex" in value) || (value.overviewMetricIndex !== null &&
-        (!isIndex(value.overviewMetricIndex, measures.length) || !isPosterMetric(measures[value.overviewMetricIndex]))) ||
+        (!isIndex(value.overviewMetricIndex, measures.length) || !isMatrixEvaluationMeasure(measures[value.overviewMetricIndex]))) ||
       !("showTopLogos" in value) || typeof value.showTopLogos !== "boolean" ||
       !("showBottomLogos" in value) || typeof value.showBottomLogos !== "boolean" ||
       ("showModelNames" in value && typeof value.showModelNames !== "boolean")) {
@@ -324,25 +325,59 @@ export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null
   });
 }
 
-function parseValue(raw: string): number | null {
+const missingCell = /^(?:-|—|n\/a)?$/i;
+const isoDateCell = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/;
+
+function unboldCell(raw: string): string {
   const text = raw.trim();
-  if (!text || /^(?:-|—|n\/a)$/i.test(text)) return null;
+  return /^(?:\*\*.+\*\*|__.+__)$/.test(text) ? text.slice(2, -2).trim() : text;
+}
+
+function parseValue(text: string, format: ValueFormat): number | null {
+  if (missingCell.test(text)) return null;
+  if (format === "date" && isoDateCell.test(text)) {
+    const value = Date.parse(text);
+    return Number.isFinite(value) && (text.includes("T") ? new Date(value).toISOString() : new Date(value).toISOString().split("T")[0]) === text
+      ? value : null;
+  }
   const cleaned = text.replace(/[%$,]/g, "").trim();
   if (!cleaned) return null;
   const value = Number(cleaned);
   return Number.isFinite(value) ? value : null;
 }
 
+export function parseMatrixCellEdit(input: string, format: ValueFormat): number | null {
+  const text = input.trim();
+  if (text === "") return null;
+  const numberText = text.startsWith("$") ? text.slice(1).trim() : text.replace(/%$/, "").trim();
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+  const grouped = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+  const date = format === "date" && isoDateCell.test(text);
+  const value = date || decimal.test(numberText) || grouped.test(numberText) ? parseValue(text, format) : null;
+  if (value === null) {
+    throw new TypeError(`请输入有效${format === "date" ? "日期或数值" : "数字（如 74.375 或 74.375%）"}。留空可清除当前值。`);
+  }
+  if (Math.abs(value) > 1e15) throw new RangeError("数值的绝对值不能超过 10¹⁵。");
+  return value;
+}
+
 function detectFormat(cells: readonly string[]): ValueFormat {
   if (cells.some((cell) => cell.includes("%"))) return "percent";
   if (cells.some((cell) => cell.includes("$"))) return "usd";
+  if (cells.some((cell) => isoDateCell.test(unboldCell(cell)))) return "date";
   return "number";
 }
 
 const csvFormats = { number: "数值", usd: "美元", percent: "百分比", date: "日期" } as const;
 const csvRoles = { score: "计分", uncertainty: "区间", "sample-count": "样本数" } as const;
 
-function readCsvMeasure(header: string, cells: string[], known: ChartMeasure | undefined): { measure: ChartMeasure; weight: number } {
+interface ImportedMeasure {
+  measure: ChartMeasure;
+  weight: number;
+  retained?: true;
+}
+
+function readCsvMeasure(header: string, cells: readonly string[], known: ChartMeasure | undefined, retained: ImportedMeasure | undefined): ImportedMeasure {
   const match = /^(.*)〔(数值|美元|百分比|日期)·(越高越好|越低越好)·(计分|区间|样本数)·权重 (\d+(?:\.\d+)?)〕$/u.exec(header);
   if (match) {
     const [, label, unit, direction, roleLabel, weightText] = match;
@@ -352,24 +387,31 @@ function readCsvMeasure(header: string, cells: string[], known: ChartMeasure | u
     if (weight > 100) throw new RangeError(`「${label}」的列权重须为 0 到 100。`);
     return { measure: { label, format, role, better: direction === "越低越好" ? "lower" : "higher", scale: "linear", reversed: false }, weight };
   }
+  if (retained) return retained;
   if (known) return { measure: known, weight: isScoreMeasure(known) ? 50 : 0 };
   const format = /\bUSD\b|美元/i.test(header) ? "usd" : detectFormat(cells);
   const lower = format === "usd" || /成本|耗时|延迟|用时|\b(?:cost|latency|duration)\b/i.test(header);
   return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false }, weight: 50 };
 }
 
-export function parsePastedMatrix(rawText: string): ParsedMatrixResult {
+export function parsePastedMatrix(rawText: string, settings: Pick<MatrixDraft, "spec" | "weights"> | null): ParsedMatrixResult {
   const [header, ...data] = parseRows(rawText);
   const hasProvider = /^(厂商|提供商|公司|provider|creator|vendor|lab)$/i.test(header?.[1] ?? "");
   const firstMeasure = hasProvider ? 2 : 1;
   if (!header || header.length <= firstMeasure) throw new Error("表格至少需要一列基准指标。");
   const warnings: string[] = [];
-  const computedColumns = header.at(-2) === "加权综合分〔计算结果〕" && header.at(-1) === "已测/计分〔覆盖数〕";
-  const labels = header.slice(firstMeasure, computedColumns ? -2 : undefined);
+  const lastHeader = header.at(-1);
+  const hasCsvSummary = header.at(-2) === "加权综合分〔计算结果〕" && lastHeader === "已测/计分〔覆盖数〕";
+  const hasMarkdownSummary = (lastHeader === "加权综合分" || lastHeader === "加权综合分〔计算结果〕") &&
+    data.length > 0 && data.every(row => /（覆盖 \d+\/\d+）$/.test(row[header.length - 1] ?? ""));
+  const labels = header.slice(firstMeasure, hasCsvSummary ? -2 : hasMarkdownSummary ? -1 : undefined);
+  const retained = new Map(settings?.spec.measures.map((measure, index): [string, ImportedMeasure] => [
+    measure.label.trim(), { measure, weight: settings.weights[index], retained: true },
+  ]));
   const known = releasePresets.map(item => item.spec).find((candidate): candidate is MetricChartSpec =>
     "measures" in candidate && candidate.measures.length === labels.length &&
     candidate.measures.every((measure, index) => measure.label === labels[index]));
-  const definitions = labels.map((label, index) => readCsvMeasure(label, data.map(row => row[firstMeasure + index] ?? ""), known?.measures[index]));
+  const definitions = labels.map((label, index) => readCsvMeasure(label, data.map(row => row[firstMeasure + index] ?? ""), known?.measures[index], retained.get(label)));
   const measures = definitions.map(({ measure }) => measure);
   validateMatrixColumnNames(measures.map(({ label }) => label), firstMeasure + 1);
   const rows: MetricRow[] = [];
@@ -380,10 +422,10 @@ export function parsePastedMatrix(rawText: string): ParsedMatrixResult {
       return;
     }
     const values = measures.map((measure, column) => {
-      const raw = (cells[firstMeasure + column] ?? "").trim();
-      const value = parseValue(raw);
-      if (value === null && raw && !/^(?:-|—|n\/a)$/i.test(raw)) {
-        warnings.push(`第 ${index + 2} 行的「${measure.label}」不是有效数值，已留空。`);
+      const raw = unboldCell(cells[firstMeasure + column] ?? "");
+      const value = parseValue(raw, measure.format);
+      if (value === null && !missingCell.test(raw)) {
+        warnings.push(`第 ${index + 2} 行「${name}」的「${measure.label}」不是有效数值，已留空。`);
       }
       return value;
     });
@@ -391,7 +433,8 @@ export function parsePastedMatrix(rawText: string): ParsedMatrixResult {
     rows.push({ name, provider: provider || "Custom", group: provider || "未分组", values });
   });
   if (!rows.length) throw new Error("未能解析出有效模型行，请至少提供一行模型数据。");
-  return { measures, weights: definitions.map(({ weight }) => weight), rows, warnings };
+  return { measures, weights: definitions.map(({ weight }) => weight), rows, warnings,
+    retainedColumns: definitions.filter(({ retained }) => retained).length };
 }
 
 export function exportMatrixCsv(spec: MetricChartSpec, weights: readonly number[], results: readonly WeightedRowResult[]): string {

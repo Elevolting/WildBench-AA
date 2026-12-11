@@ -24,7 +24,7 @@ function textWidth(text: string): number {
   }, 0);
 }
 
-function wrapLabel(label: string): string[] {
+export function wrapModelLabel(label: string): string[] {
   if (!label) return [];
   const maxWidth = 128;
   const lines: string[] = [];
@@ -52,8 +52,8 @@ function wrapLabel(label: string): string[] {
 function labelLines(label: string) {
   const { name, effort } = splitModelLabel(label);
   return [
-    ...wrapLabel(name).map(text => ({ text, effort: false })),
-    ...wrapLabel(effort ? `(${effort})` : "").map(text => ({ text, effort: true })),
+    ...wrapModelLabel(name).map(text => ({ text, effort: false })),
+    ...wrapModelLabel(effort ? `(${effort})` : "").map(text => ({ text, effort: true })),
   ];
 }
 

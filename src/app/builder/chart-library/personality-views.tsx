@@ -65,6 +65,12 @@ function heatColor(value: number): string {
   return `color-mix(in srgb, ${tone} ${Math.abs(value - 0.5) * 200}%, var(--heat-mid))`;
 }
 
+function heatmapRawValue(value: number, format: MetricChartSpec["measures"][number]["format"]): string {
+  if (format === "date") return formatValue(value, format);
+  if (format === "percent") return `${value}%`;
+  return format === "usd" ? `$${value}` : String(value);
+}
+
 function Heatmap({ spec }: { spec: MetricChartSpec }) {
   const ranges = spec.measures.map((_, index) => {
     const values = spec.rows.flatMap((row) => {
@@ -75,22 +81,22 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
   });
   return (
     <>
-      <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。相同值的列记为 0.5；悬停可查看原值。</p>
-      <div className={styles.heatPalette}><div className={styles.scroll}>
+      <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。一列的有效值全相等时记为 0.5；缺测不参与归一化。</p>
+      <div className={styles.heatPalette}><div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
         <table className={styles.heatmap}>
-          <thead><tr><th>模型</th>{spec.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}</tr></thead>
+          <thead><tr><th scope="col">模型</th>{spec.measures.map((measure, index) => <th scope="col" key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ModelAttributionMark model={row} size={18} />{row.name}</span></th>
+              <th scope="row"><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ModelAttributionMark model={row} size={18} />{row.name}</span></th>
               {spec.measures.map((measure, index) => {
                 const value = row.values[index];
                 const range = ranges[index];
                 if (value === null || !range) return <td key={index} className={styles.missing}>缺测</td>;
                 const normalized = range[0] === range[1] ? 0.5 : (value - range[0]) / (range[1] - range[0]);
                 return (
-                  <td key={index} title={`${row.name} · ${measure.label}：原值 ${formatValue(value, measure.format)}；归一化 ${normalized.toFixed(2)}`}
-                    style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
-                    {normalized.toFixed(2)}
+                  <td key={index} style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
+                    <strong>{normalized.toFixed(2)}</strong>
+                    <small>原值 {heatmapRawValue(value, measure.format)}</small>
                   </td>
                 );
               })}
@@ -98,7 +104,7 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
           ))}</tbody>
         </table>
       </div>
-      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格数字为归一化值；红到绿表示列内由低到高，不表示跨指标原值相同。</p>
+      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格上方为归一化值，下方为原值。颜色从红到绿对应列内数值从低到高。</p>
     </>
   );
 }

@@ -2,9 +2,10 @@ import { calibrationPoints, thresholdPoints } from "./aggregate-series";
 
 export const personalityKinds = ["heatmap", "personality-tree", "personality-ranking", "fingerprint", "trait-elo"] as const;
 export const chartKinds = [
-  "column", "category", "group", "stack", "share", "matrix", "multiples", "radar",
+  "column", "category", "group", "stack", "share", "ternary", "matrix", "multiples", "radar",
   "scatter", "frontier", "linked", "line", "step", "calibration", "box", "interval",
-  "paired", "baseline", "quarter", ...personalityKinds,
+  "benchmark-editions",
+  "paired", "baseline", "quarter", "cumulative", "rank-correlation", ...personalityKinds,
 ] as const;
 
 export type ChartKind = typeof chartKinds[number];
@@ -22,6 +23,7 @@ export interface ChartInfo {
 export interface ChartMeasure {
   comparisonGroup?: string;
   componentOf?: string;
+  unit?: string;
   role?: "score" | "uncertainty" | "sample-count";
   label: string;
   format: ValueFormat;
@@ -40,13 +42,44 @@ export interface MetricRow {
 }
 
 export interface MetricChartSpec extends ChartInfo {
-  kind: "column" | "category" | "group" | "stack" | "share" | "matrix" | "multiples" | "radar"
-    | "paired" | "baseline" | typeof personalityKinds[number];
+  kind: "column" | "category" | "group" | "stack" | "share" | "ternary" | "matrix" | "multiples" | "radar"
+    | "paired" | "baseline" | "cumulative" | "rank-correlation" | typeof personalityKinds[number];
   reference?: { label: string; value: number };
   weights?: number[];
   selection?: number[];
+  valuesEdited?: true;
   measures: ChartMeasure[];
   rows: MetricRow[];
+}
+
+export interface BenchmarkEdition {
+  label: string;
+  source: string;
+  referenceUrl: string;
+  protocol: string;
+}
+
+export interface BenchmarkEditionMetric {
+  label: string;
+  unit: string;
+  maximum: number;
+  definitions: [string, string];
+}
+
+export interface BenchmarkEditionsChartSpec extends Omit<MetricChartSpec, "kind"> {
+  kind: "benchmark-editions";
+  editions: [BenchmarkEdition, BenchmarkEdition];
+  editionMetrics: BenchmarkEditionMetric[];
+}
+
+export function tracksEditedValues(kind: ChartKind): boolean {
+  return kind === "cumulative" || kind === "rank-correlation" || kind === "ternary" || kind === "benchmark-editions";
+}
+
+function readEditedValues(value: Json | undefined): { valuesEdited?: true } {
+  if (value === undefined) return {};
+  if (value !== true) throw new TypeError("valuesEdited 须为 true，或省略。");
+  return { valuesEdited: true };
 }
 
 export interface PlotPoint {
@@ -119,7 +152,7 @@ export interface BoxChartSpec extends ChartInfo {
   rows: BoxRow[];
 }
 
-export type ChartSpec = MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec;
+export type ChartSpec = BenchmarkEditionsChartSpec | MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec;
 
 export const chartLabels: Record<ChartKind, string> = {
   column: "指标柱图",
@@ -127,6 +160,7 @@ export const chartLabels: Record<ChartKind, string> = {
   group: "并列柱图",
   stack: "堆叠柱图",
   share: "百分比堆叠",
+  ternary: "三元构成图",
   matrix: "能力排名连线",
   multiples: "基准小多图",
   radar: "雷达图",
@@ -140,6 +174,9 @@ export const chartLabels: Record<ChartKind, string> = {
   interval: "Elo 区间榜",
   paired: "版本配对哑铃图",
   baseline: "参考线对照榜",
+  "benchmark-editions": "评测版本并排",
+  cumulative: "经验累计分布",
+  "rank-correlation": "指标秩相关",
   quarter: "季度聚合图",
   heatmap: "归一化热力图",
   "personality-tree": "个性聚类树",
@@ -160,6 +197,14 @@ export function formatValue(value: number, format: ValueFormat): string {
     case "date": return dateFormatter.format(value);
     default: return numeric;
   }
+}
+
+export function formatExactValue(value: number, format: ValueFormat): string {
+  if (format === "date") return Number.isInteger(value) ? new Date(value).toISOString() : `${value} ms UTC`;
+  const display = formatValue(value, format);
+  if (Number(display.replace(/[%$,]/g, "")) === value) return display;
+  if (format === "usd") return `$${value}`;
+  return format === "percent" ? `${value}%` : String(value);
 }
 
 export function seriesColor(index: number): string {
@@ -205,6 +250,7 @@ function measure(value: Json | undefined, label: string): ChartMeasure {
     label: string(axis.label, `${label}.label`, 60),
     ...(axis.comparisonGroup === undefined ? {} : { comparisonGroup: string(axis.comparisonGroup, `${label}.comparisonGroup`, 80) }),
     ...(axis.componentOf === undefined ? {} : { componentOf: string(axis.componentOf, `${label}.componentOf`, 80) }),
+    ...(axis.unit === undefined ? {} : { unit: string(axis.unit, `${label}.unit`, 32) }),
     ...(axis.role === undefined ? {} : { role: choice(axis.role, ["score", "uncertainty", "sample-count"] as const, `${label}.role`) }),
     format, scale,
     better: choice(axis.better, ["higher", "lower"], `${label}.better`),
@@ -273,6 +319,48 @@ function readThresholdHistory(info: ChartInfo, input: Json, x: ChartMeasure, y: 
       x: number(row.x, path + ".x"), y: py, progress: number(row.progress, path + ".progress") };
   });
   return { ...info, kind: "step", x, y, thresholdHistory: { thresholds, observations, indexName }, points: thresholdPoints(observations, thresholds, y.better, indexName ?? "能力") };
+}
+
+function readBenchmarkEditions(info: ChartInfo, raw: JsonObject, measures: ChartMeasure[], rows: MetricRow[]): BenchmarkEditionsChartSpec {
+  const [first, second] = array(raw.editions, "editions", 2, 2).map((value, index) => {
+    const path = `editions[${index}]`;
+    const edition = object(value, path);
+    const referenceUrl = string(edition.referenceUrl, `${path}.referenceUrl`, 2048);
+    if (!URL.canParse(referenceUrl) || !["https:", "http:"].includes(new URL(referenceUrl).protocol)) {
+      throw new TypeError(`${path}.referenceUrl 须为 HTTP(S) 地址。`);
+    }
+    return {
+      label: string(edition.label, `${path}.label`, 60),
+      source: string(edition.source, `${path}.source`, 100),
+      protocol: string(edition.protocol, `${path}.protocol`, 230),
+      referenceUrl,
+    };
+  });
+  if (first.label === second.label) throw new TypeError("两个评测版本的名称须不同。");
+
+  const metrics = array(raw.editionMetrics, "editionMetrics", 1, 8);
+  if (measures.length !== metrics.length * 2) throw new TypeError("每项指标须按版本顺序配置两列数据。");
+  const editionMetrics = metrics.map((value, index): BenchmarkEditionMetric => {
+    const path = `editionMetrics[${index}]`;
+    const metric = object(value, path);
+    const [firstDefinition, secondDefinition] = array(metric.definitions, `${path}.definitions`, 2, 2)
+      .map((item, side) => string(item, `${path}.definitions[${side}]`, 230));
+    const maximum = number(metric.maximum, `${path}.maximum`);
+    if (maximum <= 0) throw new RangeError(`${path}.maximum 须大于零。`);
+    const [left, right] = measures.slice(index * 2, index * 2 + 2);
+    if (left.format !== right.format || left.better !== right.better || [left, right].some(axis => axis.scale !== "linear" || axis.reversed || axis.format === "date")) {
+      throw new TypeError(`${path} 的两列须使用同格式、同优选方向及正向线性轴。`);
+    }
+    return { label: string(metric.label, `${path}.label`, 60), unit: string(metric.unit, `${path}.unit`, 40), maximum, definitions: [firstDefinition, secondDefinition] };
+  });
+  rows.forEach((row, index) => row.values.forEach((value, column) => {
+    const { maximum } = editionMetrics[Math.floor(column / 2)];
+    if (value !== null && (value < 0 || value > maximum)) {
+      throw new RangeError(`rows[${index}].values[${column}] 须为 0 至 ${maximum}，或 null（未报告）。`);
+    }
+  }));
+  return { ...info, kind: "benchmark-editions", editions: [first, second], editionMetrics, measures, rows,
+    ...readEditedValues(raw.valuesEdited) };
 }
 
 export function readChartSpec(text: string): ChartSpec {
@@ -354,12 +442,24 @@ export function readChartSpec(text: string): ChartSpec {
     }
     default: {
       const measures = array(raw.measures, "measures", kind === "radar" ? 3 : 1, 64).map((value, index) => measure(value, `measures[${index}]`));
+      if (kind === "cumulative" && measures.length !== 1) throw new RangeError("累计分布需要一列指标。");
+      if (kind === "rank-correlation" && (measures.length < 2 || measures.length > 8)) throw new RangeError("秩相关图需要 2 到 8 列指标。");
+      if (kind === "ternary") {
+        if (measures.length !== 3) throw new RangeError("三元构成图需要恰好三个组成项。");
+        const { unit, componentOf, format } = measures[0];
+        if (!unit || !componentOf || format === "date" || measures.some(item =>
+          item.unit !== unit || item.componentOf !== componentOf || item.format !== format || item.scale !== "linear" ||
+          item.role === "uncertainty" || item.role === "sample-count")) {
+          throw new TypeError("三元构成图的三个组成项须声明同一单位（unit）和总量（componentOf），采用相同线性数值格式。");
+        }
+      }
       if (kind === "personality-tree" && measures.length !== 30) throw new RangeError("聚类树需要 30 个特质。");
       if (kind === "baseline" && measures.length !== 1) throw new RangeError("参考线对照榜需要一个指标。");
       if (kind === "paired" && (measures.length !== 2 || measures[0].format !== measures[1].format || measures[0].reversed !== measures[1].reversed || measures.some(m => m.scale !== "linear"))) {
         throw new TypeError("配对图需要两个同单位、线性尺度的指标。");
       }
       if (new Set(measures.map((item) => item.label)).size !== measures.length) throw new TypeError("measures 中的指标名称须唯一。");
+      const provenance = tracksEditedValues(kind) ? readEditedValues(raw.valuesEdited) : {};
       if (["group", "stack", "share", "radar"].includes(kind) && measures.some((item) => item.format !== measures[0].format || item.format === "date")) {
         throw new TypeError("同一图中共用数值轴的指标须使用相同的单位格式。");
       }
@@ -367,7 +467,10 @@ export function readChartSpec(text: string): ChartSpec {
         const path = `rows[${index}]`;
         const row = object(input, path);
         const values = array(row.values, `${path}.values`, measures.length, measures.length).map((value, i) => value === null ? null : number(value, `${path}.values[${i}]`));
-        if (["radar", "stack", "share"].includes(kind) && values.some((value) => value !== null && value < 0)) {
+        if (kind === "cumulative" && measures[0].scale === "log" && values[0] !== null && values[0] <= 0) {
+          throw new RangeError(`${path} 的累计分布对数轴需要正值，可改用线性尺度显示零和负值。`);
+        }
+        if (["radar", "stack", "share", "ternary"].includes(kind) && values.some((value) => value !== null && value < 0)) {
           throw new RangeError(`${path}.values 须填非负数或 null。`);
         }
         if (row.publicApi !== undefined && row.publicApi !== null && typeof row.publicApi !== "boolean") throw new TypeError(`${path}.publicApi 须是布尔值或 null。`);
@@ -375,6 +478,7 @@ export function readChartSpec(text: string): ChartSpec {
         return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi,
           ...(row.hidden === undefined ? {} : { hidden: row.hidden }) };
       });
+      if (kind === "benchmark-editions") return readBenchmarkEditions(info, raw, measures, rows);
       if (kind === "baseline") {
         const ref = object(raw.reference, "reference");
         if (measures[0].scale !== "linear") throw new TypeError("参考柱图需使用线性轴。");
@@ -385,12 +489,12 @@ export function readChartSpec(text: string): ChartSpec {
         if (weights.some(v => !Number.isInteger(v) || Math.abs(v) > 2)) throw new RangeError("每项权重须为 −2 到 2 的整数。");
         return { ...info, kind, measures, rows, weights };
       }
-      if (raw.selection !== undefined && ["column", "category", "group", "stack", "share", "matrix", "multiples", "radar"].includes(kind)) {
+      if (raw.selection !== undefined && ["column", "category", "group", "stack", "share", "ternary", "matrix", "multiples", "radar", "cumulative", "rank-correlation"].includes(kind)) {
         const selection = array(raw.selection, "selection", 1, rows.length).map(v => number(v, "selection"));
         if (selection.some(i => !Number.isInteger(i) || i < 0 || i >= rows.length) || new Set(selection).size !== selection.length) throw new RangeError("selection 须为有效且唯一的行号，从 0 开始。");
-        return { ...info, kind, measures, rows, selection };
+        return { ...info, kind, measures, rows, selection, ...provenance };
       }
-      return { ...info, kind, measures, rows };
+      return { ...info, kind, measures, rows, ...provenance };
     }
   }
 }

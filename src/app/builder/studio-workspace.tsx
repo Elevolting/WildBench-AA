@@ -48,24 +48,34 @@ import {
   deleteBoard,
   disabledGenerationArrow,
   duplicateBoard,
+  exportedRankingMetrics,
+  formatPasteReport,
   loadLeaderboardStore,
   mergeLeaderboardDataset,
   parsePastedTable,
   pastedLeaderboard,
+  pasteNeedsDirection,
   subscribeLeaderboardStore,
   updateLeaderboardStore,
   updateBoardCustomColors,
   updateBoardDataset,
   updateBoardGenerationArrow,
+  updateBoardStudioPreview,
   updateBoardWatermarkPosition,
   type LeaderboardStoreState,
   type GenerationArrow,
+  type PasteNumberFormat,
   type WatermarkPosition,
 } from "./leaderboard-store";
+import { PasteNumberFormatField } from "./paste-number-format";
+import { PasteScoreMappingField, usePasteError, usePasteScoreMapping, type PasteErrorField } from "./paste-score-mapping";
 import {
   serializeLeaderboardBackup,
   type RankedModel,
   type RankingDataset,
+  type StudioPreview,
+  type StudioPreviewView,
+  type StudioScoreSuffix,
   type StudioSubtitle,
   type StudioSubtitlePosition,
   STUDIO_SUBTITLE_PRESETS,
@@ -77,6 +87,7 @@ import {
 import { ModelLibraryPicker } from "./model-library-picker";
 import { ModelLabelEditor } from "./model-label-editor";
 import { ModelCapsuleEditor } from "./model-capsule-editor";
+import { NewRankingRow } from "./new-ranking-row";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import type { ModelPreset } from "./model-preset-entries";
@@ -84,6 +95,9 @@ import { PresetGallery } from "./preset-gallery";
 import { ProviderLibraryModal } from "./provider-library-modal";
 import { ChartSubBar, ScoreChart } from "./score-chart";
 import { SingleQuadrantMatrixView } from "./studio-advanced-comparisons";
+import { navigateChartTabs } from "./chart-tab-navigation";
+import { StudioBudgetCoverage, StudioScoreDistribution } from "./studio-distribution-views";
+import { StudioProviderDistribution } from "./studio-provider-distribution";
 import { LollipopRankingChart, MultiModelCompareView, ProviderAggregateView } from "./studio-extra-views";
 import { useRankingUndo } from "./use-ranking-undo";
 import { preserveMeasurement } from "./score-measurement";
@@ -91,6 +105,7 @@ import { useStudioDrawer } from "./use-studio-drawer";
 import { WorkspaceHeader } from "./workspace-header";
 import { metricDirectionCaption, publicationOrderLabel, publicationRows, publicationSource } from "./ranking-publication";
 import { rankingToMarkdown } from "./markdown-export";
+import { changeRankingQuery, useRankingQuery } from "./ranking-browser-state";
 import { moveRankingRow, RankingReorderList, useRankingDrag } from "./ranking-reorder";
 import { SingleCiWhiskerView } from "./studio-publishing-views";
 import { ClevelandDotRankingView, GapToLeaderRankingView, PodiumLeaderboardView, TierListRankingView } from "./studio-ranking-styles";
@@ -101,11 +116,18 @@ import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-stu
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
 
-type PreviewTab = "index" | "cost" | "quadrant" | "compare" | "lollipop" | "provider" | "multi" | "ci" | "tier" | "podium" | "gap" | "dot";
 type InspectorTab = "data" | "style" | "axes";
 type StudioTheme = "aa" | "dark" | "warm" | "academic";
 type PreviewWidth = "auto" | "960" | "780" | "520";
 type FooterMode = "export-hide" | "hidden" | "show";
+
+interface RankingPasteDraft {
+  text: string;
+  format: PasteNumberFormat;
+  open: boolean;
+}
+
+const emptyPasteDraft: RankingPasteDraft = { text: "", format: "decimal-point", open: false };
 
 const THEME_OPTIONS: readonly { id: StudioTheme; label: string; bg: string; swatch: string }[] = [
   { id: "aa", label: "AA 经典白", bg: "#ffffff", swatch: "linear-gradient(135deg, #ffffff 55%, #8842fd 55%)" },
@@ -153,8 +175,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const matrixLink = useSyncExternalStore(subscribeBrowserLocation, hasMatrixLink, noMatrixLink);
   const [selectedStudioMode, setStudioMode] = useState<"ranking" | "matrix" | null>(null);
   const studioMode = selectedStudioMode ?? (entry === "poster" || matrixLink ? "matrix" : "ranking");
+  const rankingQuery = useRankingQuery();
   const [topN, setTopN] = useState(0);
-  const [previewTab, setPreviewTab] = useState<PreviewTab>("index");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
   const drawer = useStudioDrawer();
   const editorCollapsed = drawer.collapsed;
@@ -170,7 +192,6 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const [footerMode, setFooterMode] = useState<FooterMode>("show");
   const [showWatermark, setShowWatermark] = useState(true);
   const [showSubtitle, setShowSubtitle] = useState(true);
-  const [scoreSuffix, setScoreSuffix] = useState("");
   const [watermarkText, setWatermarkText] = useState("");
   const [connectEfforts, setConnectEfforts] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
@@ -183,13 +204,14 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const [refLabel, setRefLabel] = useState("参考基线");
   const [highlightNames, setHighlightNames] = useState<string[]>([]);
 
-  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteDrafts, setPasteDrafts] = useState<ReadonlyMap<string, RankingPasteDraft>>(() => new Map());
   const [batchRowsOpen, setBatchRowsOpen] = useState(false);
   const [capsule, setCapsule] = useState<{ boardId: string; rowId: string | null } | null>(null);
-  const [pasteText, setPasteText] = useState("");
+  const pasteError = usePasteError("studio");
   const [presetOpen, setPresetOpen] = useState(false);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
   const [modelLibOpen, setModelLibOpen] = useState(false);
+  const [newRowBoardId, setNewRowBoardId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
@@ -199,14 +221,21 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const pendingDraftsRef = useRef(pendingDrafts);
 
   const previewCardRef = useRef<HTMLElement>(null);
+  const pendingPreviewWrites = useRef(new Map<string, Promise<LeaderboardStoreState | null>>());
 
   const activeBoard = store.boards.find((board) => board.id === store.activeId) ?? store.boards[0];
+  const pasteDraft = pasteDrafts.get(activeBoard.id) ?? emptyPasteDraft;
+  const { text: pasteText, format: pasteNumberFormat, open: pasteOpen } = pasteDraft;
   const numericDrafts = useRankingNumberDrafts(store.boards);
   const invalidNumber = numericDrafts.invalidFor(activeBoard.id);
   const numberInputProps = { board: activeBoard, editor: numericDrafts, onCommit: commitNumber,
     rowExists: (boardId: string, rowId: string) => loadLeaderboardStore(example, "").boards
       .some(board => board.id === boardId && board.dataset.models.some(row => row.rowId === rowId)) };
   const dataset = pendingDrafts.get(activeBoard.id)?.dataset ?? activeBoard.dataset;
+  const studioPreview = activeBoard.dataset.studioPreview;
+  const previewTab = studioPreview?.view ?? "index";
+  const scoreSuffix = studioPreview?.scoreSuffix ?? "";
+  const pasteScore = usePasteScoreMapping({ boardId: activeBoard.id, text: pasteText, format: pasteNumberFormat, metric: dataset.metric });
   const preserveOrder = dataset.displayOrder === "manual";
   const capsuleRows = dataset.models.flatMap((row) => row.rowId ? [{ key: row.rowId, name: row.name, provider: row.provider }] : []);
   const capsuleIndex = dataset.models.findIndex((row) => row.rowId !== undefined && row.rowId === capsule?.rowId);
@@ -231,8 +260,18 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   const compareScores = (a: RankedModel, b: RankedModel) => sortDirection === "asc" ? a.score - b.score : b.score - a.score;
   const visibleRows = coloredRows.filter(row => !row.hidden);
   const hiddenCount = coloredRows.length - visibleRows.length;
+  const blank = dataset.models.length === 0;
   const orderedRows = publicationRows(coloredRows, dataset, "visible", "all");
   const displayModels = publicationRows(coloredRows, dataset, "visible", String(topN));
+  const compareLeftKey = `${activeBoard.id}-left`;
+  const compareRightKey = `${activeBoard.id}-right`;
+  const compareLeft = rankingQuery.get(compareLeftKey);
+  const compareRight = rankingQuery.get(compareRightKey);
+  const compareLeftIndex = compareLeft === null ? 0 : displayModels.findIndex(row => row.rowId === compareLeft);
+  const compareRightIndex = compareRight === null ? 1 : displayModels.findIndex(row => row.rowId === compareRight);
+  const publicationSourceRows = previewTab === "compare"
+    ? displayModels.filter((_, index) => index === compareLeftIndex || index === compareRightIndex)
+    : displayModels;
   const arrowEndpoints = generationArrow.enabled && generationArrow.from && generationArrow.to
     ? { from: generationArrow.from, to: generationArrow.to }
     : undefined;
@@ -276,6 +315,19 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   const undo = useRankingUndo(activeBoard.id, updateStore);
+
+  function saveStudioPreview(patch: Partial<StudioPreview>) {
+    const boardId = activeBoard.id;
+    const pending = updateStore(previous => updateBoardStudioPreview(previous, boardId, patch, new Date().toISOString()));
+    pendingPreviewWrites.current.set(boardId, pending);
+    void pending.then(() => {
+      if (pendingPreviewWrites.current.get(boardId) === pending) pendingPreviewWrites.current.delete(boardId);
+    });
+  }
+
+  function setPreviewTab(view: StudioPreviewView) {
+    saveStudioPreview({ view });
+  }
 
   function updateGenerationArrow(patch: Partial<GenerationArrow>) {
     return updateStore((previous) => updateBoardGenerationArrow(previous, activeBoard.id, patch, new Date().toISOString()));
@@ -331,6 +383,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   function formatStudioScore(value: number): string {
     const base = dataset.metric === "分钟 / 任务" ? value.toFixed(1) : formatScore(value);
     return scoreSuffix ? `${base}${scoreSuffix}` : base;
+  }
+
+  function formatStudioScoreDifference(value: number): string {
+    return scoreSuffix === "%" ? `${formatScore(value)} 个百分点` : formatStudioScore(value);
   }
 
   function updateModel(index: number, patch: Partial<RankedModel>) {
@@ -399,11 +455,15 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   function addModelRow() {
-    const nextModels: RankedModel[] = [
-      ...dataset.models,
-      { name: `新条目 ${dataset.models.length + 1}`, provider: activeProviders[0] ?? "OpenAI", score: 50, cost: null, publicApi: true, featured: true },
-    ];
-    patchDataset({ models: nextModels });
+    setInspectorTab("data");
+    setNewRowBoardId(activeBoard.id);
+  }
+
+  function commitNewModel(row: RankedModel) {
+    const current = pendingDraftsRef.current.get(activeBoard.id)?.dataset ?? dataset;
+    undo.breakGroup();
+    setNewRowBoardId(null);
+    void patchDataset({ models: [...current.models, row] });
   }
 
   function addPresetModel(model: ModelPreset, score: number) {
@@ -434,18 +494,36 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     patchDataset({ models: [...current.models].sort(compareScores), displayOrder: undefined });
   }
 
+  function updatePasteDraft(patch: Partial<RankingPasteDraft>) {
+    const id = activeBoard.id;
+    setPasteDrafts(previous => new Map(previous).set(id, { ...(previous.get(id) ?? emptyPasteDraft), ...patch }));
+  }
+
   async function applyPaste(mode: "replace" | "append") {
     setError("");
     setNotice("");
+    pasteError.clear();
+    let errorField: PasteErrorField = "input";
     try {
-      const parsed = parsePastedTable(pasteText);
-      if (!await patchDataset(pastedLeaderboard(dataset, parsed, mode))) return;
-      const warn = parsed.warnings.length ? `（跳过 ${parsed.warnings.length} 行异常）` : "";
-      setNotice(`已导入 ${parsed.models.length} 条数据${warn}，右侧预览已实时更新。`);
-      setPasteText("");
-      setPasteOpen(false);
+      const parsed = parsePastedTable(pasteText, pasteNumberFormat, dataset.metric, pasteScore.mapping?.selected ?? null, dataset.costLabel);
+      if ("scoreColumns" in parsed) {
+        pasteScore.ask(parsed.scoreColumns, parsed.sourceCostLabel);
+        pasteError.show("表头缺少必填列「分数」，请选择源分数列。", "score-column");
+        return;
+      }
+      if (mode === "replace" && pasteNeedsDirection(parsed, dataset.metric) && !pasteScore.mapping?.direction) {
+        if (parsed.legacyScoreColumn) pasteScore.askDirection(parsed.legacyScoreColumn, parsed.costLabel ?? null);
+        errorField = "score-column-direction";
+      }
+      const pasted = pastedLeaderboard(dataset, parsed, mode, pasteScore.mapping?.direction ?? null);
+      if (!await patchDataset(pasted)) return;
+      setNotice(formatPasteReport(parsed));
+      setPasteDrafts(previous => previous.get(activeBoard.id) === pasteDraft
+        ? new Map(previous).set(activeBoard.id, { ...pasteDraft, text: "", open: false })
+        : previous);
+      pasteScore.reset();
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
+      pasteError.show(issue instanceof Error ? issue.message : String(issue), errorField);
     }
   }
 
@@ -459,16 +537,16 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
   async function handleApplyPreset(preset: LeaderboardPreset) {
     const now = new Date().toISOString();
+    const trajectory = preset.id === "aa-index-vs-tokens-202611";
+    const nextDataset: RankingDataset = trajectory ? { ...preset.dataset, studioPreview: { view: "cost" } } : preset.dataset;
     if (!await updateStore((previous) => {
-      const created = createBoard(previous, preset.dataset, crypto.randomUUID(), now);
+      const created = createBoard(previous, nextDataset, crypto.randomUUID(), now);
       return updateBoardCustomColors(created, created.activeId, preset.customColors, now);
     })) return;
-    const trajectory = preset.id === "aa-index-vs-tokens-202611";
     setReorderOpen(false);
     setConnectEfforts(trajectory);
     setStudioMode("ranking");
     setTopN(0);
-    setPreviewTab(trajectory ? "cost" : "index");
     if (trajectory) {
       setXScaleMode("log");
       setLabelMode("all");
@@ -476,7 +554,6 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     if (preset.id === "aa-time-per-task-202611") {
       setOrientation("vertical");
       setLabelPosition("top");
-      setScoreSuffix("");
     }
     setHighlightNames([]);
     setPresetOpen(false);
@@ -498,7 +575,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   async function savePreviewPng() {
-    if (!previewCardRef.current || exporting) return;
+    if (!previewCardRef.current || exporting || !displayModels.length) return;
     setExporting(true);
     setError("");
     try {
@@ -511,9 +588,10 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   async function copyMarkdown() {
+    if (!displayModels.length) return;
     setError("");
     try {
-      await navigator.clipboard.writeText(rankingToMarkdown(dataset, displayModels, formatStudioScore));
+      await navigator.clipboard.writeText(rankingToMarkdown(dataset, displayModels));
       setCopiedMarkdown(true);
       setTimeout(() => setCopiedMarkdown(false), 2200);
     } catch (issue) {
@@ -523,7 +601,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   async function handleCopyPng() {
-    if (!previewCardRef.current || exporting) return;
+    if (!previewCardRef.current || exporting || !displayModels.length) return;
     setExporting(true);
     setError("");
     try {
@@ -538,7 +616,9 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   function exportCsv() {
-    const header = ["模型", "厂商", dataset.metric, dataset.costLabel ?? "成本(USD)", "公开API", "端点", "服务档位", "每任务耗时（分钟）"];
+    if (!displayModels.length) return;
+    const header = ["模型", "厂商", ...exportedRankingMetrics(dataset.metric, dataset.costLabel ?? "成本(USD)", sortDirection),
+      "公开API", "端点", "服务档位", "每任务耗时（分钟）"];
     const csvRows = displayModels.map((m) => [
       `"${m.name.replace(/"/g, '""')}"`,
       `"${m.provider.replace(/"/g, '""')}"`,
@@ -557,9 +637,17 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function exportJson() {
+  async function exportJson() {
+    const boardId = activeBoard.id;
+    const pending = pendingPreviewWrites.current.get(boardId);
+    if (pending && !await pending) return;
+    const board = loadLeaderboardStore(example, "").boards.find(item => item.id === boardId);
+    if (!board) {
+      setError("要导出的榜单已删除。");
+      return;
+    }
     const slug = dataset.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 32) || "leaderboard";
-    downloadJson(serializeLeaderboardBackup(dataset, customColors), `${slug}.json`);
+    downloadJson(serializeLeaderboardBackup({ ...dataset, studioPreview: board.dataset.studioPreview }, customColors), `${slug}.json`);
   }
 
   const modeSwitch = (
@@ -629,6 +717,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
               value={activeBoard.id}
               onChange={(event) => {
                 const boardId = event.target.value;
+                pasteScore.reset();
+                pasteError.clear();
                 void updateStore((previous) => ({ ...previous, activeId: boardId }));
                 setHighlightNames([]);
               }}
@@ -661,6 +751,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             </button>
             <button
               type="button"
+              id="studio-duplicate-board"
               className={styles.chipBtn}
               onClick={() => updateStore((previous) => duplicateBoard(previous, activeBoard.id, crypto.randomUUID(), new Date().toISOString()))}
             >
@@ -669,6 +760,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             {store.boards.length > 1 ? (
               <button
                 type="button"
+                id="studio-delete-board"
                 className={`${styles.chipBtn} ${styles.dangerBtn}`}
                 onClick={() => updateStore((previous) => deleteBoard(previous, activeBoard.id, example, new Date().toISOString()))}
               >
@@ -687,21 +779,21 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             )}
           </div>
           <div className={styles.toolRow}>
-            <button id="studio-export-csv" type="button" className={styles.iconBtn} onClick={exportCsv} disabled={Boolean(invalidNumber)}>
+            <button id="studio-export-csv" type="button" className={styles.iconBtn} onClick={exportCsv} disabled={!displayModels.length || Boolean(invalidNumber)}>
               <Download size={14} /> CSV
             </button>
-            <button id="studio-copy-md" aria-label="复制 Markdown" type="button" className={styles.iconBtn} onClick={copyMarkdown} disabled={Boolean(invalidNumber)}>
+            <button id="studio-copy-md" aria-label="复制 Markdown" type="button" className={styles.iconBtn} onClick={copyMarkdown} disabled={!displayModels.length || Boolean(invalidNumber)}>
               {copiedMarkdown ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copiedMarkdown ? "已复制 Markdown" : "Markdown"}
             </button>
-            <button id="studio-export-json" type="button" className={styles.iconBtn} title="下载完整榜单 JSON，包含全部模型和原始顺序" onClick={exportJson} disabled={Boolean(invalidNumber)}>
+            <button id="studio-export-json" type="button" className={styles.iconBtn} title="下载完整榜单 JSON，包含全部模型、原始顺序和单榜预览设置" onClick={exportJson} disabled={Boolean(invalidNumber)}>
               <Download size={14} /> JSON
             </button>
-            <button id="studio-copy-png" type="button" className={styles.iconBtn} onClick={handleCopyPng} disabled={exporting || Boolean(invalidNumber)}>
+            <button id="studio-copy-png" type="button" className={styles.iconBtn} onClick={handleCopyPng} disabled={!displayModels.length || exporting || Boolean(invalidNumber)}>
               {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copiedPng ? "已复制图片" : "复制图片"}
             </button>
-            <button id="studio-export-png" type="button" className={styles.presetApplyBtn} onClick={savePreviewPng} disabled={exporting || Boolean(invalidNumber)}>
+            <button id="studio-export-png" type="button" className={styles.presetApplyBtn} onClick={savePreviewPng} disabled={!displayModels.length || exporting || Boolean(invalidNumber)}>
               <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
             </button>
           </div>
@@ -739,7 +831,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
           </div>
         ))}
         {notice && (
-          <div className={styles.notice}>
+          <div id="studio-ranking-notice" className={styles.notice} role="status">
             <span>{notice}</span>
             <button type="button" className={styles.chipBtn} onClick={() => setNotice("")}>知道了</button>
           </div>
@@ -843,7 +935,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 <section className={styles.editorSection}>
                   <h3>
                     <span>批量粘贴</span>
-                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => setPasteOpen((open) => !open)}>
+                    <button type="button" id="studio-ranking-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => updatePasteDraft({ open: !pasteOpen })}>
                       <ClipboardPaste size={14} /> {pasteOpen ? "收起" : "展开粘贴"}
                     </button>
                   </h3>
@@ -853,9 +945,20 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                         id="studio-paste-input"
                         className={styles.pasteBox}
                         value={pasteText}
-                        onChange={(event) => setPasteText(event.target.value)}
+                        aria-label="粘贴表格"
+                        aria-invalid={pasteError.errorFor("input") ? true : undefined}
+                        aria-describedby={pasteError.errorFor("input")}
+                        onChange={(event) => { updatePasteDraft({ text: event.target.value }); pasteScore.reset(); pasteError.clear(); }}
                         placeholder={"直接粘贴表格（列顺序：名称, 厂商, 分数, 成本(可选), 公开API(可选)）"}
                       />
+                      <PasteNumberFormatField id="studio-paste-number-format" value={pasteNumberFormat}
+                        onChange={format => { updatePasteDraft({ format }); pasteScore.reset(); pasteError.clear(); }} />
+                      {pasteError.message && <p id={pasteError.id} className={styles.error} role="alert">{pasteError.message}</p>}
+                      {pasteScore.mapping && <PasteScoreMappingField id="studio-paste-score-column" mapping={pasteScore.mapping}
+                        currentDirection={sortDirection} currentCostLabel={costLabel} scoreSuffix={scoreSuffix}
+                        columnError={pasteError.errorFor("score-column")} directionError={pasteError.errorFor("score-column-direction")}
+                        onChange={column => { pasteScore.choose(column); pasteError.clear(); }}
+                        onDirection={direction => { pasteScore.chooseDirection(direction); pasteError.clear(); }} />}
                       <div className={styles.toolRow}>
                         <button type="button" id="studio-ranking-paste-replace" className={styles.chipBtn} onClick={() => applyPaste("replace")}>覆盖列表</button>
                         <button type="button" id="studio-ranking-paste-append" className={styles.chipBtn} onClick={() => applyPaste("append")}>追加到末尾</button>
@@ -880,7 +983,9 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       <button type="button" className={styles.chipBtn} onClick={sortModels}>
                         <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按分升序" : "按分降序"}
                       </button>
-                      <button type="button" id="studio-add-row" className={styles.chipBtn} onClick={addModelRow}>
+                      <button type="button" id="studio-add-row" className={styles.chipBtn} onClick={addModelRow}
+                        aria-expanded={newRowBoardId === activeBoard.id}
+                        aria-controls={newRowBoardId === activeBoard.id ? "studio-new-row-form" : undefined}>
                         <Plus size={14} /> 添加行
                       </button>
                       <button type="button" id="studio-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
@@ -888,6 +993,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       </button>
                     </div>
                   </div>
+                  {newRowBoardId === activeBoard.id &&
+                    <NewRankingRow key={activeBoard.id} metric={dataset.metric} onAdd={commitNewModel} onCancel={() => setNewRowBoardId(null)} />}
                   {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
                     <table className={styles.editorTable} data-ranking-drag-zone>
                       <thead>
@@ -1152,7 +1259,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                   <div className={styles.metaGrid}>
                     <label className={styles.field}>
                       数值显示后缀
-                      <select id="studio-score-suffix" value={scoreSuffix} onChange={(e) => setScoreSuffix(e.target.value)}>
+                      <select id="studio-score-suffix" value={scoreSuffix} onChange={event => saveStudioPreview({ scoreSuffix: (event.target.value as StudioScoreSuffix) || undefined })}>
                         <option value="">无后缀（如 65）</option>
                         <option value="%">百分比（如 96.4%）</option>
                         <option value=" 分">分（如 94 分）</option>
@@ -1331,20 +1438,21 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             <div className={styles.canvasFrame} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
               <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">
                 <div className={styles.previewHeader} data-export-exclude="true">
-                  <div className={styles.aaCardTabs} role="tablist">
-                    <button type="button" role="tab" id="studio-tab-index" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
+                  <div className={styles.aaCardTabs} role="tablist" aria-label="单榜图表类型" onKeyDown={navigateChartTabs}>
+                    <button type="button" role="tab" id="studio-tab-index" className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={previewTab === "index" ? 0 : -1} aria-selected={previewTab === "index"} onClick={() => setPreviewTab("index")}>
                       {orientation === "horizontal" ? "横向条形榜" : "排名柱图"}
                     </button>
-                    <button type="button" role="tab" id="studio-tab-cost" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
+                    <button type="button" role="tab" id="studio-tab-cost" className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={previewTab === "cost" ? 0 : -1} aria-selected={previewTab === "cost"} onClick={() => setPreviewTab("cost")}>
                       成本前沿散点
                     </button>
-                    <button type="button" role="tab" id="studio-tab-compare" className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
+                    <button type="button" role="tab" id="studio-tab-compare" className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={previewTab === "compare" ? 0 : -1} aria-selected={previewTab === "compare"} onClick={() => setPreviewTab("compare")}>
                       双模型 PK
                     </button>
                     {([
-                      ["quadrant", "性价比四象限"], ["lollipop", "棒棒糖排名"], ["provider", "厂商汇总"], ["multi", "多模型对比"],
+                      ["quadrant", "性价比四象限"], ["lollipop", "棒棒糖排名"], ["provider", "厂商汇总"], ["provider-distribution", "厂商得分点阵"], ["multi", "多模型对比"],
                       ["ci", "CI 误差棒"], ["tier", "S/A/B/C 梯队榜"], ["podium", "Top-3 领奖台"], ["gap", "距榜首差距"], ["dot", "极简圆点榜"],
-                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
+                      ["distribution", "得分分布"], ["budget", "预算覆盖"],
+                    ] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`studio-tab-${id}`} className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={previewTab === id ? 0 : -1} aria-selected={previewTab === id} onClick={() => setPreviewTab(id)}>{label}</button>)}
                   </div>
                   <div className={styles.previewControls}>
                     <select id="studio-sort-dir" aria-label="分数排名方向" className={styles.boardSelect} value={sortDirection}
@@ -1408,7 +1516,26 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 </div>
                 {reorderOpen && <RankingReorderList id="studio-ranking-reorder-list" models={orderedRows} onMove={movePreviewRows} />}
 
-                {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={styles.chartBody}><p className={styles.empty}>暂无可见模型</p></div> : <>
+                {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={styles.chartBody}>
+                  {blank ? <div className={styles.cardHeader}>
+                    <div className={styles.cardTitleGroup}>
+                      <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
+                      <p className={styles.scoreCaption}>录入或粘贴模型后即可预览和导出。双模型 PK 需要至少两项。</p>
+                      <div className={styles.toolRow}>
+                        <button type="button" id="studio-empty-add-row" className={styles.presetApplyBtn} onClick={() => {
+                          drawer.expand();
+                          addModelRow();
+                        }}><Plus size={14} /> 添加第一条模型</button>
+                        <button type="button" id="studio-empty-paste" className={styles.chipBtn} onClick={() => {
+                          drawer.expand();
+                          setInspectorTab("data");
+                          updatePasteDraft({ open: true });
+                          requestAnimationFrame(() => document.getElementById("studio-paste-input")?.focus());
+                        }}><ClipboardPaste size={14} /> 批量粘贴</button>
+                      </div>
+                    </div>
+                  </div> : <p className={styles.empty}>暂无可见模型</p>}
+                </div> : <>
                 {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
                   <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
                   <div className={styles.chartBody}>
@@ -1419,8 +1546,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                     {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} models={displayModels} referenceLine={activeRefLine} />}
                     {previewTab === "ci" && <SingleCiWhiskerView models={displayModels} metric={dataset.metric} sortDirection={sortDirection} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} highlightNames={visibleHighlights} />}
                     {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
+                    {previewTab === "distribution" && <StudioScoreDistribution models={displayModels} metric={dataset.metric} scoreUnit={scoreSuffix.trim()} sortDirection={sortDirection} dark={theme === "dark"} />}
+                    {previewTab === "budget" && <StudioBudgetCoverage key={activeBoard.id} budgetLimit={studioPreview?.budgetLimit} onBudgetChange={budgetLimit => saveStudioPreview({ budgetLimit })} models={displayModels} costLabel={dataset.costLabel ?? "每任务成本（USD）"} dark={theme === "dark"} />}
                     {previewTab === "lollipop" && <LollipopRankingChart models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightNames={visibleHighlights} referenceLine={activeRefLine ?? null} />}
                     {previewTab === "provider" && <ProviderAggregateView sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
+                    {previewTab === "provider-distribution" && <StudioProviderDistribution key={activeBoard.id} models={displayModels}
+                      metric={dataset.metric} sortDirection={sortDirection} scoreSuffix={scoreSuffix} dark={theme === "dark"} />}
                     {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} dark={theme === "dark"} />}
                   </div>
                 </div>}
@@ -1501,6 +1632,12 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                       <div className={styles.chartWatermarkBody}><ChartSubBar styleOptions={watermarkOptions} /></div>
                     )}
                     <CompareView
+                      scoreFormat={{ value: formatStudioScore, difference: formatStudioScoreDifference }}
+                      selection={{ left: compareLeftIndex, right: compareRightIndex, change: (left, right) =>
+                        changeRankingQuery({
+                          [compareLeftKey]: displayModels[left]?.rowId ?? compareLeft ?? "",
+                          [compareRightKey]: displayModels[right]?.rowId ?? compareRight ?? "",
+                        }) }}
                       sortDirection={sortDirection}
                       sorted={displayModels}
                       metric={dataset.metric}
@@ -1512,7 +1649,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
                 </>}
                 {footerMode !== "hidden" && (
                   <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
-                    <span>来源：{publicationSource(dataset, displayModels)}</span>
+                    <span>来源：{publicationSource(dataset, publicationSourceRows)}</span>
                     <span data-export-exclude="true">实时预览</span>
                   </div>
                 )}

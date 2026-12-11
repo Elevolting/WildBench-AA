@@ -1,0 +1,45 @@
+.figure {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.figure h3, .figure p { margin: 0; }
+.figure h3 { font-size: 17px; font-weight: 720; }
+.note { font-size: 12px; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.panels { display: grid; gap: 12px; }
+.axis, .group {
+  --provider-width: minmax(102px, 22%);
+  display: grid;
+  grid-template-columns: var(--provider-width) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.axis { font-size: 11px; }
+.axisLabels {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 3%;
+  overflow-wrap: anywhere;
+}
+.axisLabels span { min-width: 0; }
+.axisLabels span:last-child { text-align: right; }
+.axisLabels .midpoint { position: absolute; left: 50%; max-width: 32%; transform: translateX(-50%); text-align: center; }
+.axisLabels .constant { margin-inline: auto; }
+.axisLabels span:first-child:not(.constant), .axisLabels span:last-child:not(.constant) { max-width: 32%; }
+.groups { list-style: none; margin: 0; padding: 0; }
+.group { padding: 3px 0; border-top: 1px solid var(--line); }
+.provider strong { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.provider small { display: block; font-size: 11px; line-height: 1.25; }
+.strip { display: block; width: 100%; }
+.strip g[data-strip-point] { cursor: pointer; }
+.inspect { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; }
+.inspect select { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px; }
+.inspect select { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .axis, .group { --provider-width: minmax(78px, 25%); gap: 5px; }
+}

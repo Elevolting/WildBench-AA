@@ -54,13 +54,22 @@ export function applyMeasurement(row: RankedModel, origin: SourceMeasurement): R
   return current;
 }
 
+function currentMeasurement(row: RankedModel, source: string, sourceUrl: string): SourceMeasurement {
+  return {
+    score: row.score, cost: row.cost, source, sourceUrl,
+    ...(row.ci === undefined ? {} : { ci: row.ci }),
+    ...(row.votes === undefined ? {} : { votes: row.votes }),
+  };
+}
+
+export function retainMeasurement(row: RankedModel, source: string, sourceUrl: string): RankedModel {
+  if (row.originalMeasurement) return row;
+  return applyMeasurement(row, snapshotMeasurement(row, source, sourceUrl) ?? currentMeasurement(row, source, sourceUrl));
+}
+
 export function preserveMeasurement(before: RankedModel, next: RankedModel, dataset: RankingDataset): RankedModel {
   const origin = before.originalMeasurement ?? snapshotMeasurement(before, dataset.source, dataset.sourceUrl);
   if (origin) return applyMeasurement(next, origin);
   if (before.score === next.score && before.cost === next.cost) return next;
-  return applyMeasurement(next, {
-    score: before.score, cost: before.cost, source: dataset.source, sourceUrl: dataset.sourceUrl,
-    ...(before.ci === undefined ? {} : { ci: before.ci }),
-    ...(before.votes === undefined ? {} : { votes: before.votes }),
-  });
+  return applyMeasurement(next, currentMeasurement(before, dataset.source, dataset.sourceUrl));
 }

@@ -21,14 +21,18 @@ import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow, t
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { resolveModelColorList, type ColorPaletteMode } from "./color-palette";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixMultiPanelPosterView, MatrixRadarView, MatrixSlopeRankView, MatrixDeltaBaselineView } from "./studio-matrix-extra-views";
+import { matrixRowLabels } from "./matrix-row-labels";
+import { MatrixCoverageView, MatrixRankDistributionView } from "./studio-matrix-coverage";
+import { MatrixSensitivityView } from "./studio-matrix-sensitivity";
+import { navigateChartTabs } from "./chart-tab-navigation";
 import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView } from "./studio-advanced-comparisons";
 import { useCustomProviders } from "./custom-logos";
 import {
-  MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isPosterMetric, listMatrixDocuments, loadSavedMatrix,
-  parsePastedMatrix, saveSavedMatrix, serializeMatrixDraft, validateMatrixColumnNames,
+  MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isMatrixEvaluationMeasure, listMatrixDocuments, loadSavedMatrix,
+  parseMatrixCellEdit, parsePastedMatrix, readMatrixFile, saveSavedMatrix, serializeMatrixDraft, validateMatrixColumnNames,
   type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type NewMatrixParticipant, type SavedMatrix,
 } from "./matrix-store";
-import { artworkFor, collectMatrixArtwork, MatrixArtworkContext, readMatrixArtwork } from "./matrix-artwork";
+import { artworkFor, checkArtworkImages, collectMatrixArtwork, MatrixArtworkContext, readMatrixArtwork } from "./matrix-artwork";
 import { MatrixFileControls } from "./matrix-file-controls";
 import { defaultMatrixPresentation, matrixThemes as MATRIX_THEMES, matrixViews as MATRIX_TABS, type MatrixPresentation } from "./matrix-presentation";
 import { useMatrixRecovery } from "./matrix-recovery";
@@ -162,17 +166,21 @@ function MatrixCellInput({
   id,
   label,
   value,
+  format,
   onCommit,
 }: {
   id: string;
   label: string;
   value: number | null | undefined;
+  format: ValueFormat;
   onCommit: (next: number | null) => void;
 }) {
   const normalized = value === undefined ? null : value;
   const [draft, setDraft] = useState<string | null>(null);
+  const [issue, setIssue] = useState("");
+  const issueId = `${id}-issue`;
 
-  return (
+  return <>
     <input
       id={id}
       aria-label={label}
@@ -180,18 +188,24 @@ function MatrixCellInput({
       inputMode="decimal"
       value={draft ?? (normalized === null ? "" : String(normalized))}
       placeholder="—"
-      onChange={(e) => setDraft(e.target.value)}
+      aria-invalid={issue ? true : undefined}
+      aria-describedby={issue ? issueId : undefined}
+      onChange={event => { setDraft(event.target.value); setIssue(""); }}
       onBlur={() => {
         if (draft === null) return;
-        const trimmed = draft.trim().replace(/[%$,]/g, "");
-        const parsed = trimmed === "" ? null : Number(trimmed);
-        if (parsed === null || Number.isFinite(parsed)) {
-          setDraft(null);
-          if (parsed !== normalized) onCommit(parsed);
+        setDraft(null);
+        let parsed: number | null;
+        try {
+          parsed = parseMatrixCellEdit(draft, format);
+        } catch (error) {
+          setIssue(`旧值已保留。${error instanceof Error ? error.message : String(error)}`);
+          return;
         }
+        if (parsed !== normalized) onCommit(parsed);
       }}
     />
-  );
+    {issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
+  </>;
 }
 
 function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride, onCommit }: {
@@ -287,6 +301,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const activeDraftId = useRef<string | null>(draftId);
   const writes = useRef(new Map<string | null, MatrixWrite>());
   const recovery = useMatrixRecovery();
+  const [restoringDraft, setRestoringDraft] = useState<string | null>(null);
   const slotGeneration = useRef(0);
   const { spec, presetId, weights, sortByWeighted, appearance, artwork } = saved.draft;
   const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, posterSettings, participation, overlayPair } = appearance;
@@ -299,12 +314,15 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const [pasteOpen, setPasteOpen] = useState(false);
   const [modelLibOpen, setModelLibOpen] = useState(false);
   const [batchTableOpen, setBatchTableOpen] = useState(false);
+  const [radarSelection, setRadarSelection] = useState<number[] | null>(null);
   const [selectedCapsuleRow, setSelectedCapsuleRow] = useState<number | null>(null);
   const capsuleFormRef = useRef<HTMLFormElement>(null);
   const capsuleSavingRef = useRef(false);
   const [capsuleSaving, setCapsuleSaving] = useState(false);
   const [capsuleStatus, setCapsuleStatus] = useState("");
   const [pasteText, setPasteText] = useState("");
+  const [keepPasteMeasures, setKeepPasteMeasures] = useState(true);
+  const [matrixPasteWarnings, setMatrixPasteWarnings] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
@@ -319,6 +337,13 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const hiddenCount = spec.rows.length - visibleIndices.length;
   const visibleProtagonist = protagonistIndex === null ? null : visibleIndexByRow.get(protagonistIndex) ?? null;
   const visibleComparison = comparisonIndex === null ? null : visibleIndexByRow.get(comparisonIndex) ?? null;
+  const rowLabels = matrixRowLabels(spec.rows);
+  const previewLabels = visibleIndices.map(index => rowLabels[index]);
+  const selectedRadarRows = radarSelection ?? spec.rows.slice(0, 5).map((_, index) => index);
+  const visibleRadarRows = selectedRadarRows.flatMap(index => {
+    const visibleIndex = visibleIndexByRow.get(index);
+    return visibleIndex === undefined ? [] : [visibleIndex];
+  });
   const previewSpec = { ...spec, rows: visibleIndices.map(index => spec.rows[index]) };
   const gainPair = overlayPair ?? { base: 0, enhanced: 1 };
   const chartIssue = viewMode === "overlay-gain" ? gainIssue(spec.measures, gainPair)
@@ -503,6 +528,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   function openMatrix(id: string | null) {
     slotGeneration.current++;
     setSelectedCapsuleRow(null);
+    setRadarSelection(null);
+    setKeepPasteMeasures(true);
+    setMatrixPasteWarnings([]);
     const url = new URL(window.location.href);
     if (id === null) url.searchParams.delete("matrix");
     else url.searchParams.set("matrix", id);
@@ -531,10 +559,26 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     return true;
   }
 
+  async function restoreMatrixCopy(text: string) {
+    setRestoringDraft(text);
+    setError("");
+    try {
+      const draft = readMatrixFile(text);
+      if (draft.artwork) await checkArtworkImages(draft.artwork);
+      if (await createDocument(draft)) recovery.discard(text);
+    } catch (error) {
+      setError(`无法保存待恢复的矩阵副本。${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setRestoringDraft(null);
+    }
+  }
+
   async function applyMatrixPreset(id: string) {
     const found = MATRIX_PRESETS.find((item) => item.id === id);
     if (!found || !await commitDraft(createDraft(found.spec, found.id))) return;
     setSelectedCapsuleRow(null);
+    setRadarSelection(null);
+    setMatrixPasteWarnings([]);
     setNotice("");
     if (found.separateDraft) updatePresentation({ viewMode: "table" });
     if (found.id === "release-pass1-vs-cons") updatePresentation({ viewMode: "overlay-gain" });
@@ -582,8 +626,9 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   async function applyPaste() {
     setError("");
     setNotice("");
+    setMatrixPasteWarnings([]);
     try {
-      const parsed = parsePastedMatrix(pasteText);
+      const parsed = parsePastedMatrix(pasteText, keepPasteMeasures ? currentDraft() : null);
       const next: MetricChartSpec = {
         kind: "matrix",
         title: "自定义多指标模型对比表",
@@ -595,9 +640,12 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       };
       if (!await commitDraft({ ...createDraft(next, "custom-saved"), weights: parsed.weights })) return;
       setSelectedCapsuleRow(null);
+      setRadarSelection(null);
       updatePresentation({ viewMode: presentationRef.current.viewMode === "poster" ? "poster" : "table" });
-      const warn = parsed.warnings.length ? `（${parsed.warnings.length} 条提示）` : "";
-      setNotice(`已解析 ${parsed.rows.length} 行 × ${parsed.measures.length} 列基准数据${warn}，并自动保存到本地。`);
+      const retained = parsed.retainedColumns > 0 ? `已保留 ${parsed.retainedColumns} 列同名指标的设置。` : "";
+      setMatrixPasteWarnings(parsed.warnings);
+      setNotice(`已保存 ${parsed.rows.length} 行 × ${parsed.measures.length} 列基准数据。${retained}`);
+      setKeepPasteMeasures(true);
       setPasteText("");
       setPasteOpen(false);
     } catch (issue) {
@@ -605,18 +653,40 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     }
   }
 
-  function updateMeasure(index: number, patch: Partial<ChartMeasure>) {
+  async function updateMeasure(index: number, patch: Partial<ChartMeasure>) {
     const current = currentDraft();
     const measures = current.spec.measures.map((m, idx) => idx === index ? { ...m, ...patch } : m);
     const poster = current.appearance.posterSettings;
-    const nextPoster = poster.overviewMetricIndex === index && !isPosterMetric(measures[index])
+    const nextPoster = poster.overviewMetricIndex === index && !isMatrixEvaluationMeasure(measures[index])
       ? { ...poster, overviewMetricIndex: null }
       : poster;
-    commitDraft({
+    const previousPresentation = presentationRef.current;
+    const { sensitivity } = previousPresentation;
+    const oldLabel = current.spec.measures[index].label;
+    const newLabel = measures[index].label;
+    const nextPresentation = oldLabel !== newLabel && sensitivity &&
+      (sensitivity.metricA === oldLabel || sensitivity.metricB === oldLabel)
+      ? {
+          ...previousPresentation,
+          sensitivity: {
+            ...sensitivity,
+            metricA: sensitivity.metricA === oldLabel ? newLabel : sensitivity.metricA,
+            metricB: sensitivity.metricB === oldLabel ? newLabel : sensitivity.metricB,
+          },
+        }
+      : previousPresentation;
+    const renamedSensitivity = nextPresentation !== previousPresentation;
+    if (renamedSensitivity) presentationRef.current = nextPresentation;
+    const saved = await commitDraft({
       ...current,
       spec: { ...current.spec, measures },
       appearance: { ...current.appearance, posterSettings: nextPoster },
+      ...(renamedSensitivity ? { presentation: nextPresentation } : {}),
     });
+    if (renamedSensitivity && presentationRef.current === nextPresentation) {
+      if (!saved) presentationRef.current = savedRef.current.draft.presentation ?? previousPresentation;
+      setPresentation(presentationRef.current);
+    }
   }
 
   function editMeasureLabel(index: number, label: string): string | null {
@@ -788,7 +858,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
     }));
   }
 
-  function removeRow(index: number) {
+  async function removeRow(index: number) {
     const current = currentDraft();
     if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length) {
       setError("对比表结构正在更新。请等待对比表更新后，再删除模型行。");
@@ -806,7 +876,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
         return nextIndex === null ? [] : [[`row-${nextIndex}`, color]];
       }),
     );
-    commitDraft({
+    const removed = await commitDraft({
       ...current,
       spec: { ...current.spec, rows: current.spec.rows.filter((_, idx) => idx !== index) },
       appearance: {
@@ -823,6 +893,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
         comparisonIndex: indexAfterRemoval(appearance.comparisonIndex, index),
       },
     });
+    if (removed) setRadarSelection(previous => (previous ?? selectedRadarRows).flatMap(rowIndex => {
+      const remaining = indexAfterRemoval(rowIndex, index);
+      return remaining === null ? [] : [remaining];
+    }));
   }
 
   async function savePng() {
@@ -973,7 +1047,11 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             onClick={() => downloadJson(file.text, "matrix-draft-unsaved.json")}>
             下载未保存稿
           </button>
-          <button type="button" className={styles.chipBtn}
+          <button type="button" id={`studio-matrix-restore-unsaved-${index}`} className={styles.chipBtn}
+            disabled={restoringDraft !== null} onClick={() => void restoreMatrixCopy(file.text)}>
+            {restoringDraft === file.text ? "正在保存…" : "保存为独立副本"}
+          </button>
+          <button type="button" className={styles.chipBtn} disabled={restoringDraft !== null}
             onClick={() => recovery.discard(file.text)}>
             清除待保存稿
           </button>
@@ -991,6 +1069,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       {notice && (
         <div className={styles.notice}>
           <span>{notice}</span>
+          {matrixPasteWarnings.length > 0 && <details id="studio-matrix-paste-warnings">
+            <summary>{matrixPasteWarnings.length} 条粘贴提示</summary>
+            <ul>{matrixPasteWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+          </details>}
           <button type="button" className={styles.chipBtn} onClick={() => setNotice("")}>知道了</button>
         </div>
       )}
@@ -1043,10 +1125,15 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                       placeholder={"直接粘贴论文表格或 Excel（首行为表头，如：模型, 厂商, AIME 2025, GPQA, SWE-bench）"}
                     />
                     <div className={styles.toolRow}>
+                      <label className={styles.chipBtn}>
+                        <input id="studio-matrix-paste-keep-measures" type="checkbox" checked={keepPasteMeasures}
+                          onChange={event => setKeepPasteMeasures(event.target.checked)} /> 保留同名指标的单位、方向和权重
+                      </label>
                       <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste}>
                         解析并替换当前对比表
                       </button>
                     </div>
+                    <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别，计分列默认权重 50。</small>
                   </div>
                 )}
                 {batchTableOpen && <div id="studio-matrix-batch-table" className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
@@ -1098,6 +1185,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                                 id={`studio-matrix-score-${rIdx}-${cIdx}`}
                                 label={`第 ${rIdx + 1} 行 ${measure.label}`}
                                 value={row.values[cIdx]}
+                                format={measure.format}
                                 onCommit={(next) => updateCellValue(cIdx, rIdx, next)}
                               />
                             </td>
@@ -1267,12 +1355,12 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   <select id="studio-matrix-protagonist" className={styles.boardSelect} aria-label="主模型" value={protagonistIndex ?? ""}
                     onChange={event => selectHighlight("protagonistIndex", event.target.value)}>
                     <option value="">主模型：无</option>
-                    {spec.rows.map((row, index) => <option key={index} value={index} disabled={comparisonIndex === index}>主模型：{row.name}</option>)}
+                    {rowLabels.map((label, index) => <option key={index} value={index} disabled={comparisonIndex === index}>主模型：{label}</option>)}
                   </select>
                   <select id="studio-matrix-comparison" className={styles.boardSelect} aria-label="对照版本" value={comparisonIndex ?? ""}
                     onChange={event => selectHighlight("comparisonIndex", event.target.value)}>
                     <option value="">对照版本：无</option>
-                    {spec.rows.map((row, index) => <option key={index} value={index} disabled={protagonistIndex === index}>对照版本：{row.name}</option>)}
+                    {rowLabels.map((label, index) => <option key={index} value={index} disabled={protagonistIndex === index}>对照版本：{label}</option>)}
                   </select>
                   <select
                     id="studio-matrix-cell-style"
@@ -1334,10 +1422,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
           <MatrixArtworkContext.Provider value={artwork}>
           <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} className={styles.aaCard} data-theme={theme} aria-label="多基准对比表预览">
             <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>
-            <div className={`${styles.aaCardTabs} ${styles.studioPreviewTabs}`} role="tablist" data-export-exclude="true">
+            <div className={`${styles.aaCardTabs} ${styles.studioPreviewTabs}`} role="tablist" aria-label="矩阵图表类型" onKeyDown={navigateChartTabs} data-export-exclude="true">
               {MATRIX_TABS.map(([id, label]) => (
                 <button key={id} type="button" role="tab" id={`studio-matrix-tab-${id === "weighted-bar" ? "weighted" : id}`}
-                  className={`${styles.tabBtn} ${motion.interactivePill}`} aria-selected={viewMode === id} onClick={() => updatePresentation({ viewMode: id })}>{label}</button>
+                  className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={viewMode === id ? 0 : -1} aria-selected={viewMode === id} onClick={() => updatePresentation({ viewMode: id })}>{label}</button>
               ))}
             </div>
 
@@ -1356,7 +1444,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   [visibleComparison, "对照版本"],
                 ] as const).map(([index, label]) => index !== null && (
                   <li key={label}>
-                    <span aria-hidden="true" style={{ color: previewRowColors[index] }}>●</span> {label} · {previewSpec.rows[index].name}
+                    <span aria-hidden="true" style={{ color: previewRowColors[index] }}>●</span> {label} · {previewLabels[index]}
                   </li>
                 ))}
               </ul>
@@ -1476,15 +1564,28 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                   onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={(metric, row, score) => updateCellValue(metric, visibleIndices[row], score)} />
               )}
               {viewMode === "dumbbell" && <MatrixDumbbellView {...comparisonProps} />}
-              {viewMode === "winrate" && <MatrixWinRateMatrixView {...comparisonProps} />}
+              {viewMode === "winrate" && <MatrixWinRateMatrixView {...comparisonProps} rowLabels={previewLabels} />}
               {viewMode === "raw-stack" && (chartIssue ? <div id="studio-matrix-raw-stack-incompatible" role="status">
                 <p>{chartIssue}</p>
                 {spec.measures.some(m => m.role === "uncertainty") && <button type="button" id="studio-matrix-open-interval"
                   className={styles.chipBtn} onClick={() => updatePresentation({ viewMode: "dumbbell" })}>查看区间图</button>}
               </div> : <MatrixAaRawStackView key={presetId} {...comparisonProps} />)}
               {viewMode === "stacked" && <MatrixStackedBreakdownView {...comparisonProps} weights={effectiveWeights} />}
-              {viewMode === "radar" && <MatrixRadarView key={presetId} {...comparisonProps} />}
-              {viewMode === "slope" && <MatrixSlopeRankView {...comparisonProps} />}
+              {viewMode === "radar" && <MatrixRadarView {...comparisonProps} rowLabels={previewLabels} selected={visibleRadarRows}
+                hiddenSelectionCount={selectedRadarRows.length - visibleRadarRows.length}
+                onToggleRow={index => {
+                  const sourceIndex = visibleIndices[index];
+                  setRadarSelection(previous => {
+                    const current = previous ?? selectedRadarRows;
+                    return current.includes(sourceIndex) ? current.filter(row => row !== sourceIndex) : [...current, sourceIndex];
+                  });
+                }} />}
+              {viewMode === "coverage" && <MatrixCoverageView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />}
+              {viewMode === "weight-sensitivity" && <MatrixSensitivityView {...comparisonProps} rowLabels={previewLabels}
+                participation={visibleParticipation} settings={presentation.sensitivity}
+                onChange={sensitivity => updatePresentation({ sensitivity })} />}
+              {viewMode === "rank-distribution" && <MatrixRankDistributionView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />}
+              {viewMode === "slope" && <MatrixSlopeRankView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />}
               {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps}
                 pair={gainPair} onPairChange={pair => updateAppearance({ overlayPair: pair })} />}
               {viewMode === "waterfall" && <MatrixWaterfallDeltaView key={presetId} {...comparisonProps} weights={effectiveWeights} />}
@@ -1494,7 +1595,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
             {footerMode !== "hidden" && <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
               <span>来源：{spec.source}</span>
               <span>
-                {viewMode === "overlay-gain" ? "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计" : viewMode === "bench-group" ? "按基准并列对比 · 模型排榜工作台" : viewMode === "poster" ? "各分面使用独立原始刻度 · 模型排榜工作台" : viewMode === "dumbbell" ? (spec.measures.some(m => m.role === "uncertainty") ? "测量区间取自原表上下界 · 模型排榜工作台" : "每项基准独立刻度并标注极差 Δ · 模型排榜工作台") : viewMode === "winrate" ? "按非平局共同基准计算两两胜率 · 模型排榜工作台" : viewMode === "stacked" ? "按方向归一化与正权重汇总能力构成 · 模型排榜工作台" : viewMode === "group" ? "按模型分组对比 · 模型排榜工作台" : viewMode === "radar" ? "各指标按优劣方向归一化 · 模型排榜工作台" : viewMode === "slope" ? "各列独立排名 · 模型排榜工作台" : viewMode === "delta" ? "差值按优劣方向计算 · 模型排榜工作台" : viewMode === "weighted-bar"
+                {viewMode === "weight-sensitivity" ? "共同参评样本 · 模型排榜工作台" : viewMode === "overlay-gain" ? "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计" : viewMode === "bench-group" ? "按基准并列对比 · 模型排榜工作台" : viewMode === "poster" ? "各分面使用独立原始刻度 · 模型排榜工作台" : viewMode === "dumbbell" ? (spec.measures.some(m => m.role === "uncertainty") ? "测量区间取自原表上下界 · 模型排榜工作台" : "每项基准独立刻度并标注极差 Δ · 模型排榜工作台") : viewMode === "winrate" ? "按非平局共同基准计算两两胜率 · 模型排榜工作台" : viewMode === "stacked" ? "按方向归一化与正权重汇总能力构成 · 模型排榜工作台" : viewMode === "group" ? "按模型分组对比 · 模型排榜工作台" : viewMode === "radar" ? "各指标按优劣方向归一化 · 模型排榜工作台" : viewMode === "slope" ? "各列独立排名 · 模型排榜工作台" : viewMode === "delta" ? "差值按优劣方向计算 · 模型排榜工作台" : viewMode === "weighted-bar"
                   ? "按左侧基准权重实时汇总排名 · 模型排榜工作台"
                   : cellStyle === "heatmap"
                     ? "列内热力色阶（越深代表该项越优） · 模型排榜工作台"

@@ -1,7 +1,6 @@
 "use client";
 
 import { modelBrand } from "./model-brand";
-import { useState } from "react";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ModelAttributionMark } from "./model-attribution-mark";
@@ -9,6 +8,13 @@ import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecon
 import { serviceLabel } from "./ranking-browser-state";
 import { hasMeasurementEdit } from "./score-measurement";
 import styles from "./builder.module.css";
+
+interface CompareScoreFormat {
+  value: (score: number) => string;
+  difference: (score: number) => string;
+}
+
+const plainScoreFormat: CompareScoreFormat = { value: formatScore, difference: formatScore };
 
 function formatRatio(a: number | null, b: number | null, label: string): string {
   if (a === null || b === null) return "—";
@@ -25,34 +31,25 @@ export function CompareView({
   costLabel,
   customColors,
   selection,
+  scoreFormat,
 }: {
   sorted: (RankedModel & { color?: string })[];
   metric: string;
   sortDirection: SortDirection;
   costLabel: string;
   customColors: Record<string, string>;
-  selection?: { left: number; right: number; change: (left: number, right: number) => void };
+  scoreFormat?: CompareScoreFormat;
+  selection: { left: number; right: number; change: (left: number, right: number) => void };
 }) {
-  const [leftIndex, setLeftIndex] = useState(0);
-  const [rightIndex, setRightIndex] = useState(sorted.length > 1 ? 1 : 0);
-
   if (sorted.length < 2) {
     return <p className={styles.empty}>当前榜单不足 2 个对象，添加更多条目后即可进行正面 PK 对比。</p>;
   }
 
-  const safeLeft = selection?.left ?? Math.min(leftIndex, sorted.length - 1);
-  const safeRight = selection?.right ?? Math.min(rightIndex, sorted.length - 1);
+  const { left: safeLeft, right: safeRight, change: changeSides } = selection;
   const left = sorted[safeLeft];
   const right = sorted[safeRight];
   const ranks = competitionRanks(sorted, sortDirection);
-  function changeSides(a: number, b: number) {
-    if (selection) selection.change(a, b);
-    else {
-      setLeftIndex(a);
-      setRightIndex(b);
-    }
-  }
-
+  const score = scoreFormat ?? plainScoreFormat;
   return (
     <div className={styles.compareWrap}>
       <div className={styles.comparePickers} data-export-exclude="true">
@@ -66,7 +63,7 @@ export function CompareView({
             <option value="" disabled>请选择可见模型</option>
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)}（{formatScore(model.score)}）
+                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
               </option>
             ))}
           </select>
@@ -86,7 +83,7 @@ export function CompareView({
             <option value="" disabled>请选择可见模型</option>
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)}（{formatScore(model.score)}）
+                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
               </option>
             ))}
           </select>
@@ -94,16 +91,17 @@ export function CompareView({
       </div>
 
       {left && right ? <ComparisonCards left={left} right={right} ranks={ranks} metric={metric}
-        sortDirection={sortDirection} costLabel={costLabel} customColors={customColors} /> :
+        sortDirection={sortDirection} costLabel={costLabel} customColors={customColors} score={score} /> :
         <p id="compare-selection-unavailable" className={styles.empty}>已选模型不在当前范围。可调整筛选或重新选择。</p>}
     </div>
   );
 }
 
-function ComparisonCards({ left, right, ranks, metric, sortDirection, costLabel, customColors }: {
+function ComparisonCards({ left, right, ranks, metric, sortDirection, costLabel, customColors, score }: {
   left: RankedModel & { color?: string };
   right: RankedModel & { color?: string };
   ranks: ReadonlyMap<number, number>;
+  score: CompareScoreFormat;
   metric: string;
   sortDirection: SortDirection;
   costLabel: string;
@@ -145,13 +143,13 @@ function ComparisonCards({ left, right, ranks, metric, sortDirection, costLabel,
                 </div>
               </div>
               <div className={styles.compareBigScore}>
-                <strong>{formatScore(model.score)}</strong>
+                <strong>{score.value(model.score)}</strong>
                 <span>{metric}</span>
               </div>
               <div className={styles.compareBarTrack}>
                 <span style={{ marginLeft: `${Math.min(position(0), position(model.score))}%`, width: `${Math.abs(position(model.score) - position(0))}%`, backgroundColor: color }} />
               </div>
-              {hasMeasurementEdit(model) && <p>已编辑 · 原值 {model.originalMeasurement?.score}</p>}
+              {hasMeasurementEdit(model) && <p>已编辑 · 原值 {model.originalMeasurement && score.value(model.originalMeasurement.score)}</p>}
               <dl className={styles.compareStats}>
                 {model.taskMinutes !== undefined && <div><dt>每任务耗时（分钟）</dt><dd>{model.taskMinutes}</dd></div>}
                 <div>
@@ -180,13 +178,13 @@ function ComparisonCards({ left, right, ranks, metric, sortDirection, costLabel,
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>
-            <b>{left.name}</b> 与 <b>{right.name}</b> 在 {metric} 上持平（{formatScore(left.score)}）。
+            <b>{serviceLabel(left)}</b> 与 <b>{serviceLabel(right)}</b> 在 {metric} 上持平（{score.value(left.score)}）。
           </span>
         ) : (
           <span>
-            <b>{winningSide === "A" ? left.name : right.name}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
-            <b>{formatScore(Math.abs(scoreDiff))}</b>
-            {relativeDifference !== null ? `（以${trailing.name}为基准，差 ${relativeDifference.toFixed(1)}%）。`
+            <b>{serviceLabel(winningSide === "A" ? left : right)}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
+            <b>{score.difference(Math.abs(scoreDiff))}</b>
+            {relativeDifference !== null ? `（以${serviceLabel(trailing)}为基准，差 ${relativeDifference.toFixed(1)}%）。`
               : /(?:\bIPS\b|净分)/i.test(metric) ? "（参照池净分差）。" : "。"}
           </span>
         )}

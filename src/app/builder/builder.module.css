@@ -1210,6 +1210,15 @@
   min-width: 162px;
 }
 
+.matrixCellIssue {
+  display: block;
+  min-width: 12ch;
+  max-width: 24ch;
+  margin-top: 3px;
+  color: var(--ui-danger);
+  overflow-wrap: anywhere;
+}
+
 .editorTable input[type="text"]:not([data-studio-column-header]),
 .editorTable input[type="number"],
 .editorTable .modelLabelName,

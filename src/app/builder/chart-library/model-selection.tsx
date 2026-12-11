@@ -1,15 +1,18 @@
 import { useState } from "react";
+import { matrixRowLabels } from "../matrix-row-labels";
 import motion from "../motion.module.css";
 import type { MetricChartSpec } from "./chart-spec";
 import styles from "./library.module.css";
 
-export function ModelSelection({ spec, onSelect }: { spec: MetricChartSpec; onSelect: (indices: number[]) => void }) {
+export function ModelSelection({ spec, onSelect, indices }: { spec: MetricChartSpec; onSelect: (indices: number[]) => void; indices?: readonly number[] }) {
   const [query, setQuery] = useState("");
-  const all = spec.rows.map((_, index) => index);
-  const selected = new Set(spec.selection ?? all);
-  const visible = all.filter(i => {
-    const row = spec.rows[i];
-    return (row.name + " " + row.provider + " " + row.group).toLowerCase().includes(query.trim().toLowerCase());
+  const all = indices ?? spec.rows.map((_, index) => index);
+  const selected = new Set(spec.selection ? all.filter(i => spec.selection?.includes(i)) : all);
+  const labels = matrixRowLabels(all.map(index => spec.rows[index]));
+  const search = query.trim().toLowerCase();
+  const visible = all.flatMap((index, position) => {
+    const { name, provider, group } = spec.rows[index];
+    return `${name} ${provider} ${group}`.toLowerCase().includes(search) ? [{ index, label: labels[position] }] : [];
   });
   function toggle(index: number) {
     const next = all.filter(i => i === index ? !selected.has(i) : selected.has(i));
@@ -20,9 +23,9 @@ export function ModelSelection({ spec, onSelect }: { spec: MetricChartSpec; onSe
       <summary id="library-model-selection">选择对象 · {selected.size} / {all.length}</summary>
       <div className={styles.selectionPanel}>
         <input id="library-model-search" aria-label="搜索模型或提供方" placeholder="搜索模型或提供方" value={query} onChange={e => setQuery(e.target.value)} />
-        <button id="library-model-all" type="button" onClick={() => onSelect(all)}>全部选中</button>
-        {visible.map(i => (
-          <label key={i}><input data-testid={`library-model-${i}`} type="checkbox" checked={selected.has(i)} disabled={selected.has(i) && selected.size === 1} onChange={() => toggle(i)} />{spec.rows[i].name}</label>
+        <button id="library-model-all" type="button" disabled={!all.length} onClick={() => onSelect([...all])}>全部选中</button>
+        {visible.map(({ index, label }) => (
+          <label key={index}><input data-testid={`library-model-${index}`} type="checkbox" checked={selected.has(index)} disabled={selected.has(index) && selected.size === 1} onChange={() => toggle(index)} />{label}</label>
         ))}
         {!visible.length && <p>没有匹配的对象</p>}
       </div>

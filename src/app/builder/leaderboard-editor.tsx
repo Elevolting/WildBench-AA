@@ -1,19 +1,21 @@
 "use client";
 
 import { modelBrand } from "./model-brand";
-import { preserveMeasurement } from "./score-measurement";
+import { applyMeasurement, preserveMeasurement } from "./score-measurement";
 import { type ChangeEvent, useState } from "react";
 import { ArrowDownWideNarrow, ClipboardPaste, GripVertical, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
 import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "./custom-logos";
 import { downloadJson } from "./download-json";
-import { parsePastedTable, pastedLeaderboard } from "./leaderboard-store";
+import { formatPasteReport, parsePastedTable, pastedLeaderboard, pasteNeedsDirection, type PasteNumberFormat } from "./leaderboard-store";
 import { ModelLabelEditor } from "./model-label-editor";
 import { ModelCapsuleEditor } from "./model-capsule-editor";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { collectCustomEfforts } from "./model-label";
 import { modelColorOverride, useModelColors } from "./model-colors";
-import { compareMetric, providerBrand, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
+import { PasteNumberFormatField } from "./paste-number-format";
+import { PasteScoreMappingField, usePasteError, usePasteScoreMapping, type PasteErrorField } from "./paste-score-mapping";
+import { compareMetric, providerBrand, RANKING_MODEL_LIMIT, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
 import { moveRankingRow, useRankingDrag } from "./ranking-reorder";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -34,6 +36,7 @@ interface EditableRow {
   featured: boolean | undefined;
   ci?: number;
   votes?: number;
+  originalMeasurement?: RankedModel["originalMeasurement"];
 }
 
 let nextRowId = 0;
@@ -55,7 +58,12 @@ function toEditableRows(models: RankedModel[]): EditableRow[] {
     featured: model.featured,
     ci: model.ci,
     votes: model.votes,
+    originalMeasurement: model.originalMeasurement,
   }));
+}
+
+function hasModelData({ name, provider, score }: EditableRow): boolean {
+  return Boolean(name.trim() || provider.trim() || score.trim());
 }
 
 function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): RankedModel[] {
@@ -65,7 +73,7 @@ function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): Ranked
     const row = rows[index];
     const name = row.name.trim();
     const provider = row.provider.trim();
-    if (!name && !provider && !row.score.trim()) continue;
+    if (!hasModelData(row)) continue;
     if (!name) throw new Error(`第 ${index + 1} 行缺少模型名称。`);
     if (!provider) throw new Error(`第 ${index + 1} 行（${name}）缺少厂商名称。`);
     const score = Number(row.score.trim());
@@ -75,8 +83,9 @@ function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): Ranked
     const costRaw = row.cost.trim();
     let cost: number | null = null;
     if (costRaw !== "") {
-      const parsedCost = Number(costRaw.replace(/^\$/, ""));
-      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+      const costNumber = costRaw.replace(/^\$/, "").trim();
+      const parsedCost = Number(costNumber);
+      if (!costNumber || !Number.isFinite(parsedCost) || parsedCost < 0) {
         throw new Error(`第 ${index + 1} 行（${name}）的成本必须是非负数字或留空。`);
       }
       cost = parsedCost;
@@ -103,7 +112,8 @@ function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): Ranked
       ...(row.votes !== undefined ? { votes: row.votes } : {}),
     };
     const original = row.rowId === undefined ? undefined : originalRows.get(row.rowId);
-    result.push(original ? preserveMeasurement(original, next, dataset) : next);
+    result.push(row.originalMeasurement ? applyMeasurement(next, row.originalMeasurement)
+      : original ? preserveMeasurement(original, next, dataset) : next);
   }
   if (!result.length) {
     throw new Error("榜单至少需要保留 1 条有效模型数据。");
@@ -126,6 +136,7 @@ export function LeaderboardEditor({
   const [metric, setMetric] = useState(dataset.metric);
   const [sortDirection, setSortDirection] = useState<SortDirection>(dataset.sortDirection ?? "desc");
   const [displayOrder, setDisplayOrder] = useState(dataset.displayOrder);
+  const [studioPreview, setStudioPreview] = useState(dataset.studioPreview);
   const [costLabel, setCostLabel] = useState(dataset.costLabel ?? "每任务成本（USD）");
   const [source, setSource] = useState(dataset.source);
   const [sourceUrl, setSourceUrl] = useState(dataset.sourceUrl);
@@ -137,6 +148,9 @@ export function LeaderboardEditor({
   const [colors, setColors] = useState<Record<string, string>>(() => ({ ...customColors }));
   const { colors: modelColors } = useModelColors();
   const [pasteText, setPasteText] = useState("");
+  const [pasteNumberFormat, setPasteNumberFormat] = useState<PasteNumberFormat>("decimal-point");
+  const pasteError = usePasteError("editor");
+  const pasteScore = usePasteScoreMapping({ boardId: "overview", text: pasteText, format: pasteNumberFormat, metric });
   const [pasteOpen, setPasteOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -178,11 +192,11 @@ export function LeaderboardEditor({
       {
         id,
         name: "",
-        provider: "OpenAI",
-        score: "50",
+        provider: "",
+        score: "",
         cost: "",
-        publicApi: "true",
-        featured: true,
+        publicApi: "null",
+        featured: undefined,
       },
     ]);
     setSelectedRowId(id);
@@ -208,22 +222,55 @@ export function LeaderboardEditor({
   function applyPaste(mode: "replace" | "append") {
     setError("");
     setFeedback("");
+    pasteError.clear();
+    let errorField: PasteErrorField = "input";
     try {
-      const parsed = parsePastedTable(pasteText);
-      const nextRows = toEditableRows(parsed.models);
-      setRows((previous) => (mode === "replace" ? nextRows : [...previous, ...nextRows]));
-      const pasted = pastedLeaderboard({ ...dataset, title, source, sourceUrl, metric, costLabel }, parsed, mode);
+      const parsed = parsePastedTable(pasteText, pasteNumberFormat, metric, pasteScore.mapping?.selected ?? null, costLabel);
+      if ("scoreColumns" in parsed) {
+        pasteScore.ask(parsed.scoreColumns, parsed.sourceCostLabel);
+        pasteError.show("表头缺少必填列「分数」，请选择源分数列。", "score-column");
+        return;
+      }
+      const existingIds = new Set(rows.map(row => row.rowId));
+      const baseModels = mode === "append" ? dataset.models.filter(row => existingIds.has(row.rowId)) : dataset.models;
+      if (mode === "append") {
+        const draftCount = rows.filter(hasModelData).length;
+        if (draftCount + parsed.models.length > RANKING_MODEL_LIMIT) {
+          throw new RangeError(`当前草稿已有 ${draftCount} 条模型，追加 ${parsed.models.length} 条将超过 ${RANKING_MODEL_LIMIT} 条上限。请减少导入条数或删除草稿中的模型。`);
+        }
+      }
+      if (mode === "replace" && pasteNeedsDirection(parsed, metric) && !pasteScore.mapping?.direction) {
+        if (parsed.legacyScoreColumn) pasteScore.askDirection(parsed.legacyScoreColumn, parsed.costLabel ?? null);
+        errorField = "score-column-direction";
+      }
+      const pasted = pastedLeaderboard({ ...dataset, models: baseModels, title, source, sourceUrl, metric, costLabel, sortDirection, displayOrder, studioPreview },
+        parsed, mode, pasteScore.mapping?.direction ?? null);
+      if (mode === "replace") {
+        setRows(toEditableRows(pasted.models));
+        setSortDirection(pasted.sortDirection ?? sortDirection);
+        setDisplayOrder(pasted.displayOrder);
+      } else {
+        const imported = toEditableRows(pasted.models.slice(baseModels.length));
+        const origins = new Map(pasted.models.slice(0, baseModels.length)
+          .map(row => [row.rowId, row.originalMeasurement]));
+        setRows(previous => [
+          ...previous.map(row => row.originalMeasurement || row.rowId === undefined ? row
+            : { ...row, originalMeasurement: origins.get(row.rowId) }),
+          ...imported,
+        ]);
+      }
       setMetric(pasted.metric);
       setCostLabel(pasted.costLabel ?? costLabel);
+      setStudioPreview(pasted.studioPreview);
       setTitle(pasted.title);
       setSource(pasted.source);
       setSourceUrl(pasted.sourceUrl);
-      const warningText = parsed.warnings.length ? `（跳过 ${parsed.warnings.length} 行异常）` : "";
-      setFeedback(`已解析 ${parsed.models.length} 条模型数据${warningText}，点击右下角「保存并应用」即可更新图表。`);
+      setFeedback(`${formatPasteReport(parsed)} 点击「保存并应用」即可更新图表。`);
       setPasteText("");
+      pasteScore.reset();
       setPasteOpen(false);
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
+      pasteError.show(issue instanceof Error ? issue.message : String(issue), errorField);
     }
   }
 
@@ -242,6 +289,7 @@ export function LeaderboardEditor({
       metric: metric === dataset.metric ? dataset.metric : cleanMetric,
       sortDirection: sortDirection === (dataset.sortDirection ?? "desc") ? dataset.sortDirection : sortDirection,
       displayOrder,
+      studioPreview,
       source: source === dataset.source ? dataset.source : source.trim() || "自定义榜单",
       sourceUrl: sourceUrl === dataset.sourceUrl ? dataset.sourceUrl : cleanUrl,
       costLabel: costLabel === (dataset.costLabel ?? "每任务成本（USD）") ? dataset.costLabel : costLabel.trim() || undefined,
@@ -381,7 +429,7 @@ export function LeaderboardEditor({
         <div className={styles.editorBody}>
           {error && <p className={styles.error} role="alert">{error}</p>}
           {feedback && (
-            <div className={styles.notice}>
+            <div id="editor-paste-feedback" className={styles.notice} role="status">
               <span>{feedback}</span>
               <button type="button" className={styles.chipBtn} onClick={() => setFeedback("")}>知道了</button>
             </div>
@@ -434,9 +482,20 @@ export function LeaderboardEditor({
                   id="editor-paste-input"
                   className={styles.pasteBox}
                   value={pasteText}
-                  onChange={(event) => setPasteText(event.target.value)}
+                  aria-label="粘贴表格"
+                  aria-invalid={pasteError.errorFor("input") ? true : undefined}
+                  aria-describedby={pasteError.errorFor("input")}
+                  onChange={(event) => { setPasteText(event.target.value); pasteScore.reset(); pasteError.clear(); }}
                   placeholder={"直接粘贴 Excel/CSV/Markdown 表格，列顺序：模型名, 厂商, 分数, 成本(可选), 公开API(可选)\n例如：\nClaude Fable 5.2 (max)\tAnthropic\t65\t26.54\ttrue\nGPT-6.2 Astra (max)\tOpenAI\t62\t4.00\ttrue"}
                 />
+                <PasteNumberFormatField id="editor-paste-number-format" value={pasteNumberFormat}
+                  onChange={format => { setPasteNumberFormat(format); pasteScore.reset(); pasteError.clear(); }} />
+                {pasteError.message && <p id={pasteError.id} className={styles.error} role="alert">{pasteError.message}</p>}
+                {pasteScore.mapping && <PasteScoreMappingField id="editor-paste-score-column" mapping={pasteScore.mapping}
+                  currentDirection={sortDirection} currentCostLabel={costLabel || "每任务成本（USD）"} scoreSuffix=""
+                  columnError={pasteError.errorFor("score-column")} directionError={pasteError.errorFor("score-column-direction")}
+                  onChange={column => { pasteScore.choose(column); pasteError.clear(); }}
+                  onDirection={direction => { pasteScore.chooseDirection(direction); pasteError.clear(); }} />}
                 <div className={styles.toolRow}>
                   <button type="button" id="editor-paste-replace" className={styles.chipBtn} onClick={() => applyPaste("replace")}>
                     覆盖当前模型列表
@@ -476,7 +535,7 @@ export function LeaderboardEditor({
                     <th style={{ width: "18%" }}>厂商（自动匹配配色/Logo）</th>
                     <th style={{ width: "8%" }}>行色</th>
                     <th style={{ width: "13%" }}>分数</th>
-                    <th style={{ width: "13%" }}>成本 (USD)</th>
+                    <th id="editor-secondary-column" style={{ width: "13%" }}>{costLabel.trim() || "每任务成本（USD）"}</th>
                     <th style={{ width: "13%" }}>API 状态</th>
                     <th style={{ width: "5%" }}>精选</th>
                     <th style={{ width: "5%" }}>删</th>
@@ -533,7 +592,7 @@ export function LeaderboardEditor({
                       <td>
                         <input
                           type="text"
-                          aria-label="成本"
+                          aria-labelledby="editor-secondary-column"
                           value={row.cost}
                           onChange={(event) => updateRow(row.id, { cost: event.target.value })}
                           placeholder="留空为无"

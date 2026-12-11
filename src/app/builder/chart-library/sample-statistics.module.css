@@ -1,0 +1,30 @@
+.panel {
+  --correlation-positive: #5480aa;
+  --correlation-negative: #b57745;
+  color: var(--ink);
+  padding: 4px clamp(4px, 2vw, 24px) 12px;
+}
+.panel p { color: var(--muted); font-size: 13px; margin: 4px 0 12px; }
+.panel table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.panel td, .panel th { padding: 8px 5px; border-bottom: 1px solid var(--line); font-size: 12px; text-align: left; }
+.correlations { table-layout: fixed; }
+.correlations th:first-child { width: 42%; }
+.correlations th:last-child { width: 19%; }
+.correlations th span { display: block; overflow-wrap: anywhere; }
+.correlations th span + span { font-weight: 400; }
+.rho { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.rho strong { font-weight: 600; min-width: 4ch; }
+.track { flex: 1 1 45px; height: 16px; position: relative; }
+.track::before { content: ""; position: absolute; left: 50%; height: 100%; border-left: 1px solid var(--muted); }
+.track i { position: absolute; top: 4px; height: 8px; }
+.curve { width: 100%; display: block; max-height: 330px; }
+.curve line { stroke: var(--line); }
+.curve text { font: 13px sans-serif; fill: var(--ink); }
+.curve path { stroke: var(--correlation-positive); stroke-width: 2.4; fill: none; }
+.curve circle { fill: var(--correlation-positive); }
+.bounds { display: flex; justify-content: space-between; gap: 10px; padding-inline: 40px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bounds span { min-width: 0; overflow-wrap: anywhere; }
+.bounds span:last-child { text-align: right; }
+.bounds[data-single] { justify-content: center; }
+.panel .axisTitle { text-align: center; }
+.values summary { cursor: pointer; font-size: 13px; }

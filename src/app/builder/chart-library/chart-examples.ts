@@ -53,6 +53,10 @@ const releaseRows = [
 const benchmarkMeasures = ["AutomationBench-AA", "Terminal-Bench 4.1", "FrontierCode-AA 2.0", "HLE-Diamond"].map((label) => axis(label, "percent", "higher", "linear"));
 const benchmarkRows = frontierModels.map(model => row(model.name, model.provider, model.provider, model.benchmarks));
 const capabilityRows = frontierModels.map(model => row(model.name, model.provider, model.provider, model.capabilities));
+const tokenMeasures = ["输入", "推理", "回答"].map(label => ({
+  ...axis(label, "number", "lower", "linear"), unit: "token", componentOf: "评测总用量",
+}));
+const tokenRows = omniscienceModels.map(model => row(model.name, model.provider, "模型", model.tokens));
 
 function timePoints(series: string, provider: string, values: number[]): PlotPoint[] {
   return values.map((value, index) => point(series, provider, series, Date.UTC(2026, 9, 1 + index * 6), value));
@@ -149,8 +153,17 @@ export const chartExamples: ChartExample[] = [
     spec: {
       kind: "share", title: "知识评测的 token 构成", description: "每个模型的输入、推理和回答用量以总 token 数归一化。悬停可查看各项原始用量。",
       source: omniscienceSource, referenceUrl: omniscienceUrl,
-      measures: ["输入", "推理", "回答"].map(label => axis(label, "number", "lower", "linear")),
-      rows: omniscienceModels.map(model => row(model.name, model.provider, "模型", model.tokens)),
+      measures: tokenMeasures,
+      rows: tokenRows,
+    },
+  },
+  {
+    id: "token-ternary",
+    spec: {
+      kind: "ternary", title: "知识评测 Token 三元构成",
+      description: "比较各模型在同一次评测中的输入、推理和最终回答用量占比。",
+      source: omniscienceSource, referenceUrl: omniscienceUrl + "#token-usage",
+      measures: tokenMeasures, rows: tokenRows,
     },
   },
   {

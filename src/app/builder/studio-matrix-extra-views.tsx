@@ -9,9 +9,11 @@ import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangl
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
-import { isPosterMetric, type MatrixOverlayPair, type MatrixParticipation, type MatrixPosterSettings, type NewMatrixParticipant } from "./matrix-store";
+import { modelSeriesStyle } from "./chart-library/series-identity";
+import { SeriesLegend } from "./chart-library/series-legend";
+import { isMatrixEvaluationMeasure, type MatrixOverlayPair, type MatrixParticipation, type MatrixPosterSettings, type NewMatrixParticipant } from "./matrix-store";
 import { PosterParticipationEditor } from "./poster-participation-editor";
-import { useRowSelection } from "./use-row-selection";
+import { rankMatrixColumns } from "./matrix-rank-distribution";
 import { normalizeColumn } from "./weighted-ranking";
 import styles from "./builder.module.css";
 
@@ -76,11 +78,18 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
   const maximum = Math.max(1, ...rows.map(item => item.total));
   const plotHeight = 250;
   const baseline = plotHeight + 25;
-  const slot = Math.max(36, ...spec.rows.map(row => svgAttributionWidth(visibleBasePublishers(row).length, 18) + 4));
-  const leftOffset = 82;
-  const width = Math.max(360, leftOffset + rows.length * slot + 36);
+  const totalFontSize = 11;
+  const segmentFontSize = 10;
+  const totals = rows.map(({ total, complete }) => complete ? stackLabel(total, first) : "—");
+  // Numeric labels use tabular figures; reserve up to one em per character.
+  const totalLabelWidth = Math.max(...totals.map(label => label.length * totalFontSize), 0);
+  const segmentLabelWidth = Math.max(0, ...rows.flatMap(({ segments }) => segments.flatMap(({ col, value }) =>
+    value !== null && value / maximum * plotHeight >= 18 ? [stackLabel(value, spec.measures[col]).length * segmentFontSize] : [])));
+  const barWidth = Math.max(27, segmentLabelWidth + 8);
+  const slot = Math.max(36, totalLabelWidth + 8, barWidth + 10, ...spec.rows.map(row => svgAttributionWidth(visibleBasePublishers(row).length, 18) + 4));
+  const leftOffset = Math.max(82, slot / 2 + 12);
+  const width = Math.max(360, leftOffset + (rows.length - 1) * slot + slot / 2 + 12);
   const height = baseline + 175;
-  const barWidth = 27;
   const hasPrivate = rows.some(({ row }) => row.publicApi === false);
   return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
     <div data-export-exclude="true" style={{ textAlign: "right" }}>
@@ -97,20 +106,20 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
       </span>)}
     </div>
     <div style={{ overflowX: "auto" }}>
-      <svg role="img" aria-label={`AA 原始堆叠柱图 · ${spec.title}`} viewBox={`0 0 ${width} ${height}`}
+      <svg role="img" aria-label={`AA 原始堆叠柱图 · ${spec.title}`} data-raw-stack-chart viewBox={`0 0 ${width} ${height}`}
         style={{ width: "100%", minWidth: width, display: "block" }}>
         <defs><pattern id={patternId} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
           <line x1="0" y1="0" x2="0" y2="5" stroke="#fff" strokeOpacity=".62" strokeWidth="2" />
         </pattern></defs>
         {[0, 1, 2, 3, 4].map(tick => <line key={tick} x1={leftOffset - 22} x2={width - 14}
           y1={baseline - tick * plotHeight / 4} y2={baseline - tick * plotHeight / 4} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />)}
-        {rows.map(({ row, index, segments, total, complete }, position) => {
+        {rows.map(({ row, index, segments, total }, position) => {
           const x = leftOffset + position * slot;
           const top = baseline - total / maximum * plotHeight;
           return <g key={index} transform={`translate(${x},0)`} data-stack-model={row.name}>
             <title>{row.name} · {segments.map(({ value, col }) =>
               `${spec.measures[col].label}: ${value === null ? "—" : stackLabel(value, spec.measures[col])}`).join(" / ")}</title>
-            <text y={top - 5} fill={tokens.ink} textAnchor="middle" fontSize={11}>{complete ? stackLabel(total, first) : "—"}</text>
+            <text y={top - 5} fill={tokens.ink} textAnchor="middle" fontSize={totalFontSize}>{totals[position]}</text>
             {segments.map(({ col, value, end }) => {
               if (value === null) return null;
               const y = baseline - end / maximum * plotHeight;
@@ -119,7 +128,7 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
               return <g key={col}>
                 <Rectangle radius={[radius, radius, 0, 0]} x={-barWidth / 2} y={y} width={barWidth} height={h} fill={rowColors[index]} opacity={col === 0 ? 1 : col === 1 ? 0.72 : 0.52} />
                 {row.publicApi === false && <Rectangle radius={[radius, radius, 0, 0]} x={-barWidth / 2} y={y} width={barWidth} height={h} fill={`url(#${patternId})`} />}
-                {h >= 18 && <text y={y + h / 2} dominantBaseline="central" textAnchor="middle" fontSize={10} fill="#ffffff">{stackLabel(value, spec.measures[col])}</text>}
+                {h >= 18 && <text y={y + h / 2} dominantBaseline="central" textAnchor="middle" fontSize={segmentFontSize} fill="#ffffff">{stackLabel(value, spec.measures[col])}</text>}
               </g>;
             })}
             <CenteredSvgModelAttribution model={row} x={0} y={baseline + 6} size={18} />
@@ -131,45 +140,142 @@ export function MatrixAaRawStackView({ spec, dark, rowColors }: MatrixViewProps 
   </div>;
 }
 
-export function MatrixRadarView({ spec, dark, rowColors }: MatrixViewProps) {
+export function MatrixRadarView({ spec, dark, rowColors, rowLabels, selected, hiddenSelectionCount, onToggleRow }: MatrixViewProps & {
+  rowLabels: readonly string[];
+  selected: readonly number[];
+  hiddenSelectionCount: number;
+  onToggleRow: (index: number) => void;
+}) {
   const tokens = chartSurfaceTokens(dark);
-  const [selected, setSelected] = useRowSelection(spec.rows.length, 5, 1);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const columns = spec.measures.map((measure, index) => normalizeColumn(spec.rows, index, measure.better));
   const data = spec.measures.map((measure, col) => ({ axis: measure.label, ...Object.fromEntries(spec.rows.map((_, row) => [`model${row}`, columns[col][row] === null ? null : columns[col][row] * 100])) }));
-  const colors = rowColors ?? spec.rows.map(row => modelBrand(row).color);
-  return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{spec.rows.map((row, index) => <button key={`${row.provider}-${row.name}-${index}`} type="button" id={`studio-radar-model-${index}`} aria-pressed={selected.includes(index)} onClick={() => setSelected(current => current.includes(index) ? current.length > 1 ? current.filter(value => value !== index) : current : [...current, index])} style={{ ...controlStyle(tokens), boxShadow: selected.includes(index) ? `inset 0 -2px ${colors[index]}` : undefined, padding: "3px 9px", lineHeight: 1.35, cursor: "pointer" }}>{row.name}</button>)}</div>
-    <div style={{ width: "100%", height: 360 }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <RadarChart data={data} margin={{ top: 20, right: 56, bottom: 20, left: 56 }} outerRadius="68%">
-          <PolarGrid stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
-          <PolarAngleAxis dataKey="axis" axisLine={false} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
-          <PolarRadiusAxis angle={36} tickCount={5} axisLine={false} domain={[0, 100]} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
-          <Tooltip contentStyle={tooltipStyle(tokens)} />
-          {selected.map(index => <Radar isAnimationActive={false} key={index} name={spec.rows[index].name} dataKey={`model${index}`}
-            stroke={colors[index]} fill={colors[index]} fillOpacity={0.1} strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />)}
-        </RadarChart>
-      </ResponsiveContainer>
-    </div>
-    <ModelLegend spec={spec} rowColors={colors} protagonistIndex={null} order={selected} dark={dark} />
-    <small style={{ color: tokens.muted }}>各指标按列归一化至 0–100；数值越高表示表现越好。</small>
+  const colors = (rowColors ?? spec.rows.map(row => modelBrand(row).color)).map(color => color.toLowerCase());
+  const series = selected.map(index => {
+    const label = rowLabels[index];
+    const color = colors[index];
+    const siblings = rowLabels.filter((_, i) => colors[i] === color);
+    return { index, label, color, provider: spec.rows[index].provider, ...modelSeriesStyle(label, siblings) };
+  });
+  const focused = series.some(item => item.label === highlight) ? highlight : null;
+  const flatColumns = spec.measures.flatMap((measure, col) => {
+    const values = spec.rows.flatMap(row => row.values[col] == null ? [] : [row.values[col]]);
+    return values.length && values.every(value => value === values[0]) ? [{ col, measure, raw: values[0], count: values.length }] : [];
+  });
+
+  return <div data-testid="studio-matrix-radar" style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{spec.rows.map((row, index) => <button key={`${row.provider}-${row.name}-${index}`} type="button" id={`studio-radar-model-${index}`} aria-pressed={selected.includes(index)} disabled={selected.length === 1 && selected.includes(index)} onClick={() => onToggleRow(index)} style={{ ...controlStyle(tokens), boxShadow: selected.includes(index) ? `inset 0 -2px ${colors[index]}` : undefined, padding: "3px 9px", lineHeight: 1.35, cursor: "pointer" }}>{rowLabels[index]}</button>)}</div>
+    {hiddenSelectionCount > 0 && <p id="studio-matrix-radar-hidden-selection" role="status" data-export-exclude="true">
+      已选模型中有 {hiddenSelectionCount} 个隐藏，重新显示后会恢复绘制。
+    </p>}
+    {selected.length === 0 ? <p>选择至少一个可见模型查看雷达图。</p> : <>
+      <div style={{ width: "100%", height: 360 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <RadarChart data={data} margin={{ top: 20, right: 56, bottom: 20, left: 56 }} outerRadius="68%">
+            <PolarGrid stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+            <PolarAngleAxis dataKey="axis" axisLine={false} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+            <PolarRadiusAxis angle={36} tickCount={5} axisLine={false} domain={[0, 100]} tickLine={false} tick={{ fill: tokens.muted, fontSize: 11.5 }} />
+            <Tooltip contentStyle={tooltipStyle(tokens)} />
+            {series.map(({ index, label, color, dash, symbol }) => {
+              const emphasized = focused === null || focused === label;
+              return <Radar isAnimationActive={false} key={index} name={label} dataKey={`model${index}`}
+                stroke={color} fill={color} fillOpacity={emphasized ? 0.1 : 0.015} strokeOpacity={emphasized ? 1 : 0.18} strokeWidth={2}
+                strokeDasharray={dash === "solid" ? undefined : dash} activeDot={false} connectNulls={false}
+                dot={({ cx, cy, index: col }: { cx?: number; cy?: number; index?: number }) => {
+                  if (cx === undefined || cy === undefined || col === undefined || columns[col][index] === null) return <g key={col} />;
+                  const props = { fill: color, stroke: tokens.surface, opacity: emphasized ? 1 : 0.18 };
+                  if (symbol === "square") return <rect key={col} {...props} x={cx - 3} y={cy - 3} width={6} height={6} />;
+                  if (symbol === "diamond") return <path key={col} {...props} d={`M${cx} ${cy - 5} l5 5 -5 5 -5 -5 Z`} />;
+                  return <circle key={col} {...props} cx={cx} cy={cy} r={3.5} />;
+                }} />;
+            })}
+          </RadarChart>
+        </ResponsiveContainer>
+      </div>
+      <SeriesLegend items={series} selected={focused} onSelect={setHighlight} />
+    </>}
+    <small style={{ color: tokens.muted }}>以 {spec.rows.length} 个可见模型为参照，按列归一化至 0–100。数值越高表示该列相对表现越好。</small>
+    {flatColumns.length > 0 && <div data-testid="studio-radar-flat-columns" style={{ color: tokens.muted, fontSize: 12, marginTop: 6 }}>
+      <p style={{ margin: 0 }}>等值列或单样本列按规则显示为 100，该列无可区分的相对差异。</p>
+      <ul style={{ display: "flex", flexWrap: "wrap", columnGap: 18, rowGap: 4, marginBlock: 4, paddingInlineStart: 18 }}>
+        {flatColumns.map(({ col, measure, raw, count }) => <li key={col} data-testid={`studio-radar-flat-${col}`}>
+          {measure.label} · 原值 {nativeValue(raw, measure)} · 有值 {count} / {spec.rows.length} 项
+        </li>)}
+      </ul>
+    </div>}
   </div>;
 }
 
-export function MatrixSlopeRankView({ spec, dark, rowColors }: MatrixViewProps) {
+export function MatrixSlopeRankView({ spec, dark, rowColors, rowLabels, participation }: MatrixViewProps & {
+  rowLabels: readonly string[];
+  participation: MatrixParticipation;
+}) {
   const tokens = chartSurfaceTokens(dark);
   const [focus, setFocus] = useState<number | null>(null);
-  const ranks = spec.measures.map((measure, col) => spec.rows.map((row, index) => ({ index, value: row.values[col] ?? null })).filter((item): item is { index: number; value: number } => item.value !== null).sort((a, b) => measure.better === "higher" ? b.value - a.value : a.value - b.value).map((item, _index, sorted) => ({ ...item, slot: _index + 1, rank: sorted.findIndex(other => other.value === item.value) + 1 })));
-  const width = Math.max(760, 360 + spec.measures.length * 130); const height = Math.max(180, 100 + spec.rows.length * 35); const left = 180; const right = width - 180;
-  const x = (col: number) => spec.measures.length <= 1 ? (left + right) / 2 : left + (right - left) * col / (spec.measures.length - 1);
+  const columns = rankMatrixColumns(spec, participation);
+  if (!columns.length) return <p role="status">添加评测分数列后可查看排名变化。</p>;
+  const labelWidth = 240;
+  const width = labelWidth * 2 + Math.max(240, (columns.length - 1) * 132);
+  const height = Math.max(180, 100 + spec.rows.length * 35);
+  const x = (col: number) => columns.length === 1 ? width / 2 : labelWidth + (width - labelWidth * 2) * col / (columns.length - 1);
   const y = (rank: number) => 55 + (rank - 1) * 35;
-  return <div style={{ overflowX: "auto", color: tokens.ink, fontVariantNumeric: "tabular-nums" }}><svg viewBox={`0 0 ${width} ${height}`} style={{ display: "block", width: "100%", minWidth: width }} role="img" aria-label="各基准模型排名变化">
-    {spec.measures.map((measure, col) => <g key={`${measure.label}-${col}`}><line x1={x(col)} x2={x(col)} y1={42} y2={height - 20} stroke={tokens.grid} strokeDasharray={tokens.gridDash} /><text x={x(col)} y={22} textAnchor="middle" fill={tokens.muted} fontSize={11.5}>{measure.label}</text></g>)}
-    {spec.rows.map((row, index) => { const points = ranks.map((column, col) => ({ col, ...column.find(item => item.index === index) })); const color = (rowColors?.[index] ?? modelBrand(row).color); const opacity = focus === null || !spec.rows[focus] || focus === index ? 1 : 0.14; return <g key={`${row.provider}-${row.name}-${index}`} opacity={opacity} onMouseEnter={() => setFocus(index)} onMouseLeave={() => setFocus(null)} onClick={() => setFocus(focus === index ? null : index)} style={{ cursor: "pointer" }}>
-      {points.slice(1).map((point, i) => point.slot !== undefined && points[i].slot !== undefined ? <line key={`line-${i}`} x1={x(i)} y1={y(points[i].slot)} x2={x(point.col)} y2={y(point.slot)} stroke={color} strokeWidth={2} /> : null)}
-      {points.map(point => point.slot !== undefined && <g key={`point-${point.col}`}><circle cx={x(point.col)} cy={y(point.slot)} r={12} fill={tokens.surface} stroke={color} strokeWidth={2} /><text x={x(point.col)} y={y(point.slot) + 4} textAnchor="middle" fill={tokens.ink} fontSize={10}>#{point.rank}</text></g>)}
-      {points[0]?.slot !== undefined && <foreignObject x={0} y={y(points[0].slot) - 13} width={left - 16} height={26}><div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ModelAttributionMark model={row} size={18} />{row.name}</div></foreignObject>}
-      {points.at(-1)?.slot !== undefined && <foreignObject x={right + 16} y={y(points.at(-1)!.slot as number) - 13} width={width - right - 16} height={26}><div style={{ display: "flex", alignItems: "center", gap: 5, color: tokens.ink, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}><ModelAttributionMark model={row} size={18} />{row.name}</div></foreignObject>}
-    </g>; })}</svg></div>;
+  const color = (index: number) => rowColors?.[index] ?? modelBrand(spec.rows[index]).color;
+  const opacity = (index: number) => focus === null || !spec.rows[focus] || focus === index ? 1 : 0.22;
+  const edges = columns.length === 1 ? [0] : [0, columns.length - 1];
+  const rankGroups = columns.map(({ results }) => {
+    const groups = new Map<number, number[]>();
+    results.forEach((result, index) => {
+      if (result.status !== "ranked") return;
+      const peers = groups.get(result.rank);
+      if (peers) peers.push(index);
+      else groups.set(result.rank, [index]);
+    });
+    return groups;
+  });
+
+  return <div style={{ overflowX: "auto", color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ display: "block", width: "100%", minWidth: width }} role="img" aria-label="各基准模型排名变化">
+      {columns.map(({ measure, column }, col) => <g key={column}>
+        <line x1={x(col)} x2={x(col)} y1={42} y2={height - 20} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+        <text x={x(col)} y={22} textAnchor="middle" fill={tokens.muted} fontSize={11.5}>{measure.label}</text>
+      </g>)}
+      {spec.rows.map((_, index) => <g key={index} data-slope-row={index} opacity={opacity(index)}
+        onMouseEnter={() => setFocus(index)} onMouseLeave={() => setFocus(null)}>
+        {columns.slice(1).map(({ results, column }, i) => {
+          const before = columns[i].results[index];
+          const after = results[index];
+          return before.status === "ranked" && after.status === "ranked" && <line key={column}
+            x1={x(i)} y1={y(before.rank)} x2={x(i + 1)} y2={y(after.rank)} stroke={color(index)} strokeWidth={2} />;
+        })}
+      </g>)}
+      {rankGroups.map((groups, col) => [...groups].map(([rank, peers]) => <g key={`${col}-${rank}`}
+        data-slope-column={columns[col].column} data-slope-rank={rank} data-slope-peer-count={peers.length}>
+        <title>{peers.map(index => rowLabels[index]).join("、")}</title>
+        <circle cx={x(col)} cy={y(rank)} r={12} fill={tokens.surface} stroke={peers.length === 1 ? color(peers[0]) : tokens.ink} strokeWidth={2} />
+        <text x={x(col)} y={y(rank) + 4} textAnchor="middle" fill={tokens.ink} fontSize={10}>#{rank}</text>
+        {peers.length > 1 && <text x={x(col) + 15} y={y(rank) - 12} fill={tokens.inkSecondary} fontSize={10}>并列 {peers.length}</text>}
+      </g>))}
+      {edges.map(col => {
+        const left = col === 0;
+        const edge = left ? x(col) - 36 : x(col) + 36;
+        const ordered = [...rankGroups[col]].sort(([a], [b]) => a - b);
+        return ordered.flatMap(([rank, peers]) => peers.map((index, position) => {
+          const labelY = y(rank) + position * 35;
+          return <g key={`${col}-${index}`} opacity={opacity(index)} onMouseEnter={() => setFocus(index)} onMouseLeave={() => setFocus(null)}>
+            <title>{rowLabels[index]}</title>
+            <line x1={x(col) + (left ? -12 : 12)} x2={edge} y1={y(rank)} y2={labelY}
+              stroke={color(index)} strokeWidth={1.5} />
+            <foreignObject x={left ? edge - labelWidth + 36 : edge + 4} y={labelY - 13} width={labelWidth - 42} height={26}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: left ? "flex-end" : "flex-start",
+                gap: 5, color: tokens.ink, fontSize: 11, lineHeight: "13px", overflowWrap: "anywhere", height: "100%" }}>
+                <ModelAttributionMark model={spec.rows[index]} size={18} />{rowLabels[index]}
+              </div>
+            </foreignObject>
+          </g>;
+        }));
+      })}
+    </svg>
+    <small style={{ color: tokens.muted }}>按可见参评模型的有效分数排名，同分并列并跳过后续名次。</small>
+  </div>;
 }
 
 export function MatrixDeltaBaselineView({ spec, dark, rowColors }: MatrixViewProps) {
@@ -191,7 +297,7 @@ function modelOrder(spec: MetricChartSpec, protagonist: number | null): number[]
     : indices;
 }
 
-function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order, dark, numbered }: ComparisonProps & { order: readonly number[]; numbered?: boolean }) {
+function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order, dark, numbered, rowLabels }: ComparisonProps & { order: readonly number[]; numbered?: boolean; rowLabels?: readonly string[] }) {
   const tokens = chartSurfaceTokens(dark);
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 12, marginTop: 4, borderBottom: `1px solid ${tokens.border}` }}>
@@ -202,7 +308,7 @@ function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order
             {numbered && <small style={{ color: tokens.muted }}>#{index + 1}</small>}
             <i style={{ width: 9, height: 9, borderRadius: "50%", background: rowColors[index] }} />
             <ModelAttributionMark model={spec.rows[index]} size={16} />
-            {spec.rows[index].name}
+            {rowLabels?.[index] ?? spec.rows[index].name}
             {role && <strong style={{ border: `1px solid ${tokens.border}`, borderRadius: 10, padding: "1px 6px", fontSize: 10 }}>{role}</strong>}
           </span>
         );
@@ -349,7 +455,7 @@ function posterOverlayPairs(measures: readonly ChartMeasure[], configured: Matri
     const lower = measures[base];
     const upper = measures[enhanced];
     if (!lower || !upper || base === enhanced || paired.has(base) || paired.has(enhanced) ||
-      ![lower, upper].every(measure => isPosterMetric(measure) && measure.better === "higher" && measure.scale === "linear") ||
+      ![lower, upper].every(measure => isMatrixEvaluationMeasure(measure) && measure.better === "higher" && measure.scale === "linear") ||
       lower.format !== upper.format || numericUnit(lower) !== numericUnit(upper)) return;
     pairs.push({ base, enhanced });
     paired.add(base);
@@ -462,7 +568,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
   const availablePairs = posterOverlayPairs(spec.measures, overlayPair);
   const pairs = facetBy === "benchmark" && stackOverlays !== false ? availablePairs : [];
   const pairedOverview = pairs.find(pair => pair.enhanced === overviewMetricIndex)?.base ?? overviewMetricIndex;
-  const overviewOptions = measures.filter(({ measure, col }) => isPosterMetric(measure) && !pairs.some(pair => pair.enhanced === col));
+  const overviewOptions = measures.filter(({ measure, col }) => isMatrixEvaluationMeasure(measure) && !pairs.some(pair => pair.enhanced === col));
   const selectedOverview = overviewOptions.find(({ col }) => col === pairedOverview);
   const overview = facetBy === "benchmark" ? selectedOverview?.col ?? null : null;
   const suggestedOverview = overviewOptions.find(({ measure }) => /^(overall|总览|总分|综合评分|综合得分)$/i.test(measure.label.trim())) ?? overviewOptions[0];

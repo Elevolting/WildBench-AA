@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { wrapModelLabel } from "../model-axis-tick";
+import { matrixRowLabels } from "../matrix-row-labels";
 import { chartTheme } from "../chart-theme";
 import { ChartReadout } from "../chart-tooltip";
 import { ModelAttributionMark, visibleBasePublishers } from "../model-attribution-mark";
@@ -90,11 +92,15 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
     .filter((index) => ranks.some((column) => column.has(index)));
   if (!shown.length) return <p className={styles.empty}>没有可绘制的排名。</p>;
 
-  const height = Math.max(246, 70 + shown.length * 28);
+  const names = matrixRowLabels(spec.rows).map(wrapModelLabel);
+  const lineHeight = 13;
+  const labelHeight = Math.max(...shown.map(index => names[index].length)) * lineHeight;
+  const top = 46 + labelHeight / 2;
+  const foot = 12 + labelHeight / 2;
+  const height = Math.max(246, top + foot + (shown.length - 1) * Math.max(28, labelHeight + 6));
   const left = 178 + extraMarkSpace;
   const right = width - left;
-  const top = 52;
-  const bottom = height - 23;
+  const bottom = height - foot;
   const maxRank = Math.max(2, ...ranks.flatMap((column) => shown.map((index) => column.get(index)?.rank ?? 0)));
   const y = (rank: number) => top + (rank - 1) / (maxRank - 1) * (bottom - top);
   const x = (column: number) => spec.measures.length === 1 ? (left + right) / 2 : left + column / (spec.measures.length - 1) * (right - left);
@@ -156,11 +162,16 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
                     if (textY === undefined || !knot) return null;
                     const leftSide = index === 0;
                     const iconX = leftSide ? knot.x - 11 - markWidth : knot.x + 12;
+                    const labelX = leftSide ? iconX - 5 : iconX + markWidth + 5;
                     return (
                       <g key={index}>
                         <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + markWidth : iconX} y1={knot.y} y2={textY} stroke={color} strokeOpacity={0.5} />
                         <SvgModelAttribution model={row} upstreams={upstreams} x={iconX} y={textY - 6} size={12} publisherColor={color} />
-                        <text x={leftSide ? iconX - 5 : iconX + markWidth + 5} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"} fill="var(--ink)" fontSize={10.5}>{shorten(row.name, 24)}</text>
+                        <text x={labelX} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"}
+                          fill="var(--ink)" fontSize={10.5} data-testid={`rank-endpoint-${rowIndex}-${index}`}>
+                          {names[rowIndex].map((line, lineIndex, lines) => <tspan key={lineIndex} x={labelX}
+                            y={textY + (lineIndex - (lines.length - 1) / 2) * lineHeight}>{line}</tspan>)}
+                        </text>
                       </g>
                     );
                   })}

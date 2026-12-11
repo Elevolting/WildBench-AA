@@ -7,13 +7,14 @@ import {
 
 import { resolveModelColorList } from "../color-palette";
 import { ChartReadout } from "../chart-tooltip";
-import { chartTheme } from "../chart-theme";
+import { chartSurfaceTokens, chartTheme } from "../chart-theme";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "../model-axis-tick";
 import { splitModelLabel } from "../model-label";
 import { scoreAxis } from "../model-ranking";
 import { ApiPattern, ScoreChart, type ColumnAxis } from "../score-chart";
 import { CenteredSvgModelAttribution } from "../svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import { chartBarFill } from "./chart-bar-fill";
 import { modelSeriesStyle } from "./series-identity";
 import { SeriesLegend } from "./series-legend";
 import { RankView } from "./rank-view";
@@ -115,7 +116,7 @@ interface SegmentShape {
   y?: number;
   width?: number;
   height?: number;
-  payload?: MetricRow & { color?: string; total: number | null };
+  payload?: MetricRow & { color: string; total: number | null };
 }
 
 function segmentAxis(spec: MetricChartSpec, totals: (number | null)[]): { domain: [number, number]; ticks?: number[] } {
@@ -139,7 +140,7 @@ const benchmarkColors: Record<string, string> = {
 };
 const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B45309", "#334155"];
 
-function SegmentedColumns({ spec, rowColors }: MetricProps) {
+function SegmentedColumns({ spec, rowColors, dark }: MetricProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const texture = useId();
   const [colorMode, setColorMode] = useState<"brand" | "benchmark">("brand");
@@ -154,7 +155,11 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
   const labels = modelAxisLayout(rows);
   const axisHeight = Math.max(115, labels.height);
   const right = Math.max(24, labels.right);
-  const minPlotWidth = Math.max(490, rows.length * Math.max(stacked ? 57 : 92, labels.pitch) + 80 + right);
+  const longestGroupLabel = stacked ? 0 : Math.max(0, ...rows.flatMap(row => row.values.map((value, index) =>
+    value === null ? 0 : formatValue(value, spec.measures[index].format).length)));
+  const groupPitch = Math.ceil(spec.measures.length * (Math.min(48, longestGroupLabel * 5.4 + 5) + 4) / 0.8);
+  const minPlotWidth = Math.max(490, rows.length * Math.max(stacked ? 57 : Math.max(92, groupPitch), labels.pitch) + 80 + right);
+  const { surface, ink } = chartSurfaceTokens(dark === true);
   const tones = spec.measures.map((_, index) => 0.39 + 0.61 * (index + 1) / spec.measures.length);
   const extraLabels = spec.measures.map(measure => measure.label).filter(label => !Object.hasOwn(benchmarkColors, label)).sort();
   const benchmarkColor = (label: string) => Object.hasOwn(benchmarkColors, label)
@@ -184,7 +189,7 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
       <div className={styles.scrollChart}>
         <div className={styles.plot} style={{ minWidth: minPlotWidth, minHeight: 235 + axisHeight }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap="22%" barGap={3}>
+            <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap={stacked ? "22%" : "10%"} barGap={3}>
               <defs><ApiPattern id={texture} /></defs>
               <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
               <XAxis
@@ -225,9 +230,12 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
                     const label = formatValue(value, percentage ? "percent" : item.format);
                     const room = width >= label.length * 5.4 + 5;
                     const segmentLabel = room && (!stacked || (Math.abs(height) >= 23 && value > 0));
+                    const fill = stacked ? row.color : colorMode === "brand"
+                      ? chartBarFill(row.color, tones[index], surface, ink)
+                      : chartBarFill(benchmarkColor(item.label), 1, surface, ink);
                     return (
                       <g data-benchmark-bar={item.label} opacity={selected && selected !== item.label ? 0.23 : 1}>
-                        <Rectangle {...dims} fill={stacked || colorMode === "brand" ? row.color : benchmarkColor(item.label)} fillOpacity={stacked || colorMode === "brand" ? tones[index] : 1} />
+                        <Rectangle {...dims} fill={fill} fillOpacity={stacked ? tones[index] : 1} />
                         {row.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
                         {segmentLabel && <text x={x + width / 2} y={stacked ? (top + bottom) / 2 : height < 0 ? bottom + 9 : top - 8} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={550} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2.4} paintOrder="stroke" pointerEvents="none">{label}</text>}
                         {spec.kind === "stack" && topOfStack && <text x={x + width / 2} y={top - 8} textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={650} fill="var(--ink)" pointerEvents="none">{row.total === null ? "—" : formatValue(row.total, unit)}</text>}
@@ -240,11 +248,27 @@ function SegmentedColumns({ spec, rowColors }: MetricProps) {
           </ResponsiveContainer>
         </div>
       </div>
+      {percentage && <div className={styles.scrollChart} tabIndex={0} role="region" aria-label="各组成项的原值和占比">
+        <table className={styles.shareDetail} data-testid="library-share-details">
+          <caption>组成明细 · 原值及占比</caption>
+          <thead><tr><th scope="col">对象</th>{spec.measures.map(item => <th scope="col" key={item.label}>{item.label}</th>)}<th scope="col">合计</th></tr></thead>
+          <tbody>{rows.map((row, index) => <tr key={index}>
+            <th scope="row">{row.name}</th>
+            {spec.measures.map((measure, col) => {
+              const raw = row.values[col];
+              const share = valueFor(row, col);
+              return <td key={measure.label}>{raw === null ? "缺测" : <>{formatValue(raw, measure.format)}
+                {share !== null && <small>{formatValue(share, "percent")}</small>}</>}</td>;
+            })}
+            <td>{row.total === null ? "成分缺失" : row.total === 0 ? "0（无占比）" : formatValue(row.total, spec.measures[0].format)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
     </>
   );
 }
 
-function GroupView({ spec, rowColors }: MetricProps) {
+function GroupView({ spec, rowColors, dark }: MetricProps) {
   const [axisMode, setAxisMode] = useState<"model" | "benchmark" | null>(null);
   const byBenchmark = axisMode === "benchmark";
   return <>
@@ -255,7 +279,7 @@ function GroupView({ spec, rowColors }: MetricProps) {
         onClick={() => setAxisMode("benchmark")}>横坐标：按测评榜单（柱=模型）</button>
     </div>
     <div key={axisMode} className={axisMode === null ? undefined : motion.panelSwitch}>
-      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} />}
+      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} />}
     </div>
   </>;
 }

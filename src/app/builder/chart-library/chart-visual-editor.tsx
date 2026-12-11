@@ -1,50 +1,75 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "../custom-logos";
 import { ProviderCapsuleField } from "../provider-capsule-picker";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
-import { readChartSpec, type ChartMeasure, type ChartSpec, type ValueFormat } from "./chart-spec";
+import { boxColumns } from "./box-columns";
+import { ModelSelection } from "./model-selection";
+import { BenchmarkEditionFields } from "./benchmark-edition-editor";
+import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
 import styles from "./library.module.css";
 
 type Mode = "visual" | "json";
 type TextKey = "name" | "provider";
 type NumberKey = "low" | "value" | "high" | "q1" | "median" | "q3";
 
-function numberInput(value: string): number {
-  return value.trim() === "" ? Number.NaN : Number(value);
+function rowValueKeys(rows: readonly MetricRow[]): string[] {
+  return rows.map(({ name, provider, values }) => JSON.stringify([name, provider, values])).sort();
 }
 
-function dateInput(value: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return numberInput(value);
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? date.getTime() : Number.NaN;
+function dateInput(value: string): number | null {
+  const input = value.trim();
+  if (input === "") return null;
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:T((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2})?)?$/i.exec(input);
+  if (!iso) return Number(input);
+
+  const [, day, time, zone] = iso;
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return Number.NaN;
+  return time === undefined ? midnight.getTime() : Date.parse(`${day}T${time}${zone ?? "Z"}`);
 }
 
 function showNumber(value: number): string {
   return Number.isFinite(value) ? String(value) : "";
 }
 
-function showDate(value: number): string {
-  if (!Number.isFinite(value)) return "";
+function showDate(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "";
+  if (!Number.isInteger(value)) return showNumber(value);
+
   const date = new Date(value);
-  const day = Number.isNaN(date.getTime()) ? "" : date.toISOString().split("T")[0];
-  return dateInput(day) === value ? day : showNumber(value);
+  if (!Number.isFinite(date.getTime())) return showNumber(value);
+  const iso = date.toISOString();
+  if (iso[0] === "+" || iso[0] === "-") return showNumber(value);
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
 }
 
-function DateField({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
+function DateField({ value, label, required, onChange }: {
+  value: number | null;
+  label: string;
+  required: boolean;
+  onChange: (value: number | null) => void;
+}) {
   const [text, setText] = useState(() => showDate(value));
   const [previousValue, setPreviousValue] = useState(value);
   if (!Object.is(previousValue, value)) {
     setPreviousValue(value);
     if (!Object.is(dateInput(text), value)) setText(showDate(value));
   }
-  return <input type="text" aria-label={label} placeholder="YYYY-MM-DD 或毫秒" value={text} onChange={event => {
-    const next = event.target.value;
-    setText(next);
-    onChange(dateInput(next));
-  }} />;
+  return <input type="text" aria-label={label} placeholder="YYYY-MM-DD、ISO 时间或毫秒（UTC）" required={required} value={text}
+    onChange={event => {
+      const input = event.currentTarget;
+      setText(input.value);
+      const parsed = dateInput(input.value);
+      const invalid = parsed !== null && (!Number.isFinite(parsed) || Math.abs(parsed) > 1e15);
+      input.setCustomValidity(invalid ? "请输入有效的 UTC 日期、ISO 时间或时间戳（毫秒）。" : "");
+      if (!invalid && (parsed !== null || !required)) onChange(parsed);
+    }}
+    onBlur={event => {
+      if (event.currentTarget.validity.valid) setText(showDate(value));
+    }} />;
 }
 
 function NumericTextInput({ value, label, onChange }: { value: number | null; label: string; onChange: (value: number | null) => void }) {
@@ -74,6 +99,11 @@ function NumericTextInput({ value, label, onChange }: { value: number | null; la
     }} />;
 }
 
+function metricColumnLabel(spec: Extract<ChartSpec, { measures: ChartMeasure[] }>, index: number): string {
+  if (spec.kind !== "benchmark-editions") return spec.measures[index].label;
+  return `${spec.editionMetrics[Math.floor(index / 2)].label} · ${spec.editions[index % 2].label}`;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -97,7 +127,34 @@ function AxisCard({ title, axis, reversed, onChange }: { title: string; axis: Ch
   </fieldset>;
 }
 
-export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec; onApply: (next: ChartSpec) => void; onClose: () => void }) {
+function TernaryMeasureFields({ measures, onChange }: { measures: readonly ChartMeasure[]; onChange: (measures: ChartMeasure[]) => void }) {
+  return <section className={builderStyles.editorSection}><h3>三个组成项</h3>
+    <div className={builderStyles.fieldGrid}>
+      <label className={builderStyles.field}>所属总量<input id="chart-ternary-component" type="text" maxLength={80}
+        value={measures[0].componentOf ?? ""}
+        onChange={event => onChange(measures.map(measure => ({ ...measure, componentOf: event.target.value })))} /></label>
+      <label className={builderStyles.field}>共同单位<input id="chart-ternary-unit" type="text" maxLength={32}
+        value={measures[0].unit ?? ""}
+        onChange={event => onChange(measures.map(measure => ({ ...measure, unit: event.target.value })))} /></label>
+      {measures.map((measure, index) => <label key={index} className={builderStyles.field}>组成项 {index + 1}
+        <input id={`chart-ternary-measure-${index}`} type="text" value={measure.label}
+          onChange={event => onChange(measures.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} />
+      </label>)}
+      <label className={builderStyles.field}>数值格式<select id="chart-ternary-format" value={measures[0].format}
+        onChange={event => onChange(measures.map(measure => ({ ...measure, format: event.target.value as ValueFormat })))}>
+        <option value="number">数字</option><option value="usd">美元</option><option value="percent">百分比</option>
+      </select></label>
+    </div>
+  </section>;
+}
+
+export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChange }: {
+  spec: ChartSpec;
+  active: boolean;
+  onApply: (next: ChartSpec) => void;
+  onClose: () => void;
+  onDraftChange: (dirty: boolean) => void;
+}) {
   const [draft, setDraft] = useState<ChartSpec>(spec);
   const initialRowCount = "points" in spec ? spec.points.length : spec.rows.length;
   const nextId = useRef(initialRowCount);
@@ -106,6 +163,13 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
   const [mode, setMode] = useState<Mode>("visual");
   const [json, setJson] = useState(() => JSON.stringify(spec, null, 2));
   const [error, setError] = useState("");
+  const [inputInvalid, setInputInvalid] = useState(false);
+  const original = JSON.stringify(spec, null, 2);
+  const edited = mode === "json" ? json : JSON.stringify(draft, null, 2);
+  useLayoutEffect(() => {
+    const invalid = mode === "visual" && Boolean(editor.current?.querySelector("input:invalid"));
+    onDraftChange(edited !== original || invalid);
+  }, [edited, inputInvalid, mode, onDraftChange, original]);
   useCustomProviders();
   const providers = Array.from(new Set(("points" in draft ? draft.points : draft.rows).map(row => row.provider.trim()).filter(Boolean)));
 
@@ -131,10 +195,22 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
   }
 
   function apply(): void {
+    if (mode === "visual" && "measures" in draft && draft.selection?.length === 0) {
+      setError("已删除所有已选对象，请至少勾选一项再应用。");
+      return;
+    }
     if (editor.current?.querySelector<HTMLInputElement>("input:invalid")?.reportValidity() === false) return;
     try {
       const validated = readChartSpec(mode === "json" ? json : JSON.stringify(draft));
       setError("");
+      if ("measures" in spec && "measures" in validated && spec.kind === validated.kind && tracksEditedValues(spec.kind)) {
+        const source = rowValueKeys(spec.rows);
+        const edited = rowValueKeys(validated.rows);
+        if (spec.valuesEdited || source.length !== edited.length || source.some((key, index) => key !== edited[index])) {
+          onApply({ ...validated, valuesEdited: true });
+          return;
+        }
+      }
       onApply(validated);
     } catch (caught) {
       setError(`图表校验失败：${errorMessage(caught)}`);
@@ -190,32 +266,45 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
       if ("points" in current) return { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: current.points.filter((_, i) => i !== index) };
       if ("measures" in current) {
         const selection = current.selection?.filter(i => i !== index).map(i => i > index ? i - 1 : i);
-        return { ...current, rows: current.rows.filter((_, i) => i !== index), selection: selection?.length ? selection : undefined };
+        return { ...current, rows: current.rows.filter((_, i) => i !== index), selection };
       }
       return { ...current, rows: current.rows.filter((_, i) => i !== index) } as ChartSpec;
     });
   }
 
   const rows = "points" in draft ? draft.points : draft.rows;
-  return <div ref={editor} className={styles.jsonEditorPanel} data-export-exclude="true">
+  const boxFields = draft.kind === "box" ? boxColumns(draft.whiskerPercentiles) : [];
+  return <div ref={editor} className={styles.jsonEditorPanel} data-export-exclude="true"
+    onChange={() => setInputInvalid(Boolean(editor.current?.querySelector("input:invalid")))}>
     <div className={styles.groupPicker} role="group" aria-label="编辑模式">
       <button type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>可视化排榜与坐标轴配置</button>
       <button type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
     </div>
     {error && <p className={builderStyles.error} role="alert">{error}</p>}
     {mode === "json" ? <label className={builderStyles.field}>图表 JSON<textarea aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
+      {active && "measures" in draft && draft.kind !== "benchmark-editions" &&
+        ["column", "category", "group", "stack", "share", "ternary", "matrix", "multiples", "radar", "cumulative", "rank-correlation"].includes(draft.kind) &&
+        <ModelSelection spec={draft} indices={draft.kind === "cumulative" || draft.kind === "rank-correlation" || draft.kind === "ternary"
+          ? draft.rows.flatMap((row, index) => row.hidden ? [] : [index]) : undefined}
+          onSelect={selection => {
+            setDraft(current => "measures" in current ? { ...current, selection } : current);
+            setError("");
+          }} />}
       <section className={builderStyles.editorSection}><h3>基本信息</h3><div className={builderStyles.metaGrid}>
         {([ ["title", "标题"], ["description", "描述"], ["source", "来源"], ["referenceUrl", "参考链接"] ] as const).map(([key, label]) => <label className={builderStyles.field} key={key}>{label}<input type="text" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
       </div></section>
+      {draft.kind === "benchmark-editions" ? <BenchmarkEditionFields spec={draft} onChange={update => setDraft(current => current.kind === "benchmark-editions" ? update(current) : current)} /> :
+        draft.kind === "ternary" ? <TernaryMeasureFields measures={draft.measures}
+          onChange={measures => setDraft(current => current.kind === "ternary" ? { ...current, measures } : current)} /> :
       <section className={builderStyles.editorSection}><h3>坐标轴配置</h3>
-        {"points" in draft ? <div className={builderStyles.metaGrid}>{(["x", "y"] as const).map(key => <div key={key} className={builderStyles.axisCard}><AxisCard title={key === "x" ? "X 轴配置" : "Y 轴配置"} axis={draft[key]} reversed={true} onChange={axis => setDraft(current => "points" in current ? { ...current, [key]: axis } : current)} /></div>)}</div> : "measures" in draft ? <div className={builderStyles.metaGrid}>{draft.measures.map((axis, index) => <div key={index} className={builderStyles.axisCard}><AxisCard title={`指标 ${index + 1}`} axis={axis} reversed={draft.kind === "baseline" || draft.kind === "paired"} onChange={next => setDraft(current => "measures" in current ? { ...current, measures: current.measures.map((item, i) => i === index ? next : current.kind === "paired" ? { ...item, reversed: next.reversed } : item) } : current)} /></div>)}</div> : <div className={builderStyles.axisCard}><AxisCard title="指标配置" axis={draft.measure} reversed={true} onChange={axis => setDraft(current => "measure" in current ? { ...current, measure: axis } : current)} /></div>}
-      </section>
+        {"points" in draft ? <div className={builderStyles.metaGrid}>{(["x", "y"] as const).map(key => <div key={key} className={builderStyles.axisCard}><AxisCard title={key === "x" ? "X 轴配置" : "Y 轴配置"} axis={draft[key]} reversed={true} onChange={axis => setDraft(current => "points" in current ? { ...current, [key]: axis } : current)} /></div>)}</div> : "measures" in draft ? <div className={builderStyles.metaGrid}>{draft.measures.map((axis, index) => <div key={index} className={builderStyles.axisCard}><AxisCard title={`指标 ${index + 1}`} axis={axis} reversed={draft.kind === "baseline" || draft.kind === "paired" || draft.kind === "cumulative"} onChange={next => setDraft(current => "measures" in current ? { ...current, measures: current.measures.map((item, i) => i === index ? next : current.kind === "paired" ? { ...item, reversed: next.reversed } : item) } : current)} /></div>)}</div> : <div className={builderStyles.axisCard}><AxisCard title="指标配置" axis={draft.measure} reversed={true} onChange={axis => setDraft(current => "measure" in current ? { ...current, measure: axis } : current)} /></div>}
+      </section>}
       <section className={builderStyles.editorSection}><h3>可视化数据表</h3>
         {"points" in draft && (draft.calibrationObservations || draft.thresholdHistory) && <p>编辑数据点将解除与原始观测数据的关联，之后按表格中的数据点绘图。</p>}
         <button type="button" className={builderStyles.chipBtn} onClick={addRow}>添加行</button>
         <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
           <th>{"points" in draft ? "名称" : "模型名"}</th><th>厂商</th>
-          {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th></> : "measures" in draft ? <><th>分组</th>{draft.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : <><th>最小</th><th>Q1</th><th>中位</th><th>Q3</th><th>最大</th></>}
+          {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th></> : "measures" in draft ? <><th>分组</th>{draft.measures.map((_, index) => <th key={index}>{metricColumnLabel(draft, index)}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : boxFields.map(({ key, label }) => <th key={key} scope="col" data-box-column={key}>{label}</th>)}
           <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}>
             <td><input type="text" aria-label={`第 ${index + 1} 行名称`} value={row.name} onChange={event => updateText(index, "name", event.target.value)} /></td>
             <td><ProviderCapsuleField id={`chart-editor-provider-${index}`} compact ariaLabel={`第 ${index + 1} 行厂商`}
@@ -225,18 +314,34 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
               {(["x", "y"] as const).map(key => {
                 const change = (value: number) => setDraft(current => "points" in current ? { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: current.points.map((item, i) => i === index ? { ...item, [key]: value } : item) } : current);
                 const label = `第 ${index + 1} 行 ${key.toUpperCase()} 值`;
-                return <td key={key}>{key === "x" && draft.x.format === "date" ? <DateField value={row.x} label={label} onChange={change} /> : <NumericTextInput label={label} value={row[key]} onChange={value => change(value ?? Number.NaN)} />}</td>;
+                return <td key={key}>{draft[key].format === "date" ? <DateField value={row[key]} label={label} required={true} onChange={value => change(value ?? Number.NaN)} /> : <NumericTextInput label={label} value={row[key]} onChange={value => change(value ?? Number.NaN)} />}</td>;
               })}
             </> : "measures" in draft && "values" in row ? <>
               <td><input type="text" aria-label={`第 ${index + 1} 行分组`} value={row.group} onChange={event => { const value = event.target.value; setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, group: value } : item) } : current); }} /></td>
-              {draft.measures.map((measure, column) => <td key={column}><NumericTextInput label={`第 ${index + 1} 行 ${measure.label}`} value={row.values[column]} onChange={value => { setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, values: item.values.map((entry, j) => j === column ? value : entry) } : item) } : current); }} /></td>)}
+              {draft.measures.map((measure, column) => {
+                const label = `第 ${index + 1} 行 ${metricColumnLabel(draft, column)}`;
+                const onChange = (value: number | null) => setDraft(current => "measures" in current ? {
+                  ...current,
+                  rows: current.rows.map((item, i) => i === index ? { ...item, values: item.values.map((entry, j) => j === column ? value : entry) } : item),
+                } : current);
+                return <td key={column}>{measure.format === "date"
+                  ? <DateField label={label} value={row.values[column]} required={false} onChange={onChange} />
+                  : <NumericTextInput label={label} value={row.values[column]} onChange={onChange} />}</td>;
+              })}
               <td><select aria-label={`第 ${index + 1} 行 API 状态`} value={row.publicApi == null ? "unknown" : row.publicApi ? "yes" : "no"} onChange={event => { const value = event.target.value === "unknown" ? null : event.target.value === "yes"; setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, publicApi: value } : item) } : current); }}><option value="unknown">未知</option><option value="yes">公开</option><option value="no">未公开</option></select></td>
             </> : "rankRange" in row ? <>
               {(["low", "value", "high"] as const).map(key => <td key={key}><NumericTextInput label={`第 ${index + 1} 行 ${key}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>)}
               <td><NumericTextInput label={`第 ${index + 1} 行样本数`} value={row.samples} onChange={value => { setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, samples: value } : item) } : current); }} /></td>
               <td><input type="text" aria-label={`第 ${index + 1} 行名次区间`} value={row.rankRange} onChange={event => { const value = event.target.value; setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, rankRange: value } : item) } : current); }} /></td>
-            </> : "q1" in row ? (["low", "q1", "median", "q3", "high"] as const).map(key => <td key={key}><NumericTextInput label={`第 ${index + 1} 行 ${key}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
-            <td><button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn}`} aria-label={`删除第 ${index + 1} 行`} onClick={() => deleteRow(index)}>删除</button></td>
+            </> : "q1" in row ? boxFields.map(({ key, label }) => <td key={key} data-box-column={key}><NumericTextInput label={`第 ${index + 1} 行 ${label}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
+            <td>
+              {draft.kind === "ternary" && "values" in row && <label><input id={`chart-ternary-hidden-${index}`} type="checkbox" checked={row.hidden === true}
+                onChange={event => {
+                  const hidden = event.target.checked;
+                  setDraft(current => current.kind === "ternary" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, hidden } : item) } : current);
+                }} /> 隐藏</label>}
+              <button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn}`} aria-label={`删除第 ${index + 1} 行`} onClick={() => deleteRow(index)}>删除</button>
+            </td>
           </tr>)}</tbody></table></div>
       </section>
       <section className={builderStyles.editorSection}><h3>自定义厂商 Logo</h3><div className={builderStyles.colorSwatches}>{providers.map(provider => {
@@ -252,6 +357,6 @@ export function ChartVisualEditor({ spec, onApply, onClose }: { spec: ChartSpec;
         );
       })}</div></section>
     </>}
-    <div className={styles.jsonEditorActions}><button type="button" className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
+    <div className={styles.jsonEditorActions}><button type="button" id="library-visual-cancel" className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
   </div>;
 }
