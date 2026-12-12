@@ -3,11 +3,14 @@
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { Crown } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
+import type { TierMode } from "../../shared/ranking-presentation";
+import { chartLabelsFor, withProvider } from "./_leaderboards/ranking-chart-labels";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { resolveModelColor } from "./color-palette";
-import { compareMetric, competitionRanks, type RankedModel, type SortDirection } from "./model-ranking";
+import { compareMetric, competitionRanks, formatScore, relativeScorePercent, type RankedModel, type SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
+import plot from "./ranking-plots.module.css";
 
 interface RankingProps {
   models: readonly RankedModel[];
@@ -15,23 +18,22 @@ interface RankingProps {
   formatLabel: (value: number) => string;
   customColors: Record<string, string>;
   dark: boolean;
-  highlightNames: readonly string[];
+  highlightIds: readonly string[];
   sortDirection: SortDirection;
 }
 
-function rankedRows({ models, customColors, dark, highlightNames, sortDirection }: RankingProps) {
-  const occurrences = new Map<string, number>();
+function rankedRows({ models, customColors, dark, highlightIds, sortDirection }: RankingProps) {
+  const labels = chartLabelsFor(models);
   const ranks = competitionRanks(models, sortDirection);
   return models.map((model: RankedModel & { color?: string }, index) => {
-    const identity = JSON.stringify([model.provider, model.name]);
-    const occurrence = occurrences.get(identity) ?? 0;
-    occurrences.set(identity, occurrence + 1);
     return {
       ...model,
       rank: ranks.get(model.score)!,
-      key: JSON.stringify([identity, occurrence]),
-      color: model.color ?? resolveModelColor(model, index, "provider", {}, customColors, highlightNames, dark),
-      highlighted: highlightNames.includes(model.name),
+      key: model.rowId ?? String(index),
+      label: labels[index].full,
+      option: withProvider(labels[index], model.provider),
+      color: model.color ?? resolveModelColor(model, index, "provider", {}, customColors, highlightIds, dark),
+      highlighted: highlightIds.includes(model.rowId ?? ""),
     };
   }).sort((a, b) => compareMetric(a.score, b.score, sortDirection));
 }
@@ -48,11 +50,11 @@ const tiers = [
 ] as const;
 
 function ModelName({ row }: { row: Row }) {
-  return <strong>{row.highlighted && <span aria-label="重点模型">★ </span>}{row.name}</strong>;
+  return <strong>{row.highlighted && <span aria-label="重点模型">★ </span>}{row.label}</strong>;
 }
 
-export function TierListRankingView(props: RankingProps) {
-  const [mode, setMode] = useState<"spread" | "rank">("spread");
+export function TierListRankingView(props: RankingProps & { mode: TierMode; change: (mode: TierMode) => void }) {
+  const { mode } = props;
   const tokens = chartSurfaceTokens(props.dark);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
@@ -69,7 +71,7 @@ export function TierListRankingView(props: RankingProps) {
     <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
       {([["spread", "按分差自动分档"], ["rank", "按名次均分 4 档"]] as const).map(([value, label]) =>
         <button key={value} id={`studio-tier-${value}`} type="button" className={styles.chipBtn} aria-pressed={mode === value}
-          style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === value ? 750 : 400 }} onClick={() => setMode(value)}>{label}</button>)}
+          style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === value ? 750 : 400 }} onClick={() => props.change(value)}>{label}</button>)}
     </div>
     <p style={{ ...caption, color: tokens.muted }}>{props.metric} · {mode === "rank" ? "按名次均分四档" : "按最高分与最低分之间的分差分档"}</p>
     {bins.map((tier, i) => {
@@ -131,37 +133,52 @@ export function PodiumLeaderboardView(props: RankingProps) {
   </section>;
 }
 
-const plotRow: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 6fr) minmax(0, 2fr)",
-  columnGap: 12, alignItems: "center", minHeight: 38 };
-const relativePercent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const relativePercent = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
 
-export function GapToLeaderRankingView(props: RankingProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+function signedPercent(percent: number): string {
+  if (percent !== 0 && Math.abs(percent) < 0.005) return (percent > 0 ? "+" : "") + formatScore(percent) + "%";
+  return relativePercent.format(percent) + "%";
+}
+
+export function GapToLeaderRankingView(props: RankingProps & {
+  formatDifference: (value: number) => string;
+  anchorId: string | undefined;
+  chooseAnchor: (id: string | undefined) => void;
+}) {
   const tokens = chartSurfaceTokens(props.dark);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
-  const anchor = rows.find(row => row.key === selected) ?? rows[0];
+  const anchor = props.anchorId ? rows.find(row => row.key === props.anchorId) : rows[0];
+  const selector = <select id="studio-gap-anchor" aria-label="选择基准模型" data-export-exclude="true" className={styles.boardSelect}
+    style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, maxWidth: "100%" }}
+    value={props.anchorId ?? ""} onChange={event => props.chooseAnchor(event.target.value || undefined)}>
+    <option value="">跟随榜首</option>
+    {!anchor && <option disabled value={props.anchorId}>基准模型不在当前名单</option>}
+    {rows.map(row => <option key={row.key} value={row.key}>#{row.rank} {row.option}</option>)}
+  </select>;
+  if (!anchor) return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
+    {selector}
+    <p role="status" id="studio-gap-missing">所选基准不在当前名单。请恢复该模型、扩大显示范围或重新选择基准。</p>
+  </section>;
   const extent = Math.max(Math.abs(rows[0].score - anchor.score), Math.abs(anchor.score - rows[rows.length - 1].score));
-  return <section aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
-    <select id="studio-gap-anchor" aria-label="选择基准模型" data-export-exclude="true" className={styles.boardSelect}
-      style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, maxWidth: "100%" }} value={anchor.key} onChange={event => setSelected(event.target.value)}>
-      {rows.map((row, i) => <option key={row.key} value={row.key}>#{i + 1} {row.name} · {row.provider}</option>)}
-    </select>
-    <p style={{ ...caption, color: tokens.muted }}>{props.metric} · 基准 {anchor.name}（{props.formatLabel(anchor.score)}） · 正值表示领先{anchor.score === 0 && " · 零基准无法计算百分比"}</p>
+  return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
+    {selector}
+    <p id="studio-gap-caption" style={{ ...caption, color: tokens.muted }}>{props.metric} · 基准 {anchor.label}（{props.formatLabel(anchor.score)}） · 正值表示领先{anchor.score === 0 && " · 零基准无法计算百分比"}</p>
     {rows.map(row => {
       const gap = compareMetric(anchor.score, row.score, props.sortDirection);
+      const percent = relativeScorePercent(props.metric, anchor.score, row.score);
       const width = extent === 0 ? 0 : 50 * Math.abs(gap) / extent;
       const color = gap === 0 ? tokens.muted : gap > 0 ? tokens.positive : tokens.negative;
-      return <div key={row.key} style={{ ...plotRow, borderTop: `1px solid ${tokens.border}` }}>
+      return <div key={row.key} className={plot.row} data-testid="studio-gap-row" style={{ borderTop: `1px solid ${tokens.border}` }}>
         <div style={{ borderLeft: `3px solid ${row.color}`, paddingLeft: 7 }}><ModelName row={row} /></div>
-        <div style={{ position: "relative", alignSelf: "stretch" }}>
+        <div className={plot.mark}>
           <span style={{ position: "absolute", inset: "0 auto 0 50%", borderLeft: `1px solid ${tokens.baseline}` }} />
           <span style={{ position: "absolute", top: "calc(50% - 4px)", left: `${gap < 0 ? 50 - width : 50}%`,
             width: `${width}%`, height: 8, background: color, borderRadius: gap < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0` }} />
         </div>
         <div style={{ textAlign: "right", color, paddingBlock: 4 }}>
-          <strong>{row.key === anchor.key ? "0 (基准)" : `${gap > 0 ? "+" : ""}${props.formatLabel(gap)}`}</strong>
-          {row.key !== anchor.key && <small style={{ display: "block" }}>{anchor.score === 0 ? "—" : relativePercent.format(gap / Math.abs(anchor.score))}</small>}
+          <strong>{row.key === anchor.key ? "0 (基准)" : `${gap > 0 ? "+" : ""}${props.formatDifference(gap)}`}</strong>
+          {row.key !== anchor.key && percent !== null && <small style={{ display: "block" }}>相对 {signedPercent(Math.sign(gap) * percent)}</small>}
         </div>
       </div>;
     })}
@@ -177,11 +194,11 @@ export function ClevelandDotRankingView(props: RankingProps & { referenceLine: {
   const high = Math.max(rows[0].score, rows[rows.length - 1].score, reference?.value ?? -Infinity);
   const position = (value: number) => high === low ? 50 : 100 * ((value - low) / (high - low));
   const ticks = high === low ? [low] : [low, low / 2 + high / 2, high];
-  return <section aria-label="圆点排名" style={{ ...chartStyle, color: tokens.ink }}>
+  return <section className={plot.plot} aria-label="圆点排名" style={{ ...chartStyle, color: tokens.ink }}>
     <p style={{ ...caption, color: tokens.muted }}>{props.metric}{reference && ` · 虚线：${reference.label}（${props.formatLabel(reference.value)}）`}</p>
-    {rows.map(row => <div key={row.key} style={plotRow}>
+    {rows.map(row => <div key={row.key} className={plot.row} data-testid="studio-dot-row">
       <ModelName row={row} />
-      <div style={{ position: "relative", alignSelf: "stretch" }}>
+      <div className={plot.mark}>
         <span style={{ position: "absolute", inset: "50% 0 auto", borderTop: `1px dashed ${tokens.grid}` }} />
         {reference && <span style={{ position: "absolute", top: 0, bottom: 0, left: `${position(reference.value)}%`, borderLeft: `1px dashed ${tokens.frontier}` }} />}
         <span style={{ position: "absolute", left: `${position(row.score)}%`, top: "50%", transform: "translate(-50%,-50%)",
@@ -190,8 +207,8 @@ export function ClevelandDotRankingView(props: RankingProps & { referenceLine: {
       </div>
       <strong style={{ textAlign: "right" }}>{props.formatLabel(row.score)}</strong>
     </div>)}
-    <div style={plotRow}><div style={{ gridColumn: 2, display: "flex", justifyContent: ticks.length === 1 ? "center" : "space-between",
-      borderTop: `1px solid ${tokens.baseline}`, paddingTop: 5, fontSize: 11.5, color: tokens.muted }}>
+    <div className={plot.row}><div className={plot.axis} style={{ justifyContent: ticks.length === 1 ? "center" : "space-between",
+      borderTop: `1px solid ${tokens.baseline}`, color: tokens.muted }}>
       {ticks.map((tick, i) => <span key={i}>{props.formatLabel(tick)}</span>)}
     </div></div>
   </section>;

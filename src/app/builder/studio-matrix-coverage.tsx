@@ -1,3 +1,4 @@
+import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { formatValue, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
 import { countRankGroups, rankMatrixColumns } from "./matrix-rank-distribution";
@@ -19,7 +20,7 @@ function ModelName({ row, label }: { row: MetricRow; label: string }) {
 export function MatrixCoverageView({ spec, dark, participation, rowLabels }: MatrixCoverageProps) {
   const tokens = chartSurfaceTokens(dark);
   const columns = rankMatrixColumns(spec, participation);
-  if (!columns.length) return <p role="status">添加评测分数列后可查看评测覆盖。</p>;
+  if (!columns.length) return <MatrixImageNotice>添加评测分数列后可查看评测覆盖。</MatrixImageNotice>;
   return <div id="studio-matrix-coverage" className={styles.view} style={{ color: tokens.ink }}>
     <p className={styles.caption} style={{ color: tokens.muted }}>已测包含 0 分。— 为参评未测，× 为未参评。仅统计可见对象的评测分数列。</p>
     <div className={styles.scroll}>
@@ -66,7 +67,7 @@ const groupText = ["#ffffff", "#111318", "#111318", "#ffffff", "#111318"] as con
 export function MatrixRankDistributionView({ spec, dark, participation, rowLabels }: MatrixCoverageProps) {
   const tokens = chartSurfaceTokens(dark);
   const columns = rankMatrixColumns(spec, participation);
-  if (!columns.length) return <p role="status">添加评测分数列后可查看名次分布。</p>;
+  if (!columns.length) return <MatrixImageNotice>添加评测分数列后可查看名次分布。</MatrixImageNotice>;
   return <div id="studio-matrix-rank-distribution" className={styles.view} style={{ color: tokens.ink }}>
     <p className={styles.caption} style={{ color: tokens.muted }}>共 {columns.length} 项评测指标。每项按优劣方向独立排名，同分并列并跳过后续名次。</p>
     <ul className={styles.legend} aria-label="名次图例">

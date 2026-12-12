@@ -8,11 +8,17 @@ export const dateLabels: Record<DateKind, string> = {
 };
 export interface CatalogItem { model: ModelPreset; category: string; date?: ModelPreset["timelineDate"] }
 interface CatalogSection { id: string; label: string; models: readonly ModelPreset[] }
-interface Subgroup { label: string; items: CatalogItem[] }
+export interface Subgroup { label: string; items: CatalogItem[] }
 interface BrowseGroup { id: string; label: string; groups: Subgroup[] }
+
+const compareCatalogNames = new Intl.Collator("zh-Hans").compare;
 
 export function publisherName(model: Pick<ModelPreset, "provider">): string {
   return catalogPublisherLabel(model);
+}
+
+export function catalogPublishers(sections: readonly CatalogSection[]): string[] {
+  return [...new Set(sections.flatMap(section => section.models.map(publisherName)))].sort(compareCatalogNames);
 }
 
 export function browseDate(model: ModelPreset, kind: DateKind | "all"): ModelPreset["timelineDate"] {
@@ -30,7 +36,7 @@ export function browseGroups(sections: readonly CatalogSection[], mode: BrowseMo
 
   const grouped = new Map<string, Map<string, CatalogItem[]>>();
   for (const { id, models } of sections) for (const model of models) {
-    const publisher = publisherName(model);
+    const publisher = mode === "publisher" ? publisherName(model) : "";
     const initial = publisher.charAt(0).toUpperCase();
     const chosenDate = mode === "date" ? browseDate(model, dateKind) : undefined;
     const date = chosenDate?.value;
@@ -48,9 +54,9 @@ export function browseGroups(sections: readonly CatalogSection[], mode: BrowseMo
       label: sub,
       items: items.sort((a, b) =>
         (mode === "date" ? (b.date?.value ?? "").localeCompare(a.date?.value ?? "") : 0)
-        || a.model.name.localeCompare(b.model.name, "zh-Hans")),
+        || compareCatalogNames(a.model.name, b.model.name)),
     }));
-    subgroups.sort((a, b) => mode === "date" ? b.label.localeCompare(a.label) : a.label.localeCompare(b.label, "zh-Hans"));
+    subgroups.sort((a, b) => mode === "date" ? b.label.localeCompare(a.label) : compareCatalogNames(a.label, b.label));
     return { id: mode + "-" + label, label, groups: subgroups };
   });
   return groups.sort((a, b) => {
@@ -58,4 +64,26 @@ export function browseGroups(sections: readonly CatalogSection[], mode: BrowseMo
     if (a.label === "日期未收录" || b.label === "日期未收录") return Number(a.label === "日期未收录") - Number(b.label === "日期未收录");
     return b.label.localeCompare(a.label);
   });
+}
+
+/** Keep publisher and date headings with their first card, even for one-model publishers. */
+export function catalogBlocks(groups: readonly Subgroup[]): Subgroup[][] {
+  const limit = 24;
+  const blocks: Subgroup[][] = [];
+  let current: Subgroup[] = [];
+  let count = 0;
+  for (const group of groups) {
+    for (let offset = 0; offset < group.items.length; offset += limit) {
+      const items = group.items.slice(offset, offset + limit);
+      if (count + items.length > limit) {
+        blocks.push(current);
+        current = [];
+        count = 0;
+      }
+      current.push({ label: offset === 0 ? group.label : "", items });
+      count += items.length;
+    }
+  }
+  if (count) blocks.push(current);
+  return blocks;
 }

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
-import { useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import type { RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -84,70 +84,72 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
   const [dragging, setDragging] = useState<DraggingRow | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
-  function clearDragState() {
-    drag.current = null;
-    setDragging(null);
-    setOver(null);
-  }
+  return useMemo(() => {
+    function clearDragState() {
+      drag.current = null;
+      setDragging(null);
+      setOver(null);
+    }
 
-  function clear(event: PointerEvent<Element>) {
-    if (drag.current?.pointer === event.pointerId) clearDragState();
-  }
+    function clear(event: PointerEvent<Element>) {
+      if (drag.current?.pointer === event.pointerId) clearDragState();
+    }
 
-  function crossedThreshold(start: DragStart, event: PointerEvent<Element>): boolean {
-    return Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 5;
-  }
+    function crossedThreshold(start: DragStart, event: PointerEvent<Element>): boolean {
+      return Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 5;
+    }
 
-  return {
-    rowProps: (row: string | undefined) => {
-      const active = onMove && dragging && row === dragging.row ? dragging : null;
-      const style = active ? { "--ranking-drag-x": `${active.dx}px`, "--ranking-drag-y": `${active.dy}px` } as CSSProperties : undefined;
-      return {
-        "data-ranking-row-id": onMove ? row : undefined,
-        "data-ranking-dragging": active ? true : undefined,
-        "data-ranking-drop-target": Boolean(onMove && row && row === over) || undefined,
-        style,
-      };
-    },
-    handleProps: (row: string | undefined) => !onMove || !row ? {} : ({
-      "data-ranking-grip": true,
-      onPointerDown(event: PointerEvent<Element>) {
-        if (!event.isPrimary || event.button !== 0) return;
-        const previous = drag.current;
-        if (previous?.handle.isConnected && previous.handle.hasPointerCapture(previous.pointer)) return;
-        const zone = event.currentTarget.closest<HTMLElement>(zoneSelector);
-        if (!zone) return;
-        const axis = zone.dataset.rankingDragAxis === "x" ? "x" : "y";
-        const bounds = rowBounds(zone, axis).get(row);
-        if (!bounds) return;
-        const originalCenter = (bounds.start + bounds.end) / 2 - zoneOrigin(zone, axis, zone.getBoundingClientRect());
-        if (previous) clearDragState();
-        drag.current = { row, pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, zone, axis, originalCenter };
-        if (!(event.currentTarget instanceof HTMLButtonElement)) event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
+    return {
+      rowProps: (row: string | undefined) => {
+        const active = onMove && dragging && row === dragging.row ? dragging : null;
+        const style = active ? { "--ranking-drag-x": `${active.dx}px`, "--ranking-drag-y": `${active.dy}px` } as CSSProperties : undefined;
+        return {
+          "data-ranking-row-id": onMove ? row : undefined,
+          "data-ranking-dragging": active ? true : undefined,
+          "data-ranking-drop-target": Boolean(onMove && row && row === over) || undefined,
+          style,
+        };
       },
-      onPointerMove(event: PointerEvent<Element>) {
-        const start = drag.current;
-        if (start?.pointer !== event.pointerId || (!dragging && !crossedThreshold(start, event))) return;
-        setDragging({
-          row: start.row,
-          dx: start.axis === "x" ? event.clientX - start.x : 0,
-          dy: start.axis === "y" ? event.clientY - start.y : 0,
-        });
-        setOver(dropRow(start, event));
-      },
-      onPointerUp(event: PointerEvent<Element>) {
-        const start = drag.current;
-        if (start?.pointer !== event.pointerId) return;
-        const target = dragging || crossedThreshold(start, event) ? dropRow(start, event) : null;
-        clear(event);
-        if (target) onMove(start.row, target);
-      },
-      onDragStart: (event: DragEvent<Element>) => event.preventDefault(),
-      onPointerCancel: clear,
-      onLostPointerCapture: clear,
-    }),
-  };
+      handleProps: (row: string | undefined) => !onMove || !row ? {} : ({
+        "data-ranking-grip": true,
+        onPointerDown(event: PointerEvent<Element>) {
+          if (!event.isPrimary || event.button !== 0) return;
+          const previous = drag.current;
+          if (previous?.handle.isConnected && previous.handle.hasPointerCapture(previous.pointer)) return;
+          const zone = event.currentTarget.closest<HTMLElement>(zoneSelector);
+          if (!zone) return;
+          const axis = zone.dataset.rankingDragAxis === "x" ? "x" : "y";
+          const bounds = rowBounds(zone, axis).get(row);
+          if (!bounds) return;
+          const originalCenter = (bounds.start + bounds.end) / 2 - zoneOrigin(zone, axis, zone.getBoundingClientRect());
+          if (previous) clearDragState();
+          drag.current = { row, pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, zone, axis, originalCenter };
+          if (!(event.currentTarget instanceof HTMLButtonElement)) event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+        },
+        onPointerMove(event: PointerEvent<Element>) {
+          const start = drag.current;
+          if (start?.pointer !== event.pointerId || (!dragging && !crossedThreshold(start, event))) return;
+          setDragging({
+            row: start.row,
+            dx: start.axis === "x" ? event.clientX - start.x : 0,
+            dy: start.axis === "y" ? event.clientY - start.y : 0,
+          });
+          setOver(dropRow(start, event));
+        },
+        onPointerUp(event: PointerEvent<Element>) {
+          const start = drag.current;
+          if (start?.pointer !== event.pointerId) return;
+          const target = dragging || crossedThreshold(start, event) ? dropRow(start, event) : null;
+          clear(event);
+          if (target) onMove(start.row, target);
+        },
+        onDragStart: (event: DragEvent<Element>) => event.preventDefault(),
+        onPointerCancel: clear,
+        onLostPointerCapture: clear,
+      }),
+    };
+  }, [dragging, onMove, over]);
 }
 
 export function RankingReorderList({ id, models, onMove }: { id: string; models: readonly RankedModel[]; onMove: MoveRow }) {

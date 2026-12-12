@@ -1,14 +1,16 @@
 "use client";
 
+import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { modelBrand } from "./model-brand";
-import { useId, useState } from "react";
+import { useId } from "react";
+import type { MatrixPlotControls } from "./matrix-presentation";
 import { formatValue, type MetricChartSpec, type ValueFormat } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
 import { CenteredSvgModelAttribution } from "./svg-model-attribution";
 import type { MatrixOverlayPair } from "./matrix-store";
 import { gainIssue } from "./matrix-chart-compatibility";
 
-interface OverlayProps {
+interface OverlayProps extends MatrixPlotControls {
   spec: MetricChartSpec;
   dark: boolean;
   rowColors: readonly string[];
@@ -32,8 +34,8 @@ function scoreLabel(value: number, format: ValueFormat): string {
   return format === "percent" ? `${value.toFixed(1)}%` : formatValue(value, format);
 }
 
-export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex, pair, onPairChange }: OverlayProps) {
-  const [sort, setSort] = useState<keyof typeof sortLabels>("upper");
+export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex, pair, onPairChange, options: settings, onOptionsChange }: OverlayProps) {
+  const sort = settings.overlaySort ?? "upper";
   const hatch = useId();
   const tokens = chartSurfaceTokens(dark);
   if (spec.measures.length < 2) return <p style={{ color: tokens.ink }}>双层增益柱图需要至少 2 列对比基准（如 Pass@1 与 Cons@N）。</p>;
@@ -73,7 +75,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
         <label>增强列 (Enhanced) <select id="studio-overlay-upper" style={controlStyle} value={upperIndex} onChange={e => onPairChange({ ...pair, enhanced: Number(e.target.value) })}>{options}</select></label>
         <label>排序 <select id="studio-overlay-sort" style={controlStyle} value={sort} onChange={e => {
           const choice = e.target.value;
-          if (choice === "base" || choice === "upper" || choice === "gain" || choice === "original") setSort(choice);
+          if (choice === "base" || choice === "upper" || choice === "gain" || choice === "original") onOptionsChange({ overlaySort: choice });
         }}>
           {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
@@ -91,7 +93,7 @@ export function MatrixOverlayGainView({ spec, dark, rowColors, protagonistIndex,
         {bars.some(({ gain }) => gain < 0) && <span style={{ color: tokens.negative }}>┄ {upperMeasure.label} 下降后的分数</span>}
       </div>
       {bars.length < spec.rows.length && <small>仅展示两列均有分数的模型（{bars.length}/{spec.rows.length}）。</small>}
-      {bars.length === 0 ? <p>请在所选两列中填写同一模型的分数。</p> : (
+      {bars.length === 0 ? <MatrixImageNotice>请在所选两列中填写同一模型的分数。</MatrixImageNotice> : (
         <svg role="img" aria-label={`${baseMeasure.label} 与 ${upperMeasure.label} 增益对比`} viewBox={`0 0 ${width} ${height}`} style={{ display: "block", width: "100%" }}>
           {ticks.map((value, i) => <g key={i}>
             <line x1={left} x2={width - 12} y1={y(value)} y2={y(value)} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />

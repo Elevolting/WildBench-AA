@@ -1,14 +1,14 @@
 import { ArrowUpDown } from "lucide-react";
+import { TaskQuote } from "./_overview/task-quote";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import { formatScore, formatSecondaryValue, type RankedModel, type RankingDataset } from "./model-ranking";
-import { serviceLabel, taskMeasures } from "./ranking-browser-state";
-import { hasMeasurementEdit } from "../../shared/score-measurement";
+import { formatScore, type RankingDataset } from "./model-ranking";
+import { serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
+import { hasIdentityChange, hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
 import table from "./published-ranking-table.module.css";
-
-export type RankingSort = "score-desc" | "score-asc" | "cost-asc" | "cost-desc";
-export type PublishedModel = RankedModel & { color: string; selectionKey: string };
-export type ComparisonSide = "left" | "right";
+import type { RankingSort } from "./ranking-publication";
+import type { ComparisonSide } from "./_leaderboards/ranking-comparison";
+import type { PublishedModel } from "./_overview/ranking-overview-data";
 
 interface Props {
   rows: PublishedModel[];
@@ -27,6 +27,7 @@ interface Props {
 }
 
 export function PublishedRankingTable({ rows, allRows, clear, openComparison, dataset, ranks, position, provider, left, right, order, sort, choose }: Props) {
+  const readMeasures = taskReader(dataset);
   const picks = [left, right].map(key => ({
     key,
     model: key ? allRows.find(row => row.selectionKey === key) : undefined,
@@ -45,8 +46,10 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       <th scope="col">每任务耗时（分钟）</th><th scope="col">API 状态</th><th scope="col" data-export-exclude="true">加入 PK</th>
     </tr></thead>
     <tbody>{rows.map(model => {
+      const measures = readMeasures(model);
       const origin = model.originalMeasurement;
       const edited = hasMeasurementEdit(model);
+      const identity = model.originalIdentity;
       const distinctOrigin = origin && (origin.source !== dataset.source || origin.sourceUrl !== dataset.sourceUrl);
       return <tr key={model.rowId ?? model.selectionKey} data-row-id={model.rowId} data-model={model.name} data-dimmed={provider !== null && provider !== model.provider}>
       <td className={styles.placement}>{String(ranks.get(model.score)).padStart(2, "0")}</td>
@@ -56,13 +59,15 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       <td><div className={styles.score}><span className={styles.track} aria-hidden="true"><span className={styles.bar} data-texture={model.publicApi === false}
         style={{ marginLeft: Math.min(position(0), position(model.score)) + "%", width: Math.abs(position(model.score) - position(0)) + "%", backgroundColor: model.color }} /></span>
         <strong>{formatScore(model.score)}{model.ci !== undefined && <span className={styles.ciMeta}>±{model.ci}</span>}</strong></div>
-        {origin && (edited || distinctOrigin) && <small>
+        {origin && (edited || distinctOrigin || identity) && <small>
+          {identity && <>原配置：{serviceLabel(identity)} · {identity.provider}。
+            {hasIdentityChange(model) && (origin.ci !== undefined || origin.votes !== undefined) && "配置已变更，未沿用原区间与票数。"} </>}
           {edited && <>已编辑 · 原始分数 {origin.score} · 原始副轴值 {origin.cost ?? "—"} </>}
           {origin.sourceUrl === "#" ? distinctOrigin && <>来源：{origin.source}</>
             : <a href={origin.sourceUrl} target="_blank" rel="noreferrer">{distinctOrigin ? origin.source : "原始出处"} ↗</a>}
         </small>}</td>
-      <td className={styles.cost}>{formatSecondaryValue(model.cost, dataset.costLabel)}</td>
-      <td>{taskMeasures(model, dataset).minutes ?? "—"}</td>
+      <td className={styles.cost}><TaskQuote model={model} dataset={dataset} measures={measures} /></td>
+      <td>{measures.minutes ?? "—"}</td>
       <td><span className={`${styles.apiBadge} ${model.publicApi === false ? styles.apiBadgePrivate : ""}`}>{model.publicApi === false ? "无公开 API" : model.publicApi ? "公开 API" : "—"}</span></td>
       <td data-export-exclude="true"><div className={table.pick}>{(["left", "right"] as const).map(side =>
         <button key={side} type="button" data-testid={`pk-${side}-${model.selectionKey}`} className={styles.chipBtn}

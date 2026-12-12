@@ -1,12 +1,11 @@
-import { applyMeasurement, snapshotMeasurement, type SourceMeasurement } from "./score-measurement";
+import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from "./ranking-limits";
+import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
+import { readModelArtwork, type ModelArtwork } from "./model-artwork";
+import { readRankingOptions, type RankingOptions } from "./ranking-presentation";
+import { applyMeasurement, type MeasurementIdentity, type SourceMeasurement } from "./score-measurement";
+import { readLegacyImageMeasurements } from "./image-arena";
 
-export const MODEL_LABEL_MAX_LENGTH = 120;
-export const RANKING_TEXT_LIMITS = {
-  provider: 60,
-  endpoint: 120,
-  serviceTier: 60,
-} as const;
-export const RANKING_MODEL_LIMIT = 500;
+export { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from "./ranking-limits";
 
 export interface RankedModel {
   rowId?: string;
@@ -21,6 +20,7 @@ export interface RankedModel {
   ci?: number;
   votes?: number;
   originalMeasurement?: SourceMeasurement;
+  originalIdentity?: MeasurementIdentity;
   endpoint?: string;
   serviceTier?: string;
   taskMinutes?: number;
@@ -73,29 +73,24 @@ export type StudioSubtitle = Partial<Record<StudioSubtitlePosition, StudioSubtit
 export type CostedModel = RankedModel & { cost: number };
 export type SortDirection = "asc" | "desc";
 
-type JsonValue = string | number | boolean | null | JsonObject | JsonValue[];
-interface JsonObject {
-  [key: string]: JsonValue | undefined;
+export function compareMetric(a: number, b: number, direction: SortDirection): number {
+  return direction === "asc" ? a - b : b - a;
 }
 
-const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
-
-export function secondaryMeasure(label: string | undefined): { kind: "currency" | "token" | "other"; unit: string } {
-  // The final parenthetical unit is part of the saved axis label.
-  const name = label?.trim() ?? "";
-  const unit = name.match(/[（(]([^()（）]+)[）)]$/)?.[1].trim() ?? "";
-  const explicitUnit = unit || name;
-  if (!name || /^(?:USD|US\$|\$|美元)$/i.test(explicitUnit)) return { kind: "currency", unit: "USD" };
-  if (explicitUnit === "€") return { kind: "currency", unit: "EUR" };
-  if (explicitUnit === "£") return { kind: "currency", unit: "GBP" };
-  if (explicitUnit === "人民币") return { kind: "currency", unit: "CNY" };
-  if (currencyCodes.has(explicitUnit.toUpperCase())) return { kind: "currency", unit: explicitUnit.toUpperCase() };
-  const tokenLabel = /\btokens?\b|词元/i.test(name) && !/价格|成本|费用|price|cost/i.test(name);
-  if (/^(?:k\s*)?tokens?$|^千?词元$/i.test(unit) || tokenLabel && (!unit || /^k$/i.test(unit))) {
-    return { kind: "token", unit: /^k|^千/i.test(unit) || /千词元/.test(name) ? "k Token" : "Token" };
-  }
-  return { kind: "other", unit };
+export function competitionRanks(models: readonly RankedModel[], direction: SortDirection): ReadonlyMap<number, number> {
+  const scores = models.map(({ score }) => score).sort((a, b) => compareMetric(a, b, direction));
+  const ranks = new Map<number, number>();
+  scores.forEach((score, index) => {
+    if (!ranks.has(score)) ranks.set(score, index + 1);
+  });
+  return ranks;
 }
+
+export function knownCostModels(models: readonly RankedModel[]): CostedModel[] {
+  return models.filter((row): row is CostedModel => row.cost !== null);
+}
+
+export { secondaryMeasure } from "./ranking-measures";
 
 function requireObject(value: JsonValue | undefined, field: string): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -156,7 +151,7 @@ function readStudioPreview(value: JsonValue | undefined): StudioPreview | undefi
 }
 
 export function readDataset(text: string): RankingDataset {
-  const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const input = readDocumentJson(text);
   return readDatasetFields(requireObject(input, "榜单"));
 }
 
@@ -173,15 +168,87 @@ export function readLeaderboardColors(input: unknown): Record<string, string> {
   }));
 }
 
-export function readLeaderboardBackup(text: string): { dataset: RankingDataset; customColors: Record<string, string> } {
-  const input: JsonValue = JSON.parse(text.replace(/^\uFEFF/, ""));
-  const record = requireObject(input, "榜单");
-  return { dataset: readDatasetFields(record), customColors: readLeaderboardColors(record.customColors) };
+export interface RankingProject extends RankingOptions {
+  dataset: RankingDataset;
+  customColors: Record<string, string>;
+  artwork?: ModelArtwork;
+}
+
+export function readRankingProjectFields(record: object, dataset: RankingDataset): RankingProject {
+  const customColors = readLeaderboardColors("customColors" in record ? record.customColors : undefined);
+  const artwork = "artwork" in record && record.artwork !== undefined ? readModelArtwork(record.artwork) : undefined;
+  return { dataset, customColors, ...(artwork?.entries.length ? { artwork } : {}), ...readRankingOptions(record, dataset) };
+}
+
+export type PublishedView = "index" | "cost" | "compare" | "table";
+
+// The overview tab is a file opening instruction, never a persisted board preference.
+export interface RankingFile extends RankingProject {
+  publishedView?: PublishedView;
+}
+
+export function readRankingFileFields(record: JsonObject): RankingFile {
+  const project = readRankingProjectFields(record, readDatasetFields(record));
+  const { publishedView } = record;
+  if (publishedView === undefined) return project;
+  if (publishedView !== "index" && publishedView !== "cost" && publishedView !== "compare" && publishedView !== "table") {
+    throw new TypeError("发布文件中的总览视图无效。");
+  }
+  const presentation = project.studioPresentation;
+  if (!presentation || presentation.topN !== 0 || project.dataset.models.some(row => row.hidden)) {
+    throw new TypeError("发布文件应包含图表设置和完整的可见名单，不能再筛选 Top N。");
+  }
+  const studioView = project.dataset.studioPreview?.view ?? "index";
+  if (studioView !== (publishedView === "table" ? "index" : publishedView) || project.dataset.displayOrder !== "manual") {
+    throw new TypeError("发布文件的视图或名单顺序与作品设置不一致。请从总览重新导出。");
+  }
+  const pair = presentation.comparison;
+  if (publishedView === "compare" && !pair) throw new TypeError("发布的 PK 缺少对比对象。");
+  if (pair && ![pair.left, pair.right].every(id => id && project.dataset.models.some(row => row.rowId === id))) {
+    throw new TypeError("PK 包含不在发布名单中的模型。请核对行 ID。");
+  }
+  return { ...project, publishedView };
+}
+
+export function readLeaderboardBackup(text: string): RankingFile {
+  return readRankingFileFields(requireObject(readDocumentJson(text), "榜单"));
+}
+
+function defaultSortDirection(title: string, metric: string): SortDirection {
+  const legacyLowMetric =
+    (title === "AA 任务耗时榜 (Time per Task · 分钟)" && metric === "分钟 / 任务") ||
+    (title === "前沿模型首 Token 延迟" && metric === "TTFT (秒)");
+  return legacyLowMetric ? "asc" : "desc";
+}
+
+export function withRankingDirection(dataset: RankingDataset): RankingDataset {
+  if (dataset.sortDirection !== undefined) return dataset;
+  return { ...dataset, sortDirection: defaultSortDirection(dataset.title, dataset.metric) };
 }
 
 export function serializeLeaderboardBackup(dataset: RankingDataset, customColors: Record<string, string>): string {
-  const backup = Object.keys(customColors).length ? { ...dataset, customColors } : dataset;
-  return JSON.stringify(backup, null, 2);
+  return serializeRankingProject({ dataset, customColors });
+}
+
+/** Retain the legacy top-level dataset shape. Local document IDs and timestamps stay in the browser. */
+export function serializeRankingProject(project: RankingFile): string {
+  const { dataset, customColors, artwork } = project;
+  return JSON.stringify({
+    ...withRankingDirection(dataset),
+    ...(project.publishedView ? { publishedView: project.publishedView } : {}),
+    ...(Object.keys(customColors).length ? { customColors } : {}),
+    ...(artwork?.entries.length ? { artwork } : {}),
+    ...readRankingOptions(project, dataset),
+  }, null, 2);
+}
+
+function readIdentity(row: JsonObject, field: string): MeasurementIdentity {
+  return {
+    name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
+    provider: requireText(row.provider, `${field}.provider`, RANKING_TEXT_LIMITS.provider),
+    ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, RANKING_TEXT_LIMITS.endpoint) }),
+    ...(row.serviceTier === undefined ? {} : { serviceTier: requireText(row.serviceTier, `${field}.serviceTier`, RANKING_TEXT_LIMITS.serviceTier) }),
+  };
 }
 
 function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
@@ -204,7 +271,7 @@ function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
   return origin;
 }
 
-function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, studioPreview, models }: JsonObject): RankingDataset {
+export function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, studioPreview, models }: JsonObject): RankingDataset {
   if (!Array.isArray(models) || models.length > RANKING_MODEL_LIMIT) {
     throw new RangeError(`models 必须是最多包含 ${RANKING_MODEL_LIMIT} 条模型的数组。`);
   }
@@ -224,12 +291,8 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
   if (displayOrder !== undefined && displayOrder !== "manual") throw new TypeError("displayOrder 必须为 manual 或省略。");
   const parsedTitle = requireText(title, "title", 100);
   const parsedMetric = requireText(metric, "metric", 50);
-  const legacyLowMetric =
-    (parsedTitle === "AA 任务耗时榜 (Time per Task · 分钟)" && parsedMetric === "分钟 / 任务") ||
-    (parsedTitle === "前沿模型首 Token 延迟" && parsedMetric === "TTFT (秒)");
-
   const rowIds = new Set<string>();
-  return {
+  return readLegacyImageMeasurements({
     title: parsedTitle,
     metric: parsedMetric,
     source: requireText(source, "source", 160),
@@ -238,7 +301,7 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
     ...(parsedStudioSubtitle === undefined ? {} : { studioSubtitle: parsedStudioSubtitle }),
     ...(parsedStudioPreview === undefined ? {} : { studioPreview: parsedStudioPreview }),
     ...(displayOrder === undefined ? {} : { displayOrder }),
-    sortDirection: sortDirection ?? (legacyLowMetric ? "asc" : "desc"),
+    sortDirection: sortDirection ?? defaultSortDirection(parsedTitle, parsedMetric),
     models: models.map((value, index) => {
       const field = `models[${index}]`;
       const row = requireObject(value, field);
@@ -271,23 +334,23 @@ function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDi
       const model: RankedModel = {
         ...(rowId === undefined ? {} : { rowId }),
         ...(customColor === undefined ? {} : { customColor }),
-        name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
-        provider: requireText(row.provider, `${field}.provider`, RANKING_TEXT_LIMITS.provider),
+        ...readIdentity(row, field),
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
-        ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, RANKING_TEXT_LIMITS.endpoint) }),
-        ...(row.serviceTier === undefined ? {} : { serviceTier: requireText(row.serviceTier, `${field}.serviceTier`, RANKING_TEXT_LIMITS.serviceTier) }),
         ...(row.taskMinutes === undefined ? {} : { taskMinutes: requireNumber(row.taskMinutes, `${field}.taskMinutes`, 0) }),
         ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
         ...(row.featured === undefined ? {} : { featured: row.featured }),
         ...(ci === undefined ? {} : { ci }),
         ...(votes === undefined ? {} : { votes }),
       };
-      const original = row.originalMeasurement === undefined
-        ? snapshotMeasurement(model, requireText(source, "source", 160), url)
-        : readMeasurement(row.originalMeasurement, `${field}.originalMeasurement`);
-      return original ? applyMeasurement(model, original) : model;
+      if (row.originalIdentity !== undefined) {
+        const key = `${field}.originalIdentity`;
+        model.originalIdentity = readIdentity(requireObject(row.originalIdentity, key), key);
+        if (row.originalMeasurement === undefined) throw new TypeError(`${key} 缺少对应的原始测量记录。`);
+      }
+      return row.originalMeasurement === undefined ? model :
+        applyMeasurement(model, readMeasurement(row.originalMeasurement, `${field}.originalMeasurement`));
     }),
-  };
+  });
 }

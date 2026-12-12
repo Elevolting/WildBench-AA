@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FocusEventHandler } from "react";
+import { useEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
@@ -203,6 +203,8 @@ interface ProviderCapsuleFieldProps {
   onChange?: (value: string) => void;
   onCommit?: (value: string) => void;
   onBlur?: FocusEventHandler<HTMLInputElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
+  errorId?: string;
   required?: boolean;
   maxLength?: number;
   ariaLabel?: string;
@@ -210,7 +212,7 @@ interface ProviderCapsuleFieldProps {
   disabled?: boolean;
 }
 
-export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, onCommit, onBlur, required, maxLength, ariaLabel, compact, disabled }: ProviderCapsuleFieldProps) {
+export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, onCommit, onBlur, onKeyDown, errorId, required, maxLength, ariaLabel, compact, disabled }: ProviderCapsuleFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const previousDefault = useRef(defaultValue ?? "");
   const [draft, setDraft] = useState(defaultValue ?? "");
@@ -250,6 +252,7 @@ export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, 
     {liveValue.trim() && <ProviderCapsuleMark name={liveValue.trim()} size={compact ? 20 : 23} />}
     <input ref={inputRef} id={id} name={name} type="text" value={value} defaultValue={value === undefined ? defaultValue : undefined}
       required={required} maxLength={maxLength} disabled={disabled}
+      aria-invalid={Boolean(errorId)} aria-describedby={errorId} onKeyDown={onKeyDown}
       aria-label={ariaLabel} onChange={event => update(event.target.value)} onBlur={event => {
         onCommit?.(event.currentTarget.value);
         onBlur?.(event);

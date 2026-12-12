@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PasteNumberFormat, PasteScoreColumn } from "../../shared/ranking-import";
 import type { SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
@@ -7,14 +7,17 @@ export type PasteErrorField = "input" | "score-column" | "score-column-direction
 
 export function usePasteError(prefix: "editor" | "studio") {
   const [error, setError] = useState<{ message: string; field: PasteErrorField } | null>(null);
+  const trigger = useRef<Element | null>(null);
   const id = `${prefix}-paste-error`;
   useLayoutEffect(() => {
-    if (error) document.getElementById(`${prefix}-paste-${error.field}`)?.focus();
+    if (!error || (document.activeElement !== document.body && document.activeElement !== trigger.current)) return;
+    document.getElementById(`${prefix}-paste-${error.field}`)?.focus();
   }, [error, prefix]);
   return {
     id,
     message: error?.message,
     errorFor: (field: PasteErrorField) => error?.field === field ? id : undefined,
+    begin: () => { trigger.current = document.activeElement; setError(null); },
     show: (message: string, field: PasteErrorField) => setError({ message, field }),
     clear: () => setError(null),
   };

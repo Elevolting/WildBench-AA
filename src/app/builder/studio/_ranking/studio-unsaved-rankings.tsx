@@ -1,0 +1,82 @@
+import type { RankingProject } from "../../../../shared/ranking";
+import { useRankingFile } from "../../_leaderboards/ranking-project-file";
+import { onBoardAction } from "../../board-action";
+import { downloadJson } from "../../download-json";
+import { appearanceProject } from "./ranking-appearance";
+import type { StudioRankingEditor } from "./studio-ranking-editor";
+import type { RankingAppearance } from "./use-ranking-appearance";
+import styles from "../../builder.module.css";
+
+interface UnsavedProps {
+  editor: StudioRankingEditor;
+  appearance: RankingAppearance;
+  notifyBoard: (id: string, message: string) => void;
+}
+
+export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: UnsavedProps) {
+  const ids = new Set(appearance.failures.map(save => save.board.id));
+  for (const [id, save] of editor.saves) {
+    if (save.status === "failed") ids.add(id);
+  }
+  return [...ids].map(id =>
+    <UnsavedRanking key={id} boardId={id} editor={editor} appearance={appearance} notifyBoard={notifyBoard} />);
+}
+
+function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedProps & { boardId: string }) {
+  const serializeFile = useRankingFile();
+  const save = editor.saves.get(boardId);
+  const data = save?.status === "failed" ? save : undefined;
+  const style = appearance.failures.find(item => item.board.id === boardId);
+  const board = editor.store.boards.find(item => item.id === boardId) ?? data?.draft.originalBoard ?? style?.board;
+  if (!board) throw new Error("无法读取未保存榜单的原稿。");
+  const draft = data ? { ...board, dataset: data.draft.dataset, customColors: data.draft.colors?.draft ?? board.customColors } : board;
+  const title = draft.dataset.title || board.dataset.title;
+  const busy = editor.changingBoard || save?.status === "saving" || (boardId === editor.activeBoard.id && appearance.saving);
+
+  function project(): RankingProject {
+    return style ? appearanceProject(draft, style) : draft;
+  }
+
+  function download() {
+    try {
+      downloadJson(serializeFile(project()), data ? "ranking-unsaved.json" : "ranking-style-unsaved.json");
+    } catch (issue) {
+      editor.setError(`下载未保存稿失败。${issue instanceof Error ? issue.message : String(issue)}`);
+    }
+  }
+
+  async function saveCopy() {
+    try {
+      const result = await editor.copyProject(project());
+      if (!result) return;
+      if (style) appearance.discard(style);
+      if (data) editor.discard(data.draft);
+      notifyBoard(result.activeId, `已将「${title}」的修改另存为副本，原榜单保持不变。`);
+    } catch (issue) {
+      editor.setError(`另存副本失败。${issue instanceof Error ? issue.message : String(issue)}`);
+    }
+  }
+
+  return <div className={styles.notice} data-testid={style ? "studio-appearance-failed" : "studio-data-failed"} role="alert">
+    <span>「{title}」{data && style ? "的数据和外观" : style ? "的外观" : "的数据"}未保存。
+      {data && boardId !== editor.activeBoard.id && data.message}{style?.error}
+    </span>
+    <button type="button" data-testid="studio-ranking-copy-unsaved" className={styles.chipBtn} disabled={busy}
+      onClick={onBoardAction(saveCopy)}>另存副本</button>
+    <button type="button" data-testid="studio-ranking-export-unsaved" className={styles.chipBtn} onClick={download}>
+      下载未保存稿
+    </button>
+    {data && <>
+      <button type="button" data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn} disabled={busy}
+        onClick={() => editor.retry(data.draft)}>重试保存数据</button>
+      <button type="button" data-testid="studio-ranking-discard-unsaved" className={styles.chipBtn} disabled={busy}
+        onClick={() => editor.discard(data.draft)}>放弃数据修改</button>
+    </>}
+    {style && <>
+      <button type="button" data-testid="studio-style-retry-unsaved" className={styles.chipBtn} disabled={busy}
+        onClick={() => appearance.retry(style)}>重试保存外观</button>
+      <button type="button" data-testid="studio-style-discard-unsaved" className={styles.chipBtn} disabled={busy}
+        onClick={() => appearance.discard(style)}>放弃外观修改</button>
+    </>}
+  </div>;
+}

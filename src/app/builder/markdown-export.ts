@@ -1,8 +1,8 @@
 import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-import { exportedRankingMetrics } from "../../shared/ranking-columns";
+import { featuredColumn, rankingHeaders, serviceColumns } from "./_leaderboards/ranking-table-export";
 import { competitionRanks, type RankedModel, type RankingDataset } from "./model-ranking";
-import { publicationSource } from "./ranking-publication";
-import { serviceLabel } from "./ranking-browser-state";
+import { publicationAttribution, publicationSource } from "./ranking-publication";
+import { serviceLabel } from "./_leaderboards/ranking-filters-data";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import type { WeightedRowResult } from "./weighted-ranking";
 
@@ -23,21 +23,40 @@ function tableRow(cells: readonly string[]): string {
 
 export function rankingToMarkdown(dataset: RankingDataset, models: readonly RankedModel[]): string {
   const direction = dataset.sortDirection ?? "desc";
-  const headers = ["排名", "模型", "厂商", ...exportedRankingMetrics(dataset.metric, dataset.costLabel ?? "成本(USD)", direction)];
+  const details = [...serviceColumns, featuredColumn].filter(([key]) => models.some(row => row[key] != null));
+  const headers = ["排名", ...rankingHeaders(dataset), ...details.map(([, label]) => label)];
   const ranks = competitionRanks(models, direction);
+  const { sourceUrl } = publicationAttribution(dataset, models);
+  const linkedSources = new Map<string, string>();
+  for (const { originalMeasurement: origin } of models) {
+    if (origin && origin.sourceUrl !== "#" && origin.sourceUrl !== sourceUrl) linkedSources.set(origin.sourceUrl, origin.source);
+  }
   return [
-    `# ${escapeText(dataset.title)}`, "", sourceLine(publicationSource(dataset, models), dataset.sourceUrl), "",
-    tableRow(headers.map(escapeText)), tableRow(["---:", ":---", ":---", "---:", "---:"]),
+    `# ${escapeText(dataset.title)}`, "", sourceLine(publicationSource(dataset, models), sourceUrl), "",
+    ...[...linkedSources].flatMap(([url, label]) => [sourceLine(label, url), ""]),
+    tableRow(headers.map(escapeText)), tableRow(["---:", ":---", ":---", "---:", "---:",
+      ...details.map(([key]) => key === "taskMinutes" ? "---:" : ":---")]),
     ...models.map((model) => {
       const rank = ranks.get(model.score);
       const ci = model.ci == null ? "" : ` ± ${model.ci}`;
       const votes = model.votes == null ? "" : `（${model.votes} 票）`;
-      return tableRow([rank === 1 ? "**#1**" : `#${rank}`, escapeText(serviceLabel(model)), escapeText(model.provider),
-        String(model.score) + ci + votes, model.cost === null ? "—" : String(model.cost)]);
+      return tableRow([rank === 1 ? "**#1**" : `#${rank}`, escapeText(model.name), escapeText(model.provider),
+        String(model.score) + ci + votes, model.cost === null ? "—" : String(model.cost),
+        ...details.map(([key]) => {
+          const value = model[key];
+          if (typeof value === "boolean") return value ? "是" : "否";
+          return escapeText(String(value ?? ""));
+        }),
+      ]);
     }),
-    ...models.filter(hasMeasurementEdit).flatMap(model => {
-      const origin = model.originalMeasurement!;
-      return ["", `- ${escapeText(serviceLabel(model))} 已编辑，原始分数 ${origin.score}，原始成本 ${origin.cost ?? "—"}。 ${sourceLine(origin.source, origin.sourceUrl)}`];
+    ...models.flatMap(model => {
+      const origin = model.originalMeasurement;
+      const identity = model.originalIdentity;
+      const edited = hasMeasurementEdit(model);
+      if (!origin || (!identity && !edited)) return [];
+      const original = identity ? `原配置：${escapeText(serviceLabel(identity))} · ${escapeText(identity.provider)}。` : "";
+      const values = edited ? `已编辑，原始分数 ${origin.score}，原始副轴值 ${origin.cost ?? "—"}。` : "";
+      return ["", `- ${escapeText(serviceLabel(model))} ${original}${values} ${sourceLine(origin.source, origin.sourceUrl)}`];
     }),
   ].join("\n");
 }

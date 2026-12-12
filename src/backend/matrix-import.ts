@@ -1,6 +1,7 @@
 import { isScoreMeasure, readChartMeasures, type ChartMeasure, type MetricRow, type ValueFormat } from "../shared/charts/chart-spec";
 import presetColumns from "../shared/generated/preset-measures.json";
-import { parseRows } from "../shared/delimited-table";
+import { parseRowsWithLocation } from "../shared/delimited-table";
+import { axisCurrency, currencyNumberText, numericText, parseDecimalNumber } from "../shared/ranking-number";
 import {
   csvFormats, csvRoles, isoDateCell, missingCell, parseValue, readMatrixImportResult, readWeights, validateMatrixColumnNames,
   type MatrixImportRequest, type ParsedMatrixResult,
@@ -27,9 +28,10 @@ function unboldCell(raw: string): string {
 }
 
 function detectFormat(cells: readonly string[]): ValueFormat {
-  if (cells.some((cell) => cell.includes("%"))) return "percent";
-  if (cells.some((cell) => cell.includes("$"))) return "usd";
-  if (cells.some((cell) => isoDateCell.test(unboldCell(cell)))) return "date";
+  const values = cells.map(cell => numericText(unboldCell(cell)));
+  if (values.some(cell => cell.endsWith("%"))) return "percent";
+  if (values.some(cell => /^(?:US)?\$/i.test(cell))) return "usd";
+  if (values.some(cell => isoDateCell.test(cell))) return "date";
   return "number";
 }
 
@@ -39,26 +41,28 @@ interface ImportedMeasure {
   retained?: true;
 }
 
-function readCsvMeasure(header: string, cells: readonly string[], known: ChartMeasure | undefined, retained: ImportedMeasure | undefined): ImportedMeasure {
-  const match = /^(.*)〔(数值|美元|百分比|日期)·(越高越好|越低越好)·(计分|区间|样本数)·权重 (\d+(?:\.\d+)?)〕$/u.exec(header);
+function readCsvMeasure(header: string, cells: readonly string[], known: ChartMeasure | undefined, retained: ImportedMeasure | undefined, location: string): ImportedMeasure {
+  const match = /^(.*)〔(数值|美元|百分比|日期)·(越高越好|越低越好)·(计分|区间|样本数)·权重 (.*)〕$/u.exec(header);
   if (match) {
     const [, label, unit, direction, roleLabel, weightText] = match;
     const format = (Object.keys(csvFormats) as ValueFormat[]).find(key => csvFormats[key] === unit)!;
     const role = (Object.keys(csvRoles) as (keyof typeof csvRoles)[]).find(key => csvRoles[key] === roleLabel)!;
-    const weight = Number(weightText);
-    if (weight > 100) throw new RangeError(`「${label}」的列权重须为 0 到 100。`);
+    const weight = parseDecimalNumber(numericText(weightText));
+    if (weight === null || weight < 0 || weight > 100) throw new RangeError(`${location}「${label}」的列权重「${weightText}」须为 0 到 100。`);
     return { measure: { label, format, role, better: direction === "越低越好" ? "lower" : "higher", scale: "linear", reversed: false }, weight };
   }
   if (retained) return retained;
   if (known) return { measure: known, weight: isScoreMeasure(known) ? 50 : 0 };
-  const format = /\bUSD\b|美元/i.test(header) ? "usd" : detectFormat(cells);
+  const currency = axisCurrency(header);
+  const format = currency === "USD" || /\bUSD\b|美元/i.test(header) ? "usd" : currency ? "number" : detectFormat(cells);
   const lower = format === "usd" || /成本|耗时|延迟|用时|\b(?:cost|latency|duration)\b/i.test(header);
   return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false }, weight: 50 };
 }
 
 export function importMatrix(input: unknown): ParsedMatrixResult {
   const settings = readRequest(input);
-  const [header, ...data] = parseRows(settings.rawText);
+  const [heading, ...data] = parseRowsWithLocation(settings.rawText);
+  const header = heading?.cells;
   const hasProvider = /^(厂商|提供商|公司|provider|creator|vendor|lab)$/i.test(header?.[1] ?? "");
   const firstMeasure = hasProvider ? 2 : 1;
   if (!header || header.length <= firstMeasure) throw new Error("表格至少需要一列基准指标。");
@@ -66,7 +70,7 @@ export function importMatrix(input: unknown): ParsedMatrixResult {
   const lastHeader = header.at(-1);
   const hasCsvSummary = header.at(-2) === "加权综合分〔计算结果〕" && lastHeader === "已测/计分〔覆盖数〕";
   const hasMarkdownSummary = (lastHeader === "加权综合分" || lastHeader === "加权综合分〔计算结果〕") &&
-    data.length > 0 && data.every(row => /（覆盖 \d+\/\d+）$/.test(row[header.length - 1] ?? ""));
+    data.length > 0 && data.every(({ cells }) => /（覆盖 \d+\/\d+）$/.test(cells[header.length - 1] ?? ""));
   const labels = header.slice(firstMeasure, hasCsvSummary ? -2 : hasMarkdownSummary ? -1 : undefined);
   const retained = new Map<string, ImportedMeasure>();
   if (settings.measures) {
@@ -76,23 +80,43 @@ export function importMatrix(input: unknown): ParsedMatrixResult {
   }
   const known = presetMeasures.find(columns =>
     columns.length === labels.length && columns.every((column, index) => column.label === labels[index]));
-  const definitions = labels.map((label, index) => readCsvMeasure(label, data.map(row => row[firstMeasure + index] ?? ""), known?.[index], retained.get(label)));
+  const definitions = labels.map((label, index) => {
+    const column = firstMeasure + index;
+    return readCsvMeasure(label, data.map(({ cells }) => cells[column] ?? ""), known?.[index], retained.get(label),
+      `第 ${heading.firstLine} 行第 ${column + 1} 列`);
+  });
   const measures = definitions.map(({ measure }) => measure);
   validateMatrixColumnNames(measures.map(({ label }) => label), firstMeasure + 1);
+  const currencies = measures.map(measure => axisCurrency(measure.label) ?? (measure.format === "usd" ? "USD" : null));
   const rows: MetricRow[] = [];
-  data.forEach((cells, index) => {
+  data.forEach(({ cells, firstLine, lastLine }) => {
+    const line = firstLine === lastLine ? String(firstLine) : `${firstLine}–${lastLine}`;
+    const extra = cells.findIndex((cell, index) => index >= header.length && cell.trim() !== "");
+    if (extra >= 0) {
+      throw new SyntaxError(`第 ${line} 行第 ${extra + 1} 列「${cells[extra]}」超出表头范围。CSV 中含逗号的单元格请加双引号，或粘贴制表符分隔的表格。`);
+    }
     const name = cells[0]?.trim() ?? "";
     if (!name) {
-      warnings.push(`第 ${index + 2} 行缺少模型名称，已跳过。`);
+      warnings.push(`第 ${line} 行缺少模型名称，已跳过。`);
       return;
     }
     const values = measures.map((measure, column) => {
       const raw = unboldCell(cells[firstMeasure + column] ?? "");
-      const value = parseValue(raw, measure.format);
-      if (value === null && !missingCell.test(raw)) {
-        warnings.push(`第 ${index + 2} 行「${name}」的「${measure.label}」不是有效数值，已留空。`);
+      if (missingCell.test(raw)) return null;
+      const location = `第 ${line} 行第 ${firstMeasure + column + 1} 列「${measure.label}」`;
+      const model = `（模型「${name}」）`;
+      if (currencies[column] && /[%％]/.test(raw)) {
+        throw new TypeError(`${location}的「${raw}」${model}混用了 ${currencies[column]} 和百分号，请核对单位。`);
       }
-      return value;
+      const literal = currencyNumberText(raw, currencies[column], location, model);
+      try {
+        const value = parseValue(literal, measure.format);
+        if (value === null) warnings.push(`${location}的「${raw}」${model}不是有效数值，已留空。`);
+        return value;
+      } catch (issue) {
+        if (!(issue instanceof RangeError)) throw issue;
+        throw new RangeError(`${location}的「${raw}」${model}${issue.message}`, { cause: issue });
+      }
     });
     const provider = hasProvider ? cells[1]?.trim() : "";
     rows.push({ name, provider: provider || "Custom", group: provider || "未分组", values });

@@ -9,7 +9,6 @@ export interface ParsedTableResult {
   metric?: string;
   costLabel?: string;
   mappedScore?: true;
-  defaultExportCostLabel?: true;
   sourceDirection?: SortDirection;
   legacyScoreColumn?: PasteScoreColumn;
 }

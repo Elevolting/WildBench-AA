@@ -19,6 +19,7 @@ const { MODEL_CATEGORIES } = require("../build/catalog/app/builder/model-preset-
 const { findCatalogProvider } = require("../build/catalog/app/builder/provider-catalog.js");
 const { releasePresets } = require("../build/catalog/app/builder/chart-library/release-presets.js");
 const historicalResults = require("../src/app/builder/historical-model-library-data.json");
+const { baseRepos, entries, intermediateSources } = require("../src/app/builder/historical-model-lineage-data.json");
 
 const providerGroups = MODEL_CATEGORIES.map(({ id, models }) => ({
   id,
@@ -27,10 +28,38 @@ const providerGroups = MODEL_CATEGORIES.map(({ id, models }) => ({
     return entry ? [entry.name] : [];
   }))],
 }));
-const historicalRepos = [...new Set(historicalResults.map(({ repo }) => repo.toLowerCase()))];
+const revisions = new Map(historicalResults.map(({ repo, revision }) => [repo.toLowerCase(), revision]));
+const historicalRepos = [...revisions.keys()];
+
+// Both projections use this run's repository order, never a previous catalog index.
+for (const [repo, entry] of Object.entries(entries)) {
+  if (!revisions.has(repo) || revisions.get(repo) !== entry.revision) {
+    throw new Error(`Lineage revision does not match the historical catalog for ${repo}.`);
+  }
+  for (const { base, hops } of entry.bases) {
+    if (!Number.isInteger(base) || !baseRepos[base]) throw new RangeError(`Invalid base index ${base} for ${repo}.`);
+    for (const index of hops ?? []) {
+      if (!Number.isInteger(index) || !intermediateSources[index]) throw new RangeError(`Invalid lineage hop ${index} for ${repo}.`);
+    }
+  }
+}
+const records = historicalRepos.map(repo => entries[repo]);
+const lineage = {
+  baseRepos,
+  entries: records.map(entry => entry ? { revision: entry.revision, bases: entry.bases.map(item => item.base) } : null),
+};
+const details = {
+  intermediateSources,
+  entries: records.map(entry => {
+    if (!entry) return null;
+    const hops = entry.bases.some(item => item.hops?.length) ? entry.bases.map(item => item.hops ?? null) : undefined;
+    return entry.sourceRepo || hops ? { sourceRepo: entry.sourceRepo, hops } : null;
+  }),
+};
 
 mkdirSync(output, { recursive: true });
-writeFileSync(new URL("catalog-index.json", output), JSON.stringify({ providerGroups, historicalRepos }));
+writeFileSync(new URL("catalog-index.json", output), JSON.stringify({ providerGroups, historicalRepos, lineage }));
+writeFileSync(new URL("model-lineage-details.json", output), JSON.stringify(details));
 
 // Preserve first-match priority for presets with identical column labels.
 const presetMeasures = releasePresets.flatMap(({ spec }) => "measures" in spec ? [spec.measures] : []);

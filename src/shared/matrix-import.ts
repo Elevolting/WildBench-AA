@@ -1,4 +1,5 @@
 import { readChartSpec, type ChartMeasure, type MetricRow, type ValueFormat } from "./charts/chart-spec";
+import { decimalNumberPattern, numericText, parseNumeric, scoreNumberText } from "./ranking-number";
 
 export type MatrixImportRequest = { rawText: string } & (
   | { measures: readonly ChartMeasure[]; weights: readonly number[] }
@@ -56,20 +57,36 @@ export function readMatrixImportResult(value: unknown): ParsedMatrixResult {
   };
 }
 
-export const missingCell = /^(?:-|—|n\/a)?$/i;
+export const missingCell = /^(?:-|—|n\/a|na|null|无)?$/i;
 export const isoDateCell = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/;
 
-export function parseValue(text: string, format: ValueFormat): number | null {
+export function parseValue(input: string, format: ValueFormat): number | null {
+  const text = numericText(input);
   if (missingCell.test(text)) return null;
+  let value: number | null;
   if (format === "date" && isoDateCell.test(text)) {
-    const value = Date.parse(text);
-    return Number.isFinite(value) && (text.includes("T") ? new Date(value).toISOString() : new Date(value).toISOString().split("T")[0]) === text
-      ? value : null;
+    value = Date.parse(text);
+    if (!Number.isFinite(value)) return null;
+    const iso = new Date(value).toISOString();
+    if ((text.includes("T") ? iso : iso.split("T")[0]) !== text) return null;
+  } else {
+    const literal = format === "usd" ? text.replace(/^(?:US\$|\$)\s*/i, "") : format === "date" ? text : scoreNumberText(text);
+    value = parseNumeric(literal, "decimal-point");
+    if (value === null && decimalNumberPattern.test(literal)) {
+      throw new RangeError("超出可表示的数值范围，请核对指数。");
+    }
   }
-  const cleaned = text.replace(/[%$,]/g, "").trim();
-  if (!cleaned) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
+  if (value !== null && Math.abs(value) > 1e15) throw new RangeError("数值的绝对值不能超过 10¹⁵。");
+  return value;
+}
+
+export function parseMatrixCellEdit(input: string, format: ValueFormat): number | null {
+  if (!input.trim()) return null;
+  const value = parseValue(input, format);
+  if (value === null) {
+    throw new TypeError(`请输入有效${format === "date" ? "日期或数值" : format === "usd" ? "美元金额" : "数字（如 74.375 或 74.375%）"}。留空可清除当前值。`);
+  }
+  return value;
 }
 
 export const csvFormats = { number: "数值", usd: "美元", percent: "百分比", date: "日期" } as const;

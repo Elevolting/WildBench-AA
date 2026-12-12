@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { ModelLibraryBrowser } from "../model-library-browser";
-import { WorkspaceHeader } from "../workspace-header";
+import { WorkspaceHeader, WorkspaceMain } from "../workspace-header";
 import builderStyles from "../builder.module.css";
 import styles from "../model-library.module.css";
 
@@ -11,11 +11,11 @@ export const metadata: Metadata = {
 };
 
 export default function ModelLibraryPage() {
-  return <div className={builderStyles.workspace}>
+  return <WorkspaceMain className={builderStyles.workspace}>
     <WorkspaceHeader current="models" actions={null} />
-    <main id="studio-model-library-page" className={styles.libraryPage}>
+    <section id="studio-model-library-page" className={styles.libraryPage}>
       <h1 className={styles.libraryTitle}>模型卡预设库</h1>
       <ModelLibraryBrowser onSelect={null} />
-    </main>
-  </div>;
+    </section>
+  </WorkspaceMain>;
 }

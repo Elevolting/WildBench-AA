@@ -1,12 +1,14 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "../custom-logos";
+import type { ProviderLogoWrites } from "../use-provider-logo-writes";
+import { getCustomProvider, useCustomProviders } from "../custom-logos";
 import { ProviderCapsuleField } from "../provider-capsule-picker";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
 import { boxColumns } from "./box-columns";
 import { supportsModelSelection } from "../../../shared/charts/chart-definitions";
+import { numericText, parseDecimalNumber, parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
 import { ModelSelection } from "./model-selection";
 import { BenchmarkEditionFields } from "./benchmark-edition-editor";
 import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
@@ -24,7 +26,7 @@ function dateInput(value: string): number | null {
   const input = value.trim();
   if (input === "") return null;
   const iso = /^(\d{4}-\d{2}-\d{2})(?:T((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2})?)?$/i.exec(input);
-  if (!iso) return Number(input);
+  if (!iso) return parseDecimalNumber(numericText(input)) ?? Number.NaN;
 
   const [, day, time, zone] = iso;
   const midnight = new Date(`${day}T00:00:00Z`);
@@ -73,7 +75,9 @@ function DateField({ value, label, required, onChange }: {
     }} />;
 }
 
-function NumericTextInput({ value, label, onChange }: { value: number | null; label: string; onChange: (value: number | null) => void }) {
+function NumericTextInput({ value, label, format, onChange }: {
+  value: number | null; label: string; format: ValueFormat; onChange: (value: number | null) => void;
+}) {
   const display = (next: number | null) => next === null ? "" : showNumber(next);
   const [text, setText] = useState(() => display(value));
   const [focused, setFocused] = useState(false);
@@ -87,12 +91,10 @@ function NumericTextInput({ value, label, onChange }: { value: number | null; la
     onChange={event => {
       const next = event.target.value;
       setText(next);
-      event.currentTarget.setCustomValidity(next.trim() !== "" && !Number.isFinite(Number(next)) ? "请输入有效数字。" : "");
-      if (next.trim() === "") onChange(null);
-      else {
-        const parsed = Number(next);
-        if (Number.isFinite(parsed)) onChange(parsed);
-      }
+      const parsed = parseNumeric(format === "percent" ? scoreNumberText(next) : next, "decimal-point");
+      const invalid = next.trim() !== "" && (parsed === null || Math.abs(parsed) > 1e15);
+      event.currentTarget.setCustomValidity(invalid ? "请输入绝对值不超过 10¹⁵ 的有效数字，请检查指数和小数点。" : "");
+      if (!invalid) onChange(parsed);
     }}
     onBlur={event => {
       setFocused(false);
@@ -149,12 +151,13 @@ function TernaryMeasureFields({ measures, onChange }: { measures: readonly Chart
   </section>;
 }
 
-export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChange }: {
+export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, onDraftChange }: {
   spec: ChartSpec;
   active: boolean;
   onApply: (next: ChartSpec) => void;
   onClose: () => void;
   onDraftChange: (dirty: boolean) => void;
+  logoWrites: ProviderLogoWrites;
 }) {
   const [draft, setDraft] = useState<ChartSpec>(spec);
   const initialRowCount = "points" in spec ? spec.points.length : spec.rows.length;
@@ -215,24 +218,6 @@ export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChang
       onApply(validated);
     } catch (caught) {
       setError(`图表校验失败：${errorMessage(caught)}`);
-    }
-  }
-
-  async function uploadLogo(provider: string, file: File): Promise<void> {
-    try {
-      setCustomLogo(provider, await fileToLogoDataUrl(file));
-      setError("");
-    } catch (caught) {
-      setError(`Logo 上传失败：${errorMessage(caught)}`);
-    }
-  }
-
-  function resetLogo(provider: string): void {
-    try {
-      removeCustomLogo(provider);
-      setError("");
-    } catch (caught) {
-      setError(`Logo 重置失败：${errorMessage(caught)}`);
     }
   }
 
@@ -313,7 +298,7 @@ export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChang
               {(["x", "y"] as const).map(key => {
                 const change = (value: number) => setDraft(current => "points" in current ? { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: current.points.map((item, i) => i === index ? { ...item, [key]: value } : item) } : current);
                 const label = `第 ${index + 1} 行 ${key.toUpperCase()} 值`;
-                return <td key={key}>{draft[key].format === "date" ? <DateField value={row[key]} label={label} required={true} onChange={value => change(value ?? Number.NaN)} /> : <NumericTextInput label={label} value={row[key]} onChange={value => change(value ?? Number.NaN)} />}</td>;
+                return <td key={key}>{draft[key].format === "date" ? <DateField value={row[key]} label={label} required={true} onChange={value => change(value ?? Number.NaN)} /> : <NumericTextInput format={draft[key].format} label={label} value={row[key]} onChange={value => change(value ?? Number.NaN)} />}</td>;
               })}
             </> : "measures" in draft && "values" in row ? <>
               <td><input type="text" aria-label={`第 ${index + 1} 行分组`} value={row.group} onChange={event => { const value = event.target.value; setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, group: value } : item) } : current); }} /></td>
@@ -325,14 +310,14 @@ export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChang
                 } : current);
                 return <td key={column}>{measure.format === "date"
                   ? <DateField label={label} value={row.values[column]} required={false} onChange={onChange} />
-                  : <NumericTextInput label={label} value={row.values[column]} onChange={onChange} />}</td>;
+                  : <NumericTextInput format={measure.format} label={label} value={row.values[column]} onChange={onChange} />}</td>;
               })}
               <td><select aria-label={`第 ${index + 1} 行 API 状态`} value={row.publicApi == null ? "unknown" : row.publicApi ? "yes" : "no"} onChange={event => { const value = event.target.value === "unknown" ? null : event.target.value === "yes"; setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, publicApi: value } : item) } : current); }}><option value="unknown">未知</option><option value="yes">公开</option><option value="no">未公开</option></select></td>
-            </> : "rankRange" in row ? <>
-              {(["low", "value", "high"] as const).map(key => <td key={key}><NumericTextInput label={`第 ${index + 1} 行 ${key}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>)}
-              <td><NumericTextInput label={`第 ${index + 1} 行样本数`} value={row.samples} onChange={value => { setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, samples: value } : item) } : current); }} /></td>
+            </> : draft.kind === "interval" && "rankRange" in row ? <>
+              {(["low", "value", "high"] as const).map(key => <td key={key}><NumericTextInput format={draft.measure.format} label={`第 ${index + 1} 行 ${key}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>)}
+              <td><NumericTextInput format="number" label={`第 ${index + 1} 行样本数`} value={row.samples} onChange={value => { setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, samples: value } : item) } : current); }} /></td>
               <td><input type="text" aria-label={`第 ${index + 1} 行名次区间`} value={row.rankRange} onChange={event => { const value = event.target.value; setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, rankRange: value } : item) } : current); }} /></td>
-            </> : "q1" in row ? boxFields.map(({ key, label }) => <td key={key} data-box-column={key}><NumericTextInput label={`第 ${index + 1} 行 ${label}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
+            </> : draft.kind === "box" && "q1" in row ? boxFields.map(({ key, label }) => <td key={key} data-box-column={key}><NumericTextInput format={draft.measure.format} label={`第 ${index + 1} 行 ${label}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
             <td>
               {draft.kind === "ternary" && "values" in row && <label><input id={`chart-ternary-hidden-${index}`} type="checkbox" checked={row.hidden === true}
                 onChange={event => {
@@ -344,18 +329,19 @@ export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChang
           </tr>)}</tbody></table></div>
       </section>
       <section className={builderStyles.editorSection}><h3>自定义厂商 Logo</h3><div className={builderStyles.colorSwatches}>{providers.map(provider => {
+        const entry = getCustomProvider(provider);
         const logo = providerBrand(provider).logo;
         return (
           <div className={builderStyles.colorChip} key={provider}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {logo && <img src={logo} alt="" width={18} height={18} className={builderStyles.logoPreview} />}
             <span>{provider}</span>
-            <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" hidden aria-label={`上传 ${provider} Logo`} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadLogo(provider, file); }} /></label>
-            {getCustomLogo(provider) && <button type="button" className={builderStyles.logoResetBtn} onClick={() => resetLogo(provider)} aria-label={`重置 ${provider} Logo`}>×</button>}
+            <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" hidden aria-label={`上传 ${provider} Logo`} disabled={logoWrites.pending} onChange={event => logoWrites.upload(provider, entry, event.currentTarget)} /></label>
+            {entry?.logo && <button type="button" className={builderStyles.logoResetBtn} disabled={logoWrites.pending} onClick={() => logoWrites.remove(provider, entry)} aria-label={`重置 ${provider} Logo`}>×</button>}
           </div>
         );
       })}</div></section>
     </>}
-    <div className={styles.jsonEditorActions}><button type="button" id="library-visual-cancel" className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
+    <div className={styles.jsonEditorActions}><button type="button" id="library-visual-cancel" disabled={logoWrites.pending} className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" disabled={logoWrites.pending} className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
   </div>;
 }

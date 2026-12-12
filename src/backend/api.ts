@@ -1,5 +1,7 @@
 import { Hono, type Handler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { importRoutes } from "../shared/import-api";
+import { readDocumentJson, type JsonValue } from "../shared/document-json";
 import { importMatrix } from "./matrix-import";
 import { importRanking } from "./ranking/import";
 
@@ -13,10 +15,11 @@ function importHandler(parse: typeof importRanking | typeof importMatrix): Handl
     if (context.req.header("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
       return context.json({ error: "请使用 application/json 提交表格。" }, 415);
     }
-    let body: unknown;
+    let body: JsonValue;
     try {
-      body = await context.req.json();
+      body = readDocumentJson(await context.req.text());
     } catch (error) {
+      if (error instanceof RangeError) return context.json({ error: error.message }, 422);
       if (!(error instanceof SyntaxError)) throw error;
       return context.json({ error: "无法读取 JSON 请求，请检查格式。" }, 400);
     }
@@ -36,7 +39,7 @@ export function createApi(build: BuildInfo) {
     onError: context => context.json({ error: "导入请求超过 8 MB，请分批提交。" }, 413),
   }));
   api.get("/health", context => context.json(build));
-  api.post("/rankings/import", importHandler(importRanking));
-  api.post("/matrices/import", importHandler(importMatrix));
+  api.post(importRoutes.rankings, importHandler(importRanking));
+  api.post(importRoutes.matrices, importHandler(importMatrix));
   return api;
 }

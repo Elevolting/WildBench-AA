@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { formatExactValue } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
 import type { RankedModel, SortDirection } from "./model-ranking";
 import { ProviderMark } from "./provider-mark";
-import { serviceLabel } from "./ranking-browser-state";
+import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
 import styles from "./studio-provider-distribution.module.css";
 
 type ColoredModel = RankedModel & { color: string };
 
 interface Observation {
   model: ColoredModel;
+  scoreText: string;
+  service: string;
   position: number;
   key: string;
 }
@@ -36,13 +38,13 @@ const countLabelSpace = 34;
 const grid = [0, .25, .5, .75, 1];
 const at = (fraction: number) => margin + fraction * (plotWidth - 2 * margin);
 
-function providerGroups(models: readonly ColoredModel[]): Group[] {
+function providerGroups(observations: readonly Observation[]): Group[] {
   const groups = new Map<string, Observation[]>();
-  models.forEach((model, position) => {
-    const group = groups.get(model.provider) ?? [];
-    group.push({ model, position, key: model.rowId ?? `row-${position}` });
-    groups.set(model.provider, group);
-  });
+  for (const item of observations) {
+    const group = groups.get(item.model.provider) ?? [];
+    group.push(item);
+    groups.set(item.model.provider, group);
+  }
   return [...groups].flatMap(([provider, observations]) => {
     const byScore = new Map<number, Observation[]>();
     for (const observation of observations) {
@@ -103,19 +105,14 @@ function placeDots(markers: readonly Marker[], position: (score: number) => numb
   return { dots, laneCount: laneEnds.length };
 }
 
-export function StudioProviderDistribution({ models, dark, metric, sortDirection, scoreSuffix }: {
-  models: readonly ColoredModel[];
-  dark: boolean;
-  metric: string;
-  sortDirection: SortDirection;
-  scoreSuffix: string;
-}) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const tokens = chartSurfaceTokens(dark);
-  if (!models.length) return <p>暂无可见模型。</p>;
-  const groups = providerGroups(models);
-  const observations = groups.flatMap(group => group.markers.flatMap(marker => marker.coincident)).sort((a, b) => a.position - b.position);
-  const chosen = observations.find(item => item.key === selectedKey) ?? observations[0];
+function buildStripLayout(models: readonly ColoredModel[], scoreSuffix: string) {
+  if (!models.length) return null;
+  const scoreLabel = (score: number) => `${formatExactValue(score, "number")}${scoreSuffix}`;
+  const labels = chartLabelsFor(models);
+  const observations = models.map((model, position) => ({
+    model, position, key: model.rowId ?? `row-${position}`, service: labels[position].full, scoreText: scoreLabel(model.score),
+  }));
+  const groups = providerGroups(observations);
   const scores = models.map(model => model.score);
   const low = Math.min(...scores);
   const high = Math.max(...scores);
@@ -124,13 +121,74 @@ export function StudioProviderDistribution({ models, dark, metric, sortDirection
   const position = (score: number) => at(range ? (score - low) / range : .5);
   const ticks = range ? grid.map(at) : [at(.5)];
   const countProviders = new Set(models.map(model => model.provider)).size;
-  const scoreLabel = (score: number) => `${formatExactValue(score, "number")}${scoreSuffix}`;
   const strips = groups.map(group => {
     const { dots, laneCount } = placeDots(group.markers, position);
     return { ...group, dots, lanes: laneCount, rowHeight: Math.max(26, Math.ceil(group.provider.length / 14) * 14 + 18, laneCount * 6 + 12) };
   });
   const panels = chartPanels(strips);
   const hasClusters = strips.some(group => group.dots.some(dot => dot.coincident.length > 1));
+
+  const markers = new Map<string, Dot>();
+  for (const strip of strips) {
+    for (const dot of strip.dots) {
+      for (const item of dot.coincident) markers.set(item.key, dot);
+    }
+  }
+  return { observations, panels, low, high, range, midpoint, countProviders, hasClusters, scoreLabel, markers,
+    ticks, zero: low < 0 && high > 0 ? position(0) : null };
+}
+
+function renderStrip(group: Strip, chosen: Dot | null, tokens: ReturnType<typeof chartSurfaceTokens>,
+  ticks: readonly number[], zero: number | null, setSelectedKey: (key: string) => void) {
+  const height = Math.max(27, group.lanes * laneSize + 8);
+  const count = group.dots.reduce((total, dot) => total + dot.coincident.length, 0);
+  return <li key={group.provider + group.part} className={styles.group} data-strip-provider={group.provider}>
+    <div className={styles.provider}>
+      <strong><ProviderMark provider={group.provider} size={16} />{group.provider}</strong>
+      <small style={{ color: tokens.muted }}>{group.total} 个配置{count !== group.total && ` · 第 ${group.part + 1} 组显示 ${count} 个`}</small>
+    </div>
+    <svg className={styles.strip} role="img" aria-label={`${group.provider} 得分点阵 · ${count} 个配置`} viewBox={`0 0 ${plotWidth} ${height}`}>
+      <path d={ticks.map(x => `M${x} 1V${height - 1}`).join("")} fill="none" stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
+      {zero !== null && <line x1={zero} x2={zero} y1={1} y2={height - 1} stroke={tokens.baseline} />}
+      {group.dots.map(dot => {
+        const { model, position, key, x, lane, coincident, scoreText, service } = dot;
+        const active = dot === chosen;
+        const y = (height - (group.lanes - 1) * laneSize) / 2 + lane * laneSize;
+        return <g key={key} data-strip-point={position} data-strip-score={model.score} data-strip-count={coincident.length} onClick={() => setSelectedKey(key)}>
+          <title>{coincident.length > 1 ? `${coincident.length} 个配置 · ${scoreText}` : `${service} · ${model.provider} · ${scoreText}`}</title>
+          {active && <circle cx={x} cy={y} r={6.1} fill={tokens.surface} stroke={tokens.ink} strokeWidth={1.3} />}
+          <circle data-strip-marker cx={x} cy={y} r={4} fill={model.color} stroke={tokens.inkSecondary} strokeWidth={.8} />
+          {coincident.length > 1 && <text x={x + (x > plotWidth - 38 ? -7 : 7)} y={y + 3.5} textAnchor={x > plotWidth - 38 ? "end" : "start"} fontSize={12} fill={tokens.ink}>×{coincident.length}</text>}
+        </g>;
+      })}
+    </svg>
+  </li>;
+}
+
+const ModelOptions = memo(function ModelOptions({ observations }: { observations: readonly Observation[] }) {
+  return observations.map(({ model, key, service, scoreText }) =>
+    <option key={key} value={key}>{model.provider} · {service} · {scoreText}</option>);
+});
+
+export function StudioProviderDistribution({ models, dark, metric, sortDirection, scoreSuffix }: {
+  models: readonly ColoredModel[];
+  dark: boolean;
+  metric: string;
+  sortDirection: SortDirection;
+  scoreSuffix: string;
+}) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const tokens = useMemo(() => chartSurfaceTokens(dark), [dark]);
+  const layout = useMemo(() => buildStripLayout(models, scoreSuffix), [models, scoreSuffix]);
+  const rows = useMemo(() => {
+    if (!layout) return [];
+    return layout.panels.map(panel => panel.map(group =>
+      renderStrip(group, null, tokens, layout.ticks, layout.zero, setSelectedKey)));
+  }, [layout, tokens]);
+  if (!layout) return <p>暂无可见模型。</p>;
+  const { observations, panels, low, high, range, midpoint, countProviders, hasClusters, scoreLabel, markers, ticks, zero } = layout;
+  const chosen = observations.find(item => item.key === selectedKey) ?? observations[0];
+  const activeDot = markers.get(chosen.key);
 
   return <section data-testid="studio-provider-distribution" className={styles.figure} style={{ color: tokens.ink }} aria-label="厂商得分点阵">
     <h3>厂商得分点阵</h3>
@@ -152,41 +210,20 @@ export function StudioProviderDistribution({ models, dark, metric, sortDirection
             </div>
           </div>
           <ul className={styles.groups}>
-            {panel.map(group => {
-              const height = Math.max(27, group.lanes * laneSize + 8);
-              const count = group.dots.reduce((total, dot) => total + dot.coincident.length, 0);
-              return <li className={styles.group} key={group.provider + group.part} data-strip-provider={group.provider}>
-                <div className={styles.provider}>
-                  <strong><ProviderMark provider={group.provider} size={16} />{group.provider}</strong>
-                  <small style={{ color: tokens.muted }}>{group.total} 个配置{count !== group.total && ` · 第 ${group.part + 1} 组显示 ${count} 个`}</small>
-                </div>
-                <svg className={styles.strip} role="img" aria-label={`${group.provider} 得分点阵 · ${count} 个配置`} viewBox={`0 0 ${plotWidth} ${height}`}>
-                  <path d={ticks.map(x => `M${x} 1V${height - 1}`).join("")} fill="none" stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
-                  {low < 0 && high > 0 && <line x1={position(0)} x2={position(0)} y1={1} y2={height - 1} stroke={tokens.baseline} />}
-                  {group.dots.map(({ model, position, key, x, lane, coincident }) => {
-                    const active = coincident.some(item => item.key === chosen.key);
-                    const y = (height - (group.lanes - 1) * laneSize) / 2 + lane * laneSize;
-                    return <g key={key} data-strip-point={position} data-strip-score={model.score} data-strip-count={coincident.length} onClick={() => setSelectedKey(key)}>
-                      <title>{coincident.length > 1 ? `${coincident.length} 个配置 · ${scoreLabel(model.score)}` : `${serviceLabel(model)} · ${model.provider} · ${scoreLabel(model.score)}`}</title>
-                      {active && <circle cx={x} cy={y} r={6.1} fill={tokens.surface} stroke={tokens.ink} strokeWidth={1.3} />}
-                      <circle data-strip-marker cx={x} cy={y} r={4} fill={model.color} stroke={tokens.inkSecondary} strokeWidth={.8} />
-                      {coincident.length > 1 && <text x={x + (x > plotWidth - 38 ? -7 : 7)} y={y + 3.5} textAnchor={x > plotWidth - 38 ? "end" : "start"} fontSize={12} fill={tokens.ink}>×{coincident.length}</text>}
-                    </g>;
-                  })}
-                </svg>
-              </li>;
-            })}
+            {panel.map((group, index) => activeDot && group.dots.includes(activeDot)
+              ? renderStrip(group, activeDot, tokens, ticks, zero, setSelectedKey)
+              : rows[panelIndex][index])}
           </ul>
         </div>)}
       </div>
     </div>
     <label className={styles.inspect} data-export-exclude="true">查看配置
       <select id="studio-provider-distribution-model" value={chosen.key} onChange={event => setSelectedKey(event.target.value)}>
-        {observations.map(({ model, key }) => <option key={key} value={key}>{model.provider} · {serviceLabel(model)} · {scoreLabel(model.score)}</option>)}
+        <ModelOptions observations={observations} />
       </select>
     </label>
     <p id="studio-provider-distribution-selected" aria-live="polite" className={styles.note}>
-      当前配置 · <strong>{serviceLabel(chosen.model)}</strong> · {chosen.model.provider} · <strong>{scoreLabel(chosen.model.score)}</strong>
+      当前配置 · <strong>{chosen.service}</strong> · {chosen.model.provider} · <strong>{chosen.scoreText}</strong>
     </p>
   </section>;
 }

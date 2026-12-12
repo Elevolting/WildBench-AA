@@ -1,3 +1,5 @@
+import { withStorageLock } from "./storage-revision";
+import { createLibraryEvents } from "./library-events";
 import { useSyncExternalStore } from "react";
 import { findCatalogProvider } from "./provider-catalog";
 
@@ -13,7 +15,7 @@ const CUSTOM_PROVIDERS_KEY = "aa-builder-custom-providers-v1";
 const LEGACY_LOGOS_KEY = "aa-builder-custom-logos-v1";
 const EMPTY_PROVIDERS: Record<string, CustomProviderEntry> = {};
 
-const listeners = new Set<() => void>();
+const events = createLibraryEvents([CUSTOM_PROVIDERS_KEY, LEGACY_LOGOS_KEY]);
 interface ProviderLibrary {
   entries: Record<string, CustomProviderEntry>;
   error: string;
@@ -92,25 +94,6 @@ function readLibrary(): ProviderLibrary {
   return cached;
 }
 
-function editableProviders(): Record<string, CustomProviderEntry> {
-  const library = readLibrary();
-  if (library.error) throw new Error(library.error);
-  return library.entries;
-}
-
-function writeStorage(next: Record<string, CustomProviderEntry>): void {
-  try {
-    const serialized = JSON.stringify(next);
-    window.localStorage.setItem(CUSTOM_PROVIDERS_KEY, serialized);
-    cachedKey = CUSTOM_PROVIDERS_KEY;
-    cachedText = serialized;
-    cached = { entries: next, error: "", raw: null };
-  } catch (issue) {
-    throw new Error(`自定义图标库写入失败。请检查浏览器存储空间或压缩图片后重试。${issue instanceof Error ? issue.message : String(issue)}`, { cause: issue });
-  }
-  listeners.forEach((listener) => listener());
-}
-
 function providerEntryKey(entries: Record<string, CustomProviderEntry>, provider: string): string {
   const key = storageProviderName(provider);
   return Object.hasOwn(entries, key) ? key : findCatalogProvider(key)?.name ?? key;
@@ -126,96 +109,106 @@ export function getCustomLogo(provider: string): string | null {
   return getCustomProvider(provider)?.logo ?? null;
 }
 
-export function upsertCustomProvider(
+type ProviderChange =
+  | { kind: "create"; color: string; logo: string | null; alias: string }
+  | { kind: "color"; color: string }
+  | { kind: "alias"; alias: string }
+  | { kind: "logo"; logo: string | null }
+  | { kind: "variant"; file: string }
+  | { kind: "remove" };
+
+function changeEntry(
   name: string,
-  color: string,
-  logo: string | null,
-  alias: string | undefined,
-): Record<string, CustomProviderEntry> {
-  const current = editableProviders();
-  const key = providerEntryKey(current, name);
-  if (!key || key.length > 60) throw new Error("厂商名称需为 1 到 60 个字符。");
-  const cleanColor = color.trim();
-  if (!/^#[0-9a-fA-F]{6}$/.test(cleanColor)) throw new TypeError("厂商颜色须为六位 Hex，例如 #475569。");
-  if (logo !== null && !logo.startsWith("data:image/")) {
-    throw new Error("Logo 必须是有效的图片数据。");
+  current: CustomProviderEntry | null,
+  expected: CustomProviderEntry | null,
+  change: ProviderChange,
+): CustomProviderEntry | null {
+  if (!name || name.length > 60) throw new RangeError("厂商名称需为 1 到 60 个字符。");
+  const catalog = findCatalogProvider(name);
+  if (change.kind === "create" && (current || catalog)) {
+    throw new Error(`「${name}」已在图标库中，请选择该条目进行编辑。`);
   }
-  const existing = Object.hasOwn(current, key) ? current[key] : undefined;
-  const cleanAlias = alias === undefined ? existing?.alias : alias.trim();
-  const logoVariant = existing?.logoVariant;
-  const catalog = alias !== undefined && !cleanAlias ? findCatalogProvider(key) : null;
-  const next = {
-    ...current,
-    [key]: { name: key, color: cleanColor, logo, ...(logoVariant ? { logoVariant } : {}), ...(cleanAlias ? { alias: cleanAlias } : {}) },
-  };
-  if (catalog?.name === key && catalog.color.toLowerCase() === cleanColor.toLowerCase() && !logo && !logoVariant) {
-    delete next[key];
+
+  // A built-in provider has editable defaults even before its first override.
+  const baseColor = catalog?.color ?? "#475569";
+  const colorChanged = (current?.color ?? baseColor) !== (expected?.color ?? baseColor);
+  const aliasChanged = current?.alias !== expected?.alias;
+  const logoChanged = (current?.logo ?? null) !== (expected?.logo ?? null) || current?.logoVariant !== expected?.logoVariant;
+  if ((!catalog && Boolean(current) !== Boolean(expected))
+    || (change.kind === "remove" && (colorChanged || aliasChanged || logoChanged))
+    || (change.kind === "color" && colorChanged)
+    || (change.kind === "alias" && aliasChanged)
+    || ((change.kind === "logo" || change.kind === "variant") && logoChanged)) {
+    throw new Error(`「${name}」的图标库设置已在其他页面更改，本次未保存。请重新打开该条目，核对后再修改。`);
   }
-  writeStorage(next);
-  return next;
-}
-
-export function setCustomLogo(provider: string, dataUrl: string): Record<string, CustomProviderEntry> {
-  const existing = getCustomProvider(provider);
-  return upsertCustomProvider(provider, existing?.color ?? findCatalogProvider(provider)?.color ?? "#475569", dataUrl, undefined);
-}
-
-export function removeCustomLogo(provider: string): Record<string, CustomProviderEntry> {
-  const current = editableProviders();
-  const key = providerEntryKey(current, provider);
-  const existing = Object.hasOwn(current, key) ? current[key] : null;
-  if (!existing) return current;
-  return upsertCustomProvider(key, existing.color, null, existing.alias ?? "");
-}
-
-export function removeCustomProvider(provider: string): Record<string, CustomProviderEntry> {
-  const current = editableProviders();
-  const key = providerEntryKey(current, provider);
-  if (!Object.hasOwn(current, key)) return current;
-  const next = { ...current };
-  delete next[key];
-  writeStorage(next);
-  return next;
-}
-
-export function setBuiltinLogoVariant(provider: string, file: string): void {
-  const catalog = findCatalogProvider(provider);
-  if (!catalog?.logoVariants?.some((variant) => variant.file === file)) {
-    throw new RangeError(`「${provider}」没有这个内置图标版本。`);
-  }
-  const current = editableProviders();
-  const next = { ...current };
-  const existing = getCustomProvider(catalog.name);
-  const color = existing?.color ?? catalog.color;
-  if (file === catalog.logoFile && color === catalog.color && !existing?.alias) {
-    delete next[catalog.name];
-  } else {
-    next[catalog.name] = {
-      name: catalog.name,
-      color,
-      logo: null,
-      ...(existing?.alias ? { alias: existing.alias } : {}),
-      ...(file === catalog.logoFile ? {} : { logoVariant: file }),
-    };
-  }
-  writeStorage(next);
-}
-
-export function subscribeCustomProviders(listener: () => void): () => void {
-  listeners.add(listener);
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", listener);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", listener);
+  if (change.kind === "remove") return null;
+  const color = "color" in change ? change.color.trim() : current?.color ?? baseColor;
+  const alias = "alias" in change ? change.alias.trim() : current?.alias;
+  const logo = "logo" in change ? change.logo : change.kind === "variant" ? null : current?.logo ?? null;
+  let logoVariant = current?.logoVariant;
+  if (change.kind === "variant") {
+    if (!catalog?.logoVariants?.some(variant => variant.file === change.file)) {
+      throw new RangeError(`「${name}」没有这个内置图标版本。`);
     }
-  };
+    logoVariant = change.file === catalog.logoFile ? undefined : change.file;
+  }
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new TypeError("厂商颜色须为六位 Hex，例如 #475569。");
+  if (logo !== null && !logo.startsWith("data:image/")) throw new TypeError("Logo 必须是有效的图片数据。");
+  if (catalog && catalog.color.toLowerCase() === color.toLowerCase() && !alias && !logo && !logoVariant) return null;
+  return { name, color, logo, ...(logoVariant ? { logoVariant } : {}), ...(alias ? { alias } : {}) };
+}
+
+function editableProviders(raw: string | null): Record<string, CustomProviderEntry> {
+  try {
+    if (raw !== null) return parseProviderEntries(raw, CUSTOM_PROVIDERS_KEY);
+    const legacy = window.localStorage.getItem(LEGACY_LOGOS_KEY);
+    return legacy === null ? EMPTY_PROVIDERS : parseProviderEntries(legacy, LEGACY_LOGOS_KEY);
+  } catch (issue) {
+    throw new Error(`图标库原稿读取失败，本次未保存。${issue instanceof Error ? issue.message : String(issue)}`, { cause: issue });
+  }
+}
+
+export function editCustomProvider(
+  provider: string,
+  expected: CustomProviderEntry | null,
+  change: ProviderChange,
+  signal?: AbortSignal,
+): Promise<void> {
+  return withStorageLock(CUSTOM_PROVIDERS_KEY, async (raw, write) => {
+    signal?.throwIfAborted();
+    const entries = editableProviders(raw);
+    const key = providerEntryKey(entries, provider);
+    const current = Object.hasOwn(entries, key) ? entries[key] : null;
+    const updated = changeEntry(key, current, expected, change);
+    const next = updated ? { ...entries, [key]: updated } : { ...entries };
+    if (!updated) delete next[key];
+    const serialized = JSON.stringify(next);
+    if (raw === serialized) return;
+    try {
+      await write(serialized, () => signal?.throwIfAborted());
+    } catch (issue) {
+      if (issue instanceof DOMException && issue.name === "QuotaExceededError") {
+        throw new Error("自定义图标库空间不足，请压缩图片或清理浏览器存储后重试。", { cause: issue });
+      }
+      throw issue;
+    }
+    cachedKey = CUSTOM_PROVIDERS_KEY;
+    cachedText = serialized;
+    cached = { entries: next, error: "", raw: null };
+    events.publish();
+  });
+}
+
+export function setCustomLogo(provider: string, dataUrl: string, expected: CustomProviderEntry | null): Promise<void> {
+  return editCustomProvider(provider, expected, { kind: "logo", logo: dataUrl });
+}
+
+export function removeCustomLogo(provider: string, expected: CustomProviderEntry | null): Promise<void> {
+  return editCustomProvider(provider, expected, { kind: "logo", logo: null });
 }
 
 export function useProviderLibrary(): ProviderLibrary {
-  return useSyncExternalStore(subscribeCustomProviders, readLibrary, () => emptyLibrary);
+  return useSyncExternalStore(events.subscribe, readLibrary, () => emptyLibrary);
 }
 
 export function useCustomProviders(): Record<string, CustomProviderEntry> {

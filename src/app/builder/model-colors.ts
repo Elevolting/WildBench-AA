@@ -1,8 +1,11 @@
-import { useCustomProviders } from "./custom-logos";
-import { displayColorKey, modelIdentityKey, useCustomModelLibrary, type ModelColorOverrides } from "./custom-models";
+import { useMemo } from "react";
+import { useProviderLibrary } from "./custom-logos";
+import { useCustomModelLibrary } from "./custom-models";
+import { modelColorOverride, type ModelColorOverrides } from "./_catalog/model-card-records";
 import type { ModelIdentity } from "./model-preset-entries";
 import { modelBrand } from "./model-brand";
 
+export { modelColorOverride };
 export { saveModelColor } from "./custom-models";
 
 export interface ModelColorsSnapshot {
@@ -11,12 +14,10 @@ export interface ModelColorsSnapshot {
 }
 
 export function useModelColors(): ModelColorsSnapshot {
-  useCustomProviders();
-  return useCustomModelLibrary();
-}
-
-export function modelColorOverride(model: ModelIdentity, colors: ModelColorOverrides): string | undefined {
-  return colors[modelIdentityKey(model)] ?? colors[displayColorKey(model)];
+  const providers = useProviderLibrary();
+  const { colors, error } = useCustomModelLibrary();
+  // The palette also resolves publisher marks. Invalidate derived rows when the publisher library changes.
+  return useMemo(() => ({ colors, error: error || providers.error }), [colors, error, providers]);
 }
 
 export function resolveModelBrandColor(model: ModelIdentity, colors: ModelColorOverrides): string {

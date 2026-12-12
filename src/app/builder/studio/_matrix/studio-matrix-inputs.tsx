@@ -1,0 +1,193 @@
+import { type KeyboardEvent, type Ref, useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import type { ChartMeasure, MetricRow, ValueFormat } from "../../chart-library/chart-spec";
+import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
+import { useUnsavedWarning } from "../../use-unsaved-warning";
+import { ProviderCapsuleField } from "../../provider-capsule-picker";
+import styles from "../../builder.module.css";
+
+function editKey(event: KeyboardEvent<HTMLInputElement>, cancel: () => void) {
+  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    event.currentTarget.blur();
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  }
+}
+
+export function MatrixProviderInput({ index, value, onCommit }: {
+  index: number;
+  value: string;
+  onCommit: (provider: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  useUnsavedWarning(draft !== null && draft !== value);
+  return <ProviderCapsuleField id={`studio-matrix-provider-${index}`}
+    ariaLabel={`第 ${index + 1} 行厂商`} value={draft ?? value} required maxLength={60} compact
+    onChange={setDraft} onKeyDown={event => editKey(event, () => setDraft(null))}
+    onCommit={text => {
+      setDraft(null);
+      if (text.trim() !== value) onCommit(text.trim());
+    }} />;
+}
+
+export function MatrixTextInput({ id, label, maxLength, value, onCommit }: {
+  id: string;
+  label: string;
+  maxLength: number;
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  useUnsavedWarning(draft !== null && draft !== value);
+  return (
+    <input
+      id={id}
+      aria-label={label}
+      type="text"
+      maxLength={maxLength}
+      value={draft ?? value}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={event => editKey(event, () => setDraft(null))}
+      onBlur={() => {
+        if (draft === null) return;
+        setDraft(null);
+        if (draft.trim() !== value) onCommit(draft.trim());
+      }}
+    />
+  );
+}
+
+export function MatrixCellInput({
+  id,
+  label,
+  value,
+  format,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value: number | null | undefined;
+  format: ValueFormat;
+  onCommit: (next: number | null) => void;
+}) {
+  const normalized = value === undefined ? null : value;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [issue, setIssue] = useState("");
+  const issueId = `${id}-issue`;
+  const storedText = normalized === null ? "" : String(normalized);
+  useUnsavedWarning(draft !== null && draft !== storedText);
+
+  return <>
+    <input
+      id={id}
+      aria-label={label}
+      type="text"
+      inputMode="decimal"
+      value={draft ?? storedText}
+      placeholder="—"
+      aria-invalid={issue ? true : undefined}
+      aria-describedby={issue ? issueId : undefined}
+      onChange={event => { setDraft(event.target.value); setIssue(""); }}
+      onKeyDown={event => editKey(event, () => { setDraft(null); setIssue(""); })}
+      onBlur={() => {
+        if (draft === null) return;
+        setDraft(null);
+        let parsed: number | null;
+        try {
+          parsed = parseMatrixCellEdit(draft, format);
+        } catch (error) {
+          setIssue(`旧值已保留。${error instanceof Error ? error.message : String(error)}`);
+          return;
+        }
+        if (parsed !== normalized) onCommit(parsed);
+      }}
+    />
+    {issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
+  </>;
+}
+
+export function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride, onCommit }: {
+  rowIndex: number;
+  name: string;
+  color: string;
+  baseColor: string;
+  hasOverride: boolean;
+  onCommit: (next: string | null) => Promise<boolean>;
+}) {
+  const [pending, setPending] = useState<{ value: string | null } | null>(null);
+  const latest = useRef<typeof pending>(null);
+
+  async function commit(value: string | null) {
+    if (latest.current?.value === value) return;
+    const edit = { value };
+    latest.current = edit;
+    setPending(edit);
+    try {
+      await onCommit(value);
+    } finally {
+      if (latest.current === edit) {
+        latest.current = null;
+        setPending(null);
+      }
+    }
+  }
+
+  return <>
+    <input type="color" id={`studio-matrix-color-${rowIndex}`} aria-label={`${name} 自定义颜色`}
+      value={pending === null ? color : pending.value ?? baseColor}
+      onInput={event => { void commit(event.currentTarget.value); }} style={{ width: 32, padding: 1 }} />
+    {(pending === null ? hasOverride : pending.value !== null) && (
+      <button type="button" id={`studio-matrix-color-reset-${rowIndex}`} className={styles.chipBtn}
+        aria-label={`重置 ${name} 颜色`} onClick={() => { void commit(null); }}><RotateCcw size={12} /></button>
+    )}
+  </>;
+}
+
+export const matrixCapsulePrefix = "studio-matrix-capsules";
+
+export function MatrixCapsuleFields({ row, measures, formRef, saving, status, onSave, onChange }: {
+  row: MetricRow;
+  measures: readonly ChartMeasure[];
+  formRef: Ref<HTMLFormElement>;
+  saving: boolean;
+  status: string;
+  onSave: () => Promise<boolean>;
+  onChange: () => void;
+}) {
+  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={styles.editorSection}
+    onSubmit={event => { event.preventDefault(); void onSave(); }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
+    <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <div className={styles.metaGrid}>
+        <label className={styles.field}>模型 / Agent 名称
+          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name} />
+        </label>
+        <div className={styles.field}>
+          <label htmlFor={`${matrixCapsulePrefix}-provider`}>厂商</label>
+          <ProviderCapsuleField id={`${matrixCapsulePrefix}-provider`} name="provider" required maxLength={60}
+            defaultValue={row.provider} disabled={saving} onChange={onChange} />
+        </div>
+        {measures.map((measure, index) => {
+          const date = measure.format === "date";
+          const value = row.values[index];
+          return <label key={index} className={styles.field}>{measure.label}
+            <input id={`${matrixCapsulePrefix}-score-${index}`} name={`score-${index}`} type={date ? "date" : "number"}
+              step={date ? undefined : "any"} placeholder="未测"
+              defaultValue={value == null ? "" : date ? new Date(value).toISOString().split("T")[0] : value} />
+          </label>;
+        })}
+      </div>
+      <div className={styles.toolRow}>
+        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit">
+          {saving ? "保存中…" : "保存此模型"}
+        </button>
+        <button id={`${matrixCapsulePrefix}-discard`} className={styles.chipBtn} type="reset">放弃本行修改</button>
+        {status && <small id={`${matrixCapsulePrefix}-status`} role="status">{status}</small>}
+      </div>
+    </fieldset>
+  </form>;
+}

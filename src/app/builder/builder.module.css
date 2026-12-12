@@ -558,7 +558,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
-  color: #404040;
+  color: var(--ink-secondary);
   font-size: 12.5px;
   font-weight: 500;
 }
@@ -568,9 +568,14 @@
   color: var(--ink);
 }
 
-.iconBtn:disabled {
-  opacity: 0.55;
-  cursor: wait;
+.workspace :is(.iconBtn, .chipBtn, .presetApplyBtn, .actions button):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.workspace [aria-busy="true"] :is(.iconBtn, .chipBtn, .presetApplyBtn):disabled {
+  cursor: progress;
 }
 
 .toolSelect {
@@ -1009,26 +1014,6 @@
 }
 
 /* Visual Custom Leaderboard Editor Drawer */
-.editorOverlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.32);
-  backdrop-filter: blur(2px);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.editorDrawer {
-  width: min(860px, 100vw);
-  height: 100dvh;
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.12);
-}
-
 .editorHead {
   display: flex;
   align-items: center;
@@ -1185,6 +1170,11 @@
   border-radius: 5px;
   font-size: 12.5px;
   background: #fff;
+}
+
+/* Keep text caret repainting separate from the large table only while a cell has focus. */
+.editorTable input[type="text"]:focus {
+  will-change: transform;
 }
 
 .editorTable input[data-studio-column-header] {
@@ -2037,6 +2027,7 @@
 
 /* Horizontal Bar Chart */
 .hbarList {
+  container-type: inline-size;
   display: grid;
   gap: 8px;
   padding: 6px 10px 10px;
@@ -2051,7 +2042,7 @@
 
 .hbarRow {
   display: grid;
-  grid-template-columns: 24px var(--hbar-logo-column, 20px) minmax(0, min(165px, 45%)) minmax(0, 1fr) 54px;
+  grid-template-columns: 24px var(--hbar-logo-column, 20px) minmax(0, min(165px, 45%)) minmax(0, 1fr) var(--hbar-value-column, 54px);
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
@@ -2099,7 +2090,7 @@
 
 @media (max-width: 520px) {
   .hbarRow {
-    grid-template-columns: 18px var(--hbar-logo-column, 18px) minmax(0, 3fr) minmax(0, 2fr) 54px;
+    grid-template-columns: 18px var(--hbar-logo-column, 18px) minmax(0, 3fr) minmax(0, 2fr) var(--hbar-value-column, 54px);
     gap: 5px;
   }
 }
@@ -2133,6 +2124,29 @@
   text-align: right;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 400px) {
+  .hbarRow {
+    grid-template-columns: 21px var(--hbar-logo-column, 18px) minmax(0, 1fr) min(48cqi, var(--hbar-value-column, 54px));
+    gap: 4px 6px;
+    padding-block: 3px;
+  }
+
+  .hbarName {
+    grid-column: 3 / -1;
+  }
+
+  .hbarTrack {
+    grid-column: 2 / 4;
+    height: 12px;
+  }
+
+  .hbarValue {
+    max-width: 48cqi;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+  }
 }
 
 .starBtn {
@@ -2816,7 +2830,55 @@
   }
 }
 
+@media (max-width: 480px) {
+  :global(#editor-batch-dialog) .editorSection h3 {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  :global(#editor-batch-dialog) .editorSection h3 .chipBtn {
+    white-space: nowrap;
+  }
+  .editorFoot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .editorFoot .actions {
+    justify-content: flex-end;
+    border-top: 0;
+    padding-top: 0;
+  }
+  .matrixColRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+  .matrixColRow > input,
+  .matrixColRow > label {
+    grid-column: 1 / -1;
+  }
+  .matrixColRow > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .matrixColRow > label input {
+    flex: 1;
+  }
+  .matrixColRow :is(input, select) {
+    min-width: 0;
+  }
+}
+
 @media (max-width: 359px) {
+  :global(#editor-batch-dialog) .editorHead {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+  :global(#editor-batch-dialog) .editorHead h2 {
+    font-size: 17px;
+  }
+  :global(#editor-batch-dialog) .editorHead .toolRow {
+    flex-shrink: 0;
+  }
   .toolsToggle { padding-inline: 7px; }
   .toolsToggle svg { display: none; }
   .themeToggle { padding-inline: 8px; }
@@ -2967,6 +3029,7 @@
   --surface: var(--ui-surface);
   --muted: var(--ui-muted);
   --ink: var(--ui-ink);
+  --ink-secondary: var(--ui-ink);
   --line: var(--ui-line);
   --control: var(--ui-control);
   border-color: var(--line);

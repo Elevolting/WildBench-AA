@@ -39,7 +39,8 @@
 .strip g[data-strip-point] { cursor: pointer; }
 .inspect { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; }
 .inspect select { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px; }
-.inspect select { min-width: 0; max-width: 100%; }
+/* Keep native selection changes from remeasuring every option label. */
+.inspect select { min-width: 0; width: 32em; max-width: 100%; contain: inline-size; }
 @media (max-width: 600px) {
   .axis, .group { --provider-width: minmax(78px, 25%); gap: 5px; }
 }

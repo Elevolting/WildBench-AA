@@ -1,17 +1,22 @@
 "use client";
 
+import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { modelBrand } from "./model-brand";
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { Rectangle } from "recharts";
-import { useState } from "react";
 import type { MetricChartSpec } from "./chart-library/chart-spec";
+import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { competitionRanks, type RankedModel, type SortDirection } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 import styles from "./builder.module.css";
+import plot from "./ranking-plots.module.css";
 
 interface WaterfallProps {
+  a: number;
+  b: number;
+  rowLabels: readonly string[];
   spec: MetricChartSpec;
   dark: boolean;
   rowColors: readonly string[];
@@ -37,12 +42,8 @@ function signed(value: number): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
 }
 
-export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights }: WaterfallProps) {
+export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights, a, b, rowLabels }: WaterfallProps) {
   const tokens = chartSurfaceTokens(dark);
-  const [selection, setSelection] = useState<readonly [number, number]>([0, 1]);
-  if (spec.rows.length < 2) return <p className={styles.empty}>请添加至少两个模型以比较逐项贡献。</p>;
-  const a = selection[0] < spec.rows.length ? selection[0] : 0;
-  const b = selection[1] < spec.rows.length && selection[1] !== a ? selection[1] : a === 0 ? 1 : 0;
   const parts = sharedContributions(spec, weights, a, b);
   const totalA = parts.reduce((sum, part) => sum + part.start, 0);
   const steps: { label: string; start: number; end: number; value: string; color: string }[] = [];
@@ -53,9 +54,9 @@ export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights }: Wat
     steps.push({ label, start, end: running, value: signed(delta), color: delta === 0 ? tokens.muted : delta > 0 ? tokens.positive : tokens.negative });
   }
   const bars = [
-    { label: spec.rows[a].name, start: 0, end: totalA, value: totalA.toFixed(1), color: rowColors[a] },
+    { label: rowLabels[a], start: 0, end: totalA, value: totalA.toFixed(1), color: rowColors[a] },
     ...steps,
-    { label: spec.rows[b].name, start: 0, end: running, value: running.toFixed(1), color: rowColors[b] },
+    { label: rowLabels[b], start: 0, end: running, value: running.toFixed(1), color: rowColors[b] },
   ];
   const byDelta = [...parts].sort((left, right) => right.delta - left.delta);
   const gain = byDelta[0];
@@ -65,21 +66,9 @@ export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights }: Wat
   const width = 48 + bars.length * spacing;
   const y = (value: number) => 192 - value * 1.52;
   return <figure style={{ margin: 0, fontVariantNumeric: "tabular-nums", color: tokens.ink }}>
-    <div data-export-exclude="true" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
-      {(["基准模型 A", "对比模型 B"] as const).map((label, role) => (
-        <label key={label}>{label} <select id={role === 0 ? "studio-waterfall-a" : "studio-waterfall-b"}
-          className={styles.boardSelect} style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12 }} data-export-exclude="true" value={role === 0 ? a : b}
-          onChange={event => {
-            const index = Number(event.target.value);
-            setSelection(role === 0 ? [index, index === b ? a : b] : [index === a ? b : a, index]);
-          }}>
-          {spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}
-        </select></label>
-      ))}
-    </div>
-    <strong>逐项贡献瀑布图 · {spec.rows[a].name} → {spec.rows[b].name}</strong>
-    {parts.length === 0 ? <p className={styles.empty}>没有双方均有数值且权重大于零的基准。</p> : <>
-      <p style={{ color: tokens.muted, fontSize: 12 }}>共同基准 {parts.length} 项 · 按全列范围归一化，加权总分 0–100</p>
+    <strong>逐项贡献瀑布图 · {rowLabels[a]} → {rowLabels[b]}</strong>
+    {parts.length === 0 ? <MatrixImageNotice className={styles.empty}>没有双方均有数值且权重大于零的基准。</MatrixImageNotice> : <>
+      <p style={{ color: tokens.muted, fontSize: 12 }}>共同基准 {parts.length} 项 · 按全部可见行逐列归一化，不受完整记录筛选影响 · 加权总分 0–100</p>
       <div style={{ overflowX: "auto" }}>
         <svg width="100%" viewBox={`0 0 ${width} 234`} style={{ minWidth: width, display: "block" }}
           role="img" aria-label="逐项贡献瀑布图" fontSize={12}>
@@ -111,12 +100,13 @@ export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights }: Wat
 }
 
 interface WhiskerProps {
+  formatDifference: (value: number) => string;
   models: readonly RankedModel[];
   metric: string;
   formatLabel: (value: number) => string;
   customColors: Record<string, string>;
   dark: boolean;
-  highlightNames: readonly string[];
+  highlightIds: readonly string[];
 }
 
 function currentInterval(model: RankedModel): [number, number] | null {
@@ -126,12 +116,13 @@ function currentInterval(model: RankedModel): [number, number] | null {
   return [model.score - model.ci, model.score + model.ci];
 }
 
-export function SingleCiWhiskerView({ models, metric, formatLabel, customColors, dark, highlightNames, sortDirection }: WhiskerProps & { sortDirection: SortDirection }) {
+export function SingleCiWhiskerView({ models, metric, formatLabel, formatDifference, customColors, dark, highlightIds, sortDirection }: WhiskerProps & { sortDirection: SortDirection }) {
   const tokens = chartSurfaceTokens(dark);
   if (!models.length) return <p className={styles.empty}>请添加模型以绘制置信区间。</p>;
   const ranks = competitionRanks(models, sortDirection);
   const leader = models.find(model => ranks.get(model.score) === 1)!;
   const leaderInterval = currentInterval(leader);
+  const labels = chartLabelsFor(models);
   const intervals = models.map(currentInterval);
   const low = Math.min(...models.map((model, i) => Math.min(model.score, intervals[i]?.[0] ?? model.score)));
   const high = Math.max(...models.map((model, i) => Math.max(model.score, intervals[i]?.[1] ?? model.score)));
@@ -141,38 +132,36 @@ export function SingleCiWhiskerView({ models, metric, formatLabel, customColors,
     <figcaption style={{ margin: "6px 0 16px", fontSize: 12, color: tokens.muted }}>
       圆点为得分，端线为置信区间{leader.ci != null && "；与 #1 区间重叠的行以底色标出 #1 区间"}。
     </figcaption>
-    <div style={{ overflowX: "auto" }}>
-      <div style={{ minWidth: 490, fontVariantNumeric: "tabular-nums" }}>
-        {models.map((model, index) => {
-          const { score, ci } = model;
-          const interval = intervals[index];
-          const overlaps = interval && leaderInterval && interval[0] <= leaderInterval[1] && interval[1] >= leaderInterval[0];
-          const color = "color" in model && typeof model.color === "string" ? model.color : customColors[model.provider] ?? modelBrand(model).color;
-          const center = position(score);
-          const left = position(interval?.[0] ?? score);
-          const right = position(interval?.[1] ?? score);
-          return <div key={model.rowId ?? index} data-testid="studio-ci-row" data-row-id={model.rowId} style={{ display: "grid", gridTemplateColumns: "3ch minmax(110px, 1.1fr) minmax(160px, 2fr) minmax(90px, .8fr)", gap: 8, alignItems: "center", borderBottom: `1px solid ${tokens.border}`, minHeight: 46 }}>
-            <small data-testid="studio-ci-rank" style={{ color: tokens.muted }}>#{ranks.get(score)}</small>
-            <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: highlightNames.includes(model.name) ? 750 : 500, overflowWrap: "anywhere" }}>
-              <ModelAttributionMark model={model} size={18} />{model.name}
-            </span>
-            <div style={{ position: "relative", alignSelf: "stretch" }}>
-              {overlaps && leaderInterval && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leaderInterval[0])}%`, width: `${position(leaderInterval[1]) - position(leaderInterval[0])}%`, minWidth: 2, background: tokens.focusArea }} />}
-              <span style={{ position: "absolute", top: "50%", width: "100%", height: 1, background: tokens.baseline }} />
-              {ci != null && <span data-testid="studio-ci-whisker" style={{ position: "absolute", top: "50%", left: `${left}%`, width: `${right - left}%`, height: 10, transform: "translateY(-50%)", borderInline: `2px solid ${tokens.muted}` }}>
-                <span style={{ position: "absolute", top: 4, width: "100%", height: 2, background: tokens.muted }} />
-              </span>}
-              <span style={{ position: "absolute", top: "50%", left: `${center}%`, transform: "translate(-50%, -50%)", width: 10, height: 10, borderRadius: "50%", background: color, border: `1px solid ${tokens.muted}` }} />
+    <div className={plot.plot}>
+      {models.map((model, index) => {
+        const { score, ci } = model;
+        const interval = intervals[index];
+        const overlaps = interval && leaderInterval && interval[0] <= leaderInterval[1] && interval[1] >= leaderInterval[0];
+        const color = "color" in model && typeof model.color === "string" ? model.color : customColors[model.provider] ?? modelBrand(model).color;
+        const center = position(score);
+        const left = position(interval?.[0] ?? score);
+        const right = position(interval?.[1] ?? score);
+        return <div key={model.rowId ?? index} data-testid="studio-ci-row" data-row-id={model.rowId} className={plot.interval} style={{ borderBottom: `1px solid ${tokens.border}` }}>
+          <small data-testid="studio-ci-rank" style={{ color: tokens.muted }}>#{ranks.get(score)}</small>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: highlightIds.includes(model.rowId ?? "") ? 750 : 500, overflowWrap: "anywhere" }}>
+            <ModelAttributionMark model={model} size={18} />{labels[index].full}
+          </span>
+          <div className={plot.mark}>
+            {overlaps && leaderInterval && <span style={{ position: "absolute", insetBlock: 0, left: `${position(leaderInterval[0])}%`, width: `${position(leaderInterval[1]) - position(leaderInterval[0])}%`, minWidth: 2, background: tokens.focusArea }} />}
+            <span style={{ position: "absolute", top: "50%", width: "100%", height: 1, background: tokens.baseline }} />
+            {ci != null && <span data-testid="studio-ci-whisker" style={{ position: "absolute", top: "50%", left: `${left}%`, width: `${right - left}%`, height: 10, transform: "translateY(-50%)", borderInline: `2px solid ${tokens.muted}` }}>
+              <span style={{ position: "absolute", top: 4, width: "100%", height: 2, background: tokens.muted }} />
+            </span>}
+            <span style={{ position: "absolute", top: "50%", left: `${center}%`, transform: "translate(-50%, -50%)", width: 10, height: 10, borderRadius: "50%", background: color, border: `1px solid ${tokens.muted}` }} />
+          </div>
+          <div className={plot.measurement}>
+            <strong>{formatLabel(score)}{ci != null && <> <span className={plot.uncertainty}>± {formatDifference(ci)}</span></>}</strong>
+            <div style={{ color: tokens.muted, fontSize: 11 }}>{ci == null && <span>无 CI </span>}
+              {model.votes != null && <span style={{ border: `1px solid ${tokens.border}`, borderRadius: 8, padding: "0 5px" }}>{model.votes.toLocaleString("zh-CN")} 票</span>}
             </div>
-            <div style={{ textAlign: "right", paddingBlock: 6 }}>
-              <strong>{formatLabel(score)}{ci != null && ` ± ${formatLabel(ci)}`}</strong>
-              <div style={{ color: tokens.muted, fontSize: 11 }}>{ci == null && <span>无 CI </span>}
-                {model.votes != null && <span style={{ border: `1px solid ${tokens.border}`, borderRadius: 8, padding: "0 5px" }}>{model.votes.toLocaleString("zh-CN")} 票</span>}
-              </div>
-            </div>
-          </div>;
-        })}
-      </div>
+          </div>
+        </div>;
+      })}
     </div>
   </figure>;
 }

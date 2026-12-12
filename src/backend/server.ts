@@ -4,11 +4,12 @@ import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { extname, join } from "node:path";
 import { readFileSync } from "node:fs";
+import { apiPrefix } from "../shared/import-api";
 import { createApi, type BuildInfo } from "./api";
 
 export function createServerApp(build: BuildInfo, webRoot: string | null) {
   const app = new Hono();
-  app.route("/api/v1", createApi(build));
+  app.route(apiPrefix, createApi(build));
   if (webRoot) {
     app.get("/", context => context.redirect("/builder"));
     app.use("/_next/static/*", async (context, next) => {

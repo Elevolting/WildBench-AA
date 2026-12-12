@@ -1,9 +1,11 @@
+import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { useMemo, useState } from "react";
 import { formatExactValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
 import { chartSurfaceTokens } from "./chart-theme";
 import type { MatrixSensitivitySettings } from "./matrix-presentation";
 import { prepareSensitivity, sensitivityEnvelope, sensitivityLeaders, sensitivityScore, type SensitivityRow } from "./matrix-sensitivity";
-import { isMatrixEvaluationMeasure, type MatrixParticipation } from "./matrix-store";
+import type { MatrixParticipation } from "./matrix-store";
+import { sensitivityMeasures } from "./studio/_matrix/matrix-chart-selections";
 import styles from "./matrix-sensitivity.module.css";
 
 interface Props {
@@ -51,13 +53,9 @@ function leaderNames(leaders: readonly SensitivityRow[], rowLabels: readonly str
 }
 
 export function MatrixSensitivityView(props: Props) {
-  const choices = props.spec.measures.flatMap((measure, column) => isMatrixEvaluationMeasure(measure) ? [{ measure, column }] : []);
-  if (choices.length < 2) return <p id="studio-matrix-sensitivity-unavailable" role="status">至少需要两个不同的评测指标。</p>;
-  const knownB = choices.find(({ measure }) => measure.label === props.settings?.metricB);
-  const a = choices.find(({ measure }) => measure.label === props.settings?.metricA) ??
-    choices.find(item => item !== knownB) ?? choices[0];
-  const b = knownB && knownB !== a ? knownB : choices.find(item => item !== a) ?? choices[1];
-  return <SensitivityComparison {...props} choices={choices} a={a} b={b} />;
+  const selection = sensitivityMeasures(props.spec.measures, props.settings);
+  if (!selection) return <MatrixImageNotice id="studio-matrix-sensitivity-unavailable">至少需要两个不同的评测指标。</MatrixImageNotice>;
+  return <SensitivityComparison {...props} {...selection} />;
 }
 
 function SensitivityComparison({ spec, rowLabels, dark, participation, settings, onChange, choices, a, b }: Props & {
@@ -156,7 +154,7 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
     </> : sole ? <div id="studio-sensitivity-singleton" className={styles.leaders} role="status">
       <strong>唯一共同对象 · {rowLabels[sole.index]}</strong>
       <span>A {formatExactValue(sole.rawA, a.measure.format)} · B {formatExactValue(sole.rawB, b.measure.format)}</span>
-      <span>目前只有一个共同对象，无法比较名次或确定权重切换点。</span>
-    </div> : <p role="status">这两个指标没有符合条件的共同对象。</p>}
+      <MatrixImageNotice style={{ margin: 0 }}>目前只有一个共同对象，无法比较名次或确定权重切换点。</MatrixImageNotice>
+    </div> : <MatrixImageNotice>这两个指标没有符合条件的共同对象。</MatrixImageNotice>}
   </div>;
 }

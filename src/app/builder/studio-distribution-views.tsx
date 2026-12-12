@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import type { RankingAppearance } from "./studio/_ranking/use-ranking-appearance";
 import { chartSurfaceTokens, chartTheme } from "./chart-theme";
-import { knownCostModels, secondaryMeasure, type RankedModel, type SortDirection } from "./model-ranking";
+import type { RankedModel, SortDirection } from "./model-ranking";
+import type { BudgetData } from "./_leaderboards/ranking-chart-data";
 import { cumulativeCounts } from "./sample-statistics";
 import styles from "./studio-distribution-views.module.css";
 
@@ -68,31 +69,15 @@ export function StudioScoreDistribution({ models, metric, scoreUnit, sortDirecti
 
 const plot = { left: 38, right: 532, top: 20, bottom: 177 };
 
-function quoteMeasure(label: string): { currency: string; denominator: string } | null {
-  const name = label.trim();
-  if (!name) return null;
-  const qualified = /^(.*?)[（(]([^()（）]+)[）)]$/.exec(name);
-  const rate = /^(.+?)(?:[\/／]|\s+per\s+)(.+)$/i.exec((qualified?.[2] ?? name).trim());
-  const currency = secondaryMeasure((rate?.[1] ?? name).trim().normalize("NFKC"));
-  if (currency.kind !== "currency") return null;
-  const caption = qualified?.[1].trim().replace(/\s*(?:成本|价格|费用|报价)\s*$/, "") ?? "";
-  const namedDenominator = /^每(?:个)?(.+)$/.exec(caption)?.[1] ?? /\bper\s+(.+)$/i.exec(caption)?.[1];
-  return { currency: currency.unit, denominator: (rate?.[2] ?? namedDenominator ?? "").trim() };
-}
-
-export function StudioBudgetCoverage({ models, costLabel, dark, budgetLimit, onBudgetChange }: {
-  models: readonly RankedModel[];
+export function StudioBudgetCoverage({ budget: data, costLabel, dark, field, commit }: {
+  budget: BudgetData;
   costLabel: string;
   dark: boolean;
-  budgetLimit: number | undefined;
-  onBudgetChange: (budget: number | undefined) => void;
+  field: RankingAppearance["budget"];
+  commit: () => void;
 }) {
-  const [editingBudget, setEditingBudget] = useState<string | null>(null);
-  const budgetText = editingBudget ?? (budgetLimit === undefined ? "" : String(budgetLimit));
   const tokens = chartSurfaceTokens(dark);
-  const measure = quoteMeasure(costLabel);
-  const priced = knownCostModels(models);
-  const missing = models.length - priced.length;
+  const { measure, priced, missing } = data;
   const steps = cumulativeCounts(priced.map(model => model.cost));
   const last = steps.at(-1);
 
@@ -110,8 +95,7 @@ export function StudioBudgetCoverage({ models, costLabel, dark, budgetLimit, onB
   const x = (value: number) => plot.left + value / rightPrice * (plot.right - plot.left);
   const y = (count: number) => plot.bottom - count / last.count * (plot.bottom - plot.top);
   const path = `M ${plot.left} ${plot.bottom} ${steps.map(step => `H ${x(step.value)} V ${y(step.count)}`).join(" ")} H ${plot.right}`;
-  const candidateBudget = Number(budgetText);
-  const budget = budgetText.trim() !== "" && Number.isFinite(candidateBudget) && candidateBudget >= 0 ? candidateBudget : null;
+  const budget = field.value;
   const covered = budget === null ? null : steps.findLast(step => step.value <= budget)?.count ?? 0;
   const countTicks = Array.from(new Set([0, Math.round(last.count / 2), last.count]));
   const costTicks = last.value === 0 ? [0] : [0, last.value / 2, last.value];
@@ -121,15 +105,16 @@ export function StudioBudgetCoverage({ models, costLabel, dark, budgetLimit, onB
     <p className={styles.note} style={{ color: tokens.muted }}>{costLabel} · 已报价 {priced.length} 项{missing > 0 && ` · 缺少报价 ${missing} 项`}</p>
     <label className={styles.budgetField} data-export-exclude="true">
       <span>{comparator}（{unit}）</span>
-      <input id="studio-budget-limit" type="number" min="0" step="any" value={budgetText} onChange={event => {
-        const input = event.currentTarget;
-        const value = input.value;
-        setEditingBudget(value);
-        if (input.validity.badInput) return;
-        if (value === "") onBudgetChange(undefined);
-        else if (input.validity.valid && Number.isFinite(input.valueAsNumber)) onBudgetChange(input.valueAsNumber);
-      }} onBlur={() => setEditingBudget(null)} />
+      <input id="studio-budget-limit" type="text" inputMode="decimal" value={field.text}
+        aria-invalid={Boolean(field.error)} aria-describedby={field.error ? "studio-budget-error" : undefined}
+        onChange={event => field.edit(event.currentTarget.value)} onBlur={commit}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") field.discard();
+        }} />
     </label>
+    {field.error && <p id="studio-budget-error" data-export-exclude="true" role="alert">{field.error}</p>}
     {budget !== null && <p data-testid="studio-budget-count">
       {measure.denominator ? `报价不高于 ${price(budget)} 的有 ` : `预算 ${price(budget)} 可覆盖 `}
       <strong>{covered} / {priced.length}</strong> 项已报价条目

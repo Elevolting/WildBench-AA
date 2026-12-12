@@ -1,0 +1,58 @@
+import { useMemo } from "react";
+import { resolveModelColorList } from "../../color-palette";
+import { useCustomProviders } from "../../custom-logos";
+import { artworkFor } from "../../matrix-artwork";
+import { gainIssue, rawStackIssue } from "../../matrix-chart-compatibility";
+import { MATRIX_PRESETS } from "./matrix-documents";
+import type { MatrixPresentation } from "../../matrix-presentation";
+import { matrixPublication } from "./matrix-publication";
+import { matrixRowLabels } from "../../matrix-row-labels";
+import type { MatrixDraft } from "../../matrix-store";
+import { modelColorOverride, type ModelColorsSnapshot } from "../../model-colors";
+
+export type MatrixVisuals = ReturnType<typeof useMatrixVisuals>;
+
+export function useMatrixVisuals(draft: MatrixDraft, presentation: MatrixPresentation, savedModelColors: ModelColorsSnapshot["colors"]) {
+  const customProviders = useCustomProviders();
+  const publication = useMemo(() => matrixPublication(draft, presentation), [draft, presentation]);
+  return useMemo(() => {
+    const { visibleIndices, previewSpec } = publication;
+    const { spec, presetId, appearance, artwork } = draft;
+    const { paletteMode, protagonistIndex, comparisonIndex, rowColorOverrides, participation, overlayPair } = appearance;
+    const { theme, viewMode } = presentation;
+    const visibleIndexByRow = new Map(visibleIndices.map((index, visibleIndex) => [index, visibleIndex]));
+    const hiddenCount = spec.rows.length - visibleIndices.length;
+    const visibleProtagonist = protagonistIndex === null ? null : visibleIndexByRow.get(protagonistIndex) ?? null;
+    const visibleComparison = comparisonIndex === null ? null : visibleIndexByRow.get(comparisonIndex) ?? null;
+    const rowLabels = matrixRowLabels(spec.rows);
+    const previewLabels = visibleIndices.map(index => rowLabels[index]);
+    const gainPair = overlayPair ?? { base: 0, enhanced: 1 };
+    const chartIssue = viewMode === "overlay-gain" ? gainIssue(spec.measures, gainPair)
+      : viewMode === "raw-stack" ? rawStackIssue(previewSpec, MATRIX_PRESETS.find(item => item.id === presetId)?.spec) : null;
+    const visibleParticipation = Object.fromEntries(Object.entries(participation).map(([column, rows]) => [
+      column, rows?.flatMap(index => {
+        const visibleIndex = visibleIndexByRow.get(index);
+        return visibleIndex === undefined ? [] : [visibleIndex];
+      }),
+    ]));
+    // Positional color keys keep duplicate and editable model names independent.
+    const colorTargets = spec.rows.map((row, index) => {
+      const imported = artworkFor(artwork, row);
+      return { provider: row.provider, name: row.name, colorKey: `row-${index}`,
+        cardColor: imported ? imported.cardColor : modelColorOverride(row, savedModelColors), brandColor: imported?.color };
+    });
+    const highlightedNames = [protagonistIndex, comparisonIndex].map(index => index === null || !visibleIndexByRow.has(index) ? "" : colorTargets[index].colorKey);
+    const providerColors = Object.fromEntries(Object.entries(customProviders).map(([name, entry]) => [name, entry.color]));
+    const paletteNames = paletteMode === "duo" ? highlightedNames :
+      paletteMode === "protagonist-brand" ? highlightedNames.filter(Boolean) : highlightedNames.slice(0, 1).filter(Boolean);
+    const baseRowColors = resolveModelColorList(colorTargets, paletteMode, {}, providerColors, paletteNames, theme === "dark");
+    const rowColors = baseRowColors.map((color, index) => rowColorOverrides[`row-${index}`] ?? color);
+    const previewRowColors = visibleIndices.map(index => rowColors[index]);
+    const comparisonProps = { spec: previewSpec, dark: theme === "dark", rowColors: previewRowColors,
+      protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison };
+    return {
+      draft, presentation, publication, comparisonProps, gainPair, chartIssue,
+      hiddenCount, visibleIndexByRow, visibleParticipation, rowLabels, previewLabels, baseRowColors, rowColors,
+    };
+  }, [draft, presentation, publication, customProviders, savedModelColors]);
+}

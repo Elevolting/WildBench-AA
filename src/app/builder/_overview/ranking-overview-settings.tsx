@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { onBoardAction } from "../board-action";
+import { downloadJson } from "../download-json";
+import { changeRankingQuery } from "../ranking-browser-state";
+import { RankingFilters } from "../ranking-filters";
+import { publicationView, rankingPublicationFile } from "./ranking-publication-file";
+import { publicationOrderLabel } from "../ranking-publication";
+import { rankingShareLink } from "../_leaderboards/ranking-snapshot";
+import type { OverviewPublication } from "./use-overview-publication";
+import panel from "../ranking-overview.module.css";
+import styles from "../builder.module.css";
+
+export function RankingOverviewSettings({ view, changingBoard }: { view: OverviewPublication; changingBoard: boolean }) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareStatus, setShareStatus] = useState<{ selection: string; message: string } | null>(null);
+  const {
+    activeBoard, dataset, coloredRows, query, sorted, previewRows, scope, topChoices,
+    chartSelection, selectionError, matchedCount, featuredCount, showSource, shareable, comparison,
+  } = view;
+  const selection = JSON.stringify([activeBoard.id, query.toString()]);
+  const exportLabel = publicationView(view) === view.activeTab ? "下载发布 JSON"
+    : view.activeTab === "compare" ? "下载名单 JSON（PK 未选齐）" : "下载名单 JSON（无可绘制点）";
+
+  async function copyShareLink() {
+    if (!shareable) return;
+    try {
+      const url = rankingShareLink(window.location.href, shareable, comparison, coloredRows.map(row => row.selectionKey));
+      await navigator.clipboard.writeText(url);
+      setShareStatus({ selection, message: "已复制分享链接。链接使用接收端的图标和配色。" });
+    } catch (issue) {
+      setShareStatus({ selection, message: `无法复制分享链接。${issue instanceof Error ? issue.message : String(issue)}` });
+    }
+  }
+
+  function downloadPublication() {
+    try {
+      downloadJson(view.serializeFile(rankingPublicationFile(view)), "leaderboard-publication.json");
+      setShareStatus(null);
+    } catch (issue) {
+      setShareStatus({ selection, message: `无法生成发布文件。${issue instanceof Error ? issue.message : String(issue)}` });
+    }
+  }
+
+  return <>
+    <button type="button" id="builder-toggle-settings" className={panel.toggle}
+      aria-controls="builder-publication-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}>
+      <SlidersHorizontal size={16} aria-hidden="true" /> 发布与筛选
+      <span>{sorted.length} / {dataset.models.length} 项</span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </button>
+    <section id="builder-publication-settings" data-expanded={settingsOpen} data-export-exclude="true" aria-label="发布与筛选" className={panel.settings}>
+      <div className={panel.publish}>
+        <select id="builder-publication-scope" className={styles.toolSelect} aria-label="发布范围" value={scope}
+          onChange={event => changeRankingQuery({ scope: event.currentTarget.value === "all" ? "all" : "" })}>
+          <option value="visible">发布可见名单</option>
+          <option value="all">看全榜（含隐藏项）</option>
+        </select>
+        <select id="builder-score-selection" aria-label="发布名单数量" className={styles.toolSelect}
+          value={chartSelection} onChange={event => changeRankingQuery({ top: event.currentTarget.value === "all" ? "" : event.currentTarget.value })}>
+          {chartSelection === "invalid" && <option disabled value="invalid">数量无效</option>}
+          <option value="all">全部（{matchedCount} 项）</option>
+          {(featuredCount > 0 || chartSelection === "featured") && <option value="featured">精选配置（{featuredCount}）</option>}
+          {topChoices.map(n => <option key={n} value={n}>Top {n} · {publicationOrderLabel(dataset)}</option>)}
+        </select>
+        <label><input id="builder-show-source" type="checkbox" checked={showSource}
+          onChange={event => changeRankingQuery({ source: event.currentTarget.checked ? "" : "hide" })} /> PNG 带来源</label>
+        <button id="builder-export-publication" title={`仅下载当前发布名单的 ${sorted.length} 项，保留当前顺序`} className={styles.chipBtn} type="button" disabled={changingBoard || !sorted.length}
+          onClick={onBoardAction(downloadPublication)}>{exportLabel}</button>
+        {shareable && <button id="builder-share" className={styles.chipBtn} type="button" title="链接使用接收端的图标和配色。如需保留本机素材，请下载 JSON。"
+          disabled={changingBoard || !!selectionError} onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}
+        {shareStatus?.selection === selection && <span role="status">{shareStatus.message}</span>}
+      </div>
+      <RankingFilters query={query} models={previewRows} />
+    </section>
+  </>;
+}

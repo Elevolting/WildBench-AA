@@ -14,6 +14,7 @@ import { scoreAxis } from "../model-ranking";
 import { ApiPattern, ScoreChart, type ColumnAxis } from "../score-chart";
 import { CenteredSvgModelAttribution } from "../svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import type { ChartAppearance } from "./chart-document";
 import { chartBarFill } from "./chart-bar-fill";
 import { modelSeriesStyle } from "./series-identity";
 import { SeriesLegend } from "./series-legend";
@@ -21,6 +22,10 @@ import { RankView } from "./rank-view";
 import styles from "./library.module.css";
 
 export interface MetricAppearance {
+  library?: {
+    settings: ChartAppearance;
+    update: (patch: Partial<ChartAppearance>) => void;
+  };
   paletteMode?: "provider" | "distinct";
   labelPosition?: "auto" | "top" | "inside";
   dark?: boolean;
@@ -50,7 +55,15 @@ function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, label
 }
 
 function ColumnView({ spec, ...appearance }: MetricProps) {
-  const [selected, setSelected] = useState(0);
+  const [localSelection, setLocalSelection] = useState(0);
+  const { library } = appearance;
+  const selected = library
+    ? Math.max(0, spec.measures.findIndex(item => item.label === library.settings.metricLabel))
+    : localSelection;
+  function setSelected(index: number) {
+    if (library) library.update({ metricLabel: spec.measures[index].label });
+    else setLocalSelection(index);
+  }
   const measure = spec.measures[selected];
   return (
     <>
@@ -140,10 +153,15 @@ const benchmarkColors: Record<string, string> = {
 };
 const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B45309", "#334155"];
 
-function SegmentedColumns({ spec, rowColors, dark }: MetricProps) {
+function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const texture = useId();
-  const [colorMode, setColorMode] = useState<"brand" | "benchmark">("brand");
+  const [localColor, setLocalColor] = useState<"brand" | "benchmark">("brand");
+  const colorMode = library?.settings.groupColor ?? localColor;
+  function setColorMode(groupColor: "brand" | "benchmark") {
+    if (library) library.update({ groupColor });
+    else setLocalColor(groupColor);
+  }
   const percentage = spec.kind === "share";
   const stacked = spec.kind !== "group";
   const unit = percentage ? "percent" : spec.measures[0].format;
@@ -268,8 +286,13 @@ function SegmentedColumns({ spec, rowColors, dark }: MetricProps) {
   );
 }
 
-function GroupView({ spec, rowColors, dark }: MetricProps) {
-  const [axisMode, setAxisMode] = useState<"model" | "benchmark" | null>(null);
+function GroupView({ spec, rowColors, dark, library }: MetricProps) {
+  const [localAxis, setLocalAxis] = useState<"model" | "benchmark" | null>(null);
+  const axisMode = library?.settings.groupAxis ?? localAxis;
+  function setAxisMode(groupAxis: "model" | "benchmark") {
+    if (library) library.update({ groupAxis });
+    else setLocalAxis(groupAxis);
+  }
   const byBenchmark = axisMode === "benchmark";
   return <>
     <div className={styles.controls} data-export-exclude="true" role="group" aria-label="横坐标">
@@ -279,7 +302,7 @@ function GroupView({ spec, rowColors, dark }: MetricProps) {
         onClick={() => setAxisMode("benchmark")}>横坐标：按测评榜单（柱=模型）</button>
     </div>
     <div key={axisMode} className={axisMode === null ? undefined : motion.panelSwitch}>
-      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} />}
+      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} library={library} />}
     </div>
   </>;
 }

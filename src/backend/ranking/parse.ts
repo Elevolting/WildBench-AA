@@ -2,6 +2,7 @@ import { parseRowsWithLocation } from "../../shared/delimited-table";
 import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, type RankedModel } from "../../shared/ranking";
 import { detectHeader } from "./header";
 import { positionalColumns } from "../../shared/ranking-columns";
+import { defaultTaskCostLabel } from "../../shared/ranking-measures";
 import { axisCurrency, currencyNumberText, parseNumeric, parsePasteNumber, readNativePasteNumber, scoreNumberText } from "./number";
 import type { ParsedTableResult, PasteNumberFormat, PasteScoreMappingNeeded } from "./types";
 
@@ -45,7 +46,7 @@ export function parsePastedTable(
   const scoreLabel = detectedHeader?.labels?.metric ??
     (detectedHeader && /^(?:指数|评分|index|rating)$/i.test(header[map.score]) ? header[map.score] : currentMetric);
   const scoreCurrency = axisCurrency(scoreLabel);
-  const costCurrency = axisCurrency(detectedHeader?.labels?.costLabel ?? currentCostLabel ?? "每任务成本（USD）");
+  const costCurrency = axisCurrency(detectedHeader?.labels?.costLabel ?? currentCostLabel ?? defaultTaskCostLabel);
   const nativeFormat = detectedHeader?.sourceDirection !== undefined;
   const readNumber = nativeFormat ? readNativePasteNumber :
     (raw: string, text: string, location: string, model: string) => parsePasteNumber(raw, text, format, location, model);
@@ -70,12 +71,15 @@ export function parsePastedTable(
     const label = (column: number, fallback: string) => detectedHeader ? header[column] : fallback;
     const location = (column: number, fallback: string) => `第 ${row} 行第 ${column + 1} 列「${label(column, fallback)}」`;
     const scoreCell = cells[map.score] ?? "";
-    const [, rawScore = scoreCell, rawCi, rawVotes] = detectedHeader?.rankedExport
+    const [, rawScore = scoreCell, inlineCi, inlineVotes] = detectedHeader?.rankedExport
       ? /^(.*?)(?:\s*±\s*(.+?))?(?:\s*（\s*(.+?)\s*票\s*）)?$/.exec(scoreCell) ?? []
       : [];
     const scoreLocation = location(map.score, "分数");
     const scoreText = currencyNumberText(scoreNumberText(rawScore), scoreCurrency, scoreLocation, model);
     const score = readNumber(scoreCell, scoreText, scoreLocation, model);
+    if (score !== null && Math.abs(score) > 1e9) {
+      throw new RangeError(`${scoreLocation}的「${scoreCell}」${model}超出 −10 亿到 10 亿的分数范围。`);
+    }
     if (!name || score === null) {
       skippedRows.push(!name
         ? `第 ${row} 行第 ${map.name + 1} 列缺少模型名，已跳过该行。`
@@ -97,26 +101,41 @@ export function parsePastedTable(
     const provider = boundedText("provider", "厂商") || "Custom";
     const endpoint = boundedText("endpoint", "端点");
     const serviceTier = boundedText("serviceTier", "服务档位");
-    const optionalNumber = (column: number, fallback: string, currency: string | null): number | null => {
+    const optionalNumber = (field: "cost" | "taskMinutes", fallback: string, currency: string | null): number | null => {
+      const column = map[field];
       const raw = cells[column] ?? "";
       if (missingNumbers.has(raw.toLowerCase())) return null;
       const heading = label(column, fallback);
       const fieldLocation = location(column, fallback);
       const numberText = currencyNumberText(raw, currency, fieldLocation, model);
       const value = readNumber(raw, numberText, fieldLocation, model);
+      if (value !== null && value > 1e9) {
+        throw new RangeError(`${fieldLocation}的「${raw}」${model}超过 10 亿的上限。`);
+      }
+      if (field === "cost" && value !== null && value > 0 && value < 1e-6) {
+        throw new RangeError(`${fieldLocation}的「${raw}」${model}低于最小正值 0.000001，请核对原值和单位。`);
+      }
       if (value !== null && value >= 0) return value;
       unparsedFields.push(`第 ${row} 行（${name}）第 ${column + 1} 列「${heading}」需要非负数字（原文「${raw}」），已留空。`);
       return null;
     };
-    const cost = optionalNumber(map.cost, "成本", costCurrency);
-    const taskMinutes = optionalNumber(map.taskMinutes, "每任务耗时（分钟）", null);
+    const cost = optionalNumber("cost", "成本", costCurrency);
+    const taskMinutes = optionalNumber("taskMinutes", "每任务耗时（分钟）", null);
     const publicApi = parsePublicApi(cells[map.publicApi]);
     if (publicApi === undefined) {
       unparsedFields.push(`第 ${row} 行（${name}）第 ${map.publicApi + 1} 列「${label(map.publicApi, "公开API")}」无法识别「${cells[map.publicApi]}」，已标为未知。可填写 true、false 或留空。`);
     }
     const featured = parseFeatured(cells[map.featured]);
-    const ciLocation = `${scoreLocation}的置信区间半宽`;
-    const votesLocation = `${scoreLocation}的票数`;
+    const annotation = (field: "ci" | "votes", inline: string | undefined, title: string) => {
+      const column = map[field];
+      const raw = cells[column] ?? "";
+      if (missingNumbers.has(raw.toLowerCase())) return { value: inline, at: `${scoreLocation}的${title}` };
+      const at = location(column, title);
+      if (inline !== undefined) throw new TypeError(`${at}${model}与分数单元格重复填写了${title}，请只保留一处。`);
+      return { value: raw, at };
+    };
+    const { value: rawCi, at: ciLocation } = annotation("ci", inlineCi, "置信区间半宽");
+    const { value: rawVotes, at: votesLocation } = annotation("votes", inlineVotes, "票数");
     const ci = rawCi === undefined ? null : readAnnotation(rawCi,
       currencyNumberText(rawCi, scoreCurrency, ciLocation, model)
         .replace(/(?:%|\s+(?:分|Elo|tok\/s|ms))$/i, ""), ciLocation, model);
@@ -125,10 +144,10 @@ export function parsePastedTable(
     const validCi = ci !== null && ci >= 0 && ci <= 1e6;
     const validVotes = votes !== null && votes >= 0 && votes <= 1e9 && Number.isInteger(votes);
     if (rawCi !== undefined && !validCi) {
-      unparsedFields.push(`第 ${row} 行（${name}）第 ${map.score + 1} 列的置信区间半宽「${rawCi}」无法识别，已留空。`);
+      unparsedFields.push(`${ciLocation}${model}「${rawCi}」应为 0 到 1,000,000 之间的数值，已留空。`);
     }
     if (rawVotes !== undefined && !validVotes) {
-      unparsedFields.push(`第 ${row} 行（${name}）第 ${map.score + 1} 列的票数「${rawVotes}」须为 0 到 1,000,000,000 之间的整数，已留空。`);
+      unparsedFields.push(`${votesLocation}${model}「${rawVotes}」须为 0 到 1,000,000,000 之间的整数，已留空。`);
     }
 
     models.push({
@@ -152,7 +171,6 @@ export function parsePastedTable(
 
   return { models, skippedRows, unparsedFields, ...detectedHeader?.labels,
     ...(detectedHeader?.mappedScore ? { mappedScore: true } : {}),
-    ...(detectedHeader?.defaultExportCostLabel ? { defaultExportCostLabel: true } : {}),
     ...(detectedHeader?.sourceDirection ? { sourceDirection: detectedHeader.sourceDirection } : {}),
     ...(detectedHeader?.legacyScoreColumn ? { legacyScoreColumn: detectedHeader.legacyScoreColumn } : {}) };
 }

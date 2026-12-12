@@ -42,11 +42,19 @@ export function computeWeightedRanking(
 ): WeightedRowResult[] {
   const positiveIndices = measures.flatMap((measure, index) => weights[index] > 0 && isScoreMeasure(measure) ? [index] : []);
   const useNormalized = usesNormalizedWeightedScore(measures, weights);
-  const normalized = useNormalized ? measures.map((measure, index) => normalizeColumn(rows, index, measure.better)) : [];
+  const possible = positiveIndices.length;
+  const measured = rows.map(row => positiveIndices.reduce((count, index) => count + Number(row.values[index] != null), 0));
+  // Preserve table indices and raw coverage while excluding incomplete rows from the scoring range.
+  const scoringRows = completeOnly && useNormalized
+    ? rows.map((row, index) => measured[index] === possible ? row : { ...row, values: [] })
+    : rows;
+  const normalized = useNormalized ? measures.map((measure, index) => normalizeColumn(scoringRows, index, measure.better)) : [];
   const results = rows.map((row, originalIndex): WeightedRowResult => {
+    const count = measured[originalIndex];
+    const record = { row, originalIndex, measured: count, possible };
+    if (!count || (completeOnly && count !== possible)) return { ...record, weightedScore: null };
     let sum = 0;
     let totalWeight = 0;
-    let count = 0;
     let singleValue = 0;
     for (const index of positiveIndices) {
       const value = useNormalized ? normalized[index][originalIndex] : row.values[index];
@@ -54,14 +62,10 @@ export function computeWeightedRanking(
       singleValue = useNormalized ? value * 100 : value;
       sum += singleValue * weights[index];
       totalWeight += weights[index];
-      count++;
     }
     return {
-      row,
-      originalIndex,
-      weightedScore: totalWeight > 0 && (!completeOnly || count === positiveIndices.length) ? (count === 1 ? singleValue : sum / totalWeight) : null,
-      measured: count,
-      possible: positiveIndices.length,
+      ...record,
+      weightedScore: count === 1 ? singleValue : sum / totalWeight,
     };
   });
   if (!sortByWeighted) return results;

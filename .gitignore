@@ -10,4 +10,5 @@ next-env.d.ts
 npm-debug.log*
 
 /src/app/builder/generated/catalog-index.json
+/src/app/builder/generated/model-lineage-details.json
 /src/shared/generated/preset-measures.json

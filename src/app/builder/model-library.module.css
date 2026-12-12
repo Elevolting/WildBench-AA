@@ -131,6 +131,11 @@
   padding: 4px 20px 20px;
 }
 
+/* The anchored card must keep its viewport offset throughout the grid fade. */
+.results > [data-restoring] {
+  --motion-rise: 0px;
+}
+
 .catalogBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -301,12 +306,38 @@
   list-style: none;
 }
 
+.modelBlock { display: flow-root; }
+
 .section .modelBlock + .modelBlock {
   margin-block-start: 8px;
 }
 
-.blockPlaceholder { position: relative; min-height: 140px; }
-.libraryPage .modelBlock[data-schools] .blockPlaceholder { min-height: 80px; }
+.blockPlaceholder { position: relative; }
+.libraryPage .modelBlock {
+  container-type: inline-size;
+  --card-height: 140px;
+  --card-gap: 14px;
+}
+.libraryPage .modelBlock [data-schools] { --card-height: 80px; }
+
+/* Reserve a whole block with one keyboard entry. Counts follow the 256px cards and 14px gaps. */
+.libraryPage .blockPlaceholder {
+  grid-column: 1 / -1;
+  --columns: 1;
+  --rows: round(up, var(--card-count, 1) / var(--columns), 1);
+  min-height: calc(var(--rows) * (var(--card-height) + var(--card-gap)) - var(--card-gap));
+}
+
+@container (min-width: 526px) {
+  .libraryPage .blockPlaceholder { --columns: 2; }
+}
+@container (min-width: 796px) {
+  .libraryPage .blockPlaceholder { --columns: 3; }
+}
+@container (min-width: 1066px) {
+  .libraryPage .blockPlaceholder { --columns: 4; }
+}
+
 .pickerSection .blockPlaceholder { flex: 0 1 180px; min-height: 53px; }
 .blockFocus {
   position: absolute;
@@ -314,11 +345,6 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.capsuleMarkPlaceholder {
-  flex: 0 0 35px;
-  height: 35px;
 }
 
 .model {
@@ -509,6 +535,11 @@
   margin-top: 8px;
 }
 
+/* Restoring a virtualized list uses measured card offsets, including on history traversal. */
+:global(html):has(.libraryPage) {
+  scroll-behavior: auto;
+}
+
 .libraryPage {
   width: min(1240px, calc(100% - 36px));
   margin: 0 auto;
@@ -551,11 +582,11 @@
 
 .libraryPage .section ul {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr));
-  gap: 14px;
+  gap: var(--card-gap);
 }
 
 .libraryPage .model:not([data-university]) {
-  min-height: 140px;
+  min-height: var(--card-height);
 }
 
 .libraryPage .modelBlock + .modelBlock {
@@ -580,7 +611,7 @@
     min-height: 136px;
     row-gap: 10px;
   }
-  .libraryPage .modelBlock:not([data-schools]) .blockPlaceholder { min-height: 136px; }
+  .libraryPage .modelBlock { --card-height: 136px; }
 }
 
 .details {
@@ -779,6 +810,7 @@
 .measurements a { text-decoration: underline; }
 .measurements span, .measurements a, .detailFacts dd { overflow-wrap: anywhere; }
 .subgroup { margin: 14px 0 5px; font-size: 14px; font-weight: 600; }
+.modelBlock > .subgroup:first-child { margin-top: 0; }
 .model .dateCaption { grid-column: 1 / -1; margin-top: -6px; }
 .pickerCapsule:has(.dateCaption) { flex-wrap: wrap; }
 .dateCaption { font-size: 11px; color: var(--muted); }

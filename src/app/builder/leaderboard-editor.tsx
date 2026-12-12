@@ -1,311 +1,54 @@
 "use client";
 
-import { modelBrand } from "./model-brand";
-import { applyMeasurement, preserveMeasurement } from "../../shared/score-measurement";
-import { type ChangeEvent, useMemo, useState } from "react";
-import { ArrowDownWideNarrow, GripVertical, ImagePlus, Plus, RotateCcw, Trash2, X } from "lucide-react";
-
-import { fileToLogoDataUrl, getCustomLogo, removeCustomLogo, setCustomLogo, useCustomProviders } from "./custom-logos";
-import { downloadJson } from "./download-json";
-import type { ImportMode } from "../../shared/ranking-import";
-import { ModelLabelEditor } from "./model-label-editor";
+import { defaultTaskCostLabel } from "../../shared/ranking-measures";
+import { Plus, X } from "lucide-react";
+import { onBoardAction } from "./board-action";
+import { DiscardDialog, EditorDrawer } from "./editor-dialog";
+import { type EditableRow, hasModelData } from "./_overview/editable-ranking-rows";
+import { rankingFieldColor } from "./_leaderboards/ranking-artwork";
 import { ModelCapsuleEditor } from "./model-capsule-editor";
+import { useModelColors } from "./model-colors";
+import { ModelLabelEditor } from "./model-label-editor";
+import { OverviewModelTable } from "./_overview/overview-model-table";
+import { LogoWriteFeedback } from "./use-provider-logo-writes";
+import { OverviewProviderSwatches } from "./_overview/overview-provider-swatches";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
-import { collectCustomEfforts } from "./model-label";
-import { modelColorOverride, useModelColors } from "./model-colors";
-import { RankingPaste, useRankingPasteDraft } from "./ranking-paste";
-import { compareMetric, providerBrand, serializeLeaderboardBackup, type RankedModel, type RankingDataset, type SortDirection } from "./model-ranking";
-import { moveRankingRow, useRankingDrag } from "./ranking-reorder";
+import { RankingPaste } from "./ranking-paste";
+import { RowDraftWarning } from "./_leaderboards/row-draft-store";
+import { type OverviewEditorProps, useOverviewEditor } from "./_overview/use-overview-editor";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
 
-interface EditableRow {
-  id: string;
-  rowId?: string;
-  customColor?: string;
-  hidden?: boolean;
-  name: string;
-  provider: string;
-  score: string;
-  cost: string;
-  endpoint?: string;
-  serviceTier?: string;
-  taskMinutes?: string;
-  publicApi: "true" | "false" | "null";
-  featured: boolean | undefined;
-  ci?: number;
-  votes?: number;
-  originalMeasurement?: RankedModel["originalMeasurement"];
-}
-
-let nextRowId = 0;
-
-function toEditableRows(models: RankedModel[]): EditableRow[] {
-  return models.map((model) => ({
-    id: `row-${nextRowId++}`,
-    rowId: model.rowId,
-    customColor: model.customColor,
-    hidden: model.hidden,
-    name: model.name,
-    provider: model.provider,
-    score: String(model.score),
-    cost: model.cost === null ? "" : String(model.cost),
-    endpoint: model.endpoint,
-    serviceTier: model.serviceTier,
-    taskMinutes: model.taskMinutes === undefined ? undefined : String(model.taskMinutes),
-    publicApi: model.publicApi === null ? "null" : model.publicApi ? "true" : "false",
-    featured: model.featured,
-    ci: model.ci,
-    votes: model.votes,
-    originalMeasurement: model.originalMeasurement,
-  }));
-}
-
-function hasModelData({ name, provider, score }: EditableRow): boolean {
-  return Boolean(name.trim() || provider.trim() || score.trim());
-}
-
-function parseEditableRows(rows: EditableRow[], dataset: RankingDataset): RankedModel[] {
-  const result: RankedModel[] = [];
-  const originalRows = new Map(dataset.models.map(model => [model.rowId, model]));
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    const name = row.name.trim();
-    const provider = row.provider.trim();
-    if (!hasModelData(row)) continue;
-    if (!name) throw new Error(`第 ${index + 1} 行缺少模型名称。`);
-    if (!provider) throw new Error(`第 ${index + 1} 行（${name}）缺少厂商名称。`);
-    const score = Number(row.score.trim());
-    if (!row.score.trim() || !Number.isFinite(score)) {
-      throw new Error(`第 ${index + 1} 行（${name}）的分数必须是有效数字。`);
-    }
-    const costRaw = row.cost.trim();
-    let cost: number | null = null;
-    if (costRaw !== "") {
-      const costNumber = costRaw.replace(/^\$/, "").trim();
-      const parsedCost = Number(costNumber);
-      if (!costNumber || !Number.isFinite(parsedCost) || parsedCost < 0) {
-        throw new Error(`第 ${index + 1} 行（${name}）的成本必须是非负数字或留空。`);
-      }
-      cost = parsedCost;
-    }
-    const minutes = row.taskMinutes?.trim();
-    if (minutes && (!Number.isFinite(Number(minutes)) || Number(minutes) < 0)) {
-      throw new RangeError(`第 ${index + 1} 行（${name}）的每任务耗时必须是非负数字或留空。`);
-    }
-    const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
-    const next: RankedModel = {
-      ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
-      ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
-      ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
-      name,
-      provider,
-      score,
-      cost,
-      publicApi,
-      ...(row.endpoint?.trim() ? { endpoint: row.endpoint.trim() } : {}),
-      ...(row.serviceTier?.trim() ? { serviceTier: row.serviceTier.trim() } : {}),
-      ...(minutes ? { taskMinutes: Number(minutes) } : {}),
-      ...(row.featured === undefined ? {} : { featured: row.featured }),
-      ...(row.ci !== undefined ? { ci: row.ci } : {}),
-      ...(row.votes !== undefined ? { votes: row.votes } : {}),
-    };
-    const original = row.rowId === undefined ? undefined : originalRows.get(row.rowId);
-    result.push(row.originalMeasurement ? applyMeasurement(next, row.originalMeasurement)
-      : original ? preserveMeasurement(original, next, dataset) : next);
-  }
-  if (!result.length) {
-    throw new Error("榜单至少需要保留 1 条有效模型数据。");
-  }
-  return result;
-}
-
-export function LeaderboardEditor({
-  dataset,
-  customColors,
-  onSave,
-  onClose,
-}: {
-  dataset: RankingDataset;
-  customColors: Record<string, string>;
-  onSave: (nextDataset: RankingDataset, nextColors: Record<string, string>) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [title, setTitle] = useState(dataset.title);
-  const [metric, setMetric] = useState(dataset.metric);
-  const [sortDirection, setSortDirection] = useState<SortDirection>(dataset.sortDirection ?? "desc");
-  const [displayOrder, setDisplayOrder] = useState(dataset.displayOrder);
-  const [studioPreview, setStudioPreview] = useState(dataset.studioPreview);
-  const [costLabel, setCostLabel] = useState(dataset.costLabel ?? "每任务成本（USD）");
-  const [source, setSource] = useState(dataset.source);
-  const [sourceUrl, setSourceUrl] = useState(dataset.sourceUrl);
-  const [baseRows] = useState(() => toEditableRows(dataset.models));
-  const [rows, setRows] = useState(baseRows);
-  const [batchMode, setBatchMode] = useState(false);
-  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
-  const customEfforts = collectCustomEfforts(rows);
-  const [colors, setColors] = useState<Record<string, string>>(() => ({ ...customColors }));
+export function LeaderboardEditor(props: OverviewEditorProps) {
+  const editor = useOverviewEditor(props);
+  const { onClose } = props;
+  const {
+    rows, labels, customEfforts, updateRow, addRow, removeRow, selectedRow, setSelectedRowId, capsuleModels,
+    colors, paste, pasteTarget, applyPaste, feedback, setFeedback, error, setError,
+    batchMode, setBatchMode, confirmDiscard, setConfirmDiscard, dirty, canClose, requestClose,
+    failedSave, saving, invalidName, exportDraft, handleSave, saveCopy,
+  } = editor;
+  const { title, setTitle, metric, setMetric, sortDirection, setSortDirection, costLabel, setCostLabel,
+    source, setSource, sourceUrl, setSourceUrl } = editor.metadata;
   const { colors: modelColors } = useModelColors();
-  const paste = useRankingPasteDraft("overview");
-  const normalizedSource = source === dataset.source ? dataset.source : source.trim() || "自定义榜单";
-  const normalizedUrl = sourceUrl === dataset.sourceUrl ? dataset.sourceUrl : sourceUrl.trim() || "#";
-  const normalizedCost = costLabel === (dataset.costLabel ?? "每任务成本（USD）") ? dataset.costLabel : costLabel.trim() || undefined;
-  const pasteTarget = useMemo(() => {
-    const existingIds = new Set(rows.map(row => row.rowId));
-    return {
-      ...dataset, title, metric, sortDirection, displayOrder, studioPreview,
-      source: normalizedSource, sourceUrl: normalizedUrl, costLabel: normalizedCost,
-      models: dataset.models.filter(row => existingIds.has(row.rowId)),
-    };
-  }, [dataset, title, normalizedSource, normalizedUrl, metric, normalizedCost, sortDirection, displayOrder, studioPreview, rows]);
-  const [feedback, setFeedback] = useState("");
-  const [error, setError] = useState("");
-  const [failedSave, setFailedSave] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const drag = useRankingDrag(saving ? undefined : moveRows);
-  useCustomProviders();
 
-  const activeProviders = [...new Set(rows.map((row) => row.provider.trim()).filter(Boolean))];
-  const selectedRow = rows.find((row) => row.id === selectedRowId) ?? rows[0];
-  const capsuleModels = rows.map((row, index) => ({
-    key: row.id,
-    name: row.name || `新条目 ${index + 1}`,
-    provider: row.provider,
-  }));
+  const discardDialog = <>
+    <RowDraftWarning store={labels.drafts} />
+    {confirmDiscard && <DiscardDialog onContinue={() => setConfirmDiscard(false)} onDiscard={onClose} />}
+  </>;
 
-  async function handleLogoUpload(providerName: string, event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    setError("");
-    try {
-      const dataUrl = await fileToLogoDataUrl(file);
-      setCustomLogo(providerName, dataUrl);
-      setFeedback(`已为「${providerName}」设置自定义 Logo，保存或关闭后全站图表同步生效。`);
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
-    }
-  }
-
-  function updateRow(id: string, patch: Partial<EditableRow>) {
-    setRows((previous) => previous.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-  }
-
-  function addRow() {
-    const id = `row-${nextRowId++}`;
-    setRows((previous) => [
-      ...previous,
-      {
-        id,
-        name: "",
-        provider: "",
-        score: "",
-        cost: "",
-        publicApi: "null",
-        featured: undefined,
-      },
-    ]);
-    setSelectedRowId(id);
-  }
-
-  function removeRow(id: string) {
-    setRows((previous) => previous.filter((row) => row.id !== id));
-  }
-
-  function sortRowsByScore() {
-    setDisplayOrder(undefined);
-    const unranked = sortDirection === "asc" ? Infinity : -Infinity;
-    const scoreOf = (row: EditableRow) => row.score.trim() && Number.isFinite(Number(row.score)) ? Number(row.score) : unranked;
-    setRows((previous) => [...previous].sort((a, b) => compareMetric(scoreOf(a), scoreOf(b), sortDirection)));
-  }
-
-  function moveRows(from: string, to: string) {
-    if (from === to || !rows.some(row => row.id === from) || !rows.some(row => row.id === to)) return;
-    setRows(previous => moveRankingRow(previous, previous.findIndex(row => row.id === from), previous.findIndex(row => row.id === to)) ?? previous);
-    setDisplayOrder("manual");
-  }
-
-  function applyPaste(pasted: RankingDataset, mode: ImportMode, report: string) {
-    const baseModels = pasteTarget.models;
-    if (mode === "replace") {
-      setRows(toEditableRows(pasted.models));
-      setSortDirection(pasted.sortDirection ?? sortDirection);
-      setDisplayOrder(pasted.displayOrder);
-    } else {
-      const imported = toEditableRows(pasted.models.slice(baseModels.length));
-      const origins = new Map(pasted.models.slice(0, baseModels.length)
-        .map(row => [row.rowId, row.originalMeasurement]));
-      setRows(previous => [
-        ...previous.map(row => row.originalMeasurement || row.rowId === undefined ? row
-          : { ...row, originalMeasurement: origins.get(row.rowId) }),
-        ...imported,
-      ]);
-    }
-    setMetric(pasted.metric);
-    setCostLabel(pasted.costLabel ?? costLabel);
-    setStudioPreview(pasted.studioPreview);
-    setTitle(pasted.title);
-    setSource(pasted.source);
-    setSourceUrl(pasted.sourceUrl);
-    setFeedback(report + " 点击「保存并应用」即可更新图表。");
-    return true;
-  }
-
-  function buildDraft(): RankingDataset {
-    const cleanTitle = title.trim();
-    const cleanMetric = metric.trim();
-    if (!cleanTitle) throw new Error("请填写榜单标题。");
-    if (!cleanMetric) throw new Error("请填写核心指标名称。");
-    if (normalizedUrl !== "#" && !/^https?:\/\//i.test(normalizedUrl)) {
-      throw new Error("来源链接必须以 http:// 或 https:// 开头，无链接请填 #。");
-    }
-    return {
-      ...dataset,
-      title: title === dataset.title ? dataset.title : cleanTitle,
-      metric: metric === dataset.metric ? dataset.metric : cleanMetric,
-      sortDirection: sortDirection === (dataset.sortDirection ?? "desc") ? dataset.sortDirection : sortDirection,
-      displayOrder,
-      studioPreview,
-      source: normalizedSource,
-      sourceUrl: normalizedUrl,
-      costLabel: normalizedCost,
-      models: rows === baseRows ? dataset.models : parseEditableRows(rows, dataset),
-    };
-  }
-
-  async function handleSave() {
-    if (saving || paste.pending) return;
-    setError("");
-    try {
-      const next = buildDraft();
-      setSaving(true);
-      try {
-        await onSave(next, colors);
-      } catch (issue) {
-        setFailedSave(true);
-        throw issue;
-      }
-      onClose();
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function exportDraft() {
-    try {
-      downloadJson(serializeLeaderboardBackup(buildDraft(), colors), "leaderboard-unsaved.json");
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
-    }
-  }
+  const recoveryActions = failedSave && <>
+    <button type="button" id="editor-copy-unsaved" disabled={saving || paste.pending || Boolean(invalidName)}
+      onClick={saveCopy}>另存副本</button>
+    <button type="button" id="editor-export-unsaved" disabled={saving || Boolean(invalidName)} onClick={exportDraft}>下载未保存稿</button>
+  </>;
 
   if (!batchMode) {
     return (
-      <ModelCapsuleEditor idPrefix="editor-model-capsule" title="编辑榜单数据"
+      <ModelCapsuleEditor idPrefix="editor-model-capsule" title="编辑榜单数据" artwork={props.board.artwork}
         models={capsuleModels} selectedKey={selectedRow?.id ?? null} onSelect={setSelectedRowId}
-        onClose={onClose} closeDisabled={saving}>
+        onClose={onClose} closeDisabled={saving} onBeforeClose={async () => canClose()}>
+        {discardDialog}
         <div className={styles.toolRow}>
           <button type="button" id="editor-open-batch-table" className={styles.chipBtn} onClick={() => setBatchMode(true)} disabled={saving}>
             打开批量表格
@@ -313,15 +56,16 @@ export function LeaderboardEditor({
           <button type="button" id="editor-open-batch-paste" className={styles.chipBtn} onClick={() => { paste.change({ open: true }); setBatchMode(true); }} disabled={saving}>
             粘贴数据
           </button>
-          <button type="button" id="editor-capsule-add-row" className={styles.chipBtn} onClick={addRow} disabled={saving}>
+          <button type="button" id="editor-capsule-add-row" className={styles.chipBtn} onClick={onBoardAction(addRow)} disabled={saving}>
             <Plus size={14} /> 添加模型
           </button>
         </div>
+        {invalidName && <p className={styles.error} role="alert">第 {invalidName.index + 1} 行模型名称尚未保存。{invalidName.error}</p>}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {selectedRow && <div key={selectedRow.id} className={`${styles.metaGrid} ${motion.detailReveal}`}>
           <div className={styles.field}>
             <span>名称 / 思考档位</span>
-            <ModelLabelEditor customEfforts={customEfforts} value={selectedRow.name} rowNumber={rows.indexOf(selectedRow) + 1}
+            <ModelLabelEditor customEfforts={customEfforts} field={labels.field(selectedRow.id, selectedRow.name)} rowNumber={rows.indexOf(selectedRow) + 1}
               nameTestId="editor-capsule-name" effortTestId="editor-capsule-effort"
               onCommit={name => updateRow(selectedRow.id, { name })} />
           </div>
@@ -331,10 +75,10 @@ export function LeaderboardEditor({
               onChange={provider => updateRow(selectedRow.id, { provider })} />
           </div>
           <label className={styles.field}>分数
-            <input type="number" step="any" id="editor-capsule-score" value={selectedRow.score}
+            <input type="text" inputMode="decimal" id="editor-capsule-score" value={selectedRow.score}
               onChange={event => updateRow(selectedRow.id, { score: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>成本
+          <label className={styles.field}>{costLabel.trim() || defaultTaskCostLabel}
             <input type="text" id="editor-capsule-cost" value={selectedRow.cost} placeholder="留空为无"
               onChange={event => updateRow(selectedRow.id, { cost: event.currentTarget.value })} />
           </label>
@@ -347,7 +91,7 @@ export function LeaderboardEditor({
               onChange={event => updateRow(selectedRow.id, { serviceTier: event.currentTarget.value })} />
           </label>
           <label className={styles.field}>每任务耗时（分钟）
-            <input id="editor-capsule-task-minutes" type="number" min="0" step="any" value={selectedRow.taskMinutes ?? ""}
+            <input id="editor-capsule-task-minutes" type="text" inputMode="decimal" value={selectedRow.taskMinutes ?? ""}
               onChange={event => updateRow(selectedRow.id, { taskMinutes: event.currentTarget.value })} />
           </label>
           <label className={styles.field}>API 状态
@@ -366,7 +110,7 @@ export function LeaderboardEditor({
             <label htmlFor="editor-capsule-color">行色</label>
             <div className={styles.toolRow}>
               <input id="editor-capsule-color" type="color"
-                value={selectedRow.customColor ?? modelColorOverride(selectedRow, modelColors) ?? colors[selectedRow.provider] ?? modelBrand(selectedRow).color}
+                value={rankingFieldColor(selectedRow, props.board.artwork, modelColors, colors[selectedRow.provider])}
                 onChange={event => updateRow(selectedRow.id, { customColor: event.currentTarget.value })} />
               {selectedRow.customColor !== undefined && <button type="button" id="editor-capsule-reset-color" className={styles.chipBtn}
                 onClick={() => updateRow(selectedRow.id, { customColor: undefined })}>恢复行色</button>}
@@ -374,12 +118,12 @@ export function LeaderboardEditor({
           </div>
           <div className={styles.actions}>
             <button type="button" id="editor-capsule-remove-row" className={`${styles.chipBtn} ${styles.dangerBtn}`}
-              disabled={rows.length < 2} onClick={() => removeRow(selectedRow.id)}>删除模型</button>
+              disabled={rows.length < 2} onClick={onBoardAction(() => removeRow(selectedRow.id))}>删除模型</button>
           </div>
         </div>}
         <div className={styles.actions}>
-          {failedSave && <button type="button" id="editor-export-unsaved" onClick={exportDraft}>下载未保存稿</button>}
-          <button type="button" id="editor-capsule-cancel" onClick={onClose} disabled={saving}>取消</button>
+          {recoveryActions}
+          <button type="button" id="editor-capsule-cancel" onClick={requestClose} disabled={saving}>取消</button>
           <button type="button" id="editor-save" className={styles.darkBtn} onClick={handleSave} disabled={saving || paste.pending}>保存并应用</button>
         </div>
       </ModelCapsuleEditor>
@@ -387,23 +131,25 @@ export function LeaderboardEditor({
   }
 
   return (
-    <div className={styles.editorOverlay} role="dialog" aria-modal="true" aria-labelledby="editor-drawer-title">
-      <div className={`${styles.editorDrawer} ${motion.detailReveal}`}>
+    <EditorDrawer onCancel={requestClose}>
+        {discardDialog}
         <div className={styles.editorHead}>
           <div>
             <h2 id="editor-drawer-title">自定义榜单编辑器</h2>
+            <LogoWriteFeedback writes={editor.logoWrites} />
           </div>
           <div className={styles.toolRow}>
             <button type="button" id="editor-open-model-capsules" className={styles.chipBtn} onClick={() => setBatchMode(false)} disabled={saving}>
               编辑模型
             </button>
-            <button type="button" className={styles.iconBtn} onClick={onClose} disabled={saving} aria-label="关闭编辑器">
+            <button id="editor-batch-close" type="button" className={styles.iconBtn} onClick={requestClose} disabled={saving} aria-label="关闭编辑器">
               <X size={16} /> 关闭
             </button>
           </div>
         </div>
 
         <div className={styles.editorBody} inert={saving}>
+          {invalidName && <p className={styles.error} role="alert">第 {invalidName.index + 1} 行模型名称尚未保存。{invalidName.error}</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           {feedback && (
             <div id="editor-paste-feedback" className={styles.notice} role="status">
@@ -432,7 +178,7 @@ export function LeaderboardEditor({
                 </select>
               </label>
               <label className={styles.field}>
-                成本 / 价格维度名称
+                副轴名称与单位
                 <input id="editor-cost-label" type="text" value={costLabel} onChange={(event) => setCostLabel(event.target.value)} maxLength={60} placeholder="如 每任务成本（USD） / Latency (ms)" />
               </label>
               <label className={styles.field}>
@@ -447,195 +193,21 @@ export function LeaderboardEditor({
           </section>
 
           <RankingPaste prefix="editor" session={paste} dataset={pasteTarget} draftCount={rows.filter(hasModelData).length}
+            savedDataset={props.savedDataset} draftSources={[labels.drafts]}
             scoreSuffix="" onStart={() => { setError(""); setFeedback(""); }} onReady={applyPaste} />
 
-          <section className={styles.editorSection}>
-            <h3>
-              <span>模型数据表（共 {rows.length} 条）</span>
-              <span className={styles.toolRow}>
-                {rows.some(({ customColor }) => customColor !== undefined) && (
-                  <button type="button" id="editor-reset-model-colors" className={styles.chipBtn}
-                    onClick={() => setRows((current) => current.map(row => ({ ...row, customColor: undefined })))}>
-                    <RotateCcw size={14} /> 重置本榜行色
-                  </button>
-                )}
-                <button type="button" id="editor-sort-score" className={styles.chipBtn} onClick={sortRowsByScore}>
-                  <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按数值升序" : "按数值降序"}
-                </button>
-                <button type="button" id="editor-add-row" className={styles.chipBtn} onClick={addRow}>
-                  <Plus size={14} /> 添加模型
-                </button>
-              </span>
-            </h3>
-            <div className={styles.editorTableWrap}>
-              <table className={styles.editorTable} data-ranking-drag-zone>
-                <thead>
-                  <tr>
-                    <th style={{ width: 32 }}>序</th>
-                    <th style={{ width: "25%" }}>名称 / 思考档位</th>
-                    <th style={{ width: "18%" }}>厂商（自动匹配配色/Logo）</th>
-                    <th style={{ width: "8%" }}>行色</th>
-                    <th style={{ width: "13%" }}>分数</th>
-                    <th id="editor-secondary-column" style={{ width: "13%" }}>{costLabel.trim() || "每任务成本（USD）"}</th>
-                    <th style={{ width: "13%" }}>API 状态</th>
-                    <th style={{ width: "5%" }}>精选</th>
-                    <th style={{ width: "5%" }}>删</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => (
-                    <tr key={row.id} {...drag.rowProps(row.id)}>
-                      <td><button type="button" className={styles.rankingReorderHandle} {...drag.handleProps(row.id)} disabled={saving || rows.length < 2}
-                        aria-label={`拖动第 ${index + 1} 行，或按方向键移动`}
-                        onKeyDown={event => {
-                          const target = event.key === "ArrowUp" ? rows[index - 1] : event.key === "ArrowDown" ? rows[index + 1] : undefined;
-                          if (!target) return;
-                          event.preventDefault();
-                          moveRows(row.id, target.id);
-                        }}><GripVertical size={15} aria-hidden="true" /></button></td>
-                      <td>
-                        <ModelLabelEditor
-                          customEfforts={customEfforts}
-                          value={row.name}
-                          rowNumber={index + 1}
-                          nameTestId={`editor-model-name-${index}`}
-                          effortTestId={`editor-model-effort-${index}`}
-                          onCommit={(name) => updateRow(row.id, { name })}
-                        />
-                      </td>
-                      <td>
-                        <ProviderCapsuleField id={`editor-model-provider-${index}`} ariaLabel="厂商"
-                          value={row.provider} maxLength={60} compact onChange={provider => updateRow(row.id, { provider })} />
-                      </td>
-                      <td>
-                        <input type="color" id={`editor-model-color-${index}`}
-                          aria-label={`第 ${index + 1} 行模型颜色`}
-                          value={row.customColor ?? modelColorOverride(row, modelColors) ?? colors[row.provider] ?? modelBrand(row).color}
-                          onChange={(event) => updateRow(row.id, { customColor: event.currentTarget.value })}
-                          style={{ width: 26, height: 24, padding: 1, cursor: "pointer" }} />
-                        {row.customColor !== undefined && (
-                          <button type="button" id={`editor-reset-model-color-${index}`} className={styles.chipBtn}
-                            aria-label={`重置第 ${index + 1} 行模型颜色`}
-                            onClick={() => updateRow(row.id, { customColor: undefined })}>
-                            <RotateCcw size={12} />
-                          </button>
-                        )}
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          step="any"
-                          aria-label="分数"
-                          value={row.score}
-                          onChange={(event) => updateRow(row.id, { score: event.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          type="text"
-                          aria-labelledby="editor-secondary-column"
-                          value={row.cost}
-                          onChange={(event) => updateRow(row.id, { cost: event.target.value })}
-                          placeholder="留空为无"
-                        />
-                      </td>
-                      <td>
-                        <select
-                          aria-label="API 状态"
-                          value={row.publicApi}
-                          onChange={(event) => updateRow(row.id, { publicApi: event.target.value as EditableRow["publicApi"] })}
-                        >
-                          <option value="true">公开 API</option>
-                          <option value="false">无公开 API</option>
-                          <option value="null">未标注</option>
-                        </select>
-                      </td>
-                      <td style={{ textAlign: "center" }}>
-                        <input
-                          type="checkbox"
-                          aria-label="精选"
-                          checked={Boolean(row.featured)}
-                          onChange={(event) => updateRow(row.id, { featured: event.target.checked })}
-                        />
-                      </td>
-                      <td style={{ textAlign: "center" }}>
-                        <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} onClick={() => removeRow(row.id)} aria-label={`删除 ${row.name || "该行"}`}>
-                          <Trash2 size={13} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {activeProviders.length > 0 && (
-            <section className={styles.editorSection}>
-              <h3>
-                <span>自定义厂商配色与 Logo（点击色块改色，点击上传自定义 Logo）</span>
-                {Object.keys(colors).length > 0 && (
-                  <button type="button" className={styles.chipBtn} onClick={() => setColors({})}>
-                    <RotateCcw size={13} /> 恢复默认厂商色
-                  </button>
-                )}
-              </h3>
-              <div className={styles.colorSwatches}>
-                {activeProviders.map((provider) => {
-                  const brand = providerBrand(provider);
-                  const resolved = colors[provider] ?? brand.color;
-                  const hasCustomLogo = Boolean(getCustomLogo(provider));
-                  return (
-                    <div key={provider} className={styles.colorChip}>
-                      <input
-                        type="color"
-                        aria-label={`${provider} 品牌色`}
-                        value={resolved}
-                        onChange={(event) => setColors((previous) => ({ ...previous, [provider]: event.target.value }))}
-                      />
-                      {brand.logo && (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={brand.logo} alt="" width={16} height={16} className={styles.logoPreview} />
-                      )}
-                      <span>{provider}</span>
-                      <label className={styles.logoUploadBtn} title={`为 ${provider} 上传自定义 Logo`}>
-                        <ImagePlus size={12} />
-                        <span>{hasCustomLogo ? "更换" : "传 Logo"}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/svg+xml,image/jpeg,image/webp"
-                          onChange={(event) => void handleLogoUpload(provider, event)}
-                          hidden
-                        />
-                      </label>
-                      {hasCustomLogo && (
-                        <button
-                          type="button"
-                          className={styles.logoResetBtn}
-                          onClick={() => removeCustomLogo(provider)}
-                          title="恢复默认 Logo"
-                          aria-label={`移除 ${provider} 自定义 Logo`}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+          <OverviewModelTable editor={editor} />
+          <OverviewProviderSwatches editor={editor} />
         </div>
 
         <div className={styles.editorFoot}>
-          <span className={styles.scoreCaption}>修改将自动保存在本机浏览器中，并可随时导出为 JSON 或 PNG。</span>
+          <span className={styles.scoreCaption}>{dirty || invalidName ? "有未保存的修改" : "保存并应用后，榜单会保存在当前浏览器。"}</span>
           <div className={styles.actions}>
-            {failedSave && <button type="button" id="editor-export-unsaved" onClick={exportDraft}>下载未保存稿</button>}
-            <button type="button" onClick={onClose} disabled={saving}>取消</button>
+            {recoveryActions}
+            <button id="editor-batch-cancel" type="button" onClick={requestClose} disabled={saving}>取消</button>
             <button type="button" id="editor-save" className={styles.darkBtn} onClick={handleSave} disabled={saving || paste.pending}>保存并应用</button>
           </div>
         </div>
-      </div>
-    </div>
+    </EditorDrawer>
   );
 }

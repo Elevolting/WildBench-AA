@@ -1,10 +1,9 @@
+import { readDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
 import { calibrationPoints, thresholdPoints } from "./aggregate-series";
 import { chartDefinitions, chartKinds, type personalityKinds, tracksEditedValues } from "./chart-definitions";
 
 export { chartKinds, chartLabels, personalityKinds, tracksEditedValues, type ChartKind } from "./chart-definitions";
 export type ValueFormat = "number" | "usd" | "percent" | "date";
-type Json = number | string | boolean | null | JsonObject | Json[];
-interface JsonObject { [key: string]: Json | undefined }
 
 export interface ChartInfo {
   title: string;
@@ -329,7 +328,7 @@ function readBenchmarkEditions(info: ChartInfo, raw: JsonObject, measures: Chart
 }
 
 export function readChartSpec(text: string): ChartSpec {
-  const parsed: Json = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const parsed = readDocumentJson(text);
   const raw = object(parsed, "图表");
   const kind = choice(raw.kind, chartKinds, "kind");
   const info = chartInfo(raw);

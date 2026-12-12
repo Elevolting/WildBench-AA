@@ -1,4 +1,5 @@
 import type { SortDirection } from "../../shared/ranking";
+import { defaultTaskCostLabel } from "../../shared/ranking-measures";
 import { parseNumeric, scoreNumberText } from "./number";
 import type { ParsedTableResult, PasteScoreColumn, PasteScoreMappingNeeded } from "./types";
 import { explicitMetricColumn, isGenericCostLabel, namedColumn, normalizeColumnLabel, type ColumnMap, type PasteColumn } from "../../shared/ranking-columns";
@@ -8,7 +9,6 @@ interface PasteHeader {
   labels?: Pick<ParsedTableResult, "metric" | "costLabel">;
   rankedExport?: true;
   mappedScore?: true;
-  defaultExportCostLabel?: true;
   sourceDirection?: SortDirection;
   legacyScoreColumn?: PasteScoreColumn;
 }
@@ -59,7 +59,7 @@ export function detectHeader(cells: readonly string[], currentMetric: string, se
 
   const map: ColumnMap = {
     name: -1, provider: -1, score: -1, cost: -1, publicApi: -1, featured: -1,
-    endpoint: -1, serviceTier: -1, taskMinutes: -1,
+    endpoint: -1, serviceTier: -1, taskMinutes: -1, ci: -1, votes: -1,
   };
   for (const [index, field] of fields.entries()) {
     if (!field) continue;
@@ -70,7 +70,7 @@ export function detectHeader(cells: readonly string[], currentMetric: string, se
     map[field] = index;
   }
   const rankIndex = cells.indexOf("排名");
-  const nativeRanked = cells.length === 5 && rankIndex >= 0 && rankIndex === cells.lastIndexOf("排名") &&
+  const nativeRanked = cells.length >= 5 && rankIndex >= 0 && rankIndex === cells.lastIndexOf("排名") &&
     explicitScoreIndex >= 0 && map.name >= 0 && map.provider >= 0 && map.cost >= 0;
   const rankedExport = legacyRankedLayout || nativeRanked;
   const extraColumns = cells.flatMap((label, index) => !fields[index] && !(index === rankIndex && (nativeRanked || index === 0))
@@ -102,7 +102,8 @@ export function detectHeader(cells: readonly string[], currentMetric: string, se
     const extra = extraColumns.map(({ index, label }) => `第 ${index + 1} 列「${label || "空表头"}」`);
     throw new Error(`无法识别${extra.join("、")}，请修改表头或移除这些列。`);
   }
-  const sourceCostLabel = map.cost < 0 ? undefined : headerLabels[map.cost];
+  const legacyDefault = (knownExport || nativeRanked) && cells[map.cost] === "成本(USD)";
+  const sourceCostLabel = legacyDefault ? defaultTaskCostLabel : headerLabels[map.cost];
   const nativeMetric = knownExport || explicitScoreIndex >= 0;
   const costLabel = sourceCostLabel && (nativeMetric || explicitColumns[map.cost] || mappedMetric !== undefined || !isGenericCostLabel(sourceCostLabel))
     ? sourceCostLabel : undefined;
@@ -111,7 +112,6 @@ export function detectHeader(cells: readonly string[], currentMetric: string, se
     map,
     labels: sourceMetric === undefined && costLabel === undefined ? undefined : { metric: sourceMetric, costLabel },
     ...(mappedMetric === undefined ? {} : { mappedScore: true }),
-    ...(nativeMetric && sourceCostLabel === "成本(USD)" ? { defaultExportCostLabel: true } : {}),
     ...(sourceDirection ? { sourceDirection } : {}),
     ...(nativeMetric && !sourceDirection ? { legacyScoreColumn: { index: map.score, label: headerLabels[map.score] } } : {}),
     ...(rankedExport ? { rankedExport: true } : {}),

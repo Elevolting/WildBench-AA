@@ -1,6 +1,7 @@
+import { taskUnit } from "../../shared/ranking-measures";
 import { getCustomProvider } from "./custom-logos";
 import { findCatalogProvider } from "./provider-catalog";
-import { secondaryMeasure, type CostedModel, type RankedModel, type SortDirection } from "../../shared/ranking";
+import { compareMetric, secondaryMeasure, type CostedModel, type SortDirection } from "../../shared/ranking";
 export * from "../../shared/ranking";
 
 const providerAliases = new Map([
@@ -10,6 +11,7 @@ const providerAliases = new Map([
 const palette = ["#336b90", "#a25155", "#497642", "#78519e", "#9a601f", "#2a7772"];
 const scoreFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const smallScoreFormatter = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5, useGrouping: false });
+const tinyScoreFormatter = new Intl.NumberFormat("zh-CN", { notation: "scientific", maximumSignificantDigits: 5 });
 const costFormatter = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
 
 export function providerBrand(provider: string) {
@@ -40,7 +42,21 @@ export function providerMonogram(provider: string): string {
 }
 
 export function formatScore(score: number): string {
-  return score !== 0 && Math.abs(score) < 0.01 ? smallScoreFormatter.format(score) : scoreFormatter.format(score);
+  if (score === 0) return "0";
+  if (Math.abs(score) < 1e-8) return tinyScoreFormatter.format(score);
+  return Math.abs(score) < 0.01 ? smallScoreFormatter.format(score) : scoreFormatter.format(score);
+}
+
+/** Relative changes require a meaningful zero and two strictly positive measurements. */
+export function relativeScorePercent(metric: string, baseline: number, value: number): number | null {
+  if (baseline <= 0 || value <= 0 || /\bIPS\b|净分|得分|分数|指数/i.test(metric)) return null;
+  if (!taskUnit(metric) && !/^(?:每任务|平均)?(?:成本|耗时|用时|延迟)(?:$|[\s（(])/i.test(metric.trim())) return null;
+  const percentage = Math.abs(value - baseline) / baseline * 100;
+  return Number.isFinite(percentage) ? percentage : null;
+}
+
+export function formatScorePercent(percent: number): string {
+  return (percent > 0 && percent < 0.05 ? formatScore(percent) : percent.toFixed(1)) + "%";
 }
 
 export function formatCost(cost: number | null): string {
@@ -72,30 +88,28 @@ export function scoreScale(values: readonly number[]): (value: number) => number
 }
 
 export function scoreAxis(highest: number): { maximum: number; ticks: number[] } {
-  const peak = Math.max(0.001, highest || 1);
+  if (!Number.isFinite(highest) || highest < 0) throw new RangeError("分数轴上限须为非负有限值。");
+  const peak = highest === 0 ? 1 : highest;
   const interval = peak / 7;
   const scale = 10 ** Math.floor(Math.log10(interval));
+  // A subnormal peak may have no representable decimal step below it.
+  if (scale === 0) return { maximum: peak, ticks: [0, peak] };
   const step = ([1, 2, 2.5, 5, 10].find((factor) => factor * scale >= interval) ?? 10) * scale;
   const steps = Math.ceil(peak / step);
   const ticks = Array.from({ length: steps + 1 }, (_, index) => Number((index * step).toPrecision(12)));
-  return { maximum: ticks[ticks.length - 1], ticks };
+  const last = ticks.length - 1;
+  if (!Number.isFinite(ticks[last]) || ticks[last] < peak) ticks[last] = peak;
+  return { maximum: ticks[last], ticks };
 }
 
-export function compareMetric(a: number, b: number, direction: SortDirection): number {
-  return direction === "asc" ? a - b : b - a;
-}
-
-export function competitionRanks(models: readonly RankedModel[], direction: SortDirection): ReadonlyMap<number, number> {
-  const scores = models.map(({ score }) => score).sort((a, b) => compareMetric(a, b, direction));
-  const ranks = new Map<number, number>();
-  scores.forEach((score, index) => {
-    if (!ranks.has(score)) ranks.set(score, index + 1);
-  });
-  return ranks;
-}
-
-export function knownCostModels(models: readonly RankedModel[]): CostedModel[] {
-  return models.filter((row): row is CostedModel => row.cost !== null);
+export function signedScoreAxis(min: number, max: number, fixedUpper: ReturnType<typeof scoreAxis> | undefined) {
+  const negative = min < 0 ? scoreAxis(-min) : null;
+  const positive = fixedUpper ?? (max <= 0 && negative ? { maximum: 0, ticks: [0] } : scoreAxis(Math.max(0, max)));
+  return {
+    minimum: negative ? -negative.maximum : 0,
+    maximum: positive.maximum,
+    ticks: negative ? [...negative.ticks.slice(1).reverse().map(tick => -tick), ...positive.ticks] : positive.ticks,
+  };
 }
 
 export function paretoFrontier(models: readonly CostedModel[], scoreDirection: SortDirection, costDirection: SortDirection): CostedModel[] {

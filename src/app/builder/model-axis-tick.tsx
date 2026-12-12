@@ -1,4 +1,5 @@
 import { chartTheme } from "./chart-theme";
+import type { ChartLabel } from "./_leaderboards/ranking-chart-labels";
 import { splitModelLabel } from "./model-label";
 import type { ModelIdentity } from "./model-preset-entries";
 import { visibleBasePublishers } from "./model-attribution-mark";
@@ -49,21 +50,22 @@ export function wrapModelLabel(label: string): string[] {
   return lines;
 }
 
-function labelLines(label: string) {
-  const { name, effort } = splitModelLabel(label);
+function labelLines(label: string, chartLabel: ChartLabel | undefined) {
+  const { name, effort } = chartLabel ?? splitModelLabel(label);
   return [
-    ...wrapModelLabel(name).map(text => ({ text, effort: false })),
-    ...wrapModelLabel(effort ? `(${effort})` : "").map(text => ({ text, effort: true })),
+    ...wrapModelLabel(name).map(text => ({ text, part: "name" })),
+    ...wrapModelLabel(effort ? `(${effort})` : "").map(text => ({ text, part: "effort" })),
+    ...wrapModelLabel(chartLabel?.detail ?? "").map(text => ({ text, part: "detail" })),
   ];
 }
 
-export function modelAxisLayout(models: readonly ModelIdentity[]) {
+export function modelAxisLayout(models: readonly ModelIdentity[], chartLabels?: readonly ChartLabel[]) {
   let height = 0;
   let left = 8;
   let right = 8;
   let pitch = 0;
-  for (const model of models) {
-    const lines = labelLines(model.name);
+  for (const [index, model] of models.entries()) {
+    const lines = labelLines(model.name, chartLabels?.[index]);
     pitch = Math.max(pitch, Math.ceil((lines.length * labelLineHeight + 4) / Math.sin(angle)));
     const upstreams = visibleBasePublishers(model);
     if (upstreams.length) {
@@ -87,18 +89,19 @@ export function ModelAxisTick({
   x,
   y,
   model,
+  chartLabel,
   customColor,
   dark,
-}: AxisTickPosition & { model: ModelIdentity; customColor?: string; dark?: boolean }) {
+}: AxisTickPosition & { model: ModelIdentity; chartLabel?: ChartLabel; customColor?: string; dark?: boolean }) {
   const upstreams = visibleBasePublishers(model);
   const width = svgAttributionWidth(upstreams.length, 16);
-  const lines = labelLines(model.name);
+  const lines = labelLines(model.name, chartLabel);
   const nameColor = dark === undefined ? "var(--ink)" : dark ? "#f1f5f9" : chartTheme.ink;
   const effortColor = dark === undefined ? "var(--muted)" : dark ? "#94a3b8" : chartTheme.tick.fill;
 
   return (
     <g transform={`translate(${x ?? 0}, ${y ?? 0})`} data-model-axis-tick={model.name}>
-      <title>{model.name}</title>
+      <title>{chartLabel?.detail ? chartLabel.full : model.name}</title>
       <SvgModelAttribution model={model} upstreams={upstreams} x={-width / 2} y={0} size={16} publisherColor={customColor} />
       <text
         transform={`translate(2, ${labelBaseline}) rotate(-${labelAngle})`}
@@ -107,8 +110,8 @@ export function ModelAxisTick({
         fontWeight={400}
       >
         {lines.map((line, index) => (
-          <tspan key={index} x={0} y={index * labelLineHeight} fill={line.effort ? effortColor : nameColor}
-            data-model-label-part={line.effort ? "effort" : "name"}>
+          <tspan key={index} x={0} y={index * labelLineHeight} fill={line.part === "name" ? nameColor : effortColor}
+            data-model-label-part={line.part}>
             {line.text}
           </tspan>
         ))}

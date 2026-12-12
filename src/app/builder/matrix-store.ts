@@ -1,12 +1,16 @@
+import { readDocumentJson } from "../../shared/document-json";
 import { readMatrixArtwork, type MatrixArtwork } from "./matrix-artwork";
 import { readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
 import { csvCell } from "../../shared/delimited-table";
 import { type ColorPaletteMode } from "./color-palette";
-import { readChartSpec, type ChartMeasure, type MetricChartSpec, type ValueFormat } from "./chart-library/chart-spec";
-import { defaultMeasureWeights, isScoreMeasure, type WeightedRowResult } from "./weighted-ranking";
-import { csvFormats, csvRoles, isoDateCell, parseValue, readWeights, validateMatrixColumnNames } from "../../shared/matrix-import";
+import { readChartSpec, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
+import { defaultMeasureWeights, type WeightedRowResult } from "./weighted-ranking";
+import { csvFormats, csvRoles, readWeights, validateMatrixColumnNames } from "../../shared/matrix-import";
+import { draftStorageKey } from "./studio/_matrix/matrix-directory";
+import { StorageRevisionConflict, withStorageLock } from "./storage-revision";
+import { isMatrixEvaluationMeasure, reconcileSensitivity, type MatrixRowPair } from "./studio/_matrix/matrix-chart-selections";
 
-const storageKey = "aa-builder-matrix-v2";
+export { isMatrixEvaluationMeasure };
 
 function repairSavedGroup(row: unknown): unknown {
   if (!row || typeof row !== "object") return row;
@@ -58,6 +62,9 @@ export interface MatrixAppearance {
   posterSettings: MatrixPosterSettings;
   participation: MatrixParticipation;
   overlayPair?: MatrixOverlayPair;
+  waterfallPair?: MatrixRowPair;
+  baselineIndex?: number | null;
+  radarRows?: readonly number[];
 }
 
 export const defaultMatrixAppearance: MatrixAppearance = {
@@ -84,38 +91,10 @@ export interface SavedMatrix {
 }
 
 export class MatrixDraftConflict extends Error {
-  constructor() {
-    super("另一个标签页已更新这张表。本次更改未保存，请读取最新草稿后重试。");
+  constructor(message: string) {
+    super(message);
     this.name = "MatrixDraftConflict";
   }
-}
-
-function draftStorageKey(draftId: string | null): string {
-  return draftId === null ? storageKey : `${storageKey}:${draftId}`;
-}
-
-export function listMatrixDocuments(): { id: string; title: string }[] {
-  const storage = window.localStorage;
-  const prefix = `${storageKey}:`;
-  const documents = [];
-  for (let index = 0; index < storage.length; index++) {
-    const key = storage.key(index);
-    if (key === null || (key !== storageKey && !key.startsWith(prefix))) continue;
-    const id = key === storageKey ? "" : key.slice(prefix.length);
-    const raw = storage.getItem(key);
-    if (raw === null) continue;
-    let title = "需要恢复的矩阵";
-    try {
-      const value: unknown = JSON.parse(raw);
-      const spec = value && typeof value === "object" && "spec" in value ? value.spec : value;
-      if (spec && typeof spec === "object" && "title" in spec && typeof spec.title === "string") title = spec.title;
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      // Keep damaged documents accessible through the existing raw recovery download.
-    }
-    documents.push({ id, title });
-  }
-  return documents.sort((left, right) => left.id.localeCompare(right.id));
 }
 
 function readDraftSpec(value: unknown): MetricChartSpec {
@@ -129,10 +108,6 @@ function readDraftSpec(value: unknown): MetricChartSpec {
 
 function isIndex(value: unknown, length: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < length;
-}
-
-export function isMatrixEvaluationMeasure(measure: ChartMeasure): boolean {
-  return isScoreMeasure(measure) && measure.format !== "date";
 }
 
 function readPosterSettings(value: unknown, measures: readonly ChartMeasure[]): MatrixPosterSettings {
@@ -183,6 +158,28 @@ function readOverlayPair(value: unknown, columnCount: number): MatrixOverlayPair
   return { base: value.base, enhanced: value.enhanced };
 }
 
+function readChartRows(value: object, length: number): Pick<MatrixAppearance, "waterfallPair" | "baselineIndex" | "radarRows"> {
+  const pair = "waterfallPair" in value ? value.waterfallPair : undefined;
+  const baseline = "baselineIndex" in value ? value.baselineIndex : undefined;
+  const radar = "radarRows" in value ? value.radarRows : undefined;
+  if (pair !== undefined && (!Array.isArray(pair) || pair.length !== 2 ||
+      !pair.every(item => item === null || isIndex(item, length)) || (pair[0] !== null && pair[0] === pair[1]))) {
+    throw new TypeError("瀑布图需要两个不同的模型行，已删除的行应留空。");
+  }
+  if (baseline !== undefined && baseline !== null && !isIndex(baseline, length)) {
+    throw new TypeError("基线对照模型不在当前表中。");
+  }
+  if (radar !== undefined && (!Array.isArray(radar) || !radar.every(item => isIndex(item, length)) ||
+      new Set(radar).size !== radar.length)) {
+    throw new TypeError("雷达图选中的模型行无效或重复。");
+  }
+  return {
+    ...(pair === undefined ? {} : { waterfallPair: [pair[0], pair[1]] as const }),
+    ...(baseline === undefined ? {} : { baselineIndex: baseline }),
+    ...(radar === undefined ? {} : { radarRows: radar }),
+  };
+}
+
 function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance {
   if (value === undefined) return defaultMatrixAppearance;
   if (value === null || typeof value !== "object" ||
@@ -211,6 +208,7 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
     posterSettings: readPosterSettings(value.posterSettings, spec.measures),
     participation: readParticipation("participation" in value ? value.participation : undefined, spec),
     ...(overlayPair === undefined ? {} : { overlayPair }),
+    ...readChartRows(value, spec.rows.length),
   };
 }
 
@@ -226,7 +224,7 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
   const completeOnly = "completeOnly" in stored ? stored.completeOnly : false;
   if (typeof completeOnly !== "boolean") throw new TypeError("仅完整记录选项必须为布尔值。");
   const appearance = readAppearance("appearance" in stored ? stored.appearance : undefined, spec);
-  const presentation = "presentation" in stored ? readMatrixPresentation(stored.presentation) : undefined;
+  const presentation = "presentation" in stored ? reconcileSensitivity(readMatrixPresentation(stored.presentation), spec.measures) : undefined;
   const artwork = "artwork" in stored ? readMatrixArtwork(stored.artwork) : undefined;
   return { spec, presetId: stored.presetId, weights, sortByWeighted, completeOnly, appearance,
     ...(presentation ? { presentation } : {}), ...(artwork ? { artwork } : {}) };
@@ -234,8 +232,8 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
 
 const matrixFileType = "wildbench-matrix";
 
-export function readMatrixFile(text: string): MatrixDraft {
-  const stored: unknown = JSON.parse(text);
+export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: MetricChartSpec) => MatrixDraft): MatrixDraft {
+  const stored = readDocumentJson(text);
   if (stored === null || typeof stored !== "object" || Array.isArray(stored)) throw new TypeError("矩阵文件须为 JSON 对象。");
   if ("type" in stored) {
     if (stored.type !== matrixFileType) throw new TypeError("此文件不是 WildBench 矩阵作品。");
@@ -244,7 +242,15 @@ export function readMatrixFile(text: string): MatrixDraft {
       throw new TypeError("矩阵作品缺少视图、素材、权重、排序或外观设置。");
     }
   }
-  return readVersionedMatrixDraft(stored);
+  if ("version" in stored || "type" in stored) return readVersionedMatrixDraft(stored);
+  return migrateLegacyDraft(readDraftSpec({ ...stored, kind: "matrix" }));
+}
+
+export function readMatrixFile(text: string): MatrixDraft {
+  return decodeMatrixDraft(text, spec => ({
+    spec, presetId: "custom-saved", weights: defaultMeasureWeights(spec.measures),
+    sortByWeighted: false, appearance: defaultMatrixAppearance,
+  }));
 }
 
 export function serializeMatrixFile(draft: MatrixDraft): string {
@@ -262,13 +268,7 @@ export function loadSavedMatrix(
   try {
     raw = window.localStorage.getItem(draftStorageKey(draftId));
     if (raw === null) return { draft: fallback, raw, issue: null };
-    const stored: unknown = JSON.parse(raw);
-    if (stored !== null && typeof stored === "object" && "version" in stored) {
-      return { draft: readVersionedMatrixDraft(stored), raw, issue: null };
-    }
-    const legacy = stored && typeof stored === "object" ? { ...stored, kind: "matrix" } : stored;
-    const spec = readDraftSpec(legacy);
-    return { draft: migrateLegacyDraft(spec), raw, issue: null };
+    return { draft: decodeMatrixDraft(raw, migrateLegacyDraft), raw, issue: null };
   } catch (issue) {
     return { draft: fallback, raw, issue: issue instanceof Error ? issue.message : String(issue) };
   }
@@ -278,37 +278,41 @@ export function serializeMatrixDraft(draft: MatrixDraft): string {
   return JSON.stringify({ version: 1, ...draft });
 }
 
-export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null, expectedRaw: string | null): Promise<SavedMatrix> {
+interface MatrixWriteSnapshot {
+  draft: MatrixDraft;
+  raw: string;
+}
+
+export function prepareMatrixWrite(draft: MatrixDraft): MatrixWriteSnapshot {
   validateMatrixColumnNames(draft.spec.measures.map((measure) => measure.label), 1);
   readDraftSpec(draft.spec);
   readWeights(draft.weights, draft.spec.measures);
   readAppearance(draft.appearance, draft.spec);
-  const key = draftStorageKey(draftId);
-  const raw = serializeMatrixDraft(draft);
   if (draft.presentation) readMatrixPresentation(draft.presentation);
   if (draft.artwork) readMatrixArtwork(draft.artwork);
-  if (!navigator.locks) throw new Error("浏览器未提供草稿写入锁。请通过 localhost 或 HTTPS 打开工作台。");
-  return navigator.locks.request(key, () => {
-    if (window.localStorage.getItem(key) !== expectedRaw) throw new MatrixDraftConflict();
-    window.localStorage.setItem(key, raw);
-    return { draft, raw, issue: null };
-  });
+  return { draft, raw: serializeMatrixDraft(draft) };
 }
 
-export function parseMatrixCellEdit(input: string, format: ValueFormat): number | null {
-  const text = input.trim();
-  if (text === "") return null;
-  const numberText = text.startsWith("$") ? text.slice(1).trim() : text.replace(/%$/, "").trim();
-  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-  const grouped = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
-  const date = format === "date" && isoDateCell.test(text);
-  const value = date || decimal.test(numberText) || grouped.test(numberText) ? parseValue(text, format) : null;
-  if (value === null) {
-    throw new TypeError(`请输入有效${format === "date" ? "日期或数值" : "数字（如 74.375 或 74.375%）"}。留空可清除当前值。`);
+export async function writeMatrixSnapshot(snapshot: MatrixWriteSnapshot, draftId: string | null, expectedRaw: string | null): Promise<SavedMatrix> {
+  const key = draftStorageKey(draftId);
+  const { draft, raw } = snapshot;
+  try {
+    return await withStorageLock(key, async (current, write) => {
+      if (current !== expectedRaw) throw new MatrixDraftConflict("另一个标签页已更新这张表。本次更改未保存，请读取最新草稿后重试。");
+      await write(raw);
+      return { draft, raw, issue: null };
+    });
+  } catch (issue) {
+    if (issue instanceof StorageRevisionConflict) throw new MatrixDraftConflict(issue.message);
+    throw issue;
   }
-  if (Math.abs(value) > 1e15) throw new RangeError("数值的绝对值不能超过 10¹⁵。");
-  return value;
 }
+
+export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null, expectedRaw: string | null): Promise<SavedMatrix> {
+  return writeMatrixSnapshot(prepareMatrixWrite(draft), draftId, expectedRaw);
+}
+
+export { parseMatrixCellEdit } from "../../shared/matrix-import";
 
 export function exportMatrixCsv(spec: MetricChartSpec, weights: readonly number[], results: readonly WeightedRowResult[]): string {
   const headers = spec.measures.map((measure, index) => `${measure.label}〔${csvFormats[measure.format]}·${measure.better === "higher" ? "越高越好" : "越低越好"}·${csvRoles[measure.role ?? "score"]}·权重 ${weights[index]}〕`);

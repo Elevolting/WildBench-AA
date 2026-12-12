@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Pencil, Search, X } from "lucide-react";
 import { formatValue, type ChartMeasure, type MetricRow } from "./chart-library/chart-spec";
-import type { NewMatrixParticipant } from "./matrix-store";
+import { parseMatrixCellEdit, type NewMatrixParticipant } from "./matrix-store";
 import { ModelCapsuleContent } from "./model-capsule-editor";
 import { ModelLibraryPicker } from "./model-library-picker";
 import type { ModelIdentity } from "./model-preset-entries";
@@ -23,10 +23,16 @@ interface PosterParticipationEditorProps {
   onScoreChange: (row: number, score: number | null) => Promise<boolean>;
 }
 
-function readScore(form: HTMLFormElement): number | null {
+function readScore(form: HTMLFormElement, format: ChartMeasure["format"]): { value: number | null } | { error: string } {
   const field = form.elements.namedItem("score");
   if (!(field instanceof HTMLInputElement)) throw new TypeError("参评对象表单缺少分数字段。");
-  return field.value === "" ? null : field.valueAsNumber;
+  try {
+    return { value: parseMatrixCellEdit(field.value, format) };
+  } catch (issue) {
+    if (!(issue instanceof TypeError || issue instanceof RangeError)) throw issue;
+    field.focus();
+    return { error: issue.message };
+  }
 }
 
 function sameIdentity(left: ModelIdentity, right: ModelIdentity): boolean {
@@ -103,9 +109,9 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
     const values = new FormData(form);
     const name = String(values.get("name") ?? "").trim();
     const provider = String(values.get("provider") ?? "").trim();
-    const score = readScore(form);
-    if (!name || !provider || (score !== null && !Number.isFinite(score))) {
-      setError("请填写模型 / Agent 名称和厂商，并检查选填的分数。");
+    const score = readScore(form, measure.format);
+    if ("error" in score || !name || !provider) {
+      setError("error" in score ? score.error : "请填写模型 / Agent 名称和厂商。");
       return;
     }
     const duplicate = rows.findIndex(row => sameIdentity(row, { name, provider }));
@@ -115,7 +121,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
       setError(`「${rows[duplicate].name}」已在矩阵中。${selectedRows.has(duplicate) ? "已有条目可直接改分。" : "请在下方勾选已有条目，再录入分数。"}`);
       return;
     }
-    if (await save("新建参评对象", () => onAdd({ name, provider, score }))) {
+    if (await save("新建参评对象", () => onAdd({ name, provider, score: score.value }))) {
       setIdentity({ name: "", provider: "" });
       setAdding(false);
       updateQuery(name);
@@ -124,12 +130,12 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
 
   async function editScore(event: FormEvent<HTMLFormElement>, index: number) {
     event.preventDefault();
-    const score = readScore(event.currentTarget);
-    if (score !== null && !Number.isFinite(score)) {
-      setError("请输入有效分数，或留空以标为未测。");
+    const score = readScore(event.currentTarget, measure.format);
+    if ("error" in score) {
+      setError(score.error);
       return;
     }
-    if (await save("保存本领域分数", () => onScoreChange(index, score))) setEditingScoreRow(null);
+    if (await save("保存本领域分数", () => onScoreChange(index, score.value))) setEditingScoreRow(null);
   }
 
   const rosterStatus = selected === undefined ? "默认全部" : selected.length === 0 ? "空名单" : "指定名单";
@@ -161,7 +167,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
         onClick={() => setLibraryOpen(true)}>从模型 / Agent 库添加</button>
     </div>
     <div className={styles.results} aria-busy={pending}>
-      {error && <p className={styles.error} role="alert">{error}</p>}
+      {error && <p id={`${fieldPrefix}-error`} className={styles.error} role="alert">{error}</p>}
       {adding && <form className={styles.customForm} onSubmit={addParticipant}>
         <label htmlFor={`${fieldPrefix}-name`}>模型 / Agent 名称</label>
         <input id={`${fieldPrefix}-name`} name="name" value={identity.name} onChange={event => setIdentity({ ...identity, name: event.target.value })} required maxLength={120} disabled={pending} />
