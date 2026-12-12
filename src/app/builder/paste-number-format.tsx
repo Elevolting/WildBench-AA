@@ -1,4 +1,4 @@
-import type { PasteNumberFormat } from "./leaderboard-store";
+import type { PasteNumberFormat } from "../../shared/ranking-import";
 import styles from "./builder.module.css";
 
 export function PasteNumberFormatField({ id, value, onChange }: {

@@ -6,7 +6,7 @@ import { ArrowLeftRight, Trophy } from "lucide-react";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 import { serviceLabel } from "./ranking-browser-state";
-import { hasMeasurementEdit } from "./score-measurement";
+import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
 
 interface CompareScoreFormat {
@@ -31,6 +31,7 @@ export function CompareView({
   costLabel,
   customColors,
   selection,
+  emptySelectionMessage,
   scoreFormat,
 }: {
   sorted: (RankedModel & { color?: string })[];
@@ -39,6 +40,7 @@ export function CompareView({
   costLabel: string;
   customColors: Record<string, string>;
   scoreFormat?: CompareScoreFormat;
+  emptySelectionMessage?: string;
   selection: { left: number; right: number; change: (left: number, right: number) => void };
 }) {
   if (sorted.length < 2) {
@@ -92,7 +94,7 @@ export function CompareView({
 
       {left && right ? <ComparisonCards left={left} right={right} ranks={ranks} metric={metric}
         sortDirection={sortDirection} costLabel={costLabel} customColors={customColors} score={score} /> :
-        <p id="compare-selection-unavailable" className={styles.empty}>已选模型不在当前范围。可调整筛选或重新选择。</p>}
+        <p id="compare-selection-unavailable" className={styles.empty}>{emptySelectionMessage ?? "已选模型不在当前范围。可调整筛选或重新选择。"}</p>}
     </div>
   );
 }

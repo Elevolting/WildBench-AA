@@ -1,3 +1,5 @@
+import { isScoreMeasure } from "../../shared/charts/chart-spec";
+export { isScoreMeasure } from "../../shared/charts/chart-spec";
 import type { ChartMeasure, MetricRow } from "./chart-library/chart-spec";
 import type { RankedModel } from "./model-ranking";
 
@@ -25,10 +27,6 @@ export function normalizeColumn(rows: readonly MetricRow[], colIndex: number, be
 export function usesNormalizedWeightedScore(measures: readonly ChartMeasure[], weights: readonly number[]): boolean {
   const active = measures.filter((measure, index) => weights[index] > 0 && isScoreMeasure(measure));
   return active.some(measure => measure.format !== active[0].format || measure.better === "lower");
-}
-
-export function isScoreMeasure(measure: ChartMeasure): boolean {
-  return measure.role === undefined || measure.role === "score";
 }
 
 export function defaultMeasureWeights(measures: readonly ChartMeasure[]): number[] {

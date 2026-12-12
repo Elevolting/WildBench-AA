@@ -8,19 +8,18 @@ import { useCustomProviders } from "../custom-logos";
 import { downloadJson } from "../download-json";
 import { ProviderLibraryModal } from "../provider-library-modal";
 import { WorkspaceHeader } from "../workspace-header";
-import { chartExamples as existingExamples, type ChartExample } from "./chart-examples";
+import type { ChartExample } from "./chart-examples";
+import { chartExamples } from "./examples";
 import { ChartVisualEditor } from "./chart-visual-editor";
-import { comparisonExamples } from "./comparison-examples";
-import { personalityExamples } from "./personality-examples";
 import { releasePresets } from "./release-presets";
 import { CorrelationView, CumulativeView } from "./sample-statistics-views";
-import { benchmarkEditionExample } from "./benchmark-edition-example";
 import { BenchmarkEditionView } from "./benchmark-edition-view";
 import { BaselineView, PairedView, QuarterView } from "./comparison-views";
 import { PersonalityView } from "./personality-views";
 import { copyChartPng, exportChartPng } from "./export-chart-png";
 import motion from "../motion.module.css";
-import { chartLabels, readChartSpec, type ChartKind, type ChartSpec } from "./chart-spec";
+import { chartDefinitions, chartFamilies, supportsModelSelection } from "../../../shared/charts/chart-definitions";
+import { readChartSpec, type ChartSpec } from "./chart-spec";
 import { BoxView, IntervalView } from "./interval-views";
 import { MetricView, type MetricAppearance } from "./metric-views";
 import { ModelSelection } from "./model-selection";
@@ -28,16 +27,7 @@ import { TernaryView } from "./ternary-view";
 import { XYView } from "./xy-view";
 import styles from "./library.module.css";
 
-const chartExamples: ChartExample[] = [...existingExamples, ...comparisonExamples, ...personalityExamples, benchmarkEditionExample];
 const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
-
-const chartFamilies: { label: string; kinds: ChartKind[] }[] = [
-  { label: "排名与构成", kinds: ["column", "category", "group", "stack", "share", "ternary", "baseline"] },
-  { label: "能力与基准", kinds: ["matrix", "multiples", "heatmap", "radar", "benchmark-editions"] },
-  { label: "个性与特质", kinds: ["personality-tree", "personality-ranking", "fingerprint", "trait-elo"] },
-  { label: "指标关系", kinds: ["scatter", "frontier", "linked", "paired", "calibration", "rank-correlation"] },
-  { label: "趋势与分布", kinds: ["line", "step", "quarter", "box", "interval", "cumulative"] },
-];
 
 const collections = chartFamilies.map((family) => ({
   label: family.label,
@@ -66,14 +56,10 @@ const releaseFamilies = [
 ];
 
 function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean }) {
-  if (spec.kind === "ternary") {
-    return <>{selectionVisible && <ModelSelection spec={spec} onSelect={onSelect} indices={spec.rows.flatMap((row, i) => row.hidden ? [] : [i])} />}
-      <TernaryView spec={spec} /></>;
-  }
-  if (spec.kind === "cumulative" || spec.kind === "rank-correlation") {
-    return <>{selectionVisible && <ModelSelection spec={spec} onSelect={onSelect} indices={spec.rows.flatMap((row, i) => row.hidden ? [] : [i])} />}
-      {spec.kind === "cumulative" ? <CumulativeView spec={spec} /> : <CorrelationView spec={spec} />}</>;
-  }
+  const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
+  if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} /></>;
+  if (spec.kind === "cumulative") return <>{selection}<CumulativeView spec={spec} /></>;
+  if (spec.kind === "rank-correlation") return <>{selection}<CorrelationView spec={spec} /></>;
   if (spec.kind === "benchmark-editions") return <BenchmarkEditionView spec={spec} paletteMode={appearance.paletteMode} dark={!!appearance.dark} />;
   if (spec.kind === "quarter") return <QuarterView spec={spec} />;
   if (spec.kind === "paired") return <PairedView spec={spec} />;
@@ -87,7 +73,7 @@ function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appea
   if (spec.kind === "box") return <BoxView spec={spec} />;
   if (spec.kind === "interval") return <IntervalView spec={spec} />;
   if ("points" in spec) return <XYView spec={spec} />;
-  return <>{selectionVisible && <ModelSelection spec={spec} onSelect={onSelect} />}<MetricView {...appearance} spec={spec} selection={spec.selection} /></>;
+  return <>{selection}<MetricView {...appearance} spec={spec} selection={spec.selection} /></>;
 }
 
 export function ChartLibrary() {
@@ -342,7 +328,7 @@ export function ChartLibrary() {
                     aria-current={current.id === item.id ? "true" : undefined}
                     onClick={() => selectChart(item)}
                   >
-                    {chartLabels[item.spec.kind]}
+                    {chartDefinitions[item.spec.kind].label}
                   </button>
                 ))}
               </div>
@@ -368,7 +354,7 @@ export function ChartLibrary() {
                   <option value="academic">学术极简</option>
                 </select>
                 <select id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={paletteMode}
-                  disabled={!["column", "category", "group", "stack", "share", "radar", "matrix", "multiples", "benchmark-editions"].includes(spec.kind)}
+                  disabled={!chartDefinitions[spec.kind].palette}
                   onChange={event => setPaletteMode(event.target.value === "distinct" ? "distinct" : "provider")}>
                   <option value="provider">配色：按厂商色</option>
                   <option value="distinct">配色：高区分度多彩</option>

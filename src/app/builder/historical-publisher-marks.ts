@@ -1,4 +1,4 @@
-import historicalResults from "./historical-model-library-data.json";
+import catalogIndex from "./generated/catalog-index.json";
 import publisherProfiles from "./historical-publisher-profiles.json";
 import type { ModelIdentity } from "./model-preset-entries";
 import { providerBrand } from "./model-ranking";
@@ -43,7 +43,7 @@ const catalogPublishers = new Map<string, string>([
 ]);
 
 const profiles = new Map<string, { label: string; file: string }>(Object.entries(publisherProfiles));
-const historicalRepos = new Set(historicalResults.map(({ repo }) => repo.toLowerCase()));
+const historicalRepos = new Set(catalogIndex.historicalRepos);
 
 function catalogMark(mark: string): HistoricalPublisherMark | null {
   const { logo, color } = providerBrand(mark);

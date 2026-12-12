@@ -161,7 +161,7 @@ export function StudioProviderDistribution({ models, dark, metric, sortDirection
                   <small style={{ color: tokens.muted }}>{group.total} 个配置{count !== group.total && ` · 第 ${group.part + 1} 组显示 ${count} 个`}</small>
                 </div>
                 <svg className={styles.strip} role="img" aria-label={`${group.provider} 得分点阵 · ${count} 个配置`} viewBox={`0 0 ${plotWidth} ${height}`}>
-                  {ticks.map(x => <line key={x} x1={x} y1={1} x2={x} y2={height - 1} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />)}
+                  <path d={ticks.map(x => `M${x} 1V${height - 1}`).join("")} fill="none" stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
                   {low < 0 && high > 0 && <line x1={position(0)} x2={position(0)} y1={1} y2={height - 1} stroke={tokens.baseline} />}
                   {group.dots.map(({ model, position, key, x, lane, coincident }) => {
                     const active = coincident.some(item => item.key === chosen.key);

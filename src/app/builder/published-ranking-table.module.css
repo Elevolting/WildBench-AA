@@ -8,3 +8,38 @@
 .identity, .pick { display: flex; align-items: center; gap: 8px; }
 .identity { min-width: 160px; }
 .pick button[aria-pressed="true"] { outline: 2px solid var(--ink-secondary); }
+.selection {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.pair {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.slot { display: flex; align-items: center; gap: 6px; }
+.slot strong { color: var(--accent); }
+.slot span { overflow-wrap: anywhere; line-height: 1.5; }
+.slot em { color: var(--accent-plum); font-style: normal; white-space: nowrap; }
+.selection button:disabled { opacity: .45; cursor: not-allowed; }
+.pick button { scroll-margin-bottom: 100px; }
+@media (max-width: 760px) {
+  .selection { flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 10px; }
+  .pair { flex-basis: 100%; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .selection button { min-height: 36px; }
+  .pick button { scroll-margin-bottom: 190px; }
+}
+@media (max-height: 480px) {
+  .selection { position: static; }
+}

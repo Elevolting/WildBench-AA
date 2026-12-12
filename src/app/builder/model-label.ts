@@ -13,7 +13,7 @@ export const MODEL_EFFORT_OPTIONS: readonly string[] = [
 
 const knownEfforts = new Set(MODEL_EFFORT_OPTIONS.map(option => option.toLowerCase()));
 const customSeparator = " · 档位：";
-export const MODEL_LABEL_MAX_LENGTH = 120;
+export { MODEL_LABEL_MAX_LENGTH } from "../../shared/ranking";
 
 export function isPresetModelEffort(effort: string): boolean {
   return knownEfforts.has(effort.trim().toLowerCase().replace(/\s*[,，]\s*/g, ", "));

@@ -1,9 +1,9 @@
 import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-import { exportedRankingMetrics } from "./leaderboard-store";
+import { exportedRankingMetrics } from "../../shared/ranking-columns";
 import { competitionRanks, type RankedModel, type RankingDataset } from "./model-ranking";
 import { publicationSource } from "./ranking-publication";
 import { serviceLabel } from "./ranking-browser-state";
-import { hasMeasurementEdit } from "./score-measurement";
+import { hasMeasurementEdit } from "../../shared/score-measurement";
 import type { WeightedRowResult } from "./weighted-ranking";
 
 function escapeText(text: string): string {

@@ -1,5 +1,5 @@
 import { compareMetric, type RankedModel, type RankingDataset } from "./model-ranking";
-import { hasMeasurementEdit } from "./score-measurement";
+import { hasMeasurementEdit } from "../../shared/score-measurement";
 
 export type PublicationScope = "visible" | "all";
 

@@ -9,9 +9,9 @@ import { closeDialogFromSearch } from "./dialog-search";
 import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, universityByName, universityCount, universityMatchesMembership, universitySearchTerms, type UniversityFilter } from "./university-entries";
 import { UniversityCardLabel } from "./university-card-label";
 import { UniversityMembershipSelect } from "./university-membership-select";
-import { MODEL_CATEGORIES } from "./model-preset-catalog";
+import catalogIndex from "./generated/catalog-index.json";
 import { providerBrand } from "./model-ranking";
-import { findCatalogProvider, PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
+import { PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
 import styles from "./provider-capsule-picker.module.css";
 import motion from "./motion.module.css";
 
@@ -46,13 +46,10 @@ const providerCategoryByModelCategory = new Map<string, ProviderCategory>([
 
 function providerCategoriesByName(): Map<string, Set<ProviderCategory>> {
   const categories = new Map(PROVIDER_CATALOG.map(({ name, category }) => [name, new Set([category])]));
-  for (const { id, models } of MODEL_CATEGORIES) {
+  for (const { id, providers } of catalogIndex.providerGroups) {
     const category = providerCategoryByModelCategory.get(id);
     if (!category) continue;
-    for (const model of models) {
-      const provider = findCatalogProvider(model.provider);
-      if (provider) categories.get(provider.name)?.add(category);
-    }
+    for (const name of providers) categories.get(name)?.add(category);
   }
   return categories;
 }

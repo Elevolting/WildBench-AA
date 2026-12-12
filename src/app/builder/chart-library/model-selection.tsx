@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { matrixRowLabels } from "../matrix-row-labels";
 import motion from "../motion.module.css";
+import { selectableRowIndices } from "../../../shared/charts/chart-definitions";
 import type { MetricChartSpec } from "./chart-spec";
 import styles from "./library.module.css";
 
-export function ModelSelection({ spec, onSelect, indices }: { spec: MetricChartSpec; onSelect: (indices: number[]) => void; indices?: readonly number[] }) {
+export function ModelSelection({ spec, onSelect }: { spec: MetricChartSpec; onSelect: (indices: number[]) => void }) {
   const [query, setQuery] = useState("");
-  const all = indices ?? spec.rows.map((_, index) => index);
+  const all = selectableRowIndices(spec);
   const selected = new Set(spec.selection ? all.filter(i => spec.selection?.includes(i)) : all);
   const labels = matrixRowLabels(all.map(index => spec.rows[index]));
   const search = query.trim().toLowerCase();
@@ -32,4 +33,3 @@ export function ModelSelection({ spec, onSelect, indices }: { spec: MetricChartS
     </details>
   );
 }
-

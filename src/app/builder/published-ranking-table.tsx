@@ -2,7 +2,7 @@ import { ArrowUpDown } from "lucide-react";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { formatScore, formatSecondaryValue, type RankedModel, type RankingDataset } from "./model-ranking";
 import { serviceLabel, taskMeasures } from "./ranking-browser-state";
-import { hasMeasurementEdit } from "./score-measurement";
+import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
 import table from "./published-ranking-table.module.css";
 
@@ -12,6 +12,9 @@ export type ComparisonSide = "left" | "right";
 
 interface Props {
   rows: PublishedModel[];
+  allRows: PublishedModel[];
+  clear: () => void;
+  openComparison: () => void;
   dataset: RankingDataset;
   ranks: ReadonlyMap<number, number>;
   position: (score: number) => number;
@@ -23,13 +26,18 @@ interface Props {
   choose: (side: ComparisonSide, key: string) => void;
 }
 
-export function PublishedRankingTable({ rows, dataset, ranks, position, provider, left, right, order, sort, choose }: Props) {
+export function PublishedRankingTable({ rows, allRows, clear, openComparison, dataset, ranks, position, provider, left, right, order, sort, choose }: Props) {
+  const picks = [left, right].map(key => ({
+    key,
+    model: key ? allRows.find(row => row.selectionKey === key) : undefined,
+    visible: Boolean(key) && rows.some(row => row.selectionKey === key),
+  }));
   function direction(axis: "score" | "cost") {
     if (order === axis + "-asc") return "ascending";
     if (order === axis + "-desc") return "descending";
     return undefined;
   }
-  return <div className={table.scroll}><table id="builder-ranking" className={table.table} aria-label="排行榜">
+  return <><div className={table.scroll}><table id="builder-ranking" className={table.table} aria-label="排行榜">
     <thead><tr>
       <th scope="col">排名</th><th scope="col">模型与厂商</th>
       <th scope="col" aria-sort={direction("score")}><button id="builder-sort-score" type="button" className={styles.sortBtn} onClick={() => sort("score")}>{dataset.metric} <ArrowUpDown size={13} /></button></th>
@@ -62,5 +70,20 @@ export function PublishedRankingTable({ rows, dataset, ranks, position, provider
           onClick={() => choose(side, model.selectionKey)}>{side === "left" ? "A" : "B"}</button>)}</div></td>
       </tr>;
     })}</tbody>
-  </table></div>;
+  </table></div>
+  {(left || right) && <div id="builder-pk-selection" className={table.selection} data-export-exclude="true">
+    <div className={table.pair} aria-live="polite">
+      {picks.map(({ key, model, visible }, index) => (
+        <div key={index} id={index === 0 ? "builder-pk-left" : "builder-pk-right"} className={table.slot}>
+          <strong>{index === 0 ? "A" : "B"}</strong>
+          {model ? <span title={serviceLabel(model)}>{serviceLabel(model)} · {model.provider}</span> : <span>{key ? "模型已移除" : "待选择"}</span>}
+          {model && !visible && <em>当前范围外</em>}
+        </div>
+      ))}
+    </div>
+    <button id="builder-pk-clear" type="button" className={styles.chipBtn} onClick={clear}>清除选择</button>
+    <button id="builder-pk-open" type="button" className={styles.presetApplyBtn} disabled={!picks.every(pick => pick.visible)}
+      onClick={openComparison}>打开 PK</button>
+  </div>}
+  </>;
 }

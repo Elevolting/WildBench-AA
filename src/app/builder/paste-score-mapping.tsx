@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import type { PasteNumberFormat, PasteScoreColumn } from "./leaderboard-store";
+import type { PasteNumberFormat, PasteScoreColumn } from "../../shared/ranking-import";
 import type { SortDirection } from "./model-ranking";
 import styles from "./builder.module.css";
 

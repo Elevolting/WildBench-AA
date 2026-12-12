@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "rootDir": "src",
+    "outDir": "build/api",
+    "types": ["node"],
+    "lib": ["es2023"],
+    "noEmit": false,
+    "noEmitOnError": true,
+    "incremental": false,
+    "plugins": []
+  },
+  "include": ["src/backend/**/*.ts"],
+  "exclude": ["node_modules", "build", "out"]
+}

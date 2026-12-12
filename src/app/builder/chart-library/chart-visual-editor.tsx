@@ -6,6 +6,7 @@ import { ProviderCapsuleField } from "../provider-capsule-picker";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
 import { boxColumns } from "./box-columns";
+import { supportsModelSelection } from "../../../shared/charts/chart-definitions";
 import { ModelSelection } from "./model-selection";
 import { BenchmarkEditionFields } from "./benchmark-edition-editor";
 import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
@@ -282,10 +283,8 @@ export function ChartVisualEditor({ spec, active, onApply, onClose, onDraftChang
     </div>
     {error && <p className={builderStyles.error} role="alert">{error}</p>}
     {mode === "json" ? <label className={builderStyles.field}>图表 JSON<textarea aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
-      {active && "measures" in draft && draft.kind !== "benchmark-editions" &&
-        ["column", "category", "group", "stack", "share", "ternary", "matrix", "multiples", "radar", "cumulative", "rank-correlation"].includes(draft.kind) &&
-        <ModelSelection spec={draft} indices={draft.kind === "cumulative" || draft.kind === "rank-correlation" || draft.kind === "ternary"
-          ? draft.rows.flatMap((row, index) => row.hidden ? [] : [index]) : undefined}
+      {active && supportsModelSelection(draft) &&
+        <ModelSelection spec={draft}
           onSelect={selection => {
             setDraft(current => "measures" in current ? { ...current, selection } : current);
             setError("");

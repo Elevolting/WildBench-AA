@@ -4,8 +4,10 @@ import { type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } fro
 import { Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { AaTaskSuiteCard } from "./aa-task-suite-card";
+import { onBoardAction } from "./board-action";
 import { OpenRouterShareCard } from "./openrouter-share-card";
 import { exportChartPng } from "./chart-library/export-chart-png";
+import { navigateChartTabs } from "./chart-tab-navigation";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { resolveModelColor } from "./color-palette";
 import { CompareView } from "./compare-view";
@@ -20,16 +22,12 @@ import {
   createBoard,
   deleteBoard,
   duplicateBoard,
-  loadLeaderboardStore,
-  mergeLeaderboardColors,
-  mergeLeaderboardDataset,
-  subscribeLeaderboardStore,
-  updateLeaderboardStore,
   updateBoardCustomColors,
-  updateBoardDataset,
   type LeaderboardStoreState,
   type StoredLeaderboard,
 } from "./leaderboard-store";
+import { loadLeaderboardStore, subscribeLeaderboardStore, updateLeaderboardStore } from "./leaderboard-storage";
+import { applyRankingEdit } from "./ranking-edit";
 import {
   type RankingDataset,
   compareMetric,
@@ -146,15 +144,38 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   const cheapest = costed.reduce<(typeof costed)[number] | null>(
     (lowest, model) => lowest === null || model.cost < lowest.cost ? model : lowest, null);
   const left = query.get(`${pickPrefix}-left`) ?? "";
-  const right = query.get(`${pickPrefix}-right`) ?? "";
-  const leftIndex = left ? sorted.findIndex(row => row.selectionKey === left) : sorted.indexOf(previewRows[0]);
-  const rightIndex = right ? sorted.findIndex(row => row.selectionKey === right) : sorted.indexOf(previewRows[1]);
+  const requestedRight = query.get(`${pickPrefix}-right`) ?? "";
+  const right = requestedRight === left ? "" : requestedRight;
+  const hasPicks = Boolean(left || right);
+  const leftIndex = hasPicks ? sorted.findIndex(row => row.selectionKey === left) : sorted.indexOf(selectedRows[0]);
+  const rightIndex = hasPicks ? sorted.findIndex(row => row.selectionKey === right) : sorted.indexOf(selectedRows[1]);
+  const canCompare = leftIndex >= 0 && rightIndex >= 0 && leftIndex !== rightIndex;
   const footerSource = <div id="builder-publication-source" className={styles.cardFooter} data-export-exclude={showSource ? undefined : "true"}>
     <span>来源：{publicationSource(dataset, activeTab === "compare" ? sorted.filter((_, index) => index === leftIndex || index === rightIndex) : sorted)}</span>
   </div>;
 
+  function setPair(a: string, b: string) {
+    changeRankingQuery({ [`${pickPrefix}-left`]: a, [`${pickPrefix}-right`]: b });
+  }
+
   function choose(side: ComparisonSide, key: string) {
-    changeRankingQuery({ [`${pickPrefix}-${side}`]: (side === "left" ? left : right) === key ? "" : key });
+    if (side === "left" ? right === key : left === key) setPair(right, left);
+    else if (side === "left") setPair(left === key ? "" : key, right);
+    else setPair(left, right === key ? "" : key);
+  }
+
+  function changeComparison(a: number, b: number) {
+    const currentLeft = sorted[leftIndex]?.selectionKey ?? left;
+    const currentRight = sorted[rightIndex]?.selectionKey ?? right;
+    if (a === b) setPair(currentRight, currentLeft);
+    else setPair(sorted[a]?.selectionKey ?? currentLeft, sorted[b]?.selectionKey ?? currentRight);
+  }
+
+  function openComparison() {
+    setActiveTab("compare");
+    const tab = document.getElementById("tab-compare");
+    tab?.focus({ preventScroll: true });
+    tab?.scrollIntoView({ block: "center" });
   }
 
   async function copyShareLink() {
@@ -182,6 +203,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   const rankingTable = <PublishedRankingTable rows={sorted} dataset={dataset} ranks={ranks} position={scorePosition}
+    allRows={coloredRows} clear={() => setPair("", "")} openComparison={openComparison}
     provider={provider} left={left} right={right} order={activeTableSort} sort={toggleSort} choose={choose} />;
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
@@ -256,12 +278,12 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
     if (!editorBoard) throw new Error("编辑器未关联榜单。");
     const now = new Date().toISOString();
     await updateLeaderboardStore(example, (latest) => {
-      const latestBoard = latest.boards.find((board) => board.id === editorBoard.id);
-      if (!latestBoard) throw new Error("编辑的榜单已删除。请先下载未保存稿，再导入为新榜单。");
-      const dataset = mergeLeaderboardDataset(editorBoard.dataset, nextDataset, latestBoard.dataset);
-      const colors = mergeLeaderboardColors(editorBoard.customColors, nextColors, latestBoard.customColors);
-      const updated = updateBoardDataset(latest, editorBoard.id, dataset, now);
-      return updateBoardCustomColors(updated, editorBoard.id, colors, now);
+      return applyRankingEdit(latest, {
+        boardId: editorBoard.id,
+        base: editorBoard.dataset,
+        dataset: nextDataset,
+        colors: { base: editorBoard.customColors, draft: nextColors },
+      }, now).state;
     });
     setProvider(null);
     setError("");
@@ -274,7 +296,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   }
 
   async function saveCardPng() {
-    if (!cardRef.current || exporting || blank) return;
+    if (!cardRef.current || exporting || blank || (activeTab === "compare" && !canCompare)) return;
     setExporting(true);
     setError("");
     try {
@@ -341,15 +363,15 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                   </option>
                 ))}
               </select>
-              <button type="button" id="builder-duplicate-board" disabled={Boolean(shared)} className={styles.chipBtn} onClick={handleDuplicate} title="复制当前榜单为新副本">
+              <button type="button" id="builder-duplicate-board" disabled={Boolean(shared)} className={styles.chipBtn} onClick={onBoardAction(handleDuplicate)} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份
               </button>
               {store.boards.length > 1 ? (
-                <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} disabled={Boolean(shared)} onClick={handleDeleteBoard} title="删除当前榜单">
+                <button type="button" id="builder-delete-board" className={`${styles.chipBtn} ${styles.dangerBtn}`} disabled={Boolean(shared)} onClick={onBoardAction(handleDeleteBoard)} title="删除当前榜单">
                   <Trash2 size={13} /> 删除
                 </button>
               ) : (
-                <button type="button" id="builder-reset" className={styles.chipBtn} onClick={handleResetDefault} title="新建示例榜并保留当前作品">
+                <button type="button" id="builder-reset" className={styles.chipBtn} onClick={onBoardAction(handleResetDefault)} title="新建示例榜并保留当前作品">
                   <RotateCcw size={13} /> 恢复示例
                 </button>
               )}
@@ -439,12 +461,13 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
 
         <section id="builder-main-card" ref={cardRef} className={styles.aaCard}
           aria-labelledby={`builder-${{ index: "score", cost: "cost", compare: "compare", table: "rank" }[activeTab]}-heading`}>
-          <div className={styles.aaCardTabs} role="tablist" aria-label="榜单视图切换" data-export-exclude="true">
+          <div className={styles.aaCardTabs} role="tablist" aria-label="榜单视图切换" onKeyDown={navigateChartTabs} data-export-exclude="true">
             <button
               type="button"
               role="tab"
               id="tab-index"
               className={`${styles.tabBtn} ${motion.interactivePill}`}
+              tabIndex={activeTab === "index" ? 0 : -1}
               aria-selected={activeTab === "index"}
               onClick={() => setActiveTab("index")}
             >
@@ -456,6 +479,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               role="tab"
               id="tab-cost"
               className={`${styles.tabBtn} ${motion.interactivePill}`}
+              tabIndex={activeTab === "cost" ? 0 : -1}
               aria-selected={activeTab === "cost"}
               onClick={() => setActiveTab("cost")}
             >
@@ -466,6 +490,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               role="tab"
               id="tab-compare"
               className={`${styles.tabBtn} ${motion.interactivePill}`}
+              tabIndex={activeTab === "compare" ? 0 : -1}
               aria-selected={activeTab === "compare"}
               onClick={() => setActiveTab("compare")}
             >
@@ -476,6 +501,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
               role="tab"
               id="tab-table"
               className={`${styles.tabBtn} ${motion.interactivePill}`}
+              tabIndex={activeTab === "table" ? 0 : -1}
               aria-selected={activeTab === "table"}
               onClick={() => setActiveTab("table")}
             >
@@ -657,7 +683,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                   </p>
                 </div>
                 <div className={styles.cardTools} data-export-exclude="true">
-                  <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting} id="builder-export-png">
+                  <button type="button" className={styles.iconBtn} onClick={saveCardPng} disabled={exporting || !canCompare} id="builder-export-png">
                     <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PK 图 PNG"}
                   </button>
                 </div>
@@ -668,10 +694,9 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
                   const { minutes } = taskMeasures(row, dataset);
                   return minutes === null ? row : { ...row, taskMinutes: minutes };
                 })}
-                selection={{ left: leftIndex, right: rightIndex, change: (a, b) => changeRankingQuery({
-                  [`${pickPrefix}-left`]: sorted[a]?.selectionKey ?? left,
-                  [`${pickPrefix}-right`]: sorted[b]?.selectionKey ?? right,
-                }) }}
+                selection={{ left: leftIndex, right: rightIndex, change: changeComparison }}
+                emptySelectionMessage={hasPicks && (!left || !right) && (leftIndex >= 0 || rightIndex >= 0)
+                  ? `请选择模型 ${left ? "B" : "A"}，再进行对比。` : undefined}
                 metric={dataset.metric}
                 sortDirection={sortDirection}
                 costLabel={dataset.costLabel ?? "每任务成本（USD）"}

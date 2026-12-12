@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type Ref, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 import {
   Check,
   ClipboardCopy,
@@ -29,9 +29,11 @@ import { MatrixDumbbellView, MatrixStackedBreakdownView, MatrixWinRateMatrixView
 import { useCustomProviders } from "./custom-logos";
 import {
   MatrixDraftConflict, defaultMatrixAppearance, exportMatrixCsv, isMatrixEvaluationMeasure, listMatrixDocuments, loadSavedMatrix,
-  parseMatrixCellEdit, parsePastedMatrix, readMatrixFile, saveSavedMatrix, serializeMatrixDraft, validateMatrixColumnNames,
+  parseMatrixCellEdit, readMatrixFile, saveSavedMatrix, serializeMatrixDraft,
   type MatrixAppearance, type MatrixDraft, type MatrixPosterSettings, type NewMatrixParticipant, type SavedMatrix,
 } from "./matrix-store";
+import { importedMatrixInfo, validateMatrixColumnNames } from "../../shared/matrix-import";
+import { requestMatrixImport } from "./matrix-import-client";
 import { artworkFor, checkArtworkImages, collectMatrixArtwork, MatrixArtworkContext, readMatrixArtwork } from "./matrix-artwork";
 import { MatrixFileControls } from "./matrix-file-controls";
 import { defaultMatrixPresentation, matrixThemes as MATRIX_THEMES, matrixViews as MATRIX_TABS, type MatrixPresentation } from "./matrix-presentation";
@@ -322,6 +324,11 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   const [capsuleStatus, setCapsuleStatus] = useState("");
   const [pasteText, setPasteText] = useState("");
   const [keepPasteMeasures, setKeepPasteMeasures] = useState(true);
+  const pasteRequest = useRef<AbortController | null>(null);
+  const [pastePending, setPastePending] = useState(false);
+  useLayoutEffect(() => () => {
+    pasteRequest.current?.abort();
+  }, [draftId, pasteOpen, pasteText, keepPasteMeasures]);
   const [matrixPasteWarnings, setMatrixPasteWarnings] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
@@ -624,21 +631,28 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
   }
 
   async function applyPaste() {
+    if (pasteRequest.current) return;
+    const controller = new AbortController();
+    pasteRequest.current = controller;
+    setPastePending(true);
+    const generation = slotGeneration.current;
+    const draft = currentDraft();
+    const isCurrent = () => !controller.signal.aborted && slotGeneration.current === generation;
     setError("");
     setNotice("");
     setMatrixPasteWarnings([]);
     try {
-      const parsed = parsePastedMatrix(pasteText, keepPasteMeasures ? currentDraft() : null);
-      const next: MetricChartSpec = {
-        kind: "matrix",
-        title: "自定义多指标模型对比表",
-        description: "来自本次粘贴的数据。",
-        source: "用户导入数据",
-        referenceUrl: "#",
-        measures: parsed.measures,
-        rows: parsed.rows,
-      };
-      if (!await commitDraft({ ...createDraft(next, "custom-saved"), weights: parsed.weights })) return;
+      const parsed = await requestMatrixImport(keepPasteMeasures
+        ? { rawText: pasteText, measures: draft.spec.measures, weights: draft.weights }
+        : { rawText: pasteText }, controller.signal);
+      if (!isCurrent()) return;
+      if (currentDraft() !== draft) {
+        setNotice("解析期间对比表已修改，未替换数据。请核对后重新导入。");
+        return;
+      }
+      const next = { ...importedMatrixInfo, measures: parsed.measures, rows: parsed.rows };
+      const replacement = { ...createDraft(next, "custom-saved"), weights: parsed.weights };
+      if (!await commitDraft(replacement) || !isCurrent() || currentDraft() !== replacement) return;
       setSelectedCapsuleRow(null);
       setRadarSelection(null);
       updatePresentation({ viewMode: presentationRef.current.viewMode === "poster" ? "poster" : "table" });
@@ -649,7 +663,10 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
       setPasteText("");
       setPasteOpen(false);
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
+      if (isCurrent()) setError(issue instanceof Error ? issue.message : String(issue));
+    } finally {
+      pasteRequest.current = null;
+      setPastePending(false);
     }
   }
 
@@ -1129,8 +1146,8 @@ export function StudioMatrixMode({ modeSwitch, split, initialView }: { modeSwitc
                         <input id="studio-matrix-paste-keep-measures" type="checkbox" checked={keepPasteMeasures}
                           onChange={event => setKeepPasteMeasures(event.target.checked)} /> 保留同名指标的单位、方向和权重
                       </label>
-                      <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste}>
-                        解析并替换当前对比表
+                      <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste} disabled={pastePending}>
+                        {pastePending ? "正在导入…" : "解析并替换当前对比表"}
                       </button>
                     </div>
                     <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别，计分列默认权重 50。</small>

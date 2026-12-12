@@ -1,15 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { catalogDisplayName } from "./catalog-display-name";
 import { closeDialogFromSearch } from "./dialog-search";
-import { ModelLibraryBrowser } from "./model-library-browser";
 import type { ModelPreset } from "./model-preset-entries";
 import styles from "./model-library.module.css";
 import motion from "./motion.module.css";
+
+const ModelLibraryBrowser = dynamic(() => import("./model-library-browser").then(module => module.ModelLibraryBrowser), {
+  loading: () => <p role="status">正在加载模型库…</p>,
+});
 
 type ModelLibraryPickerProps = { onClose: () => void } & (
   | { mode: "ranking"; onAdd: (model: ModelPreset, score: number) => void }

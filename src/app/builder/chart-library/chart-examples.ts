@@ -3,7 +3,7 @@ import { omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscie
 import example from "../example.json";
 import { taskReleaseMinutes } from "../aa-task-snapshot";
 import { brandExamples } from "../brand-examples";
-import { calibrationPoints, thresholdPoints, type CalibrationObservation } from "./aggregate-series";
+import { calibrationPoints, thresholdPoints, type CalibrationObservation } from "../../../shared/charts/aggregate-series";
 import type { ChartMeasure, ChartSpec, MetricRow, PlotPoint } from "./chart-spec";
 
 const site = "https://artificialanalysis.ai";

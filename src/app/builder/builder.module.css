@@ -822,6 +822,11 @@
   overflow: hidden;
 }
 
+.aaCard:has(:global(#builder-pk-selection)),
+.tableSection:has(:global(#builder-pk-selection)) {
+  overflow: clip;
+}
+
 .tableToolbar {
   display: flex;
   align-items: center;

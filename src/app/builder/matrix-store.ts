@@ -1,21 +1,12 @@
 import { readMatrixArtwork, type MatrixArtwork } from "./matrix-artwork";
 import { readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
-import { parseRows, csvCell } from "./delimited-table";
+import { csvCell } from "../../shared/delimited-table";
 import { type ColorPaletteMode } from "./color-palette";
-import { readChartSpec, type ChartMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
-
+import { readChartSpec, type ChartMeasure, type MetricChartSpec, type ValueFormat } from "./chart-library/chart-spec";
 import { defaultMeasureWeights, isScoreMeasure, type WeightedRowResult } from "./weighted-ranking";
-import { releasePresets } from "./chart-library/release-presets";
+import { csvFormats, csvRoles, isoDateCell, parseValue, readWeights, validateMatrixColumnNames } from "../../shared/matrix-import";
 
 const storageKey = "aa-builder-matrix-v2";
-
-export interface ParsedMatrixResult {
-  measures: ChartMeasure[];
-  weights: number[];
-  rows: MetricRow[];
-  warnings: string[];
-  retainedColumns: number;
-}
 
 function repairSavedGroup(row: unknown): unknown {
   if (!row || typeof row !== "object") return row;
@@ -127,18 +118,6 @@ export function listMatrixDocuments(): { id: string; title: string }[] {
   return documents.sort((left, right) => left.id.localeCompare(right.id));
 }
 
-export function validateMatrixColumnNames(labels: readonly string[], firstColumn: number): void {
-  const seen = new Map<string, number>();
-  labels.forEach((label, index) => {
-    const name = label.trim();
-    const column = firstColumn + index;
-    if (!name) throw new TypeError(`第 ${column} 列缺少指标名。`);
-    const first = seen.get(name);
-    if (first !== undefined) throw new TypeError(`第 ${column} 列与第 ${first} 列的指标名「${name}」重复。`);
-    seen.set(name, column);
-  });
-}
-
 function readDraftSpec(value: unknown): MetricChartSpec {
   const repaired = value && typeof value === "object" && "rows" in value && Array.isArray(value.rows)
     ? { ...value, rows: value.rows.map(repairSavedGroup) }
@@ -146,15 +125,6 @@ function readDraftSpec(value: unknown): MetricChartSpec {
   const spec = readChartSpec(JSON.stringify(repaired));
   if (!("measures" in spec) || spec.kind === "benchmark-editions") throw new TypeError("草稿不是可编辑的多指标表。");
   return spec;
-}
-
-function readWeights(weights: unknown, measures: readonly ChartMeasure[]): number[] {
-  if (weights === undefined) return defaultMeasureWeights(measures);
-  if (!Array.isArray(weights) || weights.length !== measures.length ||
-      !weights.every((weight) => typeof weight === "number" && Number.isFinite(weight) && weight >= 0 && weight <= 100)) {
-    throw new TypeError("草稿权重必须与指标列一一对应，取值为 0–100。");
-  }
-  return weights;
 }
 
 function isIndex(value: unknown, length: number): value is number {
@@ -250,7 +220,7 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
     throw new TypeError("草稿版本或模板 ID 无效。");
   }
   const spec = readDraftSpec(stored.spec);
-  const weights = readWeights("weights" in stored ? stored.weights : undefined, spec.measures);
+  const weights = "weights" in stored ? readWeights(stored.weights, spec.measures) : defaultMeasureWeights(spec.measures);
   const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
   if (typeof sortByWeighted !== "boolean") throw new TypeError("草稿的加权排序选项必须为布尔值。");
   const completeOnly = "completeOnly" in stored ? stored.completeOnly : false;
@@ -325,27 +295,6 @@ export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null
   });
 }
 
-const missingCell = /^(?:-|—|n\/a)?$/i;
-const isoDateCell = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/;
-
-function unboldCell(raw: string): string {
-  const text = raw.trim();
-  return /^(?:\*\*.+\*\*|__.+__)$/.test(text) ? text.slice(2, -2).trim() : text;
-}
-
-function parseValue(text: string, format: ValueFormat): number | null {
-  if (missingCell.test(text)) return null;
-  if (format === "date" && isoDateCell.test(text)) {
-    const value = Date.parse(text);
-    return Number.isFinite(value) && (text.includes("T") ? new Date(value).toISOString() : new Date(value).toISOString().split("T")[0]) === text
-      ? value : null;
-  }
-  const cleaned = text.replace(/[%$,]/g, "").trim();
-  if (!cleaned) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
-}
-
 export function parseMatrixCellEdit(input: string, format: ValueFormat): number | null {
   const text = input.trim();
   if (text === "") return null;
@@ -359,82 +308,6 @@ export function parseMatrixCellEdit(input: string, format: ValueFormat): number 
   }
   if (Math.abs(value) > 1e15) throw new RangeError("数值的绝对值不能超过 10¹⁵。");
   return value;
-}
-
-function detectFormat(cells: readonly string[]): ValueFormat {
-  if (cells.some((cell) => cell.includes("%"))) return "percent";
-  if (cells.some((cell) => cell.includes("$"))) return "usd";
-  if (cells.some((cell) => isoDateCell.test(unboldCell(cell)))) return "date";
-  return "number";
-}
-
-const csvFormats = { number: "数值", usd: "美元", percent: "百分比", date: "日期" } as const;
-const csvRoles = { score: "计分", uncertainty: "区间", "sample-count": "样本数" } as const;
-
-interface ImportedMeasure {
-  measure: ChartMeasure;
-  weight: number;
-  retained?: true;
-}
-
-function readCsvMeasure(header: string, cells: readonly string[], known: ChartMeasure | undefined, retained: ImportedMeasure | undefined): ImportedMeasure {
-  const match = /^(.*)〔(数值|美元|百分比|日期)·(越高越好|越低越好)·(计分|区间|样本数)·权重 (\d+(?:\.\d+)?)〕$/u.exec(header);
-  if (match) {
-    const [, label, unit, direction, roleLabel, weightText] = match;
-    const format = (Object.keys(csvFormats) as ValueFormat[]).find(key => csvFormats[key] === unit)!;
-    const role = (Object.keys(csvRoles) as (keyof typeof csvRoles)[]).find(key => csvRoles[key] === roleLabel)!;
-    const weight = Number(weightText);
-    if (weight > 100) throw new RangeError(`「${label}」的列权重须为 0 到 100。`);
-    return { measure: { label, format, role, better: direction === "越低越好" ? "lower" : "higher", scale: "linear", reversed: false }, weight };
-  }
-  if (retained) return retained;
-  if (known) return { measure: known, weight: isScoreMeasure(known) ? 50 : 0 };
-  const format = /\bUSD\b|美元/i.test(header) ? "usd" : detectFormat(cells);
-  const lower = format === "usd" || /成本|耗时|延迟|用时|\b(?:cost|latency|duration)\b/i.test(header);
-  return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false }, weight: 50 };
-}
-
-export function parsePastedMatrix(rawText: string, settings: Pick<MatrixDraft, "spec" | "weights"> | null): ParsedMatrixResult {
-  const [header, ...data] = parseRows(rawText);
-  const hasProvider = /^(厂商|提供商|公司|provider|creator|vendor|lab)$/i.test(header?.[1] ?? "");
-  const firstMeasure = hasProvider ? 2 : 1;
-  if (!header || header.length <= firstMeasure) throw new Error("表格至少需要一列基准指标。");
-  const warnings: string[] = [];
-  const lastHeader = header.at(-1);
-  const hasCsvSummary = header.at(-2) === "加权综合分〔计算结果〕" && lastHeader === "已测/计分〔覆盖数〕";
-  const hasMarkdownSummary = (lastHeader === "加权综合分" || lastHeader === "加权综合分〔计算结果〕") &&
-    data.length > 0 && data.every(row => /（覆盖 \d+\/\d+）$/.test(row[header.length - 1] ?? ""));
-  const labels = header.slice(firstMeasure, hasCsvSummary ? -2 : hasMarkdownSummary ? -1 : undefined);
-  const retained = new Map(settings?.spec.measures.map((measure, index): [string, ImportedMeasure] => [
-    measure.label.trim(), { measure, weight: settings.weights[index], retained: true },
-  ]));
-  const known = releasePresets.map(item => item.spec).find((candidate): candidate is MetricChartSpec =>
-    "measures" in candidate && candidate.measures.length === labels.length &&
-    candidate.measures.every((measure, index) => measure.label === labels[index]));
-  const definitions = labels.map((label, index) => readCsvMeasure(label, data.map(row => row[firstMeasure + index] ?? ""), known?.measures[index], retained.get(label)));
-  const measures = definitions.map(({ measure }) => measure);
-  validateMatrixColumnNames(measures.map(({ label }) => label), firstMeasure + 1);
-  const rows: MetricRow[] = [];
-  data.forEach((cells, index) => {
-    const name = cells[0]?.trim() ?? "";
-    if (!name) {
-      warnings.push(`第 ${index + 2} 行缺少模型名称，已跳过。`);
-      return;
-    }
-    const values = measures.map((measure, column) => {
-      const raw = unboldCell(cells[firstMeasure + column] ?? "");
-      const value = parseValue(raw, measure.format);
-      if (value === null && !missingCell.test(raw)) {
-        warnings.push(`第 ${index + 2} 行「${name}」的「${measure.label}」不是有效数值，已留空。`);
-      }
-      return value;
-    });
-    const provider = hasProvider ? cells[1]?.trim() : "";
-    rows.push({ name, provider: provider || "Custom", group: provider || "未分组", values });
-  });
-  if (!rows.length) throw new Error("未能解析出有效模型行，请至少提供一行模型数据。");
-  return { measures, weights: definitions.map(({ weight }) => weight), rows, warnings,
-    retainedColumns: definitions.filter(({ retained }) => retained).length };
 }
 
 export function exportMatrixCsv(spec: MetricChartSpec, weights: readonly number[], results: readonly WeightedRowResult[]): string {

@@ -14,8 +14,10 @@ interface TargetBoard {
 }
 
 async function loadRankingActions() {
-  const [store, example] = await Promise.all([import("./leaderboard-store"), import("./example.json")]);
-  return { ...store, example: example.default };
+  const [store, storage, example] = await Promise.all([
+    import("./leaderboard-store"), import("./leaderboard-storage"), import("./example.json"),
+  ]);
+  return { ...store, ...storage, example: example.default };
 }
 
 export function ModelLibraryRankingAdd({ model }: { model: ModelPreset }) {

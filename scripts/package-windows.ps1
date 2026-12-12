@@ -72,15 +72,19 @@ if ($runtime -isnot [array] -or $runtime.Length -ne 4 -or $runtime[0] -cne 'win3
 $requiredEntries = @(
     'server.js'
     '.next/BUILD_ID'
-    '.next/routes-manifest.json'
-    'node_modules/next/package.json'
-    'public/brand/wildbench-logo.svg'
+    'api/backend/server.js'
+    'node_modules/hono/package.json'
+    'node_modules/@hono/node-server/package.json'
+    'web/builder.html'
+    'web/builder/studio.html'
+    'web/builder/studio/__next.builder.studio.__PAGE__.txt'
+    'web/brand/wildbench-logo.svg'
 )
 foreach ($name in $requiredEntries) {
     $null = Get-RequiredFile (Join-Path $standalone $name)
 }
 
-$staticDirectory = Join-Path $standalone '.next/static'
+$staticDirectory = Join-Path $standalone 'web/_next/static'
 if (-not (Get-ChildItem -LiteralPath $staticDirectory -File -Recurse -Force | Select-Object -First 1)) {
     throw [System.IO.InvalidDataException]::new("No static assets found in '$staticDirectory'. Run npm run build.")
 }

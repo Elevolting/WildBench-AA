@@ -1,4 +1,4 @@
-import type { RankedModel, RankingDataset } from "./model-ranking";
+import type { RankedModel, RankingDataset } from "./ranking";
 
 export interface SourceMeasurement {
   score: number;
