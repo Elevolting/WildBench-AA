@@ -1,7 +1,7 @@
 "use client";
 
 import { type ChangeEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, SlidersHorizontal, Copy, Download, FileUp, ImageDown, LayoutGrid, Palette, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { AaTaskSuiteCard } from "./aa-task-suite-card";
 import { onBoardAction } from "./board-action";
@@ -42,6 +42,7 @@ import {
 } from "./model-ranking";
 import { PresetGallery } from "./preset-gallery";
 import { PublishedRankingTable, type ComparisonSide, type RankingSort } from "./published-ranking-table";
+import panel from "./ranking-overview.module.css";
 import { RankingFilters } from "./ranking-filters";
 import { builtinSnapshot, changeRankingQuery, currentTab, matchesRankingQuery, snapshotId, taskMeasures, useRankingQuery, type BrowserTab } from "./ranking-browser-state";
 import { metricDirectionCaption, publicationOrderLabel, publicationRows, publicationSource } from "./ranking-publication";
@@ -66,6 +67,7 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
   );
   const query = useRankingQuery();
   const activeTab = currentTab(query);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const setActiveTab = (tab: BrowserTab) => changeRankingQuery({ tab: tab === "index" ? "" : tab });
   const chartSelection = query.get("top") ?? "all";
   const setChartSelection = (top: string) => changeRankingQuery({ top: top === "all" ? "" : top });
@@ -394,24 +396,26 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
             </p>
           </div>
 
-          <div className={styles.highlights} aria-label="榜单摘要">
+          <div className={panel.highlights} aria-label="榜单摘要">
             {best && (
               <a href="#builder-main-card" onClick={() => setActiveTab("index")}>
                 <span>{sortDirection === "asc" ? "最低" : "最高"} {dataset.metric}</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
                 <strong>{formatScore(best.score)}</strong>
-                <span title={best.name}>
-                  <ModelAttributionMark model={best} size={16} />
-                  {best.name}
+                <span className={panel.identity} title={best.name}>
+                  <ModelAttributionMark model={best} size={20} />
+                  <span>{best.name}</span>
                 </span>
               </a>
             )}
             {cheapest && (
               <a href="#builder-main-card" onClick={() => setActiveTab("cost")}>
                 <span>最低{dataset.costLabel ?? "成本"}</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
                 <strong>{formatSecondaryValue(cheapest.cost, dataset.costLabel)}</strong>
-                <span title={cheapest.name}>
-                  <ModelAttributionMark model={cheapest} size={16} />
-                  {cheapest.name}
+                <span className={panel.identity} title={cheapest.name}>
+                  <ModelAttributionMark model={cheapest} size={20} />
+                  <span>{cheapest.name}</span>
                 </span>
               </a>
             )}
@@ -437,8 +441,14 @@ export function RankingBuilder({ example }: { example: RankingDataset }) {
           </p>
         )}
 
-        <section id="builder-publication-settings" data-export-exclude="true" aria-label="发布与筛选" className={styles.tableSection}>
-          <div className={styles.toolRow}>
+        <button type="button" id="builder-toggle-settings" className={panel.toggle}
+          aria-controls="builder-publication-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}>
+          <SlidersHorizontal size={16} aria-hidden="true" /> 发布与筛选
+          <span>{sorted.length} / {dataset.models.length} 项</span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+        <section id="builder-publication-settings" data-expanded={settingsOpen} data-export-exclude="true" aria-label="发布与筛选" className={panel.settings}>
+          <div className={panel.publish}>
             <select id="builder-publication-scope" className={styles.toolSelect} aria-label="发布范围" value={scope}
               onChange={event => changeRankingQuery({ scope: event.currentTarget.value === "all" ? "all" : "" })}>
               <option value="visible">发布可见名单</option>

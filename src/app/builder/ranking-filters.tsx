@@ -1,3 +1,5 @@
+import { Search } from "lucide-react";
+import panel from "./ranking-overview.module.css";
 import { changeRankingQuery } from "./ranking-browser-state";
 import type { RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
@@ -9,13 +11,15 @@ export function RankingFilters({ query, models }: { query: URLSearchParams; mode
     return { value: query.get(key) ?? "", onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       changeRankingQuery({ [key]: event.currentTarget.value }) };
   }
-  return <div className={styles.toolRow} role="group" aria-label="筛选模型">
-    <input id="builder-table-search" type="search" aria-label="搜索模型、厂商或端点" placeholder="搜索模型、厂商或端点" className={styles.searchInput} {...field("q")} />
-    <label className={styles.field}>每任务预算上限（USD）
-      <input id="builder-budget" type="number" min="0" step="any" {...field("budget")} />
+  return <div className={panel.filters} role="group" aria-label="筛选模型">
+    <label className={panel.search}><Search size={16} aria-hidden="true" />
+      <input id="builder-table-search" type="search" aria-label="搜索模型、厂商或端点" placeholder="搜索模型、厂商或端点" {...field("q")} />
     </label>
-    <label className={styles.field}>每任务耗时上限（分钟）
-      <input id="builder-minutes" type="number" min="0" step="any" {...field("minutes")} />
+    <label className={panel.limit}>每任务预算上限（USD）
+      <input id="builder-budget" type="number" placeholder="不限" min="0" step="any" {...field("budget")} />
+    </label>
+    <label className={panel.limit}>每任务耗时上限（分钟）
+      <input id="builder-minutes" type="number" placeholder="不限" min="0" step="any" {...field("minutes")} />
     </label>
     <select id="builder-filter-provider" aria-label="筛选厂商" className={styles.toolSelect} {...field("vendor")}>
       <option value="">全部厂商</option>

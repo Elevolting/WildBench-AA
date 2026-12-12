@@ -1,5 +1,6 @@
 "use client";
 
+import { historicalAverage } from "./historical-model-library";
 import { modelBrand } from "./model-brand";
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { catalogDisplayName, catalogPublisherLabel } from "./catalog-display-name";
@@ -119,7 +120,7 @@ function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, 
     observer.observe(target);
     return () => observer.disconnect();
   }, [scrollRoot]);
-  return <ul ref={list} className={styles.modelBlock}>{!renderCards ? items.map(({ model }, index) =>
+  return <ul ref={list} className={styles.modelBlock} data-schools={items[0]?.category === UNIVERSITY_CATEGORY || undefined}>{!renderCards ? items.map(({ model }, index) =>
     <li key={model.id} aria-hidden={index !== 0 || undefined} className={styles.blockPlaceholder}>
       {index === 0 && <button type="button" className={styles.blockFocus}
         aria-label={`浏览从 ${model.name} 开始的模型`}
@@ -131,24 +132,37 @@ function CatalogModelBlock({ scrollRoot, items, showDate, colors, descriptions, 
     </li>) : items.map(({ model, category, date }) => {
     const detailId = `studio-model-detail-${model.id}`;
     const university = category === UNIVERSITY_CATEGORY ? universityByName(model.name) : undefined;
+    const average = !onSelect && !university ? historicalAverage(model) : undefined;
     const mainId = onSelect ? `studio-model-preset-${model.id}` : detailId;
     const color = !onSelect && showMarks ? resolveModelBrandColor(model, colors) : undefined;
     const sourceMark = showMarks && modelBrand(model).sourceOnly;
     const basePublishers = showMarks && !university ? visibleBasePublishers(model) : [];
     const base = basePublishers.length ? modelLineage(model).find(item => item.publisher === basePublishers[0]) : undefined;
     return <li key={category + ":" + model.id} className={styles.modelItem}>
-      <button type="button" className={`${onSelect ? styles.pickerCapsule : styles.model} ${motion.interactiveCard}`} data-testid={mainId}
+      <button type="button" className={`${onSelect ? styles.pickerCapsule : styles.model} ${motion.interactiveCard}`} data-testid={mainId} data-university={university ? "" : undefined}
         onClick={() => onSelect && !model.family && canRank(category) ? onSelect(model) : onDetail(model, category, mainId)}>
         {onSelect ? <CatalogPickerContent model={model} showMarks={showMarks} descriptions={descriptions} university={university} /> : <>
-          {showMarks ? <ModelAttributionMark model={model} size={23} />
-            : <span aria-hidden="true" className={styles.modelMarkPlaceholder} />}
-          {university ? <UniversityCardLabel university={university} /> : <span><strong>{catalogDisplayName(model)}</strong><small className={styles.cardSource}><i aria-hidden="true" className={styles.swatch}
-            data-model-color={color?.toUpperCase()} style={{ backgroundColor: color }} />
-            {catalogPublisherLabel(model)}{base && ` · 基座 ${base.repo.split("/").at(-1)}${basePublishers.length > 1 ? " 等" : ""}`}
-            {sourceMark && " · Hugging Face 来源标"}{model.family ? ` · ${model.family.variants.length} 个思考档位` : category === "custom" ? " · 自建卡" : ""}</small>
-            <ModelListDescription model={model} overrides={descriptions} />
-          </span>}
-          <Info size={16} aria-hidden="true" />
+          <span className={styles.cardMark}>{showMarks && <ModelAttributionMark model={model} size={university ? 33 : 28} />}</span>
+          {university ? <UniversityCardLabel university={university} /> : <>
+            <span className={styles.cardSource}>
+              <i aria-hidden="true" className={styles.swatch} data-model-color={color?.toUpperCase()} style={{ backgroundColor: color }} />
+              {catalogPublisherLabel(model)}
+              {sourceMark && " · Hugging Face 来源标"}
+            </span>
+            <span className={styles.cardContent}>
+              <strong>{catalogDisplayName(model)}</strong>
+              {model.family && <small className={styles.effortCount}>{model.family.variants.length} 个思考档位</small>}
+              {category === "custom" && <small>自建卡</small>}
+              {base && <small>基座 {base.repo.split("/").at(-1)}{basePublishers.length > 1 ? " 等" : ""}</small>}
+              {average !== undefined && <span className={styles.historical} title="Hugging Face Open LLM Leaderboard v2 · 2025-03-20 快照 · 0–100">
+                <span>Open LLM v2 · 历史均分</span>
+                <b>{average}</b>
+              </span>}
+              {(average === undefined || descriptionOverrideFor(descriptions, model.id)) &&
+                <ModelListDescription model={model} overrides={descriptions} />}
+            </span>
+          </>}
+          <ArrowUpRight className={styles.detailArrow} size={16} aria-hidden="true" />
         </>}
         {!university && showDate && date && <small className={styles.dateCaption}>{date.value} · {dateLabels[date.kind]}</small>}
       </button>

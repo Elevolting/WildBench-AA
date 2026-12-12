@@ -305,7 +305,8 @@
   margin-block-start: 8px;
 }
 
-.blockPlaceholder { position: relative; min-height: 65px; }
+.blockPlaceholder { position: relative; min-height: 140px; }
+.libraryPage .modelBlock[data-schools] .blockPlaceholder { min-height: 80px; }
 .pickerSection .blockPlaceholder { flex: 0 1 180px; min-height: 53px; }
 .blockFocus {
   position: absolute;
@@ -320,27 +321,99 @@
   height: 35px;
 }
 
-.modelMarkPlaceholder {
-  width: 23px;
-  height: 23px;
-}
-
 .model {
   display: grid;
+  align-content: start;
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: 10px 11px;
-  border: 1px solid var(--line, #e2e5ec);
-  border-radius: 11px;
-  background: var(--surface, #fff);
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--control);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color 150ms ease, box-shadow 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+  line-height: 1.45;
+}
+
+.model:not([data-university]) {
+  grid-template-rows: auto 1fr;
+}
+
+.model[data-university] {
+  align-content: center;
+  padding: 13px 14px;
+  min-height: 80px;
+}
+
+.cardMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 42px;
+  padding: 0 6px;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.model[data-university] .cardMark {
+  border-radius: 50%;
+  padding: 0;
+}
+
+.cardSource {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cardContent {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+  grid-column: 1 / -1;
+  gap: 4px;
+}
+
+.detailArrow {
+  grid-area: 1 / 3;
+  color: var(--muted);
+}
+
+.historical {
+  margin-top: auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.historical b {
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.model:is(:focus-visible, :hover) .detailArrow {
+  color: var(--accent);
+}
+
+.model:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .modelItem {
@@ -372,30 +445,30 @@
 }
 
 .model:hover {
-  border-color: #c9b5f9;
-  background: #fcfbff;
-  box-shadow: 0 6px 16px -4px rgba(124, 58, 237, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-tint) 42%, var(--control));
+  box-shadow: var(--shadow-sm);
 }
 
-.model:active {
-  transform: translateY(0) scale(0.99);
-}
-
-.model strong,
-.model small {
-  display: block;
+.cardContent strong,
+.cardContent small {
   overflow-wrap: anywhere;
 }
 
-.model strong {
-  font-size: 13px;
-  font-weight: 600;
+.cardContent strong {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
 }
 
-.model small {
-  color: var(--muted, #52525b);
-  font-size: 11px;
+.cardContent small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cardContent .effortCount {
+  color: var(--accent-plum);
+  font-weight: 600;
 }
 
 .scoreForm {
@@ -477,12 +550,37 @@
 }
 
 .libraryPage .section ul {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr));
+  gap: 14px;
 }
 
-.libraryPage .model {
-  min-height: 68px;
+.libraryPage .model:not([data-university]) {
+  min-height: 140px;
+}
+
+.libraryPage .modelBlock + .modelBlock {
+  margin-block-start: 14px;
+}
+
+.libraryPage .search {
+  border-color: transparent;
+  background: var(--control);
+  border-radius: 999px;
+  padding-inline: 15px;
+}
+
+.libraryPage .filters select,
+.libraryPage .customToggle {
+  border-radius: 10px;
+}
+
+@media (max-width: 520px) {
+  .libraryPage .model:not([data-university]) {
+    padding: 13px 15px;
+    min-height: 136px;
+    row-gap: 10px;
+  }
+  .libraryPage .modelBlock:not([data-schools]) .blockPlaceholder { min-height: 136px; }
 }
 
 .details {
@@ -619,9 +717,12 @@
 }
 
 .cardSource .swatch {
-  width: 9px;
-  height: 9px;
-  margin-inline-end: 4px;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border: 0;
+  border-radius: 50%;
+  vertical-align: 1px;
 }
 
 .controls button {
@@ -678,7 +779,7 @@
 .measurements a { text-decoration: underline; }
 .measurements span, .measurements a, .detailFacts dd { overflow-wrap: anywhere; }
 .subgroup { margin: 14px 0 5px; font-size: 14px; font-weight: 600; }
-.model .dateCaption { grid-column: 2 / -1; margin-top: -4px; }
+.model .dateCaption { grid-column: 1 / -1; margin-top: -6px; }
 .pickerCapsule:has(.dateCaption) { flex-wrap: wrap; }
 .dateCaption { font-size: 11px; color: var(--muted); }
 

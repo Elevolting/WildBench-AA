@@ -8,6 +8,7 @@ import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecon
 import { serviceLabel } from "./ranking-browser-state";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
+import card from "./compare-view.module.css";
 
 interface CompareScoreFormat {
   value: (score: number) => string;
@@ -128,31 +129,29 @@ function ComparisonCards({ left, right, ranks, metric, sortDirection, costLabel,
         ].map(({ side, model, color, other }) => {
           const isWinner = scoreDiff !== 0 && side === winningSide;
           return (
-            <article data-testid={`compare-card-${side}`} key={side} className={styles.compareCard} style={{ borderTopColor: color }}>
-              <div className={styles.compareCardHead}>
-                <span className={styles.compareRank}>#{String(ranks.get(model.score)).padStart(2, "0")}</span>
-                {isWinner && (
-                  <span className={styles.compareWinner} data-testid="compare-winner">
-                    <Trophy size={12} /> {sortDirection === "asc" ? "数值更低" : "分数领先"}
-                  </span>
-                )}
-              </div>
-              <div className={styles.compareIdentity}>
-                <ModelAttributionMark model={model} size={26} />
+            <article data-testid={`compare-card-${side}`} key={side} className={card.panel}>
+              <div className={card.identity}>
+                <span className={card.logo}><ModelAttributionMark model={model} size={26} /></span>
                 <div>
                   <h3>{serviceLabel(model)}</h3>
                   <span>{model.provider}</span>
                 </div>
+                <span className={card.rank}>#{String(ranks.get(model.score)).padStart(2, "0")}</span>
               </div>
-              <div className={styles.compareBigScore}>
+              <div className={card.score}>
                 <strong>{score.value(model.score)}</strong>
                 <span>{metric}</span>
+                {isWinner && (
+                  <span className={card.winner} data-testid="compare-winner">
+                    <Trophy size={12} /> {sortDirection === "asc" ? "数值更低" : "分数领先"}
+                  </span>
+                )}
               </div>
-              <div className={styles.compareBarTrack}>
+              <div className={card.track}>
                 <span style={{ marginLeft: `${Math.min(position(0), position(model.score))}%`, width: `${Math.abs(position(model.score) - position(0))}%`, backgroundColor: color }} />
               </div>
-              {hasMeasurementEdit(model) && <p>已编辑 · 原值 {model.originalMeasurement && score.value(model.originalMeasurement.score)}</p>}
-              <dl className={styles.compareStats}>
+              {hasMeasurementEdit(model) && <p className={card.note}>已编辑 · 原值 {model.originalMeasurement && score.value(model.originalMeasurement.score)}</p>}
+              <dl className={card.stats}>
                 {model.taskMinutes !== undefined && <div><dt>每任务耗时（分钟）</dt><dd>{model.taskMinutes}</dd></div>}
                 <div>
                   <dt>{costLabel}</dt>

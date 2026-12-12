@@ -1,0 +1,125 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(16px, 2vw, 22px);
+  border-radius: 14px;
+  background: var(--control);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.logo {
+  display: inline-grid;
+  place-items: center;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.identity h3 {
+  margin: 0 0 3px;
+  font: 600 17px/1.25 var(--heading-face);
+  color: var(--ink);
+}
+
+.rank {
+  align-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.score {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.score strong {
+  color: var(--ink);
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+}
+
+.winner {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-plum);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .winner {
+  color: #d8c4ff;
+}
+
+.track {
+  height: 6px;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.note {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.stats {
+  display: grid;
+  gap: 9px;
+  margin: 2px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stats dt {
+  color: var(--ink-secondary);
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
