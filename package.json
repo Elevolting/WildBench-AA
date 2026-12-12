@@ -1,6 +1,6 @@
 {
   "name": "wildbench-aa",
-  "version": "1.1.2",
+  "version": "2.0.0-rc.1",
   "license": "MIT",
   "private": false,
   "scripts": {

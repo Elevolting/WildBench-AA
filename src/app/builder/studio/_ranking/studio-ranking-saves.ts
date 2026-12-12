@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
 import { assignNewRowIds, type LeaderboardStoreState, type StoredLeaderboard } from "../../leaderboard-store";
-import { updateLeaderboardStore } from "../../leaderboard-storage";
+import type { LeaderboardStorage } from "../../leaderboard-storage";
 import type { RankingEdit } from "../../leaderboard-undo";
 import {
   afterCommittedDraft, applyStudioDraft, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
@@ -16,7 +16,7 @@ interface CommittedDraft {
 
 export function useStudioRankingSaves(
   example: RankingDataset, board: StoredLeaderboard,
-  record: (id: string, edits: readonly RankingEdit[]) => void, setError: (message: string) => void,
+  record: (id: string, edits: readonly RankingEdit[]) => void, setError: (message: string) => void, storage: LeaderboardStorage,
 ) {
   const [saves, setSaves] = useState<RankingSaves>(() => new Map());
   const latest = useRef(saves);
@@ -44,7 +44,7 @@ export function useStudioRankingSaves(
     let edits: readonly RankingEdit[] = [];
     let state: LeaderboardStoreState;
     try {
-      state = await updateLeaderboardStore(example, previous => {
+      state = await storage.update(example, previous => {
         // Read once inside the lock. Every edit queued for this board before this point shares one write.
         draft = latest.current.get(id)?.draft ?? first;
         const applied = applyStudioDraft(previous, draft, new Date().toISOString());

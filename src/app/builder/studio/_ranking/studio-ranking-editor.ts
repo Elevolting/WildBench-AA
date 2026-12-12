@@ -1,13 +1,13 @@
 import { useProviderLogoWrites } from "../../use-provider-logo-writes";
 import { useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
-import { loadLeaderboardStore, updateLeaderboardStore } from "../../leaderboard-storage";
+import { browserLeaderboards, type LeaderboardStorage } from "../../leaderboard-storage";
 import { useBoardCommands, useRankingBoards, type StoreUpdate, type StoreWrite } from "../../_leaderboards/use-ranking-boards";
 import { useStudioRankingSaves } from "./studio-ranking-saves";
 import { useRankingUndo } from "../../use-ranking-undo";
 
-export function useStudioRankingEditor(example: RankingDataset) {
-  const { store, activeBoard: storedBoard } = useRankingBoards(example);
+export function useStudioRankingEditor(example: RankingDataset, storage: LeaderboardStorage = browserLeaderboards) {
+  const { store, activeBoard: storedBoard } = useRankingBoards(example, storage);
   const boardId = storedBoard.id;
   const logoWrites = useProviderLogoWrites();
   const [error, setError] = useState("");
@@ -15,14 +15,14 @@ export function useStudioRankingEditor(example: RankingDataset) {
   const undo = useRankingUndo(boardId, updateStore);
   const {
     saves, currentDataset, patchDataset, editText, flushText, setProviderColor, retry, discard, pendingWrite, flushAll, draftFor, hasUnsavedData,
-  } = useStudioRankingSaves(example, storedBoard, undo.record, setError);
+  } = useStudioRankingSaves(example, storedBoard, undo.record, setError, storage);
   const activeSave = saves.get(boardId);
   const activeBoard = activeSave?.draft.colors ? { ...storedBoard, customColors: activeSave.draft.colors.draft } : storedBoard;
   const dataset = activeSave?.draft.dataset ?? activeBoard.dataset;
 
   function write(id: string, update: StoreUpdate, onFailure: (message: string) => void): StoreWrite {
     const waiting = writes.current.get(id) ?? new Set<StoreWrite>();
-    const result = updateLeaderboardStore(example, update).catch(issue => {
+    const result = storage.update(example, update).catch(issue => {
       onFailure(issue instanceof Error ? issue.message : String(issue));
       return null;
     });
@@ -51,7 +51,7 @@ export function useStudioRankingEditor(example: RankingDataset) {
   }
 
   function rowExists(id: string, rowId: string) {
-    const saved = loadLeaderboardStore(example, "").boards.find(board => board.id === id);
+    const saved = storage.load(example, "").boards.find(board => board.id === id);
     if (!saved) return false;
     const draft = draftFor(id);
     if (draft && !draft.base.models.some(row => row.rowId === rowId)) {
@@ -74,7 +74,7 @@ export function useStudioRankingEditor(example: RankingDataset) {
   return {
     ...commands, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
-    latestStore: () => loadLeaderboardStore(example, ""),
+    latestStore: () => storage.load(example, ""),
     write,
   };
 }

@@ -9,7 +9,7 @@ import { changeRankingQuery, currentTab, type BrowserTab } from "../ranking-brow
 import { rankingChartData } from "../_leaderboards/ranking-chart-data";
 import { useRankingComparison } from "../_leaderboards/ranking-comparison";
 import { overviewChartOptions, overviewData } from "./ranking-overview-data";
-import { snapshotId } from "../_leaderboards/ranking-snapshot";
+import { snapshotId, snapshotKeys } from "../_leaderboards/ranking-snapshot";
 
 export function useOverviewPublication(
   example: RankingDataset, localBoard: StoredLeaderboard, snapshot: StoredLeaderboard | undefined, query: URLSearchParams,
@@ -28,14 +28,15 @@ export function useOverviewPublication(
   const shareable = useMemo(() => Object.keys(customColors).length ? undefined : snapshotId(dataset, example),
     [customColors, dataset, example]);
   const pickPrefix = shared ? `snapshot-${activeBoard.id}` : activeBoard.id;
+  const identities = useMemo(() => shared ? snapshotKeys(shared.models) : [], [shared]);
   const coloredRows = useMemo(() => dataset.models.map((model, index) => ({
     ...model, sourceIndex: index,
-    selectionKey: shared ? `snapshot-${index}` : model.rowId ?? `legacy-${index}`,
+    selectionKey: shared ? identities[index] : model.rowId ?? `legacy-${index}`,
     color: model.customColor ?? resolveModelColor(
       { ...model, ...rankingColorSource(model, artwork, colorSource.colors, customColors[model.provider]) },
       index, "provider", {}, customColors, [], false,
     ),
-  })), [dataset.models, shared, colorSource, customColors, artwork]);
+  })), [dataset.models, shared, identities, colorSource, customColors, artwork]);
   const publication = useMemo(() => overviewData(dataset, coloredRows, query), [dataset, coloredRows, query]);
   const { sorted, activeTableSort, costed } = publication;
   const comparison = useRankingComparison(sorted.map(row => row.selectionKey), pickPrefix, query);

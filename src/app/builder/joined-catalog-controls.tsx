@@ -1,0 +1,25 @@
+import { useCatalogState, refreshCatalog, undoCatalog } from "./joined-catalog";
+import { downloadJson } from "./download-json";
+import { useUnsavedWarning } from "./use-unsaved-warning";
+import styles from "./builder.module.css";
+
+export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
+  const state = useCatalogState();
+  useUnsavedWarning(!!state?.pending || !!state?.recovery);
+  if (!state) return null;
+  const status = state.pending ? "saving" : state.conflict ? "conflict" : state.error ? "failed" : "saved";
+  return <div className={styles.notice}>
+    <span id="joined-catalog-status" data-id="workspace-models" data-version={state.version} data-state={status} role="status">
+      {state.pending ? "正在保存或读取…" : state.error || "模型卡库 · v" + state.version}
+    </span>{" "}
+    <button type="button" id="joined-catalog-refresh" disabled={disabled || state.pending} onClick={() => {
+      if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) void refreshCatalog().catch(() => {});
+    }}>刷新模型和厂商</button>{" "}
+    <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
+      onClick={() => void undoCatalog().catch(() => {})}>撤销上次修改</button>{" "}
+    <button type="button" id="joined-catalog-export" disabled={state.pending}
+      onClick={() => downloadJson(state.models, "workspace-models-v" + state.version + ".json")}>导出模型卡</button>
+    {state.recovery && <button type="button" id="joined-catalog-recovery"
+      onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
+  </div>;
+}

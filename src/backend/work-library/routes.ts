@@ -1,0 +1,145 @@
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { readDocumentJson } from "../../shared/document-json";
+import { object, validId, validateBoard } from "../../shared/work-library";
+import { validateItem } from "../../shared/work-items";
+import type { WorkStore } from "./store";
+import { progress, upload, unpack } from "./staging";
+import { decodeLegacy } from "./legacy";
+
+const local = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
+
+export const protect: MiddlewareHandler = async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  const origin = c.req.header("origin");
+  const site = c.req.header("sec-fetch-site");
+  if (c.req.header("x-wildbench-sample") !== "1" || !local.test(new URL(c.req.url).origin) ||
+      (origin && !local.test(origin)) || (site && site !== "same-origin")) {
+    return c.json({ error: "LOCAL_SAMPLE_ONLY" }, 403);
+  }
+  if (c.req.method !== "GET" &&
+      c.req.header("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return c.json({ error: "JSON_REQUIRED" }, 415);
+  }
+  return next();
+};
+
+function failure(c: Context, issue: unknown, current?: () => unknown) {
+  const code = issue instanceof Error && "code" in issue ? issue.code : null;
+  if (code === "OPERATION_CONFLICT" || code === "VERSION_CONFLICT") {
+    return c.json({ error: code, current: current?.() }, 409);
+  }
+  if (issue instanceof SyntaxError) return c.json({ error: "MALFORMED_JSON" }, 400);
+  if (code === "INVALID" || issue instanceof RangeError || issue instanceof TypeError) {
+    return c.json({ error: "INVALID" }, 422);
+  }
+  throw issue;
+}
+
+export function workRoutes(store: WorkStore, items = false) {
+  const routes = new Hono();
+  routes.use("*", protect);
+  routes.get("/", c => c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) }));
+  routes.get("/:id/history", c => {
+    const id = c.req.param("id");
+    if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    const head = store.get(id);
+    if (!head || ("kind" in head.body) !== items) return c.json({ error: "NOT_FOUND" }, 404);
+    return c.json({ versions: store.history(id).map(s => ({
+      version: s.version, updatedAt: s.body.updatedAt, bytes: Buffer.byteLength(JSON.stringify(s.body)),
+    })) });
+  });
+  routes.post("/:id/:action", async c => {
+    const { id, action } = c.req.param();
+    if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    const head = store.get(id);
+    if (!head || ("kind" in head.body) !== items) return c.json({ error: "NOT_FOUND" }, 404);
+    try {
+      const data = unpack(store, readDocumentJson(await c.req.text()));
+      if (action === "recent") {
+        store.recent(id);
+        return c.json({ ok: true });
+      }
+      if (!object(data) || typeof data.baseVersion !== "number") throw new TypeError();
+      if (action === "recover" && typeof data.targetVersion === "number" && validId(data.operationId)) {
+        return c.json(store.recover(id, data.baseVersion, data.targetVersion, data.operationId));
+      }
+      if (action === "trash" && typeof data.trashed === "boolean" && id !== "default-example") {
+        return c.json({ snapshot: store.trash(id, data.baseVersion, data.trashed) });
+      }
+      throw new TypeError();
+    } catch (issue) { return failure(c, issue); }
+  });
+  routes.get("/:id", c => {
+    const id = c.req.param("id");
+    if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    const record = store.get(id);
+    return record && ("kind" in record.body) === items ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
+  });
+  routes.put("/:id", async c => {
+    const id = c.req.param("id");
+    try {
+      const data = unpack(store, readDocumentJson(await c.req.text()));
+      if (!object(data) || typeof data.baseVersion !== "number" || !validId(data.operationId) ||
+          !validId(id) || !object(data.body) || ("kind" in data.body) !== items) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (items) validateItem(data.body, id);
+      else validateBoard(data.body, id);
+      const current = store.get(id);
+      if (current && current.body.kind !== data.body.kind) return c.json({ error: "TYPE_CONFLICT" }, 409);
+      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }));
+    } catch (issue) {
+      return failure(c, issue, () => store.get(id));
+    }
+  });
+  return routes;
+}
+
+export function migrationRoutes(store: WorkStore) {
+  const routes = new Hono();
+  routes.use("*", protect);
+  routes.get("/stage/:digest", c => {
+    try { return c.json({ parts: progress(store, c.req.param("digest")) }); }
+    catch (issue) { return failure(c, issue); }
+  });
+  routes.put("/stage/:digest", async c => {
+    try { return c.json(upload(store, c.req.param("digest"), readDocumentJson(await c.req.text()))); }
+    catch (issue) { return failure(c, issue); }
+  });
+  routes.get("/", c => c.json({ batches: store.batches() }));
+  routes.get("/:id/raw", c => {
+    try { return c.json(store.raw(c.req.param("id"))); }
+    catch (issue) { return failure(c, issue); }
+  });
+  routes.post("/:id/rollback", c => {
+    try { return c.json(store.rollback(c.req.param("id"))); }
+    catch (issue) { return failure(c, issue); }
+  });
+  routes.post("/preview", async c => {
+    try {
+      const input = decodeLegacy(unpack(store, readDocumentJson(await c.req.text())));
+      const plan = store.preview(input);
+      const titleOf = (body: Record<string, unknown> | null) => {
+        if (!body) return "";
+        const doc = typeof body.document === "string" ? JSON.parse(body.document) : body.dataset;
+        return String(doc?.spec?.title ?? doc?.title ?? (doc?.alias || doc?.name || ""));
+      };
+      const names = input.records.map(r => titleOf(r.body));
+      const existing = new Set(store.directory().map(item => item.title));
+      return c.json({ ...plan, rows: plan.rows.map((row, index) => {
+        const source = input.records[index];
+        const title = names[index];
+        return { ...row, reason: source.reason, title, bytes: Buffer.byteLength(source.raw),
+          sameTitle: !!title && (existing.has(title) || names.indexOf(title) !== names.lastIndexOf(title)) };
+      }) });
+    } catch (issue) { return failure(c, issue); }
+  });
+  routes.post("/commit", async c => {
+    try {
+      const data = unpack(store, readDocumentJson(await c.req.text()));
+      if (!object(data) || !validId(data.planId)) return c.json({ error: "INVALID" }, 422);
+      return c.json(store.migrate(decodeLegacy(data), data.planId));
+    } catch (issue) { return failure(c, issue); }
+  });
+  return routes;
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { JoinedCatalogControls } from "./joined-catalog-controls";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useDescriptionGuard, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { CatalogModelBlock, createCatalogObserver } from "./_catalog/model-library-block";
@@ -51,6 +52,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   const providers = useCustomProviders();
   const [search, setCurrentSearch] = useState(initialCatalogSearch);
   const { query, category, membership, view, modelScope, browseMode, publisher, dateKind, sourceScope } = search;
+  const variants = useRef(new Map<string, string>());
   const [variantId, setVariantId] = useState("");
   const [detail, setDetail] = useState<{ original: ModelPreset; category: string } | null>(null);
   const [editing, setEditing] = useState<{ model: ModelPreset | null; color: string | undefined } | null>(null);
@@ -136,6 +138,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   }
 
   function chooseVariant(id: string) {
+    if (detailId) variants.current.set(detailId, id);
     history.choose(id);
     setVariantId(id);
   }
@@ -152,8 +155,9 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   function showDetail(model: ModelPreset, section: string, trigger: string, list?: CatalogSearch) {
     const position = rememberDetail(model.id, trigger);
-    history.open(list ?? search, section, position);
-    setVariantId("");
+    const selected = variants.current.get(model.id) ?? "";
+    history.open(list ?? search, section, position, selected);
+    setVariantId(selected);
     setError("");
     setNotice("");
     setEditing(null);
@@ -228,6 +232,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   if (!modal && view === "providers") return <>
     {viewNavigation}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing} />}
     <div className={`${styles.providerPanel} ${motion.panelSwitch}`}>
       <ProviderLibraryPanel ref={providerPanel}
         onBrowseModels={(providerName) => {
@@ -247,6 +252,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   return <>
     {viewNavigation}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing} />}
     <div className={styles.filters} onChangeCapture={rememberFilters} inert={!interactive} aria-busy={!interactive}>
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />

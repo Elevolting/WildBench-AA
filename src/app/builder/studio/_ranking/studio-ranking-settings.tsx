@@ -208,7 +208,7 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
 }
 
 export function StudioRankingAxes({ editor, appearance, publication, openProviders }: PanelProps & {
-  openProviders: () => void;
+  openProviders?: () => void;
 }) {
   useCustomProviders();
   const { activeBoard, dataset, logoWrites } = editor;
@@ -295,9 +295,9 @@ export function StudioRankingAxes({ editor, appearance, publication, openProvide
         <section className={styles.editorSection}>
           <h3>
             <span>当前榜单厂商配色与 Logo</span>
-            <button type="button" className={styles.chipBtn} onClick={openProviders}>
+            {openProviders && <button type="button" className={styles.chipBtn} onClick={openProviders}>
               <Palette size={13} /> 打开 189 家厂商库
-            </button>
+            </button>}
           </h3>
           <div className={styles.colorSwatches}>
             {activeProviders.map((provider) => {
@@ -320,7 +320,7 @@ export function StudioRankingAxes({ editor, appearance, publication, openProvide
                   )}
                   <span>{provider}</span>
                   {brand.imported ? <small title="随 JSON 导入，仅在本作品中使用">作品素材</small> :
-                  <label className={styles.logoUploadBtn}>
+                  openProviders && <label className={styles.logoUploadBtn}>
                     <ImagePlus size={12} />
                     <span>{entry?.logo ? "更换" : "传 Logo"}</span>
                     <input
@@ -331,7 +331,7 @@ export function StudioRankingAxes({ editor, appearance, publication, openProvide
                       hidden
                     />
                   </label>}
-                  {!brand.imported && entry?.logo && (
+                  {openProviders && !brand.imported && entry?.logo && (
                     <button type="button" className={styles.logoResetBtn} aria-label={`移除 ${provider} 自定义 Logo`}
                       disabled={logoWrites.pending} onClick={() => logoWrites.remove(provider, entry)}>
                       ×

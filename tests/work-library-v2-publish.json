@@ -1,0 +1,106 @@
+{
+  "type": "wildbench-matrix",
+  "version": 1,
+  "spec": {
+    "kind": "matrix",
+    "title": "QA publish",
+    "description": "隔离样例",
+    "source": "QA",
+    "referenceUrl": "#",
+    "measures": [
+      {
+        "label": "M1",
+        "format": "percent",
+        "better": "higher",
+        "scale": "linear",
+        "reversed": false
+      },
+      {
+        "label": "M2",
+        "format": "percent",
+        "better": "higher",
+        "scale": "linear",
+        "reversed": false
+      },
+      {
+        "label": "M3",
+        "format": "percent",
+        "better": "higher",
+        "scale": "linear",
+        "reversed": false
+      }
+    ],
+    "rows": [
+      {
+        "name": "Complete",
+        "provider": "QA",
+        "group": "QA",
+        "publicApi": null,
+        "values": [
+          0,
+          60,
+          90
+        ]
+      },
+      {
+        "name": "Missing",
+        "provider": "QA",
+        "group": "QA",
+        "publicApi": null,
+        "values": [
+          80,
+          null,
+          50
+        ]
+      },
+      {
+        "name": "Hidden",
+        "provider": "QA",
+        "group": "QA",
+        "publicApi": null,
+        "values": [
+          99,
+          99,
+          99
+        ],
+        "hidden": true
+      }
+    ]
+  },
+  "presetId": "custom-saved",
+  "weights": [
+    1,
+    1,
+    1
+  ],
+  "sortByWeighted": true,
+  "appearance": {
+    "paletteMode": "provider",
+    "protagonistIndex": null,
+    "comparisonIndex": null,
+    "rowColorOverrides": {},
+    "participation": {},
+    "posterSettings": {
+      "facetBy": "benchmark",
+      "columns": 2,
+      "orientation": "horizontal",
+      "overviewMetricIndex": null,
+      "showTopLogos": true,
+      "showBottomLogos": true,
+      "showModelNames": true
+    }
+  },
+  "presentation": {
+    "viewMode": "weighted-bar",
+    "theme": "aa",
+    "cellStyle": "academic",
+    "showAverage": true,
+    "footerMode": "export-hide",
+    "showSubtitle": true
+  },
+  "artwork": {
+    "logos": [],
+    "entries": []
+  },
+  "completeOnly": true
+}

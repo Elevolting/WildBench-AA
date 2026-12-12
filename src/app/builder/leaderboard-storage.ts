@@ -109,3 +109,15 @@ export async function updateLeaderboardStore(
   if (result.changed) notifyLeaderboardSubscribers();
   return result.next;
 }
+
+export interface LeaderboardStorage {
+  subscribe: typeof subscribeLeaderboardStore;
+  load: typeof loadLeaderboardStore;
+  update: typeof updateLeaderboardStore;
+}
+
+export const browserLeaderboards: LeaderboardStorage = {
+  subscribe: subscribeLeaderboardStore,
+  load: loadLeaderboardStore,
+  update: updateLeaderboardStore,
+};

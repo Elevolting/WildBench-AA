@@ -1,3 +1,4 @@
+import { catalogState, changeJoinedModels, subscribeCatalog } from "./joined-catalog";
 import { useSyncExternalStore } from "react";
 import { sameDocumentValue } from "../../shared/document-json";
 import { createLibraryEvents } from "./library-events";
@@ -18,13 +19,14 @@ interface CustomModelLibrary extends CustomModelData {
 
 const emptyLibrary: CustomModelLibrary = { models: [], colors: {}, descriptions: {}, error: "" };
 const events = createLibraryEvents([customModelsKey]);
+subscribeCatalog(events.publish);
 let cachedRaw: string | null | undefined;
 let cachedLibrary = emptyLibrary;
 let storageErrorLibrary: CustomModelLibrary | null = null;
 
 export function loadCustomModels(): ModelPreset[] {
   if (typeof window === "undefined") return [];
-  return parseCustomData(window.localStorage.getItem(customModelsKey)).models;
+  return parseCustomData(catalogState()?.models ?? window.localStorage.getItem(customModelsKey)).models;
 }
 
 function changeColor(colors: ModelColorOverrides, identity: ModelIdentity, color: string | null | undefined): ModelColorOverrides {
@@ -35,6 +37,7 @@ function changeColor(colors: ModelColorOverrides, identity: ModelIdentity, color
 }
 
 async function updateCustomData(update: (state: CustomModelData) => CustomModelData): Promise<ModelPreset[]> {
+  if (catalogState()) return changeJoinedModels(update);
   const result = await withStorageLock(customModelsKey, async (original, write) => {
     const current = parseCustomData(original);
     const next = update(current);
@@ -139,7 +142,7 @@ function readLibrary(): CustomModelLibrary {
   if (typeof window === "undefined") return emptyLibrary;
   let raw: string | null;
   try {
-    raw = window.localStorage.getItem(customModelsKey);
+    raw = catalogState()?.models ?? window.localStorage.getItem(customModelsKey);
   } catch (issue) {
     const message = issue instanceof Error ? issue.message : String(issue);
     const error = `无法访问本机自定义模型库：${message}`;

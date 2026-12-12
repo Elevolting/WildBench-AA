@@ -25,7 +25,9 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
   async function copyShareLink() {
     if (!shareable) return;
     try {
-      const url = rankingShareLink(window.location.href, shareable, comparison, coloredRows.map(row => row.selectionKey));
+      const picks = comparison.hasPicks || view.activeTab !== "compare" ? comparison :
+        { left: sorted[comparison.leftIndex]?.selectionKey ?? "", right: sorted[comparison.rightIndex]?.selectionKey ?? "" };
+      const url = rankingShareLink(window.location.href, shareable, picks, coloredRows.map(row => row.selectionKey), coloredRows);
       await navigator.clipboard.writeText(url);
       setShareStatus({ selection, message: "已复制分享链接。链接使用接收端的图标和配色。" });
     } catch (issue) {
@@ -43,6 +45,10 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
   }
 
   return <>
+    {view.shared && comparison.hasPicks && !comparison.canCompare && <p role="status" id="share-mismatch">
+      分享的对比项不完整、已被筛选或身份与当前快照不符。未自动替换模型。
+      <button type="button" className={styles.chipBtn} onClick={comparison.clear}>重新选择</button>
+    </p>}
     <button type="button" id="builder-toggle-settings" className={panel.toggle}
       aria-controls="builder-publication-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}>
       <SlidersHorizontal size={16} aria-hidden="true" /> 发布与筛选
@@ -71,6 +77,7 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
           disabled={changingBoard || !!selectionError} onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}
         {shareStatus?.selection === selection && <span role="status">{shareStatus.message}</span>}
       </div>
+      <p>按{publicationOrderLabel(dataset)}取前 N 项。PK 仅绘两项，预算覆盖只统计有对应报价的模型。完整作品另存全部编辑行。</p>
       <RankingFilters query={query} models={previewRows} />
     </section>
   </>;

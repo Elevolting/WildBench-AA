@@ -10,6 +10,8 @@ import { confirmWorkspaceExit } from "./use-unsaved-warning";
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
 import { PngQualitySelect } from "./png-quality-select";
+import { WorkSelector } from "./work-session";
+import sessionStyles from "./work-session.module.css";
 import { toggleUiTheme, useUiTheme } from "./ui-theme";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -35,12 +37,16 @@ export function WorkspaceMain({ className, children }: { className: string; chil
 
 export function WorkspaceHeader({
   current,
+  guardStudioExit = false,
+  legacyLibrary = false,
   actions,
   hasUnsavedChangesAction,
   pendingWritesAction,
 }: {
   current: "builder" | "charts" | "studio" | "models";
   actions: ReactNode;
+  guardStudioExit?: boolean;
+  legacyLibrary?: boolean;
   hasUnsavedChangesAction?: () => boolean;
   pendingWritesAction?: () => readonly Promise<boolean>[];
 }) {
@@ -124,10 +130,12 @@ export function WorkspaceHeader({
           <WorkspaceLink href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}
             onNavigate={current === "charts" ? undefined : event => navigate(event, "/builder/charts")}>图表库</WorkspaceLink>
           <WorkspaceLink href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}
-            onNavigate={current === "studio" ? undefined : event => navigate(event, "/builder/studio")}>自定义工作台</WorkspaceLink>
+            onNavigate={current === "studio" && !guardStudioExit ? undefined : event => navigate(event, "/builder/studio")}>自定义工作台</WorkspaceLink>
           <WorkspaceLink href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}
             onNavigate={current === "models" ? undefined : event => navigate(event, "/builder/models")}>模型卡库</WorkspaceLink>
         </nav>
+        <div className={sessionStyles.controls}>
+        {!legacyLibrary && <WorkSelector showVersion={current === "builder" || current === "studio"} />}
         <button
           type="button"
           id="workspace-theme-toggle"
@@ -137,8 +145,9 @@ export function WorkspaceHeader({
           onClick={toggleUiTheme}
         >
           {dark ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
-          {dark ? "阳之亮面" : "月之暗面"}
+          <span>{dark ? "阳之亮面" : "月之暗面"}</span>
         </button>
+        </div>
         {current !== "models" && (
           <div
             id="workspace-tools"

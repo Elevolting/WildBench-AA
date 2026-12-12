@@ -1,4 +1,4 @@
-import { readChartSpec, type ChartMeasure, type MetricRow, type ValueFormat } from "./charts/chart-spec";
+import { isScoreMeasure, readChartSpec, type ChartMeasure, type MetricRow, type ValueFormat } from "./charts/chart-spec";
 import { decimalNumberPattern, numericText, parseNumeric, scoreNumberText } from "./ranking-number";
 
 export type MatrixImportRequest = { rawText: string } & (
@@ -91,3 +91,7 @@ export function parseMatrixCellEdit(input: string, format: ValueFormat): number 
 
 export const csvFormats = { number: "数值", usd: "美元", percent: "百分比", date: "日期" } as const;
 export const csvRoles = { score: "计分", uncertainty: "区间", "sample-count": "样本数" } as const;
+
+export function defaultMeasureWeights(measures: readonly ChartMeasure[]): number[] {
+  return measures.map(measure => isScoreMeasure(measure) ? 50 : 0);
+}

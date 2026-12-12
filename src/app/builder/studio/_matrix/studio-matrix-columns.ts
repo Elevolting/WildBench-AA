@@ -70,6 +70,7 @@ export function matrixColumnActions(session: MatrixSession) {
         measures: [...current.spec.measures, measure],
         rows: current.spec.rows.map((row) => ({ ...row, values: [...row.values, null] })),
       },
+      ...(current.columnIds && { columnIds: [...current.columnIds, crypto.randomUUID()] }),
       weights: [...current.weights, ...defaultMeasureWeights([measure])],
     });
   }

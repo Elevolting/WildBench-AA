@@ -1,0 +1,96 @@
+import { readDocumentJson, sameDocumentValue, type JsonValue } from "../../shared/document-json";
+import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-items";
+import type { WorkSummary } from "../../shared/work-library";
+import { request, workClient, WorkConflict } from "./studio/work-client";
+import { readChartDocument } from "../../shared/charts/chart-document";
+import { joinedHeaders } from "./work-session-headers";
+
+export function joinedDirectory() {
+  return request<{ items: WorkSummary[] }>(itemsRoute).then(result => result.items);
+}
+
+type Field = JsonValue | undefined;
+function isMap(value: Field): value is Record<string, Field> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function changed(path: string): never {
+  throw new WorkConflict("其他页面也修改了 " + path + "。已保留本次输入，不会覆盖工作库。");
+}
+
+export function mergeFields(base: Field, mine: Field, theirs: Field, path = "作品", stableMatrix = false): Field {
+  if (sameDocumentValue(base, mine)) return theirs;
+  if (sameDocumentValue(base, theirs) || sameDocumentValue(mine, theirs)) return mine;
+  if (isMap(base) && isMap(mine) && isMap(theirs)) {
+    const keys = new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)]);
+    const own = (o: Record<string, Field>, k: string) => Object.hasOwn(o, k) ? o[k] : undefined;
+    return Object.fromEntries([...keys].flatMap(key => {
+      const field = mergeFields(own(base, key), own(mine, key), own(theirs, key), path + "." + key, stableMatrix);
+      return field === undefined ? [] : [[key, field]];
+    }));
+  }
+  // The matrix reader guarantees stable, unique row/column IDs. Only merge
+  // numeric cells after verifying all three documents keep the exact same axes.
+  if (stableMatrix && /^作品\.(?:spec\.(?:rows(?:\.\d+\.values)?|measures)|weights)$/.test(path) &&
+      Array.isArray(base) && Array.isArray(mine) && Array.isArray(theirs) &&
+      base.length === mine.length && base.length === theirs.length) {
+    return base.map((value, i) => mergeFields(value, mine[i], theirs[i], path + "." + i, true) as JsonValue);
+  }
+  // Do not reconcile arrays by position: a reordered series could silently change the selected model.
+  return changed(path);
+}
+
+function comparable(kind: Item["body"]["kind"], document: string) {
+  const value = readDocumentJson(normalizeDocument(kind, document));
+  // The portable format omits default appearances. Materialize them for CAS so
+  // changing a theme and a palette on a previously plain chart can commute.
+  if (kind === "chart" && isMap(value)) {
+    value.libraryAppearance = { ...readChartDocument(document).appearance };
+  }
+  return value;
+}
+
+export interface JoinedChange { before: Item; after: Item }
+
+export async function saveJoinedItem(base: Item, document: string): Promise<Item> {
+  return (await saveJoinedChange(base, document)).after;
+}
+
+export async function saveJoinedChange(base: Item, document: string): Promise<JoinedChange> {
+  if (base.id !== base.body.id) throw new WorkConflict("作品内外 ID 不一致。");
+  const session = JSON.stringify(joinedHeaders());
+  const check = () => {
+    if (JSON.stringify(joinedHeaders()) !== session) throw new WorkConflict("工作库已切换，未写入新库。");
+  };
+  const kind = base.body.kind;
+  const mine = comparable(kind, document);
+  const before = base.version ? comparable(kind, base.body.document) : null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    check();
+    const current = base.version ? await workClient.read(base.id) : base;
+    check();
+    if (current.id !== base.id || current.body.id !== base.id || current.version < base.version || current.body.kind !== kind) throw new WorkConflict("作品身份不匹配。");
+    const latest = current.version ? comparable(kind, current.body.document) : null;
+    let stableMatrix = false;
+    if (kind === "matrix" && isMap(before) && isMap(mine) && isMap(latest)) {
+      stableMatrix = ["rowIds", "columnIds"].every(key => Array.isArray(before[key]) &&
+        sameDocumentValue(before[key], mine[key]) && sameDocumentValue(before[key], latest[key]));
+      if (!stableMatrix && !sameDocumentValue(before, mine) && !sameDocumentValue(before, latest) &&
+          !sameDocumentValue(mine, latest)) changed("矩阵行列顺序");
+    }
+    const next = current.version ? mergeFields(before, mine, latest, "作品", stableMatrix) : mine;
+    if (current.version && sameDocumentValue(next, latest)) return { before: current, after: current };
+    try {
+      const saved = await workClient.save(current, JSON.stringify(next));
+      check();
+      if (saved.id !== current.id || saved.body.id !== current.id || saved.body.kind !== kind ||
+          saved.version !== current.version + 1 || !sameDocumentValue(comparable(kind, saved.body.document), next)) {
+        throw new Error("回执与提交不一致，请重新读取工作库核对。");
+      }
+      return { before: current, after: saved };
+    } catch (issue) {
+      if (!(issue instanceof WorkConflict) || !base.version || attempt === 2) throw issue;
+    }
+  }
+  throw new WorkConflict("工作库持续变化，未覆盖其他修改。");
+}

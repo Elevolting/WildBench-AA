@@ -1,0 +1,9 @@
+.page.page { display: grid; place-items: center; min-height: 100dvh; padding: 24px; }
+.card {
+  max-width: 480px; padding: 28px; border-radius: 14px; background: var(--surface-subtle);
+  color: var(--ink); border: 1px solid var(--line, #83869044);
+}
+.card small { color: var(--muted); }
+.card h1 { font-size: 24px; font-weight: 700; margin: 8px 0; }
+.card p { font-size: 15px; line-height: 1.7; margin-bottom: 20px; color: var(--ink-secondary); }
+.card a { font-size: 13px; display: inline-block; margin: 12px; text-decoration: underline; }

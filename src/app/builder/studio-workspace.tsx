@@ -37,6 +37,8 @@ import { useStudioPublication } from "./studio/_ranking/use-studio-publication";
 import { StudioRankingPreview } from "./studio/_ranking/studio-ranking-preview";
 import { StudioRankingStyle, StudioRankingAxes } from "./studio/_ranking/studio-ranking-settings";
 import { StudioRankingData } from "./studio/_ranking/studio-ranking-data";
+import type { SampleLibrary } from "./studio/sample-library";
+import { SampleActions } from "./studio/sample-actions";
 import { StudioRankingStatus } from "./studio/_ranking/studio-ranking-status";
 
 type InspectorTab = "data" | "style" | "axes";
@@ -55,11 +57,11 @@ function noMatrixLink() {
   return false;
 }
 
-export function StudioWorkspace({ example, entry }: { example: RankingDataset; entry?: "progression" | "poster" }) {
+export function StudioWorkspace({ example, entry, library }: { example: RankingDataset; library?: SampleLibrary; entry?: "progression" | "poster" }) {
   const split = useStudioSplitWidth();
   const matrixPaste = useMatrixPasteDrafts();
   const matrixWrites = useRef(new Map<string | null, MatrixWrite>());
-  const editor = useStudioRankingEditor(example);
+  const editor = useStudioRankingEditor(example, library);
   const { store, activeBoard, dataset, activeSave, setError, undo } = editor;
   const rows = useStudioRankingRows(editor);
   const { newRows, numericDrafts, numberInputProps, updateRow, addPresetModel } = rows;
@@ -67,7 +69,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
 
   const matrixLink = useSyncExternalStore(subscribeBrowserLocation, hasMatrixLink, noMatrixLink);
   const [selectedStudioMode, setStudioMode] = useState<StudioMode | null>(null);
-  const studioMode = selectedStudioMode ?? (entry === "poster" || matrixLink ? "matrix" : "ranking");
+  const legacy = Boolean(library && !library.identity.id);
+  const studioMode = library ? "ranking" : selectedStudioMode ?? (entry === "poster" || matrixLink ? "matrix" : "ranking");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
   const drawer = useStudioDrawer();
   const editorCollapsed = drawer.collapsed;
@@ -113,7 +116,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
   }
 
   async function handleCreateBlank() {
-    const nextDataset = createBlankDataset(`自定义榜单 ${store.boards.length + 1}`, "综合指数");
+    const nextDataset = createBlankDataset(`自定义榜单 ${(store.directory ?? store.boards).length + 1}`, "综合指数");
     if (!await editor.createRanking({ dataset: nextDataset, customColors: {} })) return;
     setStudioMode("ranking");
     setPresetOpen(false);
@@ -154,9 +157,11 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
         hasUnsavedChangesAction={() => appearance.hasUnsavedAppearance() || editor.hasUnsavedData() ||
           numericDrafts.dirty() || newRows.dirty || paste.dirty || rows.labels.drafts.dirty() ||
           matrixPaste.dirty || matrixWrites.current.size > 0}
-        current="studio"
-        actions={
-          <>
+        current="studio" guardStudioExit={Boolean(library)} legacyLibrary={legacy}
+        actions={<>
+          {library && studioMode === "ranking" && <SampleActions library={library} onError={setError} notify={setNotice}
+            blocked={boardBusy || rows.invalidRow || Boolean(newRows.active) || paste.dirty} />}
+          {!legacy && <>
             <button id="studio-preset-btn" type="button" disabled={changingView} onClick={() => setPresetOpen(true)}>
               <LayoutGrid size={15} /> 预设模板 / 新建
             </button>
@@ -170,8 +175,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             <button id="studio-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>
-          </>
-        }
+          </>}
+        </>}
       />
 
       <div className={styles.studioContent}>
@@ -180,7 +185,8 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
         ) : (
         <>
         <StudioRankingToolbar editor={editor} appearance={appearance} publication={publication} rows={rows}
-          paste={paste} drawer={drawer} previewCardRef={previewCardRef} modeSwitch={modeSwitch} boardBusy={boardBusy} />
+          paste={paste} drawer={drawer} previewCardRef={previewCardRef} sample={Boolean(library)}
+          modeSwitch={library ? <small id="sample-version">{legacy ? "共享样例" : "单榜"} · v{library.snapshot().version}</small> : modeSwitch} boardBusy={boardBusy} />
 
         <RankingRemovalNotice commands={editor} blocked={boardBusy} />
         <LeaderboardRecovery prefix="studio-ranking" example={example} recovery={store.recovery} />
@@ -225,7 +231,7 @@ export function StudioWorkspace({ example, entry }: { example: RankingDataset; e
             )}
             {inspectorTab === "axes" && (
               <StudioRankingAxes editor={editor} appearance={appearance} publication={publication}
-                openProviders={() => setProviderLibOpen(true)} />
+                openProviders={legacy ? undefined : () => setProviderLibOpen(true)} />
             )}
           </div>
           )}

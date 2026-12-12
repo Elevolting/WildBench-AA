@@ -70,10 +70,11 @@ interface Props {
   previewCardRef: RefObject<HTMLElement | null>;
   modeSwitch: ReactNode;
   boardBusy: boolean;
+  sample?: boolean;
 }
 
 export function StudioRankingToolbar({
-  editor, appearance, publication, rows, paste, drawer, previewCardRef, modeSwitch, boardBusy,
+  editor, appearance, publication, rows, paste, drawer, previewCardRef, modeSwitch, boardBusy, sample,
 }: Props) {
   const { store, activeBoard, activeSave, undo } = editor;
   const { newRows, invalidRow } = rows;
@@ -111,13 +112,15 @@ export function StudioRankingToolbar({
           aria-label="选择正在编辑的榜单"
           className={styles.boardSelect}
           value={activeBoard.id}
-          disabled={changingView}
+          disabled={changingView || (sample && (boardBusy || invalidRow))}
           onChange={(event) => {
             const boardId = event.target.value;
             void editor.switchRanking(boardId);
           }}
         >
-          <RankingBoardOptions boards={store.boards} />
+          {store.directory ? store.directory.map(item =>
+            <option key={item.id} value={item.id}>{item.title}（{item.count} 项） · {item.id.slice(-6)}</option>)
+            : <RankingBoardOptions boards={store.boards} />}
         </select>
         <button
           type="button"
@@ -140,7 +143,7 @@ export function StudioRankingToolbar({
           <RotateCcw size={13} /> <span><span className={toolbar.secondary}>一键</span>还原</span>
         </button>
         <DuplicateButton busy={boardBusy} blocked={exportBlocked} duplicate={editor.duplicateRanking} />
-        {store.boards.length > 1 ? (
+        {sample ? null : store.boards.length > 1 ? (
           <button
             type="button"
             id="studio-delete-board"

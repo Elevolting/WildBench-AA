@@ -1,0 +1,207 @@
+import { useState } from "react";
+import { readAsset, type Item } from "../../../shared/work-items";
+import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
+import { chartDefinitions } from "../../../shared/charts/chart-definitions";
+import { exportChartPng } from "../chart-library/export-chart-png";
+import { ChartView } from "../chart-library/chart-library";
+import { exportMatrixCsv, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-store";
+import { defaultMatrixPresentation } from "../matrix-presentation";
+import { matrixPublication } from "./_matrix/matrix-publication";
+import { downloadJson } from "../download-json";
+import builder from "../builder.module.css";
+import chart from "../chart-library/library.module.css";
+import styles from "./work-hub.module.css";
+
+function openItem({ body }: Item) {
+  switch (body.kind) {
+    case "asset": return { kind: body.kind, data: readAsset(body.document) };
+    case "matrix": return { kind: body.kind, data: readMatrixFile(body.document) };
+    case "chart": return { kind: body.kind, data: readChartDocument(body.document) };
+  }
+}
+
+type Draft = ReturnType<typeof openItem>;
+function title(draft: Draft) {
+  return draft.kind === "asset" ? draft.data.alias || draft.data.name : draft.data.spec.title;
+}
+
+export function workTitle(item: Item) {
+  return title(openItem(item));
+}
+
+function serialize(draft: Draft) {
+  if (draft.kind === "matrix") return serializeMatrixFile(draft.data);
+  if (draft.kind === "chart") return serializeChartDocument(draft.data);
+  return JSON.stringify(draft.data);
+}
+
+function publish(draft: MatrixDraft) {
+  const { previewSpec, publishedRows } = matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
+  const csv = exportMatrixCsv(previewSpec, draft.weights, publishedRows);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = "weighted-publication.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function MatrixFields({ data, update }: { data: MatrixDraft; update: (draft: MatrixDraft) => void }) {
+  const { rows, measures } = data.spec;
+  const result = matrixPublication(data, defaultMatrixPresentation("weighted-bar"));
+  function changeRow(index: number, change: Partial<typeof rows[number]>) {
+    update({ ...data, spec: { ...data.spec, rows: rows.map((row, i) => i === index ? { ...row, ...change } : row) } });
+  }
+  return <>
+    <div className={styles.inline}>
+      <label><input type="checkbox" checked={Boolean(data.completeOnly)}
+        onChange={e => update({ ...data, completeOnly: e.target.checked })} /> 仅完整记录计分</label>
+      <span>原件 {rows.length} 行 · 发布 {result.publishedRows.length} 行</span>
+    </div>
+    <div className={styles.scroll}>
+      <table>
+        <thead><tr><th>模型</th><th>隐藏</th>{measures.map((m, i) => <th key={i}>{m.label}</th>)}</tr></thead>
+        <tbody>
+          <tr><th colSpan={2}>权重</th>{measures.map((m, i) => <td key={i}>
+            <input type="number" aria-label={m.label + " 权重"} min={0} max={100} step="any" value={data.weights[i]}
+              onChange={e => update({ ...data, weights: data.weights.map((n, j) => i === j ? Number(e.target.value) : n) })} />
+          </td>)}</tr>
+          {rows.map((row, i) => <tr key={i}>
+            <th>{row.name}</th><td><input type="checkbox" aria-label={"隐藏 " + row.name} checked={Boolean(row.hidden)}
+              onChange={e => changeRow(i, { hidden: e.target.checked })} /></td>
+            {row.values.map((value, j) => <td key={j}><input id={`work-cell-${i}-${j}`} type="number" step="any"
+              aria-label={row.name + " " + measures[j].label} value={value ?? ""} placeholder="缺测"
+              onChange={e => changeRow(i, { values: row.values.map((v, k) => k !== j ? v : e.target.value === "" ? null : Number(e.target.value)) })} /></td>)}
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p>综合排名：{result.publishedRows.map(r => r.row.name + " · " + r.weightedScore?.toFixed(3) +
+      "（" + r.measured + "/" + r.possible + "）").join("、") || "暂无可参与计分的记录"}</p>
+  </>;
+}
+
+function ChartFields({ data, update }: { data: ChartDocument; update: (draft: ChartDocument) => void }) {
+  const { appearance, spec } = data;
+  const definition = chartDefinitions[spec.kind];
+  function style(patch: Partial<ChartDocument["appearance"]>) {
+    update({ ...data, appearance: { ...appearance, ...patch } });
+  }
+  return <>
+    <p>{definition.family} · {definition.label}</p>
+    <div className={styles.inline}>
+      <label>系列配色<select value={appearance.paletteMode}
+        onChange={e => style({ paletteMode: e.target.value as typeof appearance.paletteMode })}>
+        <option value="provider">按厂商</option><option value="distinct">分色</option>
+      </select></label>
+      <label>数值位置<select value={appearance.labelPosition}
+        onChange={e => style({ labelPosition: e.target.value as typeof appearance.labelPosition })}>
+        <option value="auto">自动</option><option value="top">顶部</option><option value="inside">内部</option>
+      </select></label>
+    </div>
+    <label>图卡主题 <select id="work-theme" value={appearance.theme}
+      onChange={e => style({ theme: e.target.value as typeof appearance.theme })}>
+      <option value="aa">AA 经典白</option><option value="dark">深色</option>
+      <option value="warm">暖色</option><option value="academic">学术</option>
+    </select></label>
+    <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={appearance.theme}>
+      <h3>{spec.title}</h3>
+      <ChartView spec={spec} library={{ settings: appearance, update: style }}
+        paletteMode={appearance.paletteMode} labelPosition={appearance.labelPosition} dark={appearance.theme === "dark"}
+        onSelect={selection => {
+          if ("measures" in spec) update({ ...data, spec: { ...spec, selection } });
+        }} onWeightsChange={weights => {
+          if (spec.kind === "personality-ranking") update({ ...data, spec: { ...spec, weights } });
+        }} selectionVisible />
+    </div>
+  </>;
+}
+
+export function WorkEditor({ item, busy, dirty, change, save, copy, run }: {
+  run: (action: () => Promise<string>) => Promise<void>;
+  item: Item; busy: boolean; dirty: boolean; change: (value: boolean) => void; save: (text: string) => void; copy: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState(() => openItem(item));
+  const [undo, setUndo] = useState<Draft[]>([]);
+  function update(next: Draft) {
+    setUndo(previous => [...previous, draft]);
+    change(true);
+    setDraft(next);
+  }
+  function rename(value: string) {
+    if (draft.kind === "asset") update({ ...draft, data: { ...draft.data, alias: value } });
+    else if (draft.kind === "matrix") update({ ...draft, data: { ...draft.data, spec: { ...draft.data.spec, title: value } } });
+    else update({ ...draft, data: { ...draft.data, spec: { ...draft.data.spec, title: value } } });
+  }
+  return <fieldset disabled={busy} className={styles.fields} onKeyDown={event => {
+    if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) ||
+        event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (!event.repeat && !busy && dirty) save(serialize(draft));
+  }}>
+    <p>{dirty ? "试做中 · 尚未写入" : "已保存 · v" + item.version}</p>
+    <label>{draft.kind === "asset" ? draft.data.name + " · 素材别名" : "标题"}
+      <input id="work-title" value={draft.kind === "asset" ? draft.data.alias : draft.data.spec.title}
+        onChange={e => rename(e.target.value)} />
+    </label>
+    {draft.kind === "matrix" && <MatrixFields data={draft.data} update={data => update({ kind: "matrix", data })} />}
+    {draft.kind === "chart" && <ChartFields data={draft.data} update={data => update({ kind: "chart", data })} />}
+    {draft.kind === "asset" && <div className={styles.inline}>
+      {draft.data.modelLibrary && <button type="button" onClick={() =>
+        downloadJson(draft.data.modelLibrary!, "custom-models.json")}>下载自建卡、模型配色与说明</button>}
+      {draft.data.logo && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img width="42" height="42" src={draft.data.logo} alt={draft.data.name} />
+      )}
+      <label>替换图标
+        <input type="file" id="work-icon" accept="image/png,image/jpeg,image/webp" onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void run(async () => {
+            if (file.size > 20 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+              throw new TypeError("请选择不超过 20 MiB 的 PNG、JPEG 或 WebP 文件。");
+            }
+            const logo = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(file);
+            });
+            const image = new Image();
+            image.src = logo;
+            try { await image.decode(); }
+            catch { throw new TypeError("无法读取图标，原素材未更改。"); }
+            update({ ...draft, data: { ...draft.data, logo } });
+            return "图标已载入，保存后只修改当前素材。";
+          });
+        }} />
+      </label>
+      <input id="work-color" type="color" aria-label="素材颜色" value={draft.data.color}
+        onChange={e => update({ ...draft, data: { ...draft.data, color: e.target.value } })} />
+      <span>{draft.data.color}</span>
+    </div>}
+    <div className={styles.inline}>
+      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty} onClick={() => save(serialize(draft))}>保存修改</button>
+      {dirty && <>
+        <button type="button" id="work-undo" disabled={!undo.length} onClick={() => {
+          setDraft(undo[undo.length - 1]);
+          setUndo(undo.slice(0, -1));
+          change(undo.length > 1);
+        }}>撤销操作</button>
+        <button type="button" id="work-copy-draft" onClick={() => copy(serialize(draft))}>另存副本</button>
+        <button type="button" id="work-draft" onClick={() => downloadJson(serialize(draft), "unsaved-" + item.id + ".json")}>下载未保存稿</button>
+        <button type="button" id="work-discard" onClick={() => { setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
+      </>}
+      {!dirty && <>
+        <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>
+        <button type="button" id="work-document" onClick={() => downloadJson(item.body.document, draft.kind + ".json")}>导出完整作品</button>
+        {draft.kind === "chart" && <button type="button" id="work-png" onClick={() => run(async () => {
+          const theme = draft.data.appearance.theme;
+          await exportChartPng(document.getElementById("work-chart")!, "chart-v" + item.version + ".png",
+            theme === "dark" ? "#0f172a" : theme === "warm" ? "#faf7f2" : "#ffffff");
+          return "已导出已保存图表 v" + item.version + "。";
+        })}>导出 PNG</button>}
+        {draft.kind === "matrix" && <button type="button" id="work-publish" onClick={() => publish(draft.data)}>发布综合排名 CSV</button>}
+      </>}
+    </div>
+  </fieldset>;
+}

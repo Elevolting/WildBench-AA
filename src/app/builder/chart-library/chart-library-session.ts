@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { joinedCharts } from "./joined-charts";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { readDocumentJson } from "../../../shared/document-json";
 import { defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartDocument } from "./chart-document";
 import type { ChartExample } from "./chart-examples";
@@ -74,7 +75,7 @@ function protectUndownloaded(cards: ReadonlyMap<string, LibraryCard>) {
   else window.removeEventListener("beforeunload", warnBeforeClose);
 }
 
-function libraryStore(examples: readonly ChartExample[]) {
+function libraryStore(examples: readonly ChartExample[], joined = false) {
   const cards = new Map<string, LibraryCard>();
   for (const { id, spec } of examples) {
     cards.set(id, { id, spec, appearance: defaultChartAppearance, source: null, needsDownload: false });
@@ -85,9 +86,20 @@ function libraryStore(examples: readonly ChartExample[]) {
   const listeners = new Set<() => void>();
   let snapshot: LibrarySnapshot | null = null;
   function read() {
-    snapshot ??= restore(initial);
+    snapshot ??= joined ? initial : restore(initial);
     return snapshot;
   }
+
+  function emit() {
+    for (const listener of listeners) listener();
+  }
+  const shared = joined ? joinedCharts(current => {
+    snapshot = { ...read(), current };
+    emit();
+  }, () => {
+    snapshot = { ...read() };
+    emit();
+  }) : undefined;
 
   function activate(card: LibraryCard, issues: Map<string, string>, unsaved: ReadonlySet<string>) {
     try {
@@ -104,10 +116,18 @@ function libraryStore(examples: readonly ChartExample[]) {
     const state = read();
     const card = state.cards.get(id);
     if (!card) throw new Error(`当前标签页找不到图表 ${id}。`);
+    if (shared) {
+      if (shared.blocked()) return;
+      shared.reset();
+      snapshot = { ...state, current: card };
+      emit();
+      return;
+    }
     if (card !== state.current) activate(card, new Map(state.issues), state.unsaved);
   }
 
   function save(card: LibraryCard) {
+    if (shared) return shared.save(card);
     const state = read();
     const issues = new Map(state.issues);
     const unsaved = new Set(state.unsaved);
@@ -125,7 +145,7 @@ function libraryStore(examples: readonly ChartExample[]) {
   }
 
   return {
-    read, select, save,
+    read, select, save, shared,
     server: () => initial,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -134,9 +154,12 @@ function libraryStore(examples: readonly ChartExample[]) {
   };
 }
 
-export function useChartLibrarySession(examples: readonly ChartExample[]) {
-  const [store] = useState(() => libraryStore(examples));
+export function useChartLibrarySession(examples: readonly ChartExample[], joined = false) {
+  const [store] = useState(() => libraryStore(examples, joined));
   const state = useSyncExternalStore(store.subscribe, store.read, store.server);
-  useLayoutEffect(() => protectUndownloaded(state.cards), [state.cards]);
-  return { ...state, select: store.select, save: store.save };
+  useEffect(() => { store.shared?.refresh(); }, [store]);
+  useLayoutEffect(() => {
+    if (!store.shared) protectUndownloaded(state.cards);
+  }, [state.cards, store]);
+  return { ...state, shared: store.shared, select: store.select, save: store.save };
 }

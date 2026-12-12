@@ -1,3 +1,4 @@
+import { catalogState, changeJoinedProvider, subscribeCatalog } from "./joined-catalog";
 import { withStorageLock } from "./storage-revision";
 import { createLibraryEvents } from "./library-events";
 import { useSyncExternalStore } from "react";
@@ -16,6 +17,7 @@ const LEGACY_LOGOS_KEY = "aa-builder-custom-logos-v1";
 const EMPTY_PROVIDERS: Record<string, CustomProviderEntry> = {};
 
 const events = createLibraryEvents([CUSTOM_PROVIDERS_KEY, LEGACY_LOGOS_KEY]);
+subscribeCatalog(events.publish);
 interface ProviderLibrary {
   entries: Record<string, CustomProviderEntry>;
   error: string;
@@ -77,7 +79,7 @@ function readLibrary(): ProviderLibrary {
   let key = CUSTOM_PROVIDERS_KEY;
   let raw: string | null = null;
   try {
-    raw = window.localStorage.getItem(key);
+    raw = catalogState()?.providers ?? window.localStorage.getItem(key);
     if (raw === null) {
       key = LEGACY_LOGOS_KEY;
       raw = window.localStorage.getItem(key);
@@ -174,6 +176,13 @@ export function editCustomProvider(
   change: ProviderChange,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (catalogState()) {
+    const key = providerEntryKey(readLibrary().entries, provider);
+    return changeJoinedProvider(key, current => {
+      signal?.throwIfAborted();
+      return changeEntry(key, current, expected, change);
+    });
+  }
   return withStorageLock(CUSTOM_PROVIDERS_KEY, async (raw, write) => {
     signal?.throwIfAborted();
     const entries = editableProviders(raw);

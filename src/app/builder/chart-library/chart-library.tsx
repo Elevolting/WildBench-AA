@@ -20,6 +20,7 @@ import { PersonalityView } from "./personality-views";
 import { appearanceForSpec, readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
 import { useChartLibrarySession, type LibraryCard } from "./chart-library-session";
 import { useChartImage } from "./use-chart-image";
+import { useJoinedLibrary } from "../work-session";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { projectMenuLabels } from "../project-menu-labels";
 import motion from "../motion.module.css";
@@ -60,7 +61,7 @@ const releaseFamilies = [
   },
 ];
 
-function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean }) {
+export function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean }) {
   const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
   if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} /></>;
   if (spec.kind === "cumulative") return <>{selection}<CumulativeView spec={spec} /></>;
@@ -86,7 +87,10 @@ function newChartId() {
 }
 
 export function ChartLibrary() {
-  const { current, cards, save, select, issues, unsaved } = useChartLibrarySession(allBuiltInCharts);
+  const joined = !!useJoinedLibrary();
+  const { current, cards, save, select, issues, unsaved, shared } = useChartLibrarySession(allBuiltInCharts, joined);
+  const work = shared?.read();
+  const busy = work?.status === "saving" || work?.status === "loading";
   const customCards = [...cards.values()].filter(item => item.source !== null).sort((a, b) => a.id.localeCompare(b.id));
   const customLabels = projectMenuLabels(customCards.map(item => item.spec.title));
   const custom = current.source !== null ? current : customCards.at(-1);
@@ -108,14 +112,18 @@ export function ChartLibrary() {
   }, []);
   const preventDraftReplacement = useCallback(() => {
     if (pendingSaves().length) return true;
+    if (shared?.blocked()) {
+      setError("请先等待保存完成，或将未保存的图表另存为副本。");
+      return true;
+    }
     if (!hasPendingDraft.current) return false;
     setEditor("open");
     setError("请先应用或取消当前修改，再切换图表或导入文件。");
     return true;
-  }, [setEditor, setError, pendingSaves]);
+  }, [setEditor, setError, pendingSaves, shared]);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
   const { theme: cardTheme, paletteMode, labelPosition } = current.appearance;
-  useUnsavedWarning(editorDirty || unsaved.size > 0);
+  useUnsavedWarning(editorDirty || unsaved.size > 0 || !!work?.dirty);
   // Subscribe so chart colors and logos follow provider edits.
   useCustomProviders();
 
@@ -237,11 +245,11 @@ export function ChartLibrary() {
         : collections.findIndex((family) => family.examples.some((item) => item.spec.kind === spec.kind));
   return (
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
-      <WorkspaceHeader current="charts" pendingWritesAction={pendingSaves} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0} actions={<>
+      <WorkspaceHeader current="charts" pendingWritesAction={() => [...pendingSaves(), ...shared?.pending() ?? []]} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0 || !!work?.dirty} actions={<>
         <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
         <button id="library-png" disabled={exporting || logoWrites.pending} onClick={savePng}><Download size={16} /> {exporting ? "正在生成图片…" : editorDirty ? "导出已应用 PNG" : "导出 PNG"}</button>
         <button id="library-export" onClick={exportDocument}><Download size={16} /> {editorDirty ? "下载已应用 JSON" : "下载图表 JSON"}</button>
-        <button id="library-import" className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
+        <button id="library-import" disabled={busy || work?.dirty} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
       </>} />
       <div className={builderStyles.headingBand}>
@@ -259,11 +267,50 @@ export function ChartLibrary() {
         <LogoWriteFeedback writes={logoWrites} />
         {error && <p className={builderStyles.error} id="library-import-error" role="alert">{error}</p>}
         {[...issues].map(([id, message]) => <p key={id} className={builderStyles.error} role="alert">{message}</p>)}
-        {current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
+        {shared && work && <div className={styles.joined}>
+          <label>工作库图表
+            <select id="joined-chart-select" className={builderStyles.toolSelect}
+              disabled={busy || !!work.dirty || editorDirty || logoWrites.pending}
+              value={work.base?.version ? work.base.id : ""}
+              onChange={event => {
+                if (preventDraftReplacement() || !event.target.value) return;
+                latestImport.current++;
+                setEditor(null);
+                setError("");
+                window.history.replaceState(null, "", window.location.pathname + window.location.search);
+                shared.refresh(event.target.value);
+              }}>
+              <option disabled value="">选择图表（{work.rows.length}）</option>
+              {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
+            </select>
+          </label>
+          <button type="button" id="joined-chart-refresh" disabled={busy || editorDirty || logoWrites.pending}
+            onClick={() => {
+              if (work.dirty && !window.confirm("重新读取将丢弃当前未保存的输入，确认继续？")) return;
+              latestImport.current++;
+              setEditor(null);
+              setError("");
+              if (work.base?.version === 0) {
+                shared.reset();
+                select(allBuiltInCharts[0].id);
+                shared.refresh();
+              } else shared.refresh(work.base?.id);
+            }}>刷新</button>
+          <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty}
+            onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
+          <button type="button" id="joined-chart-fork" disabled={busy || editorDirty}
+            onClick={() => { setEditor(null); setError(""); shared.save(current, true); }}>另存为副本</button>
+          <span id="joined-chart-status" role="status" data-id={work.base?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status}>
+            {work.error || (work.status === "loading" ? "正在读取…" : work.status === "saving" ? "正在保存…" :
+              work.status === "saved" ? "已入库 · v" + work.base?.version : "内置模板 · 修改后自动保存为新作品")}
+            {work.dirty && !busy ? " 请另存为副本或下载未保存的 JSON。" : ""}
+          </span>
+        </div>}
+        {!joined && current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
           {current.needsDownload ? "已应用，尚未下载 JSON。" : "自定义图表。"}当前标签页会保留此图，跨浏览器使用请下载 JSON。
         </p>}
         {editorDirty && <p id="library-pending-edit" className={builderStyles.notice} role="status">修改尚未应用。预览与下载使用已应用的图表。</p>}
-        <div className={styles.dashboard}>
+        <div className={styles.dashboard} inert={busy}>
           <nav id="chart-navigation" className={styles.navigation} aria-label="图表类型">
             <div className={styles.groupPicker} role="group" aria-label="图型分类">
               {collections.map((collection, index) => (
@@ -286,7 +333,7 @@ export function ChartLibrary() {
               >
                 发布对比预设 <span>{releasePresets.length}</span>
               </button>
-              {custom && <button type="button" data-testid="chart-collection-custom"
+              {!joined && custom && <button type="button" data-testid="chart-collection-custom"
                 className={motion.interactivePill}
                 aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表
                 {pendingCustomCount > 0 && ` · ${pendingCustomCount} 份未下载`}</button>}
@@ -316,7 +363,7 @@ export function ChartLibrary() {
                 </button>
               ))}
             </div>}
-            {custom && activeCollection === "custom" && (
+            {!joined && custom && activeCollection === "custom" && (
               <div className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label="自定义图表">
                 {customCards.map((item, index) => (
                   <button type="button" key={item.id} className={motion.interactivePill}

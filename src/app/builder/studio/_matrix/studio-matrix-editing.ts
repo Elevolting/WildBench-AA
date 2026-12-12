@@ -16,7 +16,11 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function commitSpec(updater: (current: MetricChartSpec) => MetricChartSpec) {
     const current = currentDraft();
-    return commitDraft({ ...current, spec: updater(current.spec) });
+    const spec = updater(current.spec);
+    const append = current.rowIds && spec.rows.length === current.spec.rows.length + 1;
+    return commitDraft({ ...current, spec,
+      ...(append && current.rowIds && { rowIds: [...current.rowIds, crypto.randomUUID()] }),
+    });
   }
 
   function updateAppearance(patch: Partial<MatrixAppearance>) {
@@ -90,6 +94,7 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
     return commitDraft({
       ...current,
       spec: { ...current.spec, rows: [...rows, row] },
+      ...(current.rowIds && { rowIds: [...current.rowIds, crypto.randomUUID()] }),
       presentation: presentationRef.current,
       appearance: { ...current.appearance, participation: next },
     });

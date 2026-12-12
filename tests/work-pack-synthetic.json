@@ -1,0 +1,29 @@
+{
+  "format": "wildbench-ranking-pack/1",
+  "version": "fixture-2",
+  "date": "2026-12-12",
+  "license": "合成隔离样例，非官方评测；随本项目 MIT 许可。",
+  "dataset": {
+    "title": "离线演练 · 新测量",
+    "metric": "隔离样例分",
+    "source": "WildBench 合成测试包，非真实评测",
+    "sourceUrl": "#",
+    "models": [
+      {
+        "name": "示例模型",
+        "provider": "甲厂",
+        "score": 74.375,
+        "cost": 0.2,
+        "publicApi": null
+      },
+      {
+        "name": "示例模型",
+        "provider": "乙厂",
+        "score": 65,
+        "cost": 0.45,
+        "publicApi": false
+      }
+    ]
+  },
+  "sha256": "4629a992d160b85f4cd9653374bfea31990134945ed659e5808a92ca9b632744"
+}

@@ -4,13 +4,16 @@ import type { RankingDataset, RankingFile, RankingProject } from "../../../share
 import type { LeaderboardPreset } from "../leaderboard-presets";
 import { createBlankDataset, createRankingCopy, type StoredLeaderboard } from "../leaderboard-store";
 import { updateLeaderboardStore } from "../leaderboard-storage";
+import { useJoinedLibrary } from "../work-session";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { applyRankingEdit } from "../ranking-edit";
 import { newBoardQuery } from "../_leaderboards/ranking-filters-data";
 import { selectedBoard, useBoardCommands, useRankingBoards, type StoreUpdate } from "../_leaderboards/use-ranking-boards";
 
 export function useOverviewBoards(example: RankingDataset) {
-  const { store, activeBoard } = useRankingBoards(example);
+  const library = useJoinedLibrary();
+  const update = library?.update ?? updateLeaderboardStore;
+  const { store, activeBoard } = useRankingBoards(example, library);
   const [error, setError] = useState("");
   const [provider, setProvider] = useState<string | null>(null);
   const [editorBoard, setEditorBoard] = useState<StoredLeaderboard | null>(null);
@@ -18,9 +21,9 @@ export function useOverviewBoards(example: RankingDataset) {
   const [presetOpen, setPresetOpen] = useState(false);
   const commands = useBoardCommands(example, store, updateBoardList);
 
-  async function updateBoardList(update: StoreUpdate) {
+  async function updateBoardList(command: StoreUpdate) {
     try {
-      const next = await updateLeaderboardStore(example, update);
+      const next = await update(example, command);
       setProvider(null);
       changeRankingQuery(newBoardQuery);
       setError("");
@@ -46,7 +49,7 @@ export function useOverviewBoards(example: RankingDataset) {
   }, [editorBoard]);
 
   async function handleCreateBlank() {
-    const dataset = createBlankDataset(`自定义榜单 ${store.boards.length + 1}`, "综合指数");
+    const dataset = createBlankDataset(`自定义榜单 ${(store.directory ?? store.boards).length + 1}`, "综合指数");
     setPresetOpen(false);
     const next = await commands.createRanking({ dataset, customColors: {} });
     if (!next) return;
@@ -63,7 +66,7 @@ export function useOverviewBoards(example: RankingDataset) {
 
   async function handleSaveEditor({ dataset, customColors }: RankingProject) {
     if (!editorBoard) throw new Error("编辑器未关联榜单。");
-    await updateLeaderboardStore(example, latest => applyRankingEdit(latest, {
+    await update(example, latest => applyRankingEdit(latest, {
       boardId: editorBoard.id,
       base: editorBoard.dataset,
       dataset,
@@ -74,7 +77,7 @@ export function useOverviewBoards(example: RankingDataset) {
   }
 
   async function saveEditorCopy(project: RankingProject) {
-    await updateLeaderboardStore(example, latest =>
+    await update(example, latest =>
       createRankingCopy(latest, project, crypto.randomUUID(), new Date().toISOString()));
     setProvider(null);
     changeRankingQuery(newBoardQuery);
@@ -87,8 +90,16 @@ export function useOverviewBoards(example: RankingDataset) {
     return saved !== null;
   }
 
+  async function refresh() {
+    if (!library) return;
+    try {
+      await library.refresh();
+      setError("");
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+  }
+
   return {
-    ...commands, store, activeBoard, provider, setProvider, error, setError,
+    ...commands, refresh, store, activeBoard, provider, setProvider, error, setError,
     editorBoard, openEditor, closeEditor: () => setEditorBoard(null), handleSaveEditor, presetOpen, setPresetOpen,
     handleApplyPreset, handleCreateBlank, importFile, saveEditorCopy,
   };

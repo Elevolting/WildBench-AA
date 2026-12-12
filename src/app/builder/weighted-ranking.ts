@@ -29,9 +29,7 @@ export function usesNormalizedWeightedScore(measures: readonly ChartMeasure[], w
   return active.some(measure => measure.format !== active[0].format || measure.better === "lower");
 }
 
-export function defaultMeasureWeights(measures: readonly ChartMeasure[]): number[] {
-  return measures.map(measure => isScoreMeasure(measure) ? 50 : 0);
-}
+export { defaultMeasureWeights } from "../../shared/matrix-import";
 
 export function computeWeightedRanking(
   rows: readonly MetricRow[],

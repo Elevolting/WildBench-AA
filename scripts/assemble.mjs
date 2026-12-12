@@ -22,3 +22,4 @@ writeFileSync(join(output, "package.json"), JSON.stringify({
   dependencies: Object.fromEntries(runtime.map(name => [name, manifest.dependencies[name]])),
 }, null, 2) + "\n");
 cpSync("scripts/server.cjs", join(output, "server.js"));
+cpSync("scripts/desk.cjs", join(output, "desk.cjs"));

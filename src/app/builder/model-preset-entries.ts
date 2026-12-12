@@ -1,35 +1,8 @@
 import { officialModelDetails } from "./published-model-details";
 import { PROVIDER_CATALOG } from "./provider-catalog";
 
-export interface ModelIdentity {
-  name: string;
-  provider: string;
-}
-
-export interface ModelCardDetails {
-  facts?: readonly { label: string; value: string }[];
-  relatedSources?: readonly { label: string; url: string }[];
-  version?: string;
-  purpose?: string;
-  description?: string;
-  sourceUrl?: string;
-  sourceKind?: "first-party" | "reference";
-}
-
-export interface ModelPreset extends ModelIdentity {
-  timelineDate?: { value: string; kind: "release" | "submission" | "registry" | "repository" | "evaluation" };
-  family?: { base: ModelPreset | undefined; variants: readonly ModelPreset[] };
-  id: string;
-  keywords?: string;
-  note?: string;
-  details?: ModelCardDetails;
-  references?: {
-    historical?: ModelPreset;
-    omniDoc?: ModelPreset;
-    releases?: readonly ModelPreset[];
-    endpoints?: readonly ModelPreset[];
-  };
-}
+import type { ModelPreset } from "../../shared/model-preset-types";
+export type { ModelIdentity, ModelCardDetails, ModelPreset } from "../../shared/model-preset-types";
 
 export const IMAGE_MODEL_PRESETS: readonly ModelPreset[] = [
   { id: "Google:Nano Banana", name: "Nano Banana", provider: "Google", keywords: "Google Gemini 2.5 Flash Image 图像生成",

@@ -29,8 +29,21 @@ export function snapshotId(dataset: RankingDataset, example: RankingDataset): st
   return LEADERBOARD_PRESETS.find(preset => sameRanking(dataset, preset.dataset))?.id;
 }
 
+// A position in a snapshot is not a model identity. Ambiguous rows remain locally selectable
+// but cannot become share targets. Old positional links therefore fail closed.
+export function snapshotKeys(models: readonly RankedModel[]) {
+  const keys = models.map(row => "model:" + JSON.stringify([row.provider, row.name, row.endpoint ?? "", row.serviceTier ?? ""]));
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return keys.map((key, i) => duplicates.has(key) ? "ambiguous:" + i : key);
+}
+
 /** Only publish identifiers belonging to the selected built-in dataset. */
-export function rankingShareLink(location: string, snapshot: string, pair: RankingPair, rowKeys: readonly string[]): string {
+export function rankingShareLink(location: string, snapshot: string, pair: RankingPair, rowKeys: readonly string[], models?: readonly RankedModel[]): string {
   const url = new URL(location);
   const params = new URLSearchParams();
   for (const name of ["q", "budget", "minutes", "vendor", "api", "tier", "top", "scope", "source", "tab", "order", "xscale", "baseline", "labels"]) {
@@ -38,12 +51,15 @@ export function rankingShareLink(location: string, snapshot: string, pair: Ranki
     if (value) params.set(name, value);
   }
   params.set("snapshot", snapshot);
+  const identities = models && snapshotKeys(models);
   for (const side of ["left", "right"] as const) {
     const key = pair[side];
     if (!key) continue;
     const index = rowKeys.indexOf(key);
     if (index < 0) throw new RangeError("已选的对比项已从榜单移除，请重新选择后再分享。");
-    params.set(`snapshot-${snapshot}-${side}`, `snapshot-${index}`);
+    const identity = identities?.[index];
+    if (identities && !identity?.startsWith("model:")) throw new RangeError("厂商、名称和档位不能唯一识别此模型，请下载 JSON。");
+    params.set(`snapshot-${snapshot}-${side}`, identity ?? `snapshot-${index}`);
   }
   url.hash = "";
   url.search = params.toString();

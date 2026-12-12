@@ -112,12 +112,17 @@ function RankingOverview({ example, query, snapshot }: {
                 onChange={event => { void switchRanking(event.target.value); }}
               >
                 {shared && <option value="shared-snapshot">{shared.title}</option>}
-                <RankingBoardOptions boards={store.boards} />
+                {store.directory ? store.directory.map(item =>
+                  <option key={item.id} value={item.id}>{item.title}（{item.count} 项） · {item.id.slice(-6)}</option>)
+                  : <RankingBoardOptions boards={store.boards} />}
               </select>
               <button type="button" id="builder-duplicate-board" disabled={editingBlocked} className={styles.chipBtn} onClick={onBoardAction(duplicateRanking)} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份
               </button>
-              {store.boards.length > 1 ? (
+              {store.directory ? (
+                <button type="button" id="builder-work-refresh" disabled={editingBlocked} className={styles.chipBtn}
+                  onClick={onBoardAction(boards.refresh)}><RotateCcw size={13} /> 刷新工作库</button>
+              ) : store.boards.length > 1 ? (
                 <button type="button" id="builder-delete-board" className={`${styles.chipBtn} ${styles.dangerBtn}`} disabled={editingBlocked} onClick={onBoardAction(deleteRanking)} title="删除当前榜单">
                   <Trash2 size={13} /> 删除
                 </button>

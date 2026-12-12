@@ -98,10 +98,10 @@ export function useCatalogHistory(
     window.history.replaceState({ wildbenchCatalog: list }, "");
   }
 
-  function open(search: CatalogSearch, section: string, position: CardPosition) {
+  function open(search: CatalogSearch, section: string, position: CardPosition, variant = "") {
     if (!enabled) return;
     rememberList(search, position);
-    const detail: CatalogEntry = { page: "detail", section, position, search, variant: "" };
+    const detail: CatalogEntry = { page: "detail", section, position, search, variant };
     window.history.pushState({ wildbenchCatalog: detail }, "");
   }
 

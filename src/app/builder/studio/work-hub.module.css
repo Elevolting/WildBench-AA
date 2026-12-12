@@ -1,0 +1,44 @@
+.dialog {
+  margin: auto; width: min(1100px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 32px));
+  padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow-md); overflow-wrap: anywhere; font-size: 14px;
+}
+.dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.dialog::backdrop { background: rgb(15 23 42 / 35%); backdrop-filter: blur(6px); }
+.dialog > *, .layout > *, .fields > * { min-width: 0; max-width: 100%; }
+.dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dialog header, .dialog footer { padding: 14px 20px; }
+.dialog header { border-bottom: 1px solid var(--line); }
+.dialog footer { background: var(--surface-subtle); border-top: 1px solid var(--line); }
+.dialog h2 { font-size: 18px; flex: 1; }
+.dialog h3 { font-size: 15px; }
+.dialog h2, .dialog h3 { font-weight: 650; margin: 0; }
+.layout { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); overflow: auto; }
+.side { background: var(--surface-subtle); border-right: 1px solid var(--line); }
+.fields, .main { display: flex; flex-direction: column; align-items: stretch; gap: 14px; min-width: 0; border: 0; }
+.side .fields, .main { padding: 20px; }
+.side .fields + .fields { border-top: 1px solid var(--line); }
+.fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fields label > input:not([type=checkbox]) { flex: 1; }
+.dialog :is(button,select,input:not([type=checkbox])), .upload {
+  padding: 7px 10px; color: var(--ink); background: var(--control); border: 1px solid var(--line); border-radius: 9px;
+  min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.4;
+}
+.dialog button, .upload { display: inline-flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
+.dialog :disabled { cursor: default; }
+.dialog :is(button,select):disabled { opacity: .5; }
+.dialog button:hover:enabled, .upload:hover { background: var(--control-hover); }
+.dialog :global(#legacy-commit):enabled, .dialog :global(#work-save):enabled { background: #6d28d9; color: #fff; }
+.dialog li, .dialog p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.dialog li { padding: 5px 0; border-top: 1px solid var(--line); }
+.dialog li strong { color: var(--ink); }
+.scroll { max-width: 100%; overflow: auto; }
+.scroll table { width: 100%; text-align: left; }
+.scroll :is(th,td) { padding: 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scroll input[type=number] { width: 88px; }
+.fields input[type=color] { width: 65px; height: 36px; padding: 3px; }
+.chart { min-height: 230px; overflow: auto; padding: 12px; border-radius: 12px; border: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .layout { display: block; }
+  .dialog header, .dialog footer, .side .fields, .main { padding: 12px; }
+}

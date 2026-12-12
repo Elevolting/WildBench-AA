@@ -40,6 +40,7 @@ export interface LeaderboardRecovery {
 }
 
 export interface LeaderboardStoreState {
+  directory?: readonly import("../../shared/work-library").WorkSummary[];
   activeId: string;
   boards: StoredLeaderboard[];
   recovery?: LeaderboardRecovery;
@@ -170,7 +171,9 @@ export function createRankingCopy(
   state: LeaderboardStoreState, source: RankingProject, id: string, nowIso: string,
 ): LeaderboardStoreState {
   if (!source.dataset.title.trim()) throw new Error("请先填写榜单标题，再另存副本。");
-  const occupiedTitles = new Set(state.boards.map(board => board.dataset.title.trim().normalize()));
+  const occupiedTitles = new Set(state.directory
+    ? state.directory.map(item => item.title.trim().normalize())
+    : state.boards.map(board => board.dataset.title.trim().normalize()));
   let number = 1;
   let title: string;
   do {

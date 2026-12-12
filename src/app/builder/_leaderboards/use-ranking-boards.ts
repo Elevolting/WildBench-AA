@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RankingDataset, RankingProject } from "../../../shared/ranking";
-import { loadLeaderboardStore, subscribeLeaderboardStore } from "../leaderboard-storage";
+import { browserLeaderboards, type LeaderboardStorage } from "../leaderboard-storage";
 import { projectMenuLabels } from "../project-menu-labels";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import {
@@ -17,9 +17,9 @@ export function selectedBoard(store: LeaderboardStoreState) {
   return board;
 }
 
-export function useRankingBoards(example: RankingDataset) {
+export function useRankingBoards(example: RankingDataset, storage: LeaderboardStorage = browserLeaderboards) {
   const serverSnapshot = useMemo(() => defaultLeaderboardStore(example, ""), [example]);
-  const store = useSyncExternalStore(subscribeLeaderboardStore, () => loadLeaderboardStore(example, ""), () => serverSnapshot);
+  const store = useSyncExternalStore(storage.subscribe, () => storage.load(example, ""), () => serverSnapshot);
   return { store, activeBoard: selectedBoard(store) };
 }
 
@@ -75,7 +75,7 @@ export function useBoardCommands(
 
   function switchRanking(id: string) {
     return changeBoard(previous => {
-      if (!previous.boards.some(board => board.id === id)) throw new Error("所选榜单已删除，请重新选择。");
+      if (!(previous.directory ?? previous.boards).some(board => board.id === id)) throw new Error("所选榜单已删除，请重新选择。");
       return previous.activeId === id ? previous : { ...previous, activeId: id };
     });
   }

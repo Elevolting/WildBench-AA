@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
 import example from "../example.json";
-import { StudioWorkspace } from "../studio-workspace";
+import { Suspense } from "react";
+import { StudioEntry } from "./studio-entry";
 
 export const metadata: Metadata = {
   title: "自定义排榜工作台",
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function StudioPage() {
-  return <StudioWorkspace example={example} />;
+  return <Suspense fallback={null}><StudioEntry example={example} /></Suspense>;
 }

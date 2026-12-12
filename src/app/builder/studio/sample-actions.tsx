@@ -1,0 +1,58 @@
+import dynamic from "next/dynamic";
+import { workClient } from "./work-client";
+import { useCallback, useRef, useState } from "react";
+import { downloadJson } from "../download-json";
+import type { SampleLibrary } from "./sample-library";
+
+const WorkHub = dynamic(() => import("./work-hub").then(mod => mod.WorkHub), { ssr: false });
+
+export function SampleActions({ library, blocked, onError, notify }: {
+  library: SampleLibrary; blocked: boolean; onError: (message: string) => void; notify: (message: string) => void;
+}) {
+  const [hub, setHub] = useState<{ parent: HTMLElement; initial: Awaited<ReturnType<typeof workClient.directory>> } | null>(null);
+  // During render the join screen's main can still be in the document. Anchor
+  // the startup portal only after the Studio button itself has been attached.
+  const onMount = useCallback((button: HTMLButtonElement | null) => {
+    const parent = button?.closest("main");
+    if (parent && library.startup) setHub({ parent, initial: library.startup });
+  }, [library]);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  async function run(work: () => Promise<void>) {
+    setBusy(true);
+    onError("");
+    try { await work(); }
+    catch (issue) { onError(issue instanceof Error ? issue.message : String(issue)); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <button type="button" id="sample-library" ref={onMount} disabled={busy || blocked} onClick={event => {
+      const parent = event.currentTarget.closest("main");
+      if (parent) void run(async () => setHub({ parent, initial: await workClient.directory() }));
+    }}>{library.identity.id ? "作品中心 / 迁移" : "工作库"}</button>
+    {hub && <WorkHub {...hub} library={library} close={() => setHub(null)} />}
+    <button type="button" id="sample-refresh" disabled={busy || blocked} onClick={() => run(async () => {
+      await library.refresh();
+      notify("已读取工作库最新版本。");
+    })}>{library.identity.id ? "刷新单榜" : "刷新样例"}</button>
+    <button type="button" id="sample-export" disabled={busy || blocked} onClick={() => run(async () => {
+      const selected = library.snapshot();
+      await library.refresh();
+      const current = library.snapshot();
+      if (current.id !== selected.id || current.version !== selected.version) {
+        throw new Error("工作库已更新，请核对后再次导出。");
+      }
+      downloadJson(JSON.stringify(current, null, 2), current.id + "-v" + current.version + ".json");
+    })}>导出快照</button>
+    <button type="button" id="sample-import" disabled={busy || blocked} onClick={() => input.current?.click()}>{library.identity.id ? "导入快照" : "导入样例快照"}</button>
+    <input type="file" hidden id="sample-file" accept=".json,application/json" ref={input} onChange={event => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file || blocked || busy) return;
+      void run(async () => {
+        if (file.size > 32 * 1024 * 1024) throw new Error("样例快照超过 32 MiB。");
+        notify(await library.importSample(await file.text()));
+      });
+    }} />
+  </>;
+}

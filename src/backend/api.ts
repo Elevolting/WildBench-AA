@@ -5,6 +5,13 @@ import { readDocumentJson, type JsonValue } from "../shared/document-json";
 import { importMatrix } from "./matrix-import";
 import { importRanking } from "./ranking/import";
 
+import { workRoute } from "../shared/work-library";
+import { itemsRoute, migrationRoute } from "../shared/work-items";
+import { packRoutes } from "./work-library/pack";
+import { libraryIdentity } from "./work-library/identity";
+import { workRoutes, migrationRoutes, protect } from "./work-library/routes";
+import type { WorkStore } from "./work-library/store";
+
 export interface BuildInfo {
   version: string;
   buildId: string;
@@ -32,7 +39,7 @@ function importHandler(parse: typeof importRanking | typeof importMatrix): Handl
   };
 }
 
-export function createApi(build: BuildInfo) {
+export function createApi(build: BuildInfo, store?: WorkStore) {
   const api = new Hono();
   api.use("*", bodyLimit({
     maxSize: 8 * 1024 * 1024,
@@ -41,5 +48,21 @@ export function createApi(build: BuildInfo) {
   api.get("/health", context => context.json(build));
   api.post(importRoutes.rankings, importHandler(importRanking));
   api.post(importRoutes.matrices, importHandler(importMatrix));
+  if (store) {
+    const identity = libraryIdentity(store);
+    api.use("*", async (context, next) => {
+      const chosen = context.req.header("X-WildBench-Library");
+      if (chosen !== undefined && chosen !== identity.id) {
+        context.header("Cache-Control", "no-store");
+        return context.json({ error: "LIBRARY_CHANGED" }, 409);
+      }
+      return next();
+    });
+    api.get(workRoute + "/internal/identity", protect, context => context.json(identity));
+    api.route("/packs", packRoutes(store));
+    api.route(workRoute, workRoutes(store));
+    api.route(itemsRoute, workRoutes(store, true));
+    api.route(migrationRoute, migrationRoutes(store));
+  }
   return api;
 }

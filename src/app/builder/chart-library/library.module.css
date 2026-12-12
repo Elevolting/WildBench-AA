@@ -245,3 +245,19 @@
 .shareDetail th, .shareDetail td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
 .shareDetail th:first-child { text-align: left; }
 .shareDetail small { display: block; color: var(--muted); font-size: 11px; }
+
+.joined {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
+  margin-bottom: 12px; color: var(--ink-secondary); font-size: 13px;
+}
+.joined label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.joined select { max-width: min(100%, 330px); }
+.joined button {
+  border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 10px; color: var(--ink); background: var(--surface);
+}
+.joined button:enabled:hover { border-color: var(--accent); cursor: pointer; }
+.joined button:disabled { opacity: .5; }
+.joined span { overflow-wrap: anywhere; }
+.joined [data-state="conflict"], .joined [data-state="failed"] { color: var(--danger, #b45309); }
