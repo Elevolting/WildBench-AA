@@ -1,4 +1,4 @@
-import type { ModelLineageBase } from "./model-lineage";
+import type { ModelLineageBase } from "./model-lineage-types";
 import { splitModelLabel } from "./model-label";
 import type { ModelIdentity, ModelPreset } from "./model-preset-entries";
 

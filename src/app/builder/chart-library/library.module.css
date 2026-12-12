@@ -64,6 +64,7 @@
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
+.card[data-theme="dark"] { --svg-logo-backplate: #fff; }
 .cardHead {
   display: flex;
   align-items: flex-start;
@@ -238,3 +239,9 @@
 :global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] button:hover:not(:disabled) {
   background: var(--control-hover);
 }
+
+.shareDetail { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.shareDetail caption { text-align: left; padding: 8px; font-weight: 650; }
+.shareDetail th, .shareDetail td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.shareDetail th:first-child { text-align: left; }
+.shareDetail small { display: block; color: var(--muted); font-size: 11px; }

@@ -4,6 +4,7 @@ type Axis = { scale?: (value: number) => number };
 
 export interface LabelPoint {
   name: string;
+  compact?: string;
   provider: string;
   x: number;
   y: number;
@@ -54,7 +55,7 @@ export function PointLabels({
   const labels: Label[] = [];
 
   for (const dot of dots.slice(0, 50)) {
-    const text = dot.model.name.length <= 31 ? dot.model.name : `${dot.model.name.slice(0, 30)}…`;
+    const text = dot.model.compact ?? (dot.model.name.length <= 31 ? dot.model.name : `${dot.model.name.slice(0, 30)}…`);
     const width = Array.from(text).reduce((sum, character) => sum + (character.charCodeAt(0) <= 127 ? 6.1 : 11.5), 0);
     for (const [side, dy] of placements) {
       const x = side > 0 ? dot.x + 10 : dot.x - width - 10;

@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.api.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "../build/tests",
+    "lib": ["es2023", "dom"]
+  },
+  "include": ["./*.test.ts"]
+}

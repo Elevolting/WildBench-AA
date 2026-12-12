@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type FocusEventHandler } from "react";
+import { useEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
 import { useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
 import { closeDialogFromSearch } from "./dialog-search";
-import { MODEL_CATEGORIES } from "./model-preset-catalog";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, universityByName, universityCount, universityMatchesMembership, universitySearchTerms, type UniversityFilter } from "./university-entries";
+import { UniversityCardLabel } from "./university-card-label";
+import { UniversityMembershipSelect } from "./university-membership-select";
+import catalogIndex from "./generated/catalog-index.json";
 import { providerBrand } from "./model-ranking";
-import { findCatalogProvider, PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
+import { PROVIDER_CATALOG, PROVIDER_CATEGORIES, type ProviderCategory } from "./provider-catalog";
 import styles from "./provider-capsule-picker.module.css";
 import motion from "./motion.module.css";
 
@@ -25,6 +28,7 @@ const providerCategoryByModelCategory = new Map<string, ProviderCategory>([
   ["coding", "foundation"],
   ["coding-model", "foundation"],
   ["coding-plans", "subscriptions"],
+  [UNIVERSITY_CATEGORY, UNIVERSITY_CATEGORY],
   ["document", "foundation"],
   ["embedding", "foundation"],
   ["decision", "foundation"],
@@ -42,13 +46,10 @@ const providerCategoryByModelCategory = new Map<string, ProviderCategory>([
 
 function providerCategoriesByName(): Map<string, Set<ProviderCategory>> {
   const categories = new Map(PROVIDER_CATALOG.map(({ name, category }) => [name, new Set([category])]));
-  for (const { id, models } of MODEL_CATEGORIES) {
+  for (const { id, providers } of catalogIndex.providerGroups) {
     const category = providerCategoryByModelCategory.get(id);
     if (!category) continue;
-    for (const model of models) {
-      const provider = findCatalogProvider(model.provider);
-      if (provider) categories.get(provider.name)?.add(category);
-    }
+    for (const name of providers) categories.get(name)?.add(category);
   }
   return categories;
 }
@@ -59,7 +60,7 @@ function normalizeSearch(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, "");
 }
 
-export function providerCapsuleOptions(custom: Readonly<Record<string, CustomProviderEntry>>, category: ProviderCapsuleCategory, query: string) {
+export function providerCapsuleOptions(custom: Readonly<Record<string, CustomProviderEntry>>, category: ProviderCapsuleCategory, query: string, membership: UniversityFilter) {
   const normalized = normalizeSearch(query);
   const isProviderCategory = category !== "all" && category !== "custom";
   const options = [
@@ -69,8 +70,11 @@ export function providerCapsuleOptions(custom: Readonly<Record<string, CustomPro
     const modified = Object.hasOwn(custom, item.name);
     if (category === "custom" && !modified) return [];
     if (isProviderCategory && !categoriesByProvider.get(item.name)?.has(category)) return [];
+    if (category === UNIVERSITY_CATEGORY && !universityMatchesMembership(item.name, membership)) return [];
     const alias = modified ? custom[item.name].alias ?? item.alias : item.alias;
-    if (![item.name, alias, item.alias].some(text => normalizeSearch(text).includes(normalized))) return [];
+    const university = item.category === UNIVERSITY_CATEGORY ? universityByName(item.name) : undefined;
+    const names = university ? [alias, ...universitySearchTerms(university)] : [item.name, alias, item.alias];
+    if (!names.some(text => normalizeSearch(text).includes(normalized))) return [];
     return [{ ...item, alias }];
   });
   return isProviderCategory
@@ -84,9 +88,10 @@ function ProviderCapsuleMark({ name, size }: { name: string; size: number }) {
 }
 
 export function ProviderCapsuleContent({ name, alias }: { name: string; alias?: string }) {
+  const university = universityByName(name);
   return <span className={styles.content}>
     <ProviderCapsuleMark name={name} size={23} />
-    <span className={styles.words}><strong>{name}</strong>{alias && <small>{alias}</small>}</span>
+    {university ? <UniversityCardLabel university={university} /> : <span className={styles.words}><strong>{name}</strong>{alias && <small>{alias}</small>}</span>}
   </span>;
 }
 
@@ -96,19 +101,23 @@ type ProviderCapsuleGridProps = {
   prefix: string;
   switchKey: string;
   options: readonly ProviderOption[];
+  category: ProviderCapsuleCategory;
   selected: string | null;
-  onSelect: (name: string) => void;
+  onSelect: (name: string, trigger: HTMLButtonElement) => void;
 } & ({ pageSize: null } | { pageSize: number; page: number; onPage: (page: number) => void });
 
 export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
-  const { prefix, switchKey, options, selected, onSelect } = props;
+  const { prefix, switchKey, options, category, selected, onSelect } = props;
   const paging = props.pageSize === null ? null : props;
   const pageCount = paging ? Math.max(1, Math.ceil(options.length / paging.pageSize)) : 1;
   const current = paging ? Math.min(paging.page, pageCount - 1) : 0;
   const visible = paging ? options.slice(current * paging.pageSize, (current + 1) * paging.pageSize) : options;
   return <>
     <div className={styles.pager}>
-      <span role="status" id={`${prefix}-count`}>{options.length} 项</span>
+      <span>
+        <span role="status" id={`${prefix}-count`}>{category === UNIVERSITY_CATEGORY ? universityCount(options.length) : `${options.length} 项`}</span>
+        {category === UNIVERSITY_CATEGORY && " · 按教育部第二轮“双一流”名单顺序"}
+      </span>
       {paging && pageCount > 1 && <nav aria-label="厂商分页">
         <button type="button" id={`${prefix}-previous`} disabled={current === 0} onClick={() => paging.onPage(current - 1)}>上一页</button>
         <span id={`${prefix}-page`} aria-live="polite">{current + 1} / {pageCount}</span>
@@ -116,15 +125,15 @@ export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
       </nav>}
     </div>
     <div key={switchKey} className={motion.gridSwitch}>
-      {options.length ? <ul className={styles.grid}>
+      {options.length ? <ul className={styles.grid} data-has-universities={visible.some(option => option.category === UNIVERSITY_CATEGORY) ? "" : undefined}>
         {visible.map(option => <li key={option.name}>
           <button type="button" className={`${styles.capsule} ${motion.interactiveCard}`} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
             data-icon-key={option.name}
-            aria-pressed={selected === option.name} onClick={() => onSelect(option.name)}>
+            aria-pressed={selected === option.name} onClick={event => onSelect(option.name, event.currentTarget)}>
             <ProviderCapsuleContent name={option.name} alias={option.alias} />
           </button>
         </li>)}
-      </ul> : <p className={styles.empty} role="status">当前分类中没有匹配的厂商或品牌。</p>}
+      </ul> : <p className={styles.empty} role="status">{category === UNIVERSITY_CATEGORY ? "没有匹配的高校。" : "当前分类中没有匹配的厂商或品牌。"}</p>}
     </div>
   </>;
 }
@@ -141,7 +150,8 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
   const { entries, error } = useProviderLibrary();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ProviderCapsuleCategory>("all");
-  const options = providerCapsuleOptions(entries, category, query);
+  const [membership, setMembership] = useState<UniversityFilter>("all");
+  const options = providerCapsuleOptions(entries, category, query, membership);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -150,7 +160,7 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
   }, []);
   useEffect(() => {
     if (results.current) results.current.scrollTop = 0;
-  }, [category, query]);
+  }, [category, membership, query]);
 
   function close() {
     dialog.current?.close();
@@ -161,21 +171,23 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
     onKeyDown={event => closeDialogFromSearch(event, close)}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <header className={styles.header}>
-      <h2 id={`${prefix}-title`}>选择厂商、Agent 或品牌</h2>
+      <h2 id={`${prefix}-title`}>选择图标</h2>
       <button type="button" id={`${prefix}-close`} className={styles.close} aria-label="关闭厂商选择" onClick={close}><X size={19} /></button>
     </header>
     <div className={styles.filters}>
-      <input ref={search} id={`${prefix}-search`} type="search" aria-label="搜索名称或别名" placeholder="搜索名称或别名"
+      <input ref={search} id={`${prefix}-search`} type="search" aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索名称或别名"}
+        placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索名称或别名"}
         value={query} onChange={event => setQuery(event.target.value)} />
       <div className={styles.categories} id={`${prefix}-category`} role="group" aria-label="厂商分类">
         {providerCapsuleCategories.map(item => <button key={item.id} id={`${prefix}-category-${item.id}`} type="button"
           className={motion.interactivePill}
           aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}</button>)}
       </div>
+      {category === UNIVERSITY_CATEGORY && <UniversityMembershipSelect id={`${prefix}-university-membership`} value={membership} onChange={setMembership} />}
     </div>
     <div className={styles.body} ref={results}>
       {error && <p role="alert">{error}</p>}
-      <ProviderCapsuleGrid prefix={prefix} switchKey={`${category}:${normalizeSearch(query)}`} options={options} pageSize={null} selected={value} onSelect={name => {
+      <ProviderCapsuleGrid prefix={prefix} switchKey={`${category}:${membership}:${normalizeSearch(query)}`} options={options} category={category} pageSize={null} selected={value} onSelect={name => {
         onSelect(name);
         close();
       }} />
@@ -191,6 +203,8 @@ interface ProviderCapsuleFieldProps {
   onChange?: (value: string) => void;
   onCommit?: (value: string) => void;
   onBlur?: FocusEventHandler<HTMLInputElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
+  errorId?: string;
   required?: boolean;
   maxLength?: number;
   ariaLabel?: string;
@@ -198,7 +212,7 @@ interface ProviderCapsuleFieldProps {
   disabled?: boolean;
 }
 
-export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, onCommit, onBlur, required, maxLength, ariaLabel, compact, disabled }: ProviderCapsuleFieldProps) {
+export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, onCommit, onBlur, onKeyDown, errorId, required, maxLength, ariaLabel, compact, disabled }: ProviderCapsuleFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const previousDefault = useRef(defaultValue ?? "");
   const [draft, setDraft] = useState(defaultValue ?? "");
@@ -238,6 +252,7 @@ export function ProviderCapsuleField({ id, value, defaultValue, name, onChange, 
     {liveValue.trim() && <ProviderCapsuleMark name={liveValue.trim()} size={compact ? 20 : 23} />}
     <input ref={inputRef} id={id} name={name} type="text" value={value} defaultValue={value === undefined ? defaultValue : undefined}
       required={required} maxLength={maxLength} disabled={disabled}
+      aria-invalid={Boolean(errorId)} aria-describedby={errorId} onKeyDown={onKeyDown}
       aria-label={ariaLabel} onChange={event => update(event.target.value)} onBlur={event => {
         onCommit?.(event.currentTarget.value);
         onBlur?.(event);

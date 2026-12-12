@@ -1,12 +1,15 @@
 "use client";
 
+import { providerSortOptions, type ProviderSort } from "../../shared/ranking-presentation";
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { useState, type CSSProperties } from "react";
-import { useRowSelection } from "./use-row-selection";
+import type { multiModelSelection } from "./_leaderboards/multi-model-selection";
 import { ProviderMark } from "./chart-tooltip";
+import { meanScore } from "./ranking-publication";
+import { chartLabelsFor, withProvider } from "./_leaderboards/ranking-chart-labels";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, providerBrand, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
+import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, providerBrand, formatScorePercent, relativeScorePercent, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 
 type Common = { models: readonly RankedModel[]; metric: string; formatLabel: (value: number) => string; customColors: Record<string, string>; dark: boolean };
 const colorFor = (provider: string, colors: Record<string, string>) => colors[provider] ?? providerBrand(provider).color;
@@ -33,23 +36,28 @@ export function LollipopRankingChart({
   metric,
   formatLabel,
   dark,
-  highlightNames,
+  highlightIds,
+  sortDirection,
   referenceLine,
 }: StudioChartProps & {
-  highlightNames: readonly string[];
+  highlightIds: readonly string[];
+  sortDirection: SortDirection;
   referenceLine: { value: number; label: string } | null;
 }) {
   const tokens = chartSurfaceTokens(dark);
+  const ranks = competitionRanks(models, sortDirection);
+  const labels = chartLabelsFor(models);
   const position = scoreScale([...models.map(model => model.score), referenceLine?.value ?? 0]);
   return (
-    <div aria-label={`${metric} 排名`} style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums", overflowX: "auto" }}>
+    <div data-testid="studio-lollipop" aria-label={`${metric} 排名`} style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums", overflowX: "auto" }}>
       <div style={{ minWidth: 560 }}>
         {models.map((model, index) => {
           const color = model.color;
-          const highlighted = highlightNames.includes(model.name);
+          const highlighted = highlightIds.includes(model.rowId ?? "");
           return (
             <div
-              key={`${model.provider}-${model.name}-${index}`}
+              key={model.rowId ?? index}
+              data-row-id={model.rowId}
               style={{
                 display: "grid",
                 gridTemplateColumns: "38px minmax(150px, 1fr) minmax(160px, 2fr) 90px",
@@ -60,12 +68,12 @@ export function LollipopRankingChart({
               }}
             >
               <span style={{ color: tokens.muted, fontVariantNumeric: "tabular-nums" }}>
-                #{index + 1}
+                #{ranks.get(model.score)}
               </span>
               <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
                 <ModelAttributionMark model={model} size={20} />
-                <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {model.name}
+                <strong style={{ overflowWrap: "anywhere", paddingBlock: 5 }}>
+                  {labels[index].full}
                 </strong>
                 {highlighted && (
                   <span aria-label="重点模型" style={{ color: "#f59e0b" }}>
@@ -138,12 +146,21 @@ export function MultiModelCompareView({
   metric,
   costLabel,
   formatLabel,
+  formatDifference,
   dark,
   sortDirection,
-}: StudioChartProps & { costLabel: string; sortDirection: SortDirection }) {
+  selection,
+}: StudioChartProps & {
+  costLabel: string;
+  formatDifference: (value: number) => string;
+  sortDirection: SortDirection;
+  selection: ReturnType<typeof multiModelSelection>;
+}) {
   const tokens = chartSurfaceTokens(dark);
-  const [selected, setSelected] = useRowSelection(models.length, 4, 2);
-  const chosen = selected
+  const [notice, setNotice] = useState<string | null>(null);
+  const labels = chartLabelsFor(models).map((label, index) => withProvider(label, models[index].provider));
+  const selected = selection.selectedIndices;
+  const chosen = (selection.canExport ? selected : [])
     .map((index) => ({ model: models[index], index }))
     .sort((a, b) => compareMetric(a.model.score, b.model.score, sortDirection) || a.index - b.index);
   const position = scoreScale(chosen.map(({ model }) => model.score));
@@ -155,29 +172,34 @@ export function MultiModelCompareView({
   const ratioLabel = { currency: "成本比例", token: "用量比例", other: "副轴值比例" }[kind];
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-      <div data-export-exclude="true" style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 16 }}>
-        {models.map((model, index) => (
-          <button
-            key={`${model.provider}-${model.name}-${index}`}
-            type="button"
-            id={`studio-compare-model-${index}`}
-            aria-pressed={selected.includes(index)}
-            style={pill(selected.includes(index), tokens)}
-            onClick={() =>
-              setSelected((current) =>
-                current.includes(index)
-                  ? current.length > 2
-                    ? current.filter((value) => value !== index)
-                    : current
-                  : current.length < 6
-                    ? [...current, index]
-                    : current,
-              )
-            }
-          >
-            {model.name}
-          </button>
-        ))}
+      <div data-export-exclude="true" style={{ marginBottom: 16 }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+          <span id="studio-multi-count" style={{ fontSize: 13 }}>
+            已选 {selection.selectedIds.length} 项 · 可选 {selection.limits.minimum} 至 {selection.limits.maximum} 项
+          </span>
+          {selection.hasPicks && models.length >= selection.limits.minimum && <button type="button" id="studio-multi-reset"
+            style={pill(false, tokens)} onClick={() => { setNotice(null); selection.clear(); }}>
+            {models.length >= 4 ? "改用当前前四项" : "改用当前全部"}
+          </button>}
+        </div>
+        {(selection.issue || notice) && <p role="status" id="studio-multi-message"
+          style={{ marginBottom: 8, fontSize: 13, color: tokens.negative }}>{selection.issue ?? notice}</p>}
+        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+          {models.map((model, index) => (
+            <button
+              key={model.rowId}
+              type="button"
+              id={`studio-compare-model-${index}`}
+              data-row-id={model.rowId}
+              aria-pressed={selected.includes(index)}
+              disabled={Boolean(selection.issue)}
+              style={{ ...pill(selected.includes(index), tokens), maxWidth: "100%", overflowWrap: "anywhere" }}
+              onClick={() => setNotice(selection.toggle(index))}
+            >
+              {labels[index]}
+            </button>
+          ))}
+        </div>
       </div>
       <div
         style={{
@@ -188,9 +210,11 @@ export function MultiModelCompareView({
       >
         {chosen.map(({ model, index }) => {
           const delta = Math.abs(model.score - best);
+          const percent = relativeScorePercent(metric, best, model.score);
           return (
             <article
-              key={`${model.provider}-${model.name}-${index}`}
+              key={model.rowId}
+              data-testid="studio-multi-card" data-row-id={model.rowId}
               style={{
                 border: `1px solid ${tokens.border}`,
                 borderRadius: 12,
@@ -202,7 +226,7 @@ export function MultiModelCompareView({
               <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
                 <span>#{ranks.get(model.score)}</span>
                 <ModelAttributionMark model={model} size={22} />
-                <strong>{model.name}</strong>
+                <strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{labels[index]}</strong>
               </div>
               <small style={{ color: tokens.muted }}>{metric}</small>
               <div style={{ fontSize: 30, fontWeight: 750, fontVariantNumeric: "tabular-nums" }}>
@@ -211,7 +235,7 @@ export function MultiModelCompareView({
               <small>
                 {delta === 0
                   ? "领先"
-                  : `距最优差 ${formatLabel(delta)}${best === 0 ? "" : `（${((delta / Math.abs(best)) * 100).toFixed(1)}%）`}`}
+                  : `距最优差 ${formatDifference(delta)}${percent === null ? "" : `（相对差值 ${formatScorePercent(percent)}）`}`}
               </small>
               <div
                 style={{
@@ -257,6 +281,7 @@ export function MultiModelCompareView({
 
 type ProviderSummary = { provider: string; bestScore: number; avgScore: number; modelCount: number; bestModelName: string; avgCost: number | null };
 function aggregate(models: readonly RankedModel[], sortDirection: SortDirection): ProviderSummary[] {
+  const labels = chartLabelsFor(models);
   const providers = [...new Set(models.map(model => model.provider))];
   return providers.map((provider) => {
     const rows = models.filter((model) => model.provider === provider);
@@ -265,31 +290,33 @@ function aggregate(models: readonly RankedModel[], sortDirection: SortDirection)
     return {
       provider,
       bestScore: best.score,
-      avgScore: rows.reduce((sum, row) => sum + row.score, 0) / rows.length,
+      avgScore: meanScore(rows),
       modelCount: rows.length,
-      bestModelName: best.name,
+      bestModelName: labels[models.indexOf(best)].full,
       avgCost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) / costs.length : null,
     };
   });
 }
 
-export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark, sortDirection, costLabel }:
-  Common & { sortDirection: SortDirection; costLabel: string | undefined }) {
+export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark, sortDirection, costLabel, sort, setSort }:
+  Common & { sortDirection: SortDirection; costLabel: string | undefined; sort: ProviderSort; setSort: (key: ProviderSort) => void }) {
   const tokens = chartSurfaceTokens(dark);
-  const [sort, setSort] = useState<"bestScore" | "avgScore" | "modelCount">("bestScore");
   const rows = aggregate(models, sortDirection).sort((a, b) =>
     compareMetric(a[sort], b[sort], sort === "modelCount" ? "desc" : sortDirection) || a.provider.localeCompare(b.provider));
   const barValue = (row: ProviderSummary) => row[sort];
   const position = scoreScale(rows.map(barValue));
   return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
     <div data-export-exclude="true" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-      {([["bestScore", "最优值"], ["avgScore", "平均值"], ["modelCount", "上榜数量"]] as const).map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={sort === id} style={pill(sort === id, tokens)} onClick={() => setSort(id)}>{label}</button>
+      {(Object.keys(providerSortOptions) as ProviderSort[]).map(id =>
+        <button key={id} id={`studio-provider-${id}`} type="button" aria-pressed={sort === id} style={pill(sort === id, tokens)} onClick={() => setSort(id)}>
+          {providerSortOptions[id]}
+        </button>
       )}
     </div>
+    <p id="studio-provider-caption" style={{ color: tokens.muted, fontSize: 12 }}>按{providerSortOptions[sort]}{sort !== "modelCount" && sortDirection === "asc" ? "从低到高" : "从高到低"}排列</p>
     <div style={{ overflowX: "auto" }}>
       <div style={{ minWidth: 500 }}>{rows.map((row) => (
-        <div key={row.provider} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(160px, 2fr) 72px",
+        <div key={row.provider} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(160px, 2fr) 72px", overflowWrap: "anywhere",
           gap: 12, alignItems: "center", padding: "12px 0", borderBottom: `1px solid ${tokens.border}` }}>
           <div>
             <strong style={{ display: "flex", alignItems: "center", gap: 7 }}><ProviderMark provider={row.provider} size={22} />{row.provider}</strong>

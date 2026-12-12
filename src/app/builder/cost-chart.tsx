@@ -10,37 +10,32 @@ import {
   YAxis,
 } from "recharts";
 
+import type { CostPlot } from "./_leaderboards/ranking-chart-data";
 import { ChartReadout } from "./chart-tooltip";
-import { splitModelLabel } from "./model-label";
+import { chartLabelsFor, withProvider, type ChartLabel } from "./_leaderboards/ranking-chart-labels";
 import { chartTheme } from "./chart-theme";
 import { modelBrand } from "./model-brand";
-import { type CostedModel, formatSecondaryValue, formatScore, isTokenVolume, paretoFrontier, providerBrand, scoreAxis, type SortDirection } from "./model-ranking";
+import { type CostedModel, formatSecondaryValue, formatScore, isTokenVolume, paretoFrontier, providerBrand, scoreAxis, signedScoreAxis, type SortDirection } from "./model-ranking";
 import { PointLabels, type PlotGeometry } from "./point-labels";
 import { ChartSubBar, type ChartWatermarkOptions } from "./score-chart";
 import styles from "./builder.module.css";
 
+type CostPoint = CostedModel & { pointIndex: number; chartLabel: ChartLabel; color?: string };
+
 interface PointShape {
   cx?: number;
   cy?: number;
-  payload?: CostedModel & { color?: string };
+  payload?: CostPoint;
 }
 
 export type ScatterLabelMode = "none" | "frontier" | "all";
 
-export function visibleCostModels(models: CostedModel[], scale: "log" | "linear" | undefined): CostedModel[] {
-  return scale === "linear" ? models : models.filter((model) => model.cost > 0);
-}
-
-function familyName(name: string): string {
-  return splitModelLabel(name).name.trim();
-}
-
-function effortFamily(model: CostedModel): string {
-  return JSON.stringify([model.provider, familyName(model.name)]);
+function effortFamily(model: CostPoint): string {
+  return JSON.stringify([model.provider, model.chartLabel.name, model.endpoint, model.serviceTier]);
 }
 
 export function CostChart({
-  models: knownModels,
+  plot,
   metric,
   sortDirection,
   selectedProvider,
@@ -50,12 +45,11 @@ export function CostChart({
   onConnectEffortsChange,
   customColors,
   costLabel,
-  xScaleMode,
   yBaselineMode,
   dark,
   styleOptions,
 }: {
-  models: CostedModel[];
+  plot: CostPlot;
   metric: string;
   sortDirection: SortDirection;
   selectedProvider: string | null;
@@ -65,15 +59,13 @@ export function CostChart({
   onLabelModeChange?: (mode: ScatterLabelMode) => void;
   customColors?: Record<string, string>;
   costLabel?: string;
-  xScaleMode?: "log" | "linear";
   yBaselineMode?: "auto" | "zero";
   dark?: boolean;
   styleOptions?: ChartWatermarkOptions;
 }) {
-  const isLinearX = xScaleMode === "linear";
-  const models = visibleCostModels(knownModels, xScaleMode);
-  const hiddenZeroCount = knownModels.length - models.length;
-  if (!models.length) {
+  const { rows, hiddenZeroCount, scale } = plot;
+  const isLinearX = scale === "linear";
+  if (!rows.length) {
     return <>
       <ChartSubBar styleOptions={styleOptions} />
       <div className={styles.empty}>{hiddenZeroCount
@@ -82,6 +74,8 @@ export function CostChart({
     </>;
   }
 
+  const labels = chartLabelsFor(rows);
+  const models: CostPoint[] = rows.map((model, pointIndex) => ({ ...model, pointIndex, chartLabel: labels[pointIndex] }));
   const axisCostLabel = costLabel
     ? `${costLabel}（${isLinearX ? "线性尺度" : "对数尺度"}）`
     : `每任务成本（USD，${isLinearX ? "线性尺度" : "对数尺度"}）`;
@@ -105,18 +99,19 @@ export function CostChart({
   const scores = models.map((model) => model.score);
   const maxScore = Math.max(...scores);
   const minScore = Math.min(...scores);
-  const { maximum: yMax, ticks: rawScoreTicks } = scoreAxis(Math.max(0, maxScore));
+  const { minimum, maximum: yMax, ticks: rawScoreTicks } = signedScoreAxis(minScore, maxScore, undefined);
   const isEloRange = yBaselineMode !== "zero" && minScore > 200 && maxScore > 0 && minScore / maxScore > 0.7;
-  const negativeAxis = minScore < 0 ? scoreAxis(-minScore) : null;
-  const yMin = isEloRange ? Math.max(0, Math.floor((minScore - Math.max(10, maxScore - minScore) * 0.35) / 50) * 50) : -(negativeAxis?.maximum ?? 0);
+  const yMin = isEloRange ? Math.max(0, Math.floor((minScore - Math.max(10, maxScore - minScore) * 0.35) / 50) * 50) : minimum;
   const scoreTicks = isEloRange
     ? rawScoreTicks.filter((tick) => tick >= yMin)
-    : [...(negativeAxis?.ticks.slice(1).reverse().map(tick => -tick) ?? []), ...rawScoreTicks];
+    : rawScoreTicks;
+  const scoreAxisWidth = Math.max(54, ...scoreTicks.map(tick => formatScore(tick).length * 8 + 22));
   const yMid = (yMin + yMax) / 2;
   const midpointCost = isLinearX ? (xMin + xMax) / 2 : Math.sqrt(xMin * xMax);
   const frontier = paretoFrontier(models, sortDirection, "asc");
+  const onFrontier = new Set(frontier);
   const lowerScoreIsBetter = sortDirection === "asc";
-  const families = new Map<string, CostedModel[]>();
+  const families = new Map<string, CostPoint[]>();
   if (connectEfforts) {
     for (const model of models) {
       const key = effortFamily(model);
@@ -125,12 +120,18 @@ export function CostChart({
       else families.set(key, [model]);
     }
   }
-  const paths = [...families.values()].filter(group => group.length >= 2)
+  const paths = [...families.values()].filter(group =>
+    group.some(model => model.chartLabel.effort !== group[0].chartLabel.effort))
     .map(group => [...group].sort((a, b) => a.cost - b.cost));
-  const singleton = (model: CostedModel) => families.get(effortFamily(model))?.length === 1;
-  const seriesLabels = [...paths.map(path => path[path.length - 1]), ...models.filter(singleton)];
+  const linked = new Set(paths.flat());
+  const pointOpacity = (model: CostPoint) => paths.length && !linked.has(model) ? 0.28 : 1;
+  const terminal = new Set(paths.map(path => path[path.length - 1]));
   const formatX = (value: number) => formatSecondaryValue(value, costLabel);
-  const labeledModels = labelMode === "none" ? [] : labelMode === "frontier" ? frontier : connectEfforts && paths.length ? seriesLabels : models;
+  const labeledModels = labelMode === "none" ? [] : models.filter(model =>
+    labelMode === "frontier" ? onFrontier.has(model) : !linked.has(model) || terminal.has(model));
+  // Connected series show one family label, retaining the endpoint even if the final effort differs.
+  const seriesLabels = paths.length && labelMode === "all" ? chartLabelsFor(labeledModels.map(model =>
+    linked.has(model) ? { ...model, name: model.chartLabel.name } : model)) : null;
 
   return (
     <div className={styles.chartScroll}>
@@ -176,7 +177,7 @@ export function CostChart({
             <YAxis
               type="number" dataKey="score" domain={[yMin, yMax]} allowDataOverflow
               tickLine={false} axisLine={false} tick={dark ? { ...chartTheme.tick, fill: "#cbd5e1" } : chartTheme.tick}
-              ticks={scoreTicks.length >= 2 ? scoreTicks : undefined} width={54} tickFormatter={formatScore}
+              ticks={scoreTicks.length >= 2 ? scoreTicks : undefined} width={scoreAxisWidth} tickFormatter={formatScore}
               label={{ value: metric, angle: -90, position: "insideLeft", fill: dark ? "#f1f5f9" : chartTheme.ink, fontSize: 12.5 }}
             />
             <Scatter
@@ -190,7 +191,8 @@ export function CostChart({
               return <g fill="none" pointerEvents="none">{paths.map(path => {
                 const first = path[0];
                 const color = customColors?.[first.provider] ?? modelBrand(first).color;
-                return <polyline key={effortFamily(first)} data-effort-family={familyName(first.name)}
+                return <polyline key={effortFamily(first)} data-effort-family={first.chartLabel.name}
+                  data-endpoint={first.endpoint} data-service-tier={first.serviceTier}
                   points={path.map(model => `${x(model.cost)},${y(model.score)}`).join(" ")}
                   stroke={color} strokeWidth={1.5} strokeLinejoin="round" />;
               })}</g>;
@@ -202,8 +204,10 @@ export function CostChart({
                 return (
                   <circle
                     cx={cx} cy={cy}
+                    data-testid={payload && `builder-cost-point-${payload.pointIndex}`} data-row-id={payload?.rowId}
+                    aria-label={payload && `${withProvider(payload.chartLabel, payload.provider)} · ${metric} ${formatScore(payload.score)} · ${axisCostLabel} ${formatX(payload.cost)}`}
                     r={6.2}
-                    opacity={connectEfforts && payload && singleton(payload) ? 0.28 : 1}
+                    opacity={payload ? pointOpacity(payload) : 1}
                     fill={color}
                     fillOpacity={selectedProvider && selectedProvider !== payload?.provider ? 0.2 : 0.94}
                     stroke={dark ? "#0f172a" : "#fff"} strokeWidth={1.5}
@@ -214,9 +218,9 @@ export function CostChart({
             {labeledModels.length > 0 && (
               <Customized component={(geometry: PlotGeometry) => (
                 <PointLabels
-                  models={labeledModels.map((model) => ({
-                    name: connectEfforts && !singleton(model) ? familyName(model.name) : model.name,
-                    provider: model.provider, x: model.cost, y: model.score, opacity: singleton(model) ? 0.28 : 1,
+                  models={labeledModels.map((model, index) => ({
+                    name: model.name, compact: seriesLabels?.[index].compact ?? model.chartLabel.compact,
+                    provider: model.provider, x: model.cost, y: model.score, opacity: pointOpacity(model),
                   }))}
                   avoidPoints={models.map((model) => ({ name: model.name, provider: model.provider, x: model.cost, y: model.score }))}
                   selectedProvider={selectedProvider}
@@ -225,8 +229,8 @@ export function CostChart({
               )} />
             )}
             <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
-              const model: CostedModel | undefined = payload?.[0]?.payload;
-              return active && model ? <ChartReadout name={model.name} provider={model.provider}
+              const model: CostPoint | undefined = payload?.[0]?.payload;
+              return active && model ? <ChartReadout name={model.name} displayName={model.chartLabel.full} provider={model.provider}
                 values={[{ label: metric, value: formatScore(model.score) }, { label: costLabel ?? "每任务成本", value: formatX(model.cost) }]}
                 note={model.publicApi === false ? "无公开 API" : null} /> : null;
             }} />

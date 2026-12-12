@@ -145,21 +145,22 @@
   min-height: 53px;
   height: 100%;
   padding: 5px 10px 5px 6px;
-  border: 1px solid var(--line, #d9d9d9);
+  border: 1px solid transparent;
   border-radius: 27px;
   color: var(--ink, #171717);
-  background: var(--surface, #fff);
+  background: var(--control, #f5f6fa);
   text-align: left;
   cursor: pointer;
 }
 
 .capsule:hover {
-  background: var(--control, #f5f5f5);
+  background: var(--control-hover, #ebedf5);
+  border-color: var(--line, #e2e5ec);
 }
 
 .capsule[aria-pressed="true"] {
-  border-color: var(--ink, #171717);
-  box-shadow: inset 0 0 0 1px var(--ink, #171717);
+  border-color: var(--accent, #7c3aed);
+  background: var(--accent-tint, #f4efff);
 }
 
 .content {
@@ -177,7 +178,7 @@
   flex: 0 0 35px;
   width: 35px;
   height: 35px;
-  border: 4px solid;
+  border: 1px solid;
   border-radius: 50%;
   background: #fff;
 }
@@ -200,6 +201,11 @@
 .empty {
   color: var(--muted, #52525b);
   font-size: 12px;
+}
+
+.words .caption {
+  margin-top: 3px;
+  font-size: 11px;
 }
 
 .empty {

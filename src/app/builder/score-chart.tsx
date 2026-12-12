@@ -1,5 +1,6 @@
 import { modelBrand } from "./model-brand";
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
+import { useContext, useId, type CSSProperties, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
@@ -7,8 +8,8 @@ import { ChartTooltip } from "./chart-tooltip";
 import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } from "./generation-arrow";
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
-import { splitModelLabel } from "./model-label";
-import { providerMonogram, scoreAxis, type RankedModel } from "./model-ranking";
+import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
+import { competitionRanks, providerMonogram, signedScoreAxis, type RankedModel, type SortDirection } from "./model-ranking";
 import { useRankingDrag } from "./ranking-reorder";
 import { visibleBasePublishers } from "./model-attribution-mark";
 import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
@@ -73,14 +74,16 @@ export interface ScoreChartStyleOptions extends ChartWatermarkOptions {
   dark?: boolean;
   showGrid?: boolean;
   referenceLine?: { value: number; label: string } | null;
-  highlightNames?: readonly string[];
+  highlightIds?: readonly string[];
   generationArrow?: GenerationEndpoints;
 }
 
 export function ScoreChart({
   models,
   metric,
+  costLabel,
   selectedProvider,
+  sortDirection,
   plotId,
   formatLabel,
   valueAxis,
@@ -92,7 +95,9 @@ export function ScoreChart({
 }: {
   models: ColumnModel[];
   metric: string;
+  costLabel?: string;
   selectedProvider: string | null;
+  sortDirection?: SortDirection;
   plotId: string;
   formatLabel: (value: number) => string;
   valueAxis?: ColumnAxis;
@@ -103,6 +108,7 @@ export function ScoreChart({
   onMoveModel?: (from: string, to: string) => void;
 }) {
   const texture = useId();
+  const artwork = useContext(MatrixArtworkContext);
   const drag = useRankingDrag(onMoveModel);
   const configuredArrow = styleOptions?.generationArrow;
   const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
@@ -111,12 +117,13 @@ export function ScoreChart({
   const showGrid = styleOptions?.showGrid !== false;
   const barRadius = styleOptions?.barRadius ?? 4;
   const refLine = styleOptions?.referenceLine ?? null;
-  const highlightSet = new Set(styleOptions?.highlightNames ?? []);
+  const highlightSet = new Set(styleOptions?.highlightIds ?? []);
   const hasHighlight = highlightSet.size > 0;
   const inkColor = isDark ? "#f8fafc" : chartTheme.ink;
   const mutedColor = isDark ? "#94a3b8" : chartTheme.tick.fill;
   const gridColor = isDark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid;
 
+  const chartLabels = chartLabelsFor(models);
   const scores = models.map((model) => model.score);
   const minVal = scores.length ? Math.min(...scores, refLine?.value ?? Infinity) : 0;
   const maxVal = scores.length ? Math.max(...scores, refLine ? refLine.value : -Infinity) : 1;
@@ -125,24 +132,22 @@ export function ScoreChart({
   const spread = Math.max(10, maxVal - minVal);
   const eloLower = Math.max(0, Math.floor((minVal - spread * 0.45) / 50) * 50);
   const eloUpper = Math.ceil((maxVal + spread * 0.22) / 25) * 25;
-  const axis = valueAxis ?? scoreAxis(Math.max(0, maxVal) * 1.12);
-  const negativeAxis = minimum < 0 ? scoreAxis(-minimum * 1.12) : null;
-  const lower = isEloRange ? eloLower : negativeAxis ? -negativeAxis.maximum : 0;
+  const longestLabel = Math.max(0, ...models.map(model => formatLabel(model.score).length + (model.scoreNote?.length ?? 0)));
+  const axis = signedScoreAxis(minimum * 1.12, maxVal * 1.12, valueAxis);
+  const lower = isEloRange ? eloLower : axis.minimum;
   const upper = isEloRange ? eloUpper : axis.maximum;
-  const ticks = isEloRange
-    ? undefined
-    : negativeAxis
-      ? [...negativeAxis.ticks.slice(1).reverse().map((tick) => -tick), ...axis.ticks]
-      : axis.ticks;
+  const ticks = isEloRange ? undefined : axis.ticks;
 
   if (styleOptions?.orientation === "horizontal") {
-    const rangeSpan = Math.max(upper - lower, 1e-6);
+    const ranks = competitionRanks(models, sortDirection ?? "desc");
+    const rangeSpan = upper - lower;
     const refPercent = refLine ? Math.min(100, Math.max(0, ((refLine.value - lower) / rangeSpan) * 100)) : null;
     const upstreams = models.map(visibleBasePublishers);
     const markWidths = upstreams.map(items => svgAttributionWidth(items.length, 16));
     const maxMarkWidth = Math.max(0, ...markWidths);
     const listStyle = {
       ...(arrow ? { position: "relative", paddingRight: 32 } : {}),
+      ...(longestLabel > 6 ? { "--hbar-value-column": `${longestLabel * 8}px` } : {}),
       ...(maxMarkWidth > 16 ? { "--hbar-logo-column": `${maxMarkWidth + 2}px` } : {}),
     } as CSSProperties;
     return <>
@@ -155,10 +160,10 @@ export function ScoreChart({
           </div>
         )}
         {models.map((model, index) => {
-          const brand = modelBrand(model);
-          const { name, effort } = splitModelLabel(model.name);
+          const brand = localArtworkBrand(artwork, model, modelBrand(model));
+          const { name, effort, detail, full } = chartLabels[index];
           const baseColor = model.color ?? customColors?.[model.provider] ?? brand.color;
-          const isFocused = !hasHighlight || highlightSet.has(model.name);
+          const isFocused = !hasHighlight || highlightSet.has(model.rowId ?? "");
           const dimmed = Boolean(
             model.faded ||
             (selectedProvider && selectedProvider !== model.provider) ||
@@ -172,8 +177,8 @@ export function ScoreChart({
             <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
               {...rowProps} {...drag.handleProps(model.rowId)} className={styles.hbarRow}
               style={{ ...rowProps.style, opacity: rowProps["data-ranking-dragging"] ? undefined : dimmed ? 0.45 : 1 }}>
-              <span className={styles.hbarRank} style={{ color: mutedColor }}>
-                {String(index + 1).padStart(2, "0")}
+              <span className={styles.hbarRank} style={{ color: mutedColor }} data-testid="score-horizontal-rank" aria-label={`第 ${ranks.get(model.score)} 名`}>
+                {String(ranks.get(model.score)).padStart(2, "0")}
               </span>
               <span className={styles.hbarLogo} title={brand.sourceOnly ? "Hugging Face 来源标" : undefined}>
                 {upstreams[index].length > 0 ? (
@@ -189,9 +194,10 @@ export function ScoreChart({
                   </span>
                 )}
               </span>
-              <span className={styles.hbarName} style={{ color: inkColor }} title={`${model.name} (${model.provider})`} data-model-axis-tick={model.name}>
+              <span className={styles.hbarName} style={{ color: inkColor }} title={detail ? full : `${model.name} (${model.provider})`} data-model-axis-tick={model.name}>
                 <span data-model-label-part="name">{isFocused && hasHighlight ? `★ ${name}` : name}</span>
                 {effort && <span className={styles.hbarEffort} style={{ color: mutedColor }} data-model-label-part="effort">({effort})</span>}
+                {detail && <span className={styles.hbarEffort} style={{ color: mutedColor }} data-model-label-part="detail">{detail}</span>}
               </span>
               <div className={styles.hbarTrack} style={{ backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#f0f1f3" }}>
                 <span
@@ -223,13 +229,12 @@ export function ScoreChart({
     </>;
   }
 
-  const longestLabel = Math.max(0, ...models.map(model => formatLabel(model.score).length + (model.scoreNote?.length ?? 0)));
   const baseline = Math.min(upper, Math.max(lower, 0));
   const shortestFraction = upper > lower
     ? Math.min(...scores.map((score) => Math.abs(score - baseline) / (upper - lower)))
     : 0;
   const isCategory = layout === "category";
-  const labels = modelAxisLayout(models);
+  const labels = modelAxisLayout(models, chartLabels);
   const axisHeight = Math.max(isCategory ? 114 : 118, labels.height);
   const margin = {
     top: arrow ? 58 : 34, left: Math.max(isCategory ? 48 : 46, labels.left),
@@ -258,8 +263,10 @@ export function ScoreChart({
             <XAxis
               dataKey="name" interval={0} height={axisHeight} axisLine={false} tickLine={false}
               tick={(tick: AxisTickPosition) => {
-                const item = models[tick.index ?? 0];
-                const axisTick = <ModelAxisTick {...tick} model={item} customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
+                const index = tick.index ?? 0;
+                const item = models[index];
+                const axisTick = <ModelAxisTick {...tick} model={item} chartLabel={chartLabels[index]}
+                  customColor={item.color ?? customColors?.[item.provider]} dark={isDark} />;
                 return onMoveModel ? <g {...drag.rowProps(item.rowId)} {...drag.handleProps(item.rowId)}>{axisTick}</g> : axisTick;
               }}
             />
@@ -288,7 +295,7 @@ export function ScoreChart({
                 const negative = payload.score < 0;
                 const radius: [number, number, number, number] = negative ? [0, 0, barRadius, barRadius] : [barRadius, barRadius, 0, 0];
                 const dims = { x, y, width, height, radius };
-                const isFocused = !hasHighlight || highlightSet.has(payload.name);
+                const isFocused = !hasHighlight || highlightSet.has(payload.rowId ?? "");
                 const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
                 const formatted = formatLabel(payload.score) + (payload.scoreNote ?? "");
@@ -340,7 +347,10 @@ export function ScoreChart({
               cursor={false} isAnimationActive={false}
               content={({ active, payload }) => {
                 const model: RankedModel | undefined = payload?.[0]?.payload;
-                return active && model ? <ChartTooltip model={model} metric={metric} formatLabel={formatLabel} /> : null;
+                if (!active || !model) return null;
+                const label = chartLabels[models.indexOf(model)];
+                return <ChartTooltip model={model} metric={metric} costLabel={costLabel} formatLabel={formatLabel}
+                  displayName={label?.detail ? label.full : undefined} />;
               }}
             />
           </BarChart>

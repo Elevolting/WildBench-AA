@@ -1,0 +1,186 @@
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 5em;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status:empty {
+  display: none;
+}
+
+.status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status[data-state="saving"] {
+  color: var(--accent);
+}
+
+.status[data-state="draft"] {
+  color: var(--accent-plum);
+}
+
+.status[data-state="failed"] {
+  color: var(--ui-danger, #b91c1c);
+}
+
+.copyLabel {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.copyLabel::before {
+  content: attr(data-label);
+  visibility: hidden;
+}
+
+.copyLabel::before,
+.copyLabel > span {
+  grid-area: 1 / 1;
+}
+
+.bar[data-format] > :last-child {
+  flex-shrink: 0;
+}
+
+@media (min-width: 1281px) and (max-width: 1500px) {
+  .bar[data-format] :is(button, select) {
+    padding-inline: 8px;
+  }
+
+  .bar[data-format="matrix"] > :last-child button svg {
+    display: none;
+  }
+
+  .bar[data-format] :global(#studio-matrix-document) {
+    flex: 1 1 170px;
+  }
+}
+
+@media (max-width: 760px) {
+  .bar[data-format] {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .bar[data-format] > :first-child {
+    display: grid;
+    width: 100%;
+    gap: 6px 4px;
+    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+  }
+
+  .bar[data-format="matrix"] > :first-child {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .mode {
+    grid-column: 1 / -1;
+  }
+
+  .status {
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+
+  .bar[data-format] > :first-child select {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+    padding-left: 9px;
+  }
+
+  .bar[data-format] :global(#studio-matrix-document) {
+    grid-column: 1 / -1;
+  }
+
+  .bar[data-format] :is(button, select) {
+    min-height: 36px;
+    height: auto;
+  }
+
+  .bar[data-format] > :first-child > button {
+    padding-inline: 6px;
+  }
+
+  .bar[data-format] > :last-child {
+    display: grid;
+    width: 100%;
+    gap: 5px 4px;
+    grid-template-columns: auto auto auto auto minmax(max-content, 1fr);
+  }
+
+  .bar[data-format="matrix"] > :last-child {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bar[data-format="matrix"] > :last-child :is(:global(#studio-matrix-export-project), :global(#studio-matrix-import-project)) {
+    grid-column: span 2;
+  }
+
+  .bar[data-format] > :last-child button {
+    padding-inline: 7px;
+    font-size: 12px;
+    justify-content: center;
+  }
+
+  .bar[data-format] .secondary,
+  .bar[data-format="ranking"] > :first-child > button svg,
+  .bar[data-format] > :last-child button:not(:last-child) svg {
+    display: none;
+  }
+
+  .charts[role="tablist"] {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding: 6px 8px;
+  }
+
+  .charts[role="tablist"] > button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 380px) {
+  .mode [role="tablist"] button {
+    padding-inline: 4px;
+  }
+
+  .status {
+    min-width: 0;
+    font-size: 11px;
+  }
+
+  .bar[data-format] > :last-child button {
+    padding-inline: 4px;
+  }
+
+  .bar[data-format] > :last-child button svg {
+    display: none;
+  }
+}

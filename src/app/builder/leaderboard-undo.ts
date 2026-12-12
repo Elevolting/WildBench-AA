@@ -1,17 +1,18 @@
 import type { RankedModel, RankingDataset, StudioSubtitle } from "./model-ranking";
+import type { StoredLeaderboard } from "./leaderboard-store";
+import { availableGenerationArrow, type GenerationArrow } from "../../shared/ranking-presentation";
+import { applyMeasurement, hasIdentityChange, hasMeasurementEdit } from "../../shared/score-measurement";
+import { checkMeasurementContext, sameRankingValue as equal } from "./ranking-merge";
 
 export interface RankingEdit {
   before: RankingDataset;
   after: RankingDataset;
+  removedEndpoints?: Pick<GenerationArrow, "from" | "to">;
 }
 
 interface UndoResult<T> {
   value: T;
   conflict: boolean;
-}
-
-function equal<T>(a: T, b: T): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 function fieldsOf<T extends object>(a: T, b: T): (keyof T)[] {
@@ -32,10 +33,8 @@ function undoFields<T extends object>(before: T, after: T, latest: T): UndoResul
 
 function undoMember<T extends object>(before: T | undefined, after: T | undefined, latest: T | undefined): UndoResult<T | undefined> {
   if (before && after && latest) return undoFields(before, after, latest);
-  const same = (a: T | undefined, b: T | undefined) =>
-    a === b || Boolean(a && b && fieldsOf(a, b).every(key => equal(a[key], b[key])));
-  if (same(before, after)) return { value: latest, conflict: false };
-  return { value: before, conflict: !same(latest, before) && !same(latest, after) };
+  if (equal(before, after)) return { value: latest, conflict: false };
+  return { value: before, conflict: !equal(latest, before) && !equal(latest, after) };
 }
 
 function indexRows(rows: RankedModel[]): Map<string, RankedModel> {
@@ -47,19 +46,77 @@ function indexRows(rows: RankedModel[]): Map<string, RankedModel> {
   return result;
 }
 
+function undoRow(before: RankedModel | undefined, after: RankedModel | undefined, latest: RankedModel | undefined) {
+  const result = undoMember(before, after, latest);
+  const origin = result.value?.originalMeasurement ?? latest?.originalMeasurement;
+  // Another tab may still rely on the origin first recorded by this edit.
+  if (result.value && origin) {
+    const identity = result.value.originalIdentity ?? latest?.originalIdentity;
+    const current = applyMeasurement(identity ? { ...result.value, originalIdentity: identity } : result.value, origin);
+    if (result.value.originalMeasurement || hasMeasurementEdit(current) || hasIdentityChange(current)) {
+      return { ...result, value: current };
+    }
+  }
+  return result;
+}
+
+/** Restore each removed run beside the nearest surviving predecessor, preserving unrelated insertions. */
+function restorePositions(order: readonly string[], original: Iterable<string>, restored: ReadonlyMap<string, RankedModel>): string[] {
+  const retained = new Set(order);
+  const prefix: string[] = [];
+  const followers = new Map<string, string[]>();
+  let anchor: string | undefined;
+  let first: string | undefined;
+  for (const id of original) {
+    if (retained.has(id)) {
+      first ??= id;
+      anchor = id;
+    } else if (restored.has(id)) {
+      if (anchor === undefined) prefix.push(id);
+      else {
+        const group = followers.get(anchor);
+        if (group) group.push(id);
+        else followers.set(anchor, [id]);
+      }
+    }
+  }
+  if (first === undefined) return [...order, ...prefix];
+  const result: string[] = [];
+  for (const id of order) {
+    if (id === first) result.push(...prefix);
+    result.push(id);
+    const group = followers.get(id);
+    if (group) result.push(...group);
+  }
+  return result;
+}
+
 function undoRows(before: RankedModel[], after: RankedModel[], latest: RankedModel[]): UndoResult<RankedModel[]> {
+  if (before === after) return { value: latest, conflict: false };
+  let conflict = false;
+  // Most cell edits keep the same row order. Only reconcile the records this edit touched.
+  if (before.length === after.length && before.length === latest.length &&
+      before.every((row, i) => row.rowId && row.rowId === after[i].rowId && row.rowId === latest[i].rowId)) {
+    const value = latest.map((row, i) => {
+      if (before[i] === after[i]) return row;
+      const result = undoRow(before[i], after[i], row);
+      conflict ||= result.conflict;
+      return result.value!;
+    });
+    return { value, conflict };
+  }
   const original = indexRows(before);
   const written = indexRows(after);
   const current = indexRows(latest);
   const rows = new Map(current);
-  let conflict = false;
   for (const id of new Set([...original.keys(), ...written.keys()])) {
-    const result = undoMember(original.get(id), written.get(id), current.get(id));
+    if (original.get(id) === written.get(id)) continue;
+    const result = undoRow(original.get(id), written.get(id), current.get(id));
     if (result.value) rows.set(id, result.value);
     else rows.delete(id);
     conflict ||= result.conflict;
   }
-  if (rows.size === 0) return { value: before, conflict: true };
+  if (rows.size === 0 && original.size > 0) return { value: before, conflict: true };
 
   const shared = (id: string) => original.has(id) && written.has(id) && current.has(id);
   const oldOrder = [...original.keys()].filter(shared);
@@ -71,18 +128,14 @@ function undoRows(before: RankedModel[], after: RankedModel[], latest: RankedMod
     let next = 0;
     order = order.map(id => shared(id) ? oldOrder[next++] : id);
   }
-  const originalOrder = [...original.keys()];
-  for (const [index, id] of originalOrder.entries()) {
-    if (!rows.has(id) || current.has(id)) continue;
-    const left = originalOrder.slice(0, index).findLast(key => order.includes(key));
-    const right = originalOrder.slice(index + 1).find(key => order.includes(key));
-    const position = left ? order.indexOf(left) + 1 : right ? order.indexOf(right) : order.length;
-    order.splice(position, 0, id);
-  }
+  if (rows.size !== order.length) order = restorePositions(order, original.keys(), rows);
   return { value: order.map(id => rows.get(id)!), conflict };
 }
 
 function undoEdit({ before, after }: RankingEdit, latest: RankingDataset): UndoResult<RankingDataset> {
+  // Exact immutable snapshots can be restored directly until the first concurrent edit.
+  if (latest === after) return { value: before, conflict: false };
+  checkMeasurementContext(after, before, latest);
   const { models: originalRows, studioSubtitle: originalSubs, ...originalMeta } = before;
   const { models: writtenRows, studioSubtitle: writtenSubs, ...writtenMeta } = after;
   const { models, studioSubtitle, ...metadata } = latest;
@@ -105,4 +158,33 @@ export function previewRankingUndo(edits: readonly RankingEdit[], latest: Rankin
     const next = undoEdit(edit, previous.value);
     return { value: next.value, conflict: previous.conflict || next.conflict };
   }, { value: latest, conflict: false });
+}
+
+/** Record only arrow endpoints that were cleared by removing their rows. */
+export function captureRemovedEndpoints(edits: readonly RankingEdit[], arrow: GenerationArrow | undefined): readonly RankingEdit[] {
+  if (!arrow || !(arrow.from || arrow.to)) return edits;
+  return edits.map(edit => {
+    if (edit.before.models === edit.after.models) return edit;
+    const retained = availableGenerationArrow(arrow, edit.after);
+    const from = retained.from ? "" : arrow.from;
+    const to = retained.to ? "" : arrow.to;
+    return from || to ? { ...edit, removedEndpoints: { from, to } } : edit;
+  });
+}
+
+export function previewBoardUndo(edits: readonly RankingEdit[], board: StoredLeaderboard): UndoResult<StoredLeaderboard> {
+  const { value: dataset, conflict } = previewRankingUndo(edits, board.dataset);
+  const current = board.generationArrow;
+  if (!current) return { value: { ...board, dataset }, conflict };
+  const retained = availableGenerationArrow(current, dataset);
+  // Never remove a newly selected endpoint just because its row was added in our earlier edit.
+  const removesSelection = retained.from !== current.from || retained.to !== current.to;
+  const generationArrow = edits.reduceRight((arrow, edit) => {
+    const removed = edit.removedEndpoints;
+    if (!removed) return arrow;
+    const from = arrow.from || (removed.from !== arrow.to ? removed.from : "");
+    const to = arrow.to || (removed.to !== from ? removed.to : "");
+    return availableGenerationArrow({ ...arrow, from, to }, dataset);
+  }, retained);
+  return { value: { ...board, dataset, generationArrow }, conflict: conflict || removesSelection };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { alignCatalogTarget, catalogTop } from "./_catalog/use-model-library-position";
 import styles from "./model-library.module.css";
 
 interface SectionLink {
@@ -12,12 +13,6 @@ export function modelLibrarySectionId(id: string): string {
   return `studio-model-library-section-${id}`;
 }
 
-function scrollBoundary(root: HTMLElement | null): number {
-  if (root) return root.getBoundingClientRect().top + 8;
-  const header = document.getElementById("studio-model-library-page")?.previousElementSibling;
-  return (header?.getBoundingClientRect().bottom ?? 0) + 12;
-}
-
 export function ModelLibraryNavigator({ sections, scrollRoot }: {
   sections: readonly SectionLink[];
   scrollRoot: RefObject<HTMLDivElement | null> | null;
@@ -25,6 +20,7 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
   const [active, setActive] = useState("");
   const [scrubbing, setScrubbing] = useState("");
   const scrubController = useRef<AbortController | null>(null);
+  const release = useRef<(() => void) | null>(null);
   const rail = useRef<HTMLElement>(null);
 
   useEffect(() => () => scrubController.current?.abort(), []);
@@ -35,7 +31,7 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
     let queued = 0;
     function updateActiveSection() {
       queued = 0;
-      const border = scrollBoundary(root) + 2;
+      const border = catalogTop(root) + (root ? 8 : 12) + 2;
       let closest = sections[0]?.id ?? "";
       for (const { id } of sections) {
         const heading = document.getElementById(modelLibrarySectionId(id));
@@ -51,6 +47,7 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
     scrollTarget.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate);
     return () => {
+      release.current?.();
       scrollTarget.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
       window.cancelAnimationFrame(queued);
@@ -61,9 +58,8 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
     const heading = document.getElementById(modelLibrarySectionId(id));
     if (!heading) return;
     const root = scrollRoot?.current ?? null;
-    const distance = heading.getBoundingClientRect().top - scrollBoundary(root);
-    if (root) root.scrollBy({ top: distance, behavior: "instant" });
-    else window.scrollBy({ top: distance, behavior: "instant" });
+    release.current?.();
+    release.current = alignCatalogTarget(root, heading, root ? 8 : 12);
     setActive(id);
   }
 

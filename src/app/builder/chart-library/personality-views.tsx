@@ -33,6 +33,7 @@ interface ScoredRow {
 interface PersonalityProps {
   spec: MetricChartSpec;
   onWeightsChange?: (weights: number[]) => void;
+  weightsDisabled?: boolean;
 }
 
 function standardize(measures: MetricChartSpec["measures"], rows: MetricRow[]): ZPool {
@@ -65,6 +66,12 @@ function heatColor(value: number): string {
   return `color-mix(in srgb, ${tone} ${Math.abs(value - 0.5) * 200}%, var(--heat-mid))`;
 }
 
+function heatmapRawValue(value: number, format: MetricChartSpec["measures"][number]["format"]): string {
+  if (format === "date") return formatValue(value, format);
+  if (format === "percent") return `${value}%`;
+  return format === "usd" ? `$${value}` : String(value);
+}
+
 function Heatmap({ spec }: { spec: MetricChartSpec }) {
   const ranges = spec.measures.map((_, index) => {
     const values = spec.rows.flatMap((row) => {
@@ -75,22 +82,22 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
   });
   return (
     <>
-      <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。相同值的列记为 0.5；悬停可查看原值。</p>
-      <div className={styles.heatPalette}><div className={styles.scroll}>
+      <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。一列的有效值全相等时记为 0.5；缺测不参与归一化。</p>
+      <div className={styles.heatPalette}><div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
         <table className={styles.heatmap}>
-          <thead><tr><th>模型</th>{spec.measures.map((measure, index) => <th key={index}>{measure.label}</th>)}</tr></thead>
+          <thead><tr><th scope="col">模型</th>{spec.measures.map((measure, index) => <th scope="col" key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
-              <th><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ModelAttributionMark model={row} size={18} />{row.name}</span></th>
+              <th scope="row"><span className={styles.modelIdentity}><i style={{ backgroundColor: modelBrand(row).color }} /><ModelAttributionMark model={row} size={18} />{row.name}</span></th>
               {spec.measures.map((measure, index) => {
                 const value = row.values[index];
                 const range = ranges[index];
                 if (value === null || !range) return <td key={index} className={styles.missing}>缺测</td>;
                 const normalized = range[0] === range[1] ? 0.5 : (value - range[0]) / (range[1] - range[0]);
                 return (
-                  <td key={index} title={`${row.name} · ${measure.label}：原值 ${formatValue(value, measure.format)}；归一化 ${normalized.toFixed(2)}`}
-                    style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
-                    {normalized.toFixed(2)}
+                  <td key={index} style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
+                    <strong>{normalized.toFixed(2)}</strong>
+                    <small>原值 {heatmapRawValue(value, measure.format)}</small>
                   </td>
                 );
               })}
@@ -98,7 +105,7 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
           ))}</tbody>
         </table>
       </div>
-      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格数字为归一化值；红到绿表示列内由低到高，不表示跨指标原值相同。</p>
+      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格上方为归一化值，下方为原值。颜色从红到绿对应列内数值从低到高。</p>
     </>
   );
 }
@@ -215,7 +222,7 @@ function percentile(score: number, scores: ScoredRow[]): number {
   return 1 + 99 * middleIndex / (scores.length - 1);
 }
 
-function Ranking({ spec, onWeightsChange }: PersonalityProps) {
+function Ranking({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
   const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
   const [localWeights, setLocalWeights] = useState(() => spec.weights ?? spec.measures.map(() => 1));
   const weights = spec.weights ?? localWeights;
@@ -229,15 +236,16 @@ function Ranking({ spec, onWeightsChange }: PersonalityProps) {
   return (
     <>
       <p className={styles.note}>特质 Elo 按完整输入池逐列转换为 z 分数，加权和除以权重绝对值之和。缺测或所选常量列的模型不参与排名。本工具将可计算池的升序中秩线性映射至 1–100：最低 1、最高 100，同分取中秩；仅一个可计算模型为 50.5。</p>
+      {weightsDisabled && <p className={styles.note} id="library-weight-edit-notice" data-export-exclude="true">应用或取消编辑后可调整预览权重。</p>}
       <div className={styles.buttons}>
-        <button id="personality-weights-all" type="button" onClick={() => updateWeights(spec.measures.map(() => 1))}>全部设为 1</button>
-        <button id="personality-weights-reset" type="button" onClick={() => updateWeights(spec.measures.map(() => 0))}>全部归零</button>
+        <button id="personality-weights-all" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 1))}>全部设为 1</button>
+        <button id="personality-weights-reset" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 0))}>全部归零</button>
       </div>
       <div className={styles.weights}>
         {spec.measures.map((measure, index) => (
           <label key={index} htmlFor={`personality-weight-${index}`}>
             {measure.label}
-            <select id={`personality-weight-${index}`} value={weights[index]} onChange={(event) => updateWeights(weights.map((weight, i) => i === index ? Number(event.target.value) : weight))}>
+            <select id={`personality-weight-${index}`} disabled={weightsDisabled} value={weights[index]} onChange={(event) => updateWeights(weights.map((weight, i) => i === index ? Number(event.target.value) : weight))}>
               {[-2, -1, 0, 1, 2].map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
@@ -333,11 +341,11 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
   );
 }
 
-export function PersonalityView({ spec, onWeightsChange }: PersonalityProps) {
+export function PersonalityView({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
   switch (spec.kind) {
     case "heatmap": return <Heatmap spec={spec} />;
     case "personality-tree": return <Dendrogram spec={spec} />;
-    case "personality-ranking": return <Ranking spec={spec} onWeightsChange={onWeightsChange} />;
+    case "personality-ranking": return <Ranking spec={spec} onWeightsChange={onWeightsChange} weightsDisabled={weightsDisabled} />;
     case "fingerprint": return <Fingerprint spec={spec} />;
     case "trait-elo": return <TraitElo spec={spec} />;
     default: return <p className={styles.empty}>不支持的人格图类型。</p>;

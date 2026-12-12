@@ -1,0 +1,110 @@
+.figure {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 720;
+}
+
+.figure p {
+  margin: 0;
+}
+
+.note,
+.interval,
+.bin strong,
+.budgetField {
+  font-size: 12px;
+}
+
+.bins {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(32px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.bin {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.interval {
+  max-width: 12em;
+  overflow-wrap: anywhere;
+}
+
+.track {
+  display: block;
+  height: 14px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.track span {
+  display: block;
+  height: 100%;
+}
+
+.budgetField {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.budgetField input {
+  width: 120px;
+  padding: 4px 6px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
+.stepPlot {
+  display: block;
+  width: 100%;
+  max-width: 780px;
+}
+
+.stepPlot text {
+  fill: currentColor;
+  font-size: 12px;
+}
+
+.thresholds {
+  font-size: 12px;
+}
+
+.thresholds summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.thresholds ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 4px 16px;
+  max-height: 11rem;
+  overflow: auto;
+  padding: 8px 0 0;
+  margin: 0;
+  list-style: none;
+}
+
+.thresholds li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}

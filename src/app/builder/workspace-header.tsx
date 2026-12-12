@@ -1,9 +1,12 @@
 "use client";
 
 import { ChevronDown, Moon, Sun } from "lucide-react";
-import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import Link, { type LinkProps } from "next/link";
+import { useRouter } from "next/navigation";
+import { useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 
+import { preventRepeatedBoardAction } from "./board-action";
+import { confirmWorkspaceExit } from "./use-unsaved-warning";
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
 import { PngQualitySelect } from "./png-quality-select";
@@ -11,21 +14,88 @@ import { toggleUiTheme, useUiTheme } from "./ui-theme";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
 
+type WorkspaceTarget = "/builder" | "/builder/charts" | "/builder/studio" | "/builder/models";
+type NavigationEvent = Parameters<NonNullable<LinkProps["onNavigate"]>>[0];
+
+type WorkspaceLinkProps = Pick<ComponentProps<typeof Link>, "children" | "id" | "className" | "aria-current" | "onNavigate"> & {
+  href: WorkspaceTarget;
+};
+
+// Avoid fetching every other editor and its data when the header first enters the viewport.
+function WorkspaceLink(props: WorkspaceLinkProps) {
+  const [interested, setInterested] = useState(false);
+  function prepare() { setInterested(true); }
+  return <Link {...props} prefetch={interested ? null : false}
+    onMouseEnter={prepare} onFocus={prepare} onTouchStart={prepare} />;
+}
+
+export function WorkspaceMain({ className, children }: { className: string; children: ReactNode }) {
+  return <main className={className} lang="zh-CN" onKeyDownCapture={preventRepeatedBoardAction}>{children}</main>;
+}
+
 export function WorkspaceHeader({
   current,
   actions,
+  hasUnsavedChangesAction,
+  pendingWritesAction,
 }: {
   current: "builder" | "charts" | "studio" | "models";
   actions: ReactNode;
+  hasUnsavedChangesAction?: () => boolean;
+  pendingWritesAction?: () => readonly Promise<boolean>[];
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const router = useRouter();
+  const waiting = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [navigationError, setNavigationError] = useState("");
+  const [navigating, startNavigation] = useTransition();
+  const check = useRef<typeof hasUnsavedChangesAction | null>(null);
   const dark = useUiTheme() === "dark";
   const themeLabel = dark ? "切换到阳之亮面（明亮模式）" : "切换到月之暗面（暗黑模式）";
 
+  useLayoutEffect(() => {
+    check.current = hasUnsavedChangesAction;
+    return () => { check.current = null; };
+  }, [hasUnsavedChangesAction]);
+
+  async function finishNavigation(target: WorkspaceTarget, writes: readonly Promise<boolean>[]) {
+    waiting.current = true;
+    setSubmitting(true);
+    try {
+      const results = await Promise.allSettled(writes);
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) {
+        const reason = failed.reason instanceof Error ? failed.reason.message : String(failed.reason);
+        setNavigationError(`保存失败，已暂停跳转。${reason}`);
+        return;
+      }
+      if (results.some(result => result.status === "fulfilled" && !result.value)) return;
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (check.current !== null && confirmWorkspaceExit(check.current?.())) startNavigation(() => router.push(target));
+    } finally {
+      waiting.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  function navigate(event: NavigationEvent, target: WorkspaceTarget) {
+    if (waiting.current || navigating) {
+      event.preventDefault();
+      return;
+    }
+    setNavigationError("");
+    const writes = pendingWritesAction?.();
+    if (writes?.length) {
+      event.preventDefault();
+      void finishNavigation(target, writes);
+    } else if (!confirmWorkspaceExit(hasUnsavedChangesAction?.())) event.preventDefault();
+  }
+
   return (
-    <header className={styles.header}>
+    <header className={styles.header} aria-busy={submitting || navigating}>
       <div className={styles.headerInner}>
-        <Link href="/builder" className={styles.identity}>
+        <WorkspaceLink href="/builder" className={styles.identity} onNavigate={current === "builder" ? undefined : event => navigate(event, "/builder")}>
           <span className={styles.brandGlyph} aria-hidden="true">
             <svg viewBox="6 0 52 60">
               <rect x="10" y="40" width="10" height="14" rx="2" fill="#fff" />
@@ -35,7 +105,7 @@ export function WorkspaceHeader({
             </svg>
           </span>
           <span>WildBench-AA · 野榜</span>
-        </Link>
+        </WorkspaceLink>
         {current !== "models" && (
           <button
             type="button"
@@ -49,10 +119,14 @@ export function WorkspaceHeader({
           </button>
         )}
         <nav className={styles.workspaceNav} aria-label="工作台导航">
-          <Link href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}>榜单总览</Link>
-          <Link href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}>图表库</Link>
-          <Link href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}>自定义工作台</Link>
-          <Link href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}>模型卡库</Link>
+          <WorkspaceLink href="/builder" id="library-back" aria-current={current === "builder" ? "page" : undefined}
+            onNavigate={current === "builder" ? undefined : event => navigate(event, "/builder")}>榜单总览</WorkspaceLink>
+          <WorkspaceLink href="/builder/charts" id="builder-chart-library" aria-current={current === "charts" ? "page" : undefined}
+            onNavigate={current === "charts" ? undefined : event => navigate(event, "/builder/charts")}>图表库</WorkspaceLink>
+          <WorkspaceLink href="/builder/studio" id="builder-studio-nav" aria-current={current === "studio" ? "page" : undefined}
+            onNavigate={current === "studio" ? undefined : event => navigate(event, "/builder/studio")}>自定义工作台</WorkspaceLink>
+          <WorkspaceLink href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}
+            onNavigate={current === "models" ? undefined : event => navigate(event, "/builder/models")}>模型卡库</WorkspaceLink>
         </nav>
         <button
           type="button"
@@ -80,6 +154,11 @@ export function WorkspaceHeader({
           </div>
         )}
       </div>
+      {navigationError && <div className={styles.error} id="workspace-navigation-error" role="alert">
+        {navigationError}
+        <button id="workspace-dismiss-navigation-error" type="button" className={styles.chipBtn}
+          onClick={() => setNavigationError("")}>关闭</button>
+      </div>}
     </header>
   );
 }

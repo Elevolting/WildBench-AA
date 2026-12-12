@@ -51,7 +51,11 @@ export function SvgModelAttribution({ model, upstreams, x, y, size, publisherCol
     {marks.map(({ logo, color, mark }, index) => {
       const left = index * (size + logoGap);
       return logo
-        ? <image key={index} href={logo} x={left} y={0} width={size} height={size} preserveAspectRatio="xMidYMid meet" />
+        ? <g key={index}>
+          <rect x={left - 1} y={-1} width={size + 2} height={size + 2} rx={3}
+            fill="var(--svg-logo-backplate, transparent)" aria-hidden="true" />
+          <image href={logo} x={left} y={0} width={size} height={size} preserveAspectRatio="xMidYMid meet" />
+        </g>
         : <g key={index}>
           <rect x={left} y={0} width={size} height={size} rx={3} fill={color} opacity={0.14} />
           <text x={left + size / 2} y={size * 0.72} fill={color} textAnchor="middle" fontSize={size * 0.59} fontWeight={700}>

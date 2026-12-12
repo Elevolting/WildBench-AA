@@ -1,0 +1,125 @@
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { CatalogFilters } from "./model-library-filter";
+import { dateLabels } from "../catalog-browse-groups";
+import { universityFilter } from "../university-entries";
+import type { CardPosition } from "./use-model-library-position";
+import { hasUnsavedChanges } from "../use-unsaved-warning";
+
+export interface CatalogSearch extends CatalogFilters {
+  query: string;
+}
+
+export const initialCatalogSearch: CatalogSearch = {
+  query: "", category: "all", membership: "all", view: "objects", modelScope: "vendors",
+  browseMode: "category", publisher: "", dateKind: "all", sourceScope: "all",
+};
+
+type CatalogEntry =
+  | { page: "list"; search: CatalogSearch; position: CardPosition | null }
+  | { page: "detail"; search: CatalogSearch; position: CardPosition; section: string; variant: string };
+
+function isSearch(value: unknown): value is CatalogSearch {
+  if (!value || typeof value !== "object") return false;
+  return "query" in value && typeof value.query === "string" &&
+    "category" in value && typeof value.category === "string" &&
+    "publisher" in value && typeof value.publisher === "string" &&
+    "membership" in value && typeof value.membership === "string" && universityFilter(value.membership) === value.membership &&
+    "view" in value && (value.view === "objects" || value.view === "evaluations" || value.view === "providers") &&
+    "modelScope" in value && (value.modelScope === "all" || value.modelScope === "vendors" || value.modelScope === "posttrained") &&
+    "browseMode" in value && (value.browseMode === "category" || value.browseMode === "date" || value.browseMode === "publisher") &&
+    "dateKind" in value && typeof value.dateKind === "string" && (value.dateKind === "all" || Object.hasOwn(dateLabels, value.dateKind)) &&
+    "sourceScope" in value && typeof value.sourceScope === "string" &&
+    ["all", "first-party", "measured", "openrouter", "historical", "omnidoc"].includes(value.sourceScope);
+}
+
+function isPosition(slot: unknown): slot is CardPosition {
+  return slot !== null && typeof slot === "object" && "trigger" in slot && typeof slot.trigger === "string" &&
+    "modelId" in slot && typeof slot.modelId === "string" &&
+    "offset" in slot && typeof slot.offset === "number" && Number.isFinite(slot.offset);
+}
+
+function isEntry(value: unknown): value is CatalogEntry {
+  if (!value || typeof value !== "object" || !("page" in value) || !("position" in value) ||
+      !("search" in value) || !isSearch(value.search)) return false;
+  if (value.page === "list") return value.position === null || isPosition(value.position);
+  return value.page === "detail" && isPosition(value.position) && "section" in value &&
+    typeof value.section === "string" && "variant" in value && typeof value.variant === "string";
+}
+
+function currentEntry(): CatalogEntry | null {
+  const entry: unknown = window.history.state?.wildbenchCatalog;
+  return isEntry(entry) ? entry : null;
+}
+
+// One list/detail pair, regardless of the number of keystrokes or effort changes.
+export function useCatalogHistory(
+  enabled: boolean, busy: () => boolean, restore: (entry: CatalogEntry) => void,
+) {
+  const afterBack = useRef<(() => void) | null>(null);
+  const reversing = useRef(false);
+  const restoreInitial = useEffectEvent(() => {
+    const entry = currentEntry();
+    if (entry) restore(entry);
+  });
+
+  const traverse = useEffectEvent(() => {
+    const entry = currentEntry();
+    if (!entry) return;
+    if (reversing.current) {
+      reversing.current = false;
+      return;
+    }
+    const close = afterBack.current;
+    if (close) {
+      afterBack.current = null;
+      restore(entry);
+      close();
+      return;
+    }
+    // popstate has already moved the cursor. Keep the live form when a traversal is declined.
+    if (busy() || (hasUnsavedChanges() && !window.confirm("模型卡还有未保存的修改。确定放弃修改并离开吗？"))) {
+      reversing.current = true;
+      window.history.go(entry.page === "list" ? 1 : -1);
+      return;
+    }
+    restore(entry);
+  });
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    restoreInitial();
+    window.addEventListener("popstate", traverse);
+    return () => window.removeEventListener("popstate", traverse);
+  }, [enabled]);
+
+  function rememberList(search: CatalogSearch, position: CardPosition | null) {
+    if (!enabled) return;
+    const list: CatalogEntry = { page: "list", position, search };
+    window.history.replaceState({ wildbenchCatalog: list }, "");
+  }
+
+  function open(search: CatalogSearch, section: string, position: CardPosition) {
+    if (!enabled) return;
+    rememberList(search, position);
+    const detail: CatalogEntry = { page: "detail", section, position, search, variant: "" };
+    window.history.pushState({ wildbenchCatalog: detail }, "");
+  }
+
+  function choose(variant: string) {
+    const entry = enabled ? currentEntry() : null;
+    if (entry?.page === "detail") window.history.replaceState({ wildbenchCatalog: { ...entry, variant } }, "");
+  }
+
+  function returnToList(close: () => void) {
+    if (afterBack.current || reversing.current) return;
+    if (!enabled || currentEntry()?.page !== "detail") {
+      close();
+      return;
+    }
+    // Remount the list only after the browser has traversed to its history entry.
+    afterBack.current = close;
+    window.history.back();
+  }
+
+  return { open, choose, returnToList, rememberList };
+}

@@ -12,7 +12,7 @@ export const STUDIO_SUBTITLE_LABELS: Record<StudioSubtitlePreset, string> = {
 };
 
 export function formatStudioSubtitle(
-  dataset: RankingDataset,
+  dataset: Pick<RankingDataset, "metric" | "studioSubtitle" | "source">,
   count: number,
   defaults: [string, string, string?],
   highlightSummary: string,

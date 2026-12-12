@@ -1,0 +1,115 @@
+.view {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  margin: 0 0 10px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.coverage {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.coverage th,
+.coverage td {
+  border-bottom: 1px solid;
+  border-color: inherit;
+  padding: 6px;
+  text-align: center;
+}
+
+.coverage tr,
+.coverage thead,
+.coverage tbody {
+  border-color: inherit;
+}
+
+.coverage th {
+  font-weight: 650;
+  min-width: 64px;
+  overflow-wrap: anywhere;
+}
+
+.coverage th:first-child {
+  min-width: 120px;
+  text-align: left;
+}
+
+.coverage th small {
+  display: block;
+  font-weight: 500;
+  margin-top: 3px;
+  white-space: nowrap;
+}
+
+.modelName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  display: block;
+  border-radius: 4px;
+  padding: 5px;
+  white-space: nowrap;
+}
+
+.legend,
+.rankRows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-bottom: 10px;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.rankRows {
+  display: grid;
+  gap: 6px;
+}
+
+.rankRows li {
+  display: grid;
+  grid-template-columns: minmax(90px, 27%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.rankBar {
+  display: flex;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.rankBar span {
+  flex-basis: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  line-height: 22px;
+}

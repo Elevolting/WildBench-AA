@@ -65,9 +65,19 @@ export const HISTORICAL_MODEL_CARDS: readonly ModelPreset[] = historicalResults.
 
 const resultsByRepo = new Map(historicalResults.map(result => [result.repo.toLowerCase(), result]));
 
-export function historicalBenchmarks(model: ModelPreset): readonly HistoricalBenchmark[] {
+function historicalResult(model: ModelPreset): HistoricalResult | undefined {
   const repo = /^https:\/\/huggingface\.co\/([^/?#]+\/[^/?#]+)(?:\/|\?|#|$)/i.exec(model.details?.sourceUrl ?? "")?.[1];
-  const result = repo && resultsByRepo.get(repo.toLowerCase());
+  return repo ? resultsByRepo.get(repo.toLowerCase()) : undefined;
+}
+
+export function historicalAverage(model: ModelPreset): string | undefined {
+  if (!model.id.startsWith("historical-hf:")) return undefined;
+  const result = historicalResult(model);
+  return result && SCORE_FORMAT.format(result.scores.average);
+}
+
+export function historicalBenchmarks(model: ModelPreset): readonly HistoricalBenchmark[] {
+  const result = historicalResult(model);
   if (!result) return [];
 
   const scores = SCORE_LABELS.map(([key, label]) => `${label} ${SCORE_FORMAT.format(result.scores[key])}`);

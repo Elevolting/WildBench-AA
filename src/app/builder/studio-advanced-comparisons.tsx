@@ -5,12 +5,17 @@ import { chartSurfaceTokens } from "./chart-theme";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
 import { DISTINCT_PALETTE, resolveModelColor } from "./color-palette";
-import { compareMetric, formatSecondaryValue, secondaryMeasure, knownCostModels, paretoFrontier, type CostedModel, type RankedModel, type SortDirection } from "./model-ranking";
-import { isScoreMeasure, normalizeColumn } from "./weighted-ranking";
+import type { MatrixPlotControls } from "./matrix-presentation";
+import { isMatrixEvaluationMeasure } from "./matrix-store";
+import type { CostPlot } from "./_leaderboards/ranking-chart-data";
+import { chartLabelsFor, withProvider, type ChartLabel } from "./_leaderboards/ranking-chart-labels";
+import { compareMetric, formatSecondaryValue, secondaryMeasure, paretoFrontier, type CostedModel, type SortDirection } from "./model-ranking";
+import { normalizeColumn } from "./weighted-ranking";
 
 type MatrixProps = { spec: MetricChartSpec; dark: boolean; rowColors: readonly string[] };
 type SingleProps = {
-  models: readonly RankedModel[];
+  costPlot: CostPlot;
+  setScale: (scale: CostPlot["scale"]) => void;
   metric: string;
   costLabel: string;
   formatLabel: (value: number) => string;
@@ -123,7 +128,7 @@ const emptyCount: RecordCount = { wins: 0, losses: 0, ties: 0 };
 function headToHead(a: MetricRow, b: MetricRow, measures: readonly ChartMeasure[]): RecordCount {
   let wins = 0, losses = 0, ties = 0;
   measures.forEach((m, i) => {
-    if (!isScoreMeasure(m)) return;
+    if (!isMatrixEvaluationMeasure(m)) return;
     const left = a.values[i], right = b.values[i];
     if (left == null || right == null) return;
     if (left === right) ties++;
@@ -133,24 +138,25 @@ function headToHead(a: MetricRow, b: MetricRow, measures: readonly ChartMeasure[
   return { wins, losses, ties };
 }
 
-export function MatrixWinRateMatrixView({ spec, dark, rowColors }: MatrixProps) {
+export function MatrixWinRateMatrixView({ spec, dark, rowColors, rowLabels }: MatrixProps & { rowLabels: readonly string[] }) {
   const tokens = chartSurfaceTokens(dark);
   const cell: CSSProperties = { padding: "9px 12px", textAlign: "center", borderRadius: 4, whiteSpace: "nowrap" };
   function result({ wins, losses, ties }: RecordCount, key: number) {
     const decisions = wins + losses;
+    const common = decisions + ties;
     const background = wins === losses ? tokens.subtleSurface : wins > losses ? tokens.positiveBg : tokens.negativeBg;
     return <td key={key} style={{ ...cell, background }}>
-      {decisions ? <><b>{Math.round(wins / decisions * 100)}%</b> · {wins}-{losses}</> : ties ? "全平 · 0-0" : "无交集"}
-      {ties > 0 && <small style={{ display: "block", color: tokens.muted }}>{ties} 平</small>}
+      {decisions ? <><b>{Math.round(wins / decisions * 100)}%</b> · {wins} / {decisions}</> : common ? "全平" : "无共同评测"}
+      {common > 0 && <small style={{ display: "block", color: tokens.muted }}>{common} 项共有 · {ties} 平</small>}
     </td>;
   }
-  return <Figure dark={dark} title="两两胜率矩阵" note="行模型对列模型，按共同基准的优选方向计胜负。胜率 = 胜 /（胜 + 负），平局单列。综合胜率汇总该行所有对手的胜负场数。">
+  return <Figure dark={dark} title="两两胜率矩阵" note="行模型对列模型，按双方都有原值的评测指标计胜负；各项按自身优劣方向比较。胜率 = 胜 /（胜 + 负），共有项包含平局。综合胜率汇总该行所有对手的胜负场次。">
     <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderSpacing: 3, borderCollapse: "separate" }}>
-      <thead><tr><th scope="col" style={cell}>模型 / 对手</th>{spec.rows.map((row, i) => <th scope="col" key={i} style={{ padding: 6, minWidth: 82, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{row.name}</th>)}<th scope="col" style={cell}>综合胜率</th></tr></thead>
+      <thead><tr><th scope="col" style={cell}>模型 / 对手</th>{rowLabels.map((label, i) => <th scope="col" key={i} style={{ padding: 6, minWidth: 82, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{label}</th>)}<th scope="col" style={cell}>综合胜率</th></tr></thead>
       <tbody>{spec.rows.map((row, i) => {
         const records = spec.rows.map((opponent, j) => i === j ? emptyCount : headToHead(row, opponent, spec.measures));
         const overall = records.reduce((a, b) => ({ wins: a.wins + b.wins, losses: a.losses + b.losses, ties: a.ties + b.ties }), emptyCount);
-        return <tr key={i}><th scope="row" style={{ textAlign: "left", minWidth: 100, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{row.name}</th>
+        return <tr key={i}><th scope="row" style={{ textAlign: "left", minWidth: 100, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{rowLabels[i]}</th>
           {records.map((record, j) => i === j ? <td key={j} style={cell} aria-label="自身">—</td> : result(record, j))}
           {result(overall, records.length)}
         </tr>;
@@ -161,8 +167,8 @@ export function MatrixWinRateMatrixView({ spec, dark, rowColors }: MatrixProps) 
 
 const modes = ["绝对加权贡献", "100% 能力占比"] as const;
 
-export function MatrixStackedBreakdownView({ spec, dark, rowColors, weights }: MatrixProps & { weights: readonly number[] }) {
-  const [mode, setMode] = useState<typeof modes[number]>(modes[0]);
+export function MatrixStackedBreakdownView({ spec, dark, rowColors, weights, options, onOptionsChange }: MatrixProps & MatrixPlotControls & { weights: readonly number[] }) {
+  const mode = options.breakdownMode === "share" ? modes[1] : modes[0];
   const tokens = chartSurfaceTokens(dark);
   if (weights.length !== spec.measures.length || weights.some(w => !Number.isFinite(w) || w < 0)) {
     throw new RangeError("每个基准都需要一个有限且非负的权重。");
@@ -170,7 +176,7 @@ export function MatrixStackedBreakdownView({ spec, dark, rowColors, weights }: M
   const columns = spec.measures.map((m, j) => normalizeColumn(spec.rows, j, m.better));
   const active = weights.filter(w => w > 0).length;
   return <Figure dark={dark} title="能力构成堆叠条" note={`${mode} · 各基准按优选方向归一化至 0–100，同值列计满分。每行按有数据的正权重重新分配，右侧始终显示加权总分。`}>
-    <div data-export-exclude="true" style={legend}>{modes.map((label, i) => <button type="button" key={label} data-testid={`breakdown-mode-${i}`} aria-pressed={mode === label} onClick={() => setMode(label)}
+    <div data-export-exclude="true" style={legend}>{modes.map((label, i) => <button type="button" key={label} data-testid={`breakdown-mode-${i}`} aria-pressed={mode === label} onClick={() => onOptionsChange({ breakdownMode: i === 1 ? "share" : "contribution" })}
       style={{ padding: "5px 12px", border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === label ? 700 : 400 }}>{label}</button>)}</div>
     <div style={legend}>{spec.measures.map((m, j) => <span key={j}><Mark color={segmentColor(j)} />{m.label} <small>×{weights[j]}</small></span>)}</div>
     <div style={{ overflowX: "auto" }}><div style={{ minWidth: 490 }}>
@@ -201,7 +207,7 @@ function median(values: readonly number[]) {
 }
 
 
-type QuadrantPoint = { row: CostedModel; x: number; y: number; i: number; q: number; color: string };
+type QuadrantPoint = { row: CostedModel; label: ChartLabel; x: number; y: number; i: number; q: number; color: string };
 type LabelBox = { x: number; y: number; width: number; height: number };
 const plot = { left: 72, right: 900, top: 28, bottom: 412 };
 
@@ -213,7 +219,7 @@ function quadrantLabels(points: readonly QuadrantPoint[], candidates: readonly Q
   const occupied: LabelBox[] = points.map(({ x, y }) => ({ x: x - 7, y: y - 7, width: 14, height: 14 }));
   const offsets = [0, ...Array.from({ length: Math.ceil((plot.bottom - plot.top) / 16) }, (_, i) => (i + 1) * 16).flatMap(d => [-d, d])];
   return candidates.flatMap(point => {
-    const width = 8 + Array.from(point.row.name).reduce((sum, ch) => sum + (/[^\x00-\x7F]|[MW@]/u.test(ch) ? 12 : 8), 0);
+    const width = 8 + Array.from(point.label.compact).reduce((sum, ch) => sum + (/[^\x00-\x7F]|[MW@]/u.test(ch) ? 12 : 8), 0);
     for (let shift = 0; shift < plot.right - plot.left; shift += width + 8) {
       for (const offset of offsets) {
         for (const start of [point.x + 8 + shift, point.x - width - 8 - shift, point.x - width / 2 + shift]) {
@@ -238,13 +244,10 @@ function axisTicks(low: number, high: number) {
   return Array.from({ length: Math.floor(high / step) - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
 }
 
-export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabel, customColors, dark, sortDirection }: SingleProps) {
-  const [scale, setScale] = useState<"log" | "linear">("log");
+export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel, formatLabel, customColors, dark, sortDirection }: SingleProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const tokens = chartSurfaceTokens(dark);
-  const knownRows = knownCostModels(models);
-  const rows = scale === "log" ? knownRows.filter((row) => row.cost > 0) : knownRows;
-  const hiddenZeroCount = knownRows.length - rows.length;
+  const { rows, scale, hiddenZeroCount } = costPlot;
   const lowIsBetter = sortDirection === "asc";
   const secondaryName = { currency: "成本", token: "输出量", other: "副轴值" }[secondaryMeasure(costLabel).kind];
   const quadrants = [
@@ -266,7 +269,9 @@ export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabe
     dark ? "rgba(148, 163, 184, 0.08)" : "#f8fafc", tokens.surface,
     dark ? "rgba(248, 113, 113, 0.08)" : "rgba(239, 68, 68, 0.04)",
   ];
+  const modelLabels = chartLabelsFor(rows);
   const points = rows.map((row, i) => ({
+    label: modelLabels[i],
     row, i, x: x(row.cost), y: y(row.score), q: (compareMetric(row.score, medianScore, sortDirection) <= 0 ? 0 : 2) + (row.cost <= medianCost ? 0 : 1),
     color: "color" in row && typeof row.color === "string" ? row.color : resolveModelColor(row, i, "provider", {}, customColors, [], dark),
   }));
@@ -279,10 +284,10 @@ export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabe
     [1, 2, 5].map(n => Number((n * 10 ** (Math.floor(Math.log10(minCost)) + i)).toPrecision(12)))).flat()
     .filter(tick => tick >= minCost && tick <= maxCost) : [];
   const costTicks = scale === "log" && logTicks.length ? logTicks.filter((_, i) => i % Math.ceil(logTicks.length / 9) === 0) : axisTicks(minCost, maxCost);
-  const details = (p: QuadrantPoint) => `${p.row.name} · ${p.row.provider} · ${metric} ${formatLabel(p.row.score)} · ${costLabel} ${formatSecondaryValue(p.row.cost, costLabel)} · ${quadrants[p.q]}`;
+  const details = (p: QuadrantPoint) => `${withProvider(p.label, p.row.provider)} · ${metric} ${formatLabel(p.row.score)} · ${costLabel} ${formatSecondaryValue(p.row.cost, costLabel)} · ${quadrants[p.q]}`;
   const active = activeIndex === null ? undefined : points[activeIndex];
   const note = rows.length
-    ? `${rows.length}/${models.length} 个模型在图中。横轴中位数 ${formatSecondaryValue(medianCost, costLabel)}，主指标中位数 ${formatLabel(medianScore)}。压线计入低${secondaryName}侧及指标较优侧。`
+    ? `${rows.length}/${costPlot.total} 个模型在图中。横轴中位数 ${formatSecondaryValue(medianCost, costLabel)}，主指标中位数 ${formatLabel(medianScore)}。压线计入低${secondaryName}侧及指标较优侧。`
     : "当前尺度没有可绘制的已知横轴数值。";
   return <Figure dark={dark} title="性价比四象限矩阵" note={hiddenZeroCount ? `${note} 对数轴省略 ${hiddenZeroCount} 条零值记录，切换线性尺度可查看。` : note}>
     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }} data-export-exclude="true">
@@ -290,7 +295,7 @@ export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabe
         style={{ background: tokens.surface, color: tokens.ink, border: `1px solid ${tokens.border}`, borderRadius: 6, padding: "5px 8px" }}>
         <option value="log">对数成本轴</option><option value="linear">线性成本轴</option>
       </select>
-      {active && <span role="status" style={{ background: tokens.subtleSurface, color: tokens.ink, borderRadius: 16, padding: "4px 10px" }}><Mark color={active.color} />{details(active)}</span>}
+      {active && <span data-testid="studio-quadrant-active" role="status" style={{ background: tokens.subtleSurface, color: tokens.ink, borderRadius: 16, padding: "4px 10px", overflowWrap: "anywhere" }}><Mark color={active.color} />{details(active)}</span>}
     </div>
     {!!rows.length && <div style={{ overflowX: "auto" }}><svg role="group" aria-label={`${metric} 与 ${costLabel} 四象限散点图`} viewBox="0 0 924 464" style={{ display: "block", width: "100%", minWidth: 620 }}>
       <text x={plot.left} y="16" fontSize="12" fill={tokens.ink}>{metric}（越{lowIsBetter ? "低" : "高"}越好）</text>
@@ -307,12 +312,18 @@ export function SingleQuadrantMatrixView({ models, metric, costLabel, formatLabe
         <text x={x(tick)} y={plot.bottom + 18} textAnchor="middle" fontSize="12" fill={tokens.muted}>{formatSecondaryValue(tick, costLabel)}</text></g>)}
       {axisTicks(lowY, highY).map(tick => <g key={tick}><line x1={plot.left - 4} x2={plot.left} y1={y(tick)} y2={y(tick)} stroke={tokens.baseline} />
         <text x={plot.left - 8} y={roundCoord(y(tick) + 4)} textAnchor="end" fontSize="12" fill={tokens.muted}>{formatLabel(tick)}</text></g>)}
-      {labels.map(({ point, box }) => <text key={point.i} x={roundCoord(box.x + 4)} y={roundCoord(box.y + 12)} fontSize="11" fill={tokens.ink}
-        onPointerEnter={() => setActiveIndex(point.i)} onPointerLeave={() => setActiveIndex(null)}>{point.row.name}</text>)}
-      {points.map(p => <g key={p.i} tabIndex={0} aria-label={details(p)} onFocus={() => setActiveIndex(p.i)} onBlur={() => setActiveIndex(null)}
+      {labels.map(({ point, box }) => {
+        const left = box.x + box.width <= point.x;
+        return <text key={point.i} data-testid={`studio-quadrant-label-${point.i}`}
+          x={roundCoord(left ? box.x + box.width - 4 : box.x + 4)} y={roundCoord(box.y + 12)} textAnchor={left ? "end" : "start"}
+          fontSize="11" fill={tokens.ink} stroke={tokens.surface} paintOrder="stroke" strokeWidth={2.4} strokeLinejoin="round"
+          onPointerEnter={() => setActiveIndex(point.i)} onPointerLeave={() => setActiveIndex(null)}>{point.label.compact}</text>;
+      })}
+      {points.map(p => <g key={p.i} data-testid={`studio-quadrant-point-${p.i}`} data-row-id={p.row.rowId} tabIndex={0} aria-label={details(p)} onFocus={() => setActiveIndex(p.i)} onBlur={() => setActiveIndex(null)}
         onPointerEnter={() => setActiveIndex(p.i)} onPointerLeave={() => setActiveIndex(null)}>
         <title>{details(p)}</title><circle cx={p.x} cy={p.y} r="8" fill="transparent" />
-        <circle cx={p.x} cy={p.y} r={p.i === activeIndex ? 6 : 4.5} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />
+        <circle cx={p.x} cy={p.y} r={4.5} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />
+        {p.i === activeIndex && <circle data-export-exclude="true" pointerEvents="none" cx={p.x} cy={p.y} r={6} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />}
       </g>)}
       <text x={plot.right} y="454" textAnchor="end" fontSize="12" fill={tokens.ink}>{costLabel}（{scale === "log" ? "对数" : "线性"}） →</text>
     </svg></div>}

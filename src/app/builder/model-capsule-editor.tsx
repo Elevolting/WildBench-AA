@@ -2,7 +2,8 @@
 
 import { modelBrand } from "./model-brand";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { artworkFor, MatrixArtworkContext, type MatrixArtwork } from "./matrix-artwork";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import Image from "next/image";
 import { ProviderMark } from "./chart-tooltip";
@@ -43,11 +44,12 @@ function logoIdentity(model: ModelIdentity): string {
 export function ModelCapsuleMark({ name, provider }: ModelIdentity) {
   const { colors } = useModelColors();
   const model = { name, provider };
-  const color = resolveModelBrandColor(model, colors);
+  const saved = artworkFor(useContext(MatrixArtworkContext), model);
+  const color = saved ? saved.cardColor ?? saved.color : resolveModelBrandColor(model, colors);
   const brand = modelBrand(model);
-  const mark = logoIdentity(model);
+  const mark = saved ? brand.mark : logoIdentity(model);
   const builtInMark = mark === "Grok" || mark === "Claude" ? productMarks[mark] : null;
-  const productMark = builtInMark && !getCustomLogo(mark);
+  const productMark = !saved && builtInMark && !getCustomLogo(mark);
   return <ModelAttributionMark model={model} size={25}><span className={styles.mark} style={{ borderColor: color }} data-model-capsule-color={color}
     data-model-capsule-logo={mark} aria-hidden="true">
     {productMark ? <Image src={builtInMark} alt="" width={22} height={22} unoptimized />
@@ -78,6 +80,7 @@ interface ModelCapsuleEditorProps {
   idPrefix: string;
   title: string;
   models: readonly ModelCapsuleEntry[];
+  artwork?: MatrixArtwork;
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onClose: () => void;
@@ -86,7 +89,7 @@ interface ModelCapsuleEditorProps {
   onBeforeClose?: () => Promise<boolean>;
 }
 
-export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose }: ModelCapsuleEditorProps) {
+export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose }: ModelCapsuleEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLElement>(null);
@@ -139,7 +142,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSel
       </button>
     </header>
     <div className={styles.body}>
-      <section className={styles.list} aria-label="选择要编辑的模型">
+      <section className={styles.list} inert={closeDisabled} aria-label="选择要编辑的模型">
         <label className={styles.search}>
           <Search size={17} aria-hidden="true" />
           <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label="搜索模型或厂商" placeholder="搜索模型全名、厂商或版本"
@@ -162,14 +165,16 @@ export function ModelCapsuleEditor({ idPrefix, title, models, selectedKey, onSel
             <li key={model.key}>
               <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={`${styles.capsule} ${motion.interactiveCard}`}
                 aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
-                <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
-                  disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />
+                <MatrixArtworkContext.Provider value={artwork}>
+                  <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
+                    disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />
+                </MatrixArtworkContext.Provider>
               </button>
             </li>
           ))}
         </ul> : <p className={styles.empty} role="status">{models.length ? "没有匹配的模型。" : "当前没有可编辑的模型。"}</p>}
       </section>
-      <section ref={formRef} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
+      <section ref={formRef} inert={closeDisabled} aria-busy={closeDisabled} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
         <h3 id={`${idPrefix}-form-title`}>{selected?.name ?? "模型设置"}</h3>
         {selected?.provider && <p className={styles.caption}>{selected.provider}</p>}
         {children}

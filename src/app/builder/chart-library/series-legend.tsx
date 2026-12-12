@@ -5,6 +5,7 @@ export interface SeriesItem {
   label: string;
   color: string;
   provider?: string;
+  modelName?: string;
   dash?: string;
   symbol?: "circle" | "square" | "diamond";
 }
@@ -27,7 +28,7 @@ export function SeriesLegend({ items, selected, onSelect }: {
           aria-pressed={selected === item.label}
           onClick={() => onSelect(selected === item.label ? null : item.label)}
         >
-          {item.provider && <ModelAttributionMark model={{ name: item.label, provider: item.provider }} size={17} />}
+          {item.provider && <ModelAttributionMark model={{ name: item.modelName ?? item.label, provider: item.provider }} size={17} />}
           {item.dash ? <svg width="24" height="14" aria-hidden="true">
             <line x1="0" y1="7" x2="24" y2="7" stroke={item.color} strokeWidth="2" strokeDasharray={item.dash === "solid" ? undefined : item.dash} />
             {item.symbol === "square" ? <rect x="9" y="4" width="6" height="6" fill={item.color} stroke="white" />

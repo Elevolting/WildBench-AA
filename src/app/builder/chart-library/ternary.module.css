@@ -1,0 +1,22 @@
+.view { max-width: 100%; padding: 0 18px 12px; }
+.note { font-size: 12px; color: var(--ink-secondary); margin: 6px 0; }
+.plot { width: 100%; max-width: 640px; height: auto; display: block; margin: 12px auto; overflow: visible; }
+.vertex { font-size: 18px; font-weight: 640; fill: var(--ink); }
+.pointLabel { font-size: 14px; font-variant-numeric: tabular-nums; fill: var(--ink); }
+.scroll { width: 100%; overflow-x: auto; }
+.scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 6px 7px; border-bottom: 1px solid var(--line); text-align: right; }
+.table th:first-child, .table td:nth-child(2) { text-align: left; }
+.table th:nth-child(2) { white-space: nowrap; }
+.table thead { background: var(--control); }
+.table td strong { white-space: nowrap; }
+.table small { display: block; color: var(--ink-secondary); margin-top: 2px; }
+.model { display: inline-flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .view { padding-inline: 6px; }
+  .vertex { font-size: 22px; }
+  .pointLabel { font-size: 18px; }
+  .table th, .table td { padding-inline: 4px; }
+  .model { min-width: 100px; }
+}

@@ -6,6 +6,7 @@ import { ModelAttributionMark } from "../model-attribution-mark";
 import { chartTheme } from "../chart-theme";
 import { ModelAxisTick, modelAxisLayout } from "../model-axis-tick";
 import { formatValue, type BoxChartSpec, type ChartMeasure, type IntervalChartSpec } from "./chart-spec";
+import { boxColumns } from "./box-columns";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./library.module.css";
 
@@ -92,8 +93,7 @@ export function IntervalView({ spec }: { spec: IntervalChartSpec }) {
 export function BoxView({ spec }: { spec: BoxChartSpec }) {
   const [active, setActive] = useState<number | null>(null);
   const { measure } = spec;
-  const lowerWhisker = spec.whiskerPercentiles ? `P${spec.whiskerPercentiles[0]}` : "下须";
-  const upperWhisker = spec.whiskerPercentiles ? `P${spec.whiskerPercentiles[1]}` : "上须";
+  const columns = boxColumns(spec.whiskerPercentiles);
   const { position, ticks } = scaleFor(measure, spec.rows);
   const rows = [...spec.rows].sort((a, b) => (b.median - a.median) * (measure.better === "higher" ? 1 : -1));
   const labels = modelAxisLayout(rows);
@@ -109,13 +109,13 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
   const current = active === null ? null : rows[active];
   return (
     <>
-      <p className={styles.plotKey}>
+      <p className={styles.plotKey} data-testid="box-whisker-legend">
         <svg width="32" height="16" viewBox="0 0 32 16" aria-hidden="true">
           <path d="M2 4v8m0-4h28m0-4v8" fill="none" stroke="currentColor" />
           <rect x="8" y="3" width="16" height="10" fill="var(--control)" stroke="currentColor" />
           <path d="M16 3v10" stroke="currentColor" />
         </svg>
-        须线 {lowerWhisker}–{upperWhisker} · 箱体 P25–P75 · 横线为 P50
+        须线 {columns[0].label}–{columns[4].label} · 箱体 P25–P75 · 箱内横线 P50
       </p>
       <div className={styles.scrollChart} ref={ref}>
         <div className={styles.rankPlot} style={{ minWidth: width }}>
@@ -149,13 +149,7 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
               );
             })}
           </svg>
-          {current && <div className={styles.rankTooltip}><ChartReadout name={current.name} provider={current.provider} note={null} values={[
-            { label: lowerWhisker, value: formatValue(current.low, measure.format) },
-            { label: "P25", value: formatValue(current.q1, measure.format) },
-            { label: "P50", value: formatValue(current.median, measure.format) },
-            { label: "P75", value: formatValue(current.q3, measure.format) },
-            { label: upperWhisker, value: formatValue(current.high, measure.format) },
-          ]} /></div>}
+          {current && <div className={styles.rankTooltip}><ChartReadout name={current.name} provider={current.provider} note={null} values={columns.map(({ key, label }) => ({ label, value: formatValue(current[key], measure.format) }))} /></div>}
         </div>
       </div>
     </>

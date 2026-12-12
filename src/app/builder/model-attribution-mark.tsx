@@ -1,22 +1,11 @@
 import type { ReactNode } from "react";
-import { publisherName } from "./catalog-browse-groups";
-import { modelLineage } from "./model-lineage";
+import { visibleBasePublishers } from "./model-base-publishers";
 import { modelBrand } from "./model-brand";
 import { ProviderMark } from "./provider-mark";
 import type { ModelIdentity } from "./model-preset-entries";
 import styles from "./model-library.module.css";
 
-export function visibleBasePublishers(model: ModelIdentity): string[] {
-  const canonical = (name: string) => publisherName({ provider: name }).trim().toLowerCase();
-  const publishers = new Map<string, string>();
-  const issuer = canonical(model.provider);
-  for (const base of modelLineage(model)) {
-    const key = canonical(base.publisher);
-    const baseOwner = base.repo.split("/")[0];
-    if (canonical(baseOwner) !== issuer && key !== issuer) publishers.set(key, base.publisher);
-  }
-  return [...publishers.values()];
-}
+export { visibleBasePublishers };
 
 export function ModelAttributionMark({ model, size, children }: { model: ModelIdentity; size: number; children?: ReactNode }) {
   const base = visibleBasePublishers(model);

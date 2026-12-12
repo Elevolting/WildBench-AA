@@ -1,3 +1,4 @@
+import { imageArenaDataset } from "../../shared/image-arena";
 import { aaTaskSnapshot } from "./aa-task-snapshot";
 import type { RankingDataset } from "./model-ranking";
 
@@ -958,29 +959,7 @@ export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
     badge: "LMArena Image",
     accent: "#be185d",
     summary: "Image 总榜前 15 名，误差线为置信区间半宽，票数为模型参与的对战数。",
-    dataset: {
-      title: "Image Arena Elo",
-      metric: "Arena Elo",
-      source: "LMArena 官方榜单导出 (2026-11-29) · lmarena-ai/leaderboard-dataset",
-      sourceUrl: "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/resolve/87a0ab6f67ddfbb6b85d9c1e5715c4e5ff94501e/text_to_image/latest-00000-of-00001.parquet",
-      models: [
-        { name: "GPT-Image-2.5 Sunburst", provider: "OpenAI", score: 1429.7, cost: null, publicApi: null, featured: true, ci: 4.56, votes: 83564 },
-        { name: "GPT-Image-2.6 Sunburst (Medium)", provider: "OpenAI", score: 1413.8, cost: null, publicApi: null, featured: true, ci: 7.01, votes: 17768 },
-        { name: "GPT-Image-2.5 Flare", provider: "OpenAI", score: 1397.5, cost: null, publicApi: null, featured: true, ci: 4.47, votes: 82475 },
-        { name: "GPT-Image-2 (Medium)", provider: "OpenAI", score: 1381.8, cost: null, publicApi: null, featured: true, ci: 3.64, votes: 117586 },
-        { name: "MAI-Image-2.7", provider: "Microsoft AI", score: 1377.9, cost: null, publicApi: null, featured: true, ci: 8.35, votes: 8358 },
-        { name: "GPT-Image-2.6 Flare (Medium)", provider: "OpenAI", score: 1376.6, cost: null, publicApi: null, featured: true, ci: 7, votes: 17485 },
-        { name: "MAI-Image-2.6", provider: "Microsoft AI", score: 1328.9, cost: null, publicApi: null, featured: true, ci: 4.92, votes: 43560 },
-        { name: "Grok Imagine Image 2.0", provider: "SpaceXAI", score: 1317.6, cost: null, publicApi: null, featured: true, ci: 7.46, votes: 9912 },
-        { name: "Gemini Nano Banana 2.1", provider: "Google", score: 1305.5, cost: null, publicApi: null, featured: true, ci: 4.73, votes: 56387 },
-        { name: "Reve 2.1", provider: "Reve", score: 1301.7, cost: null, publicApi: null, featured: true, ci: 7.62, votes: 7906 },
-        { name: "Seedream 5.5", provider: "ByteDance Seed", score: 1296.4, cost: null, publicApi: null, featured: true, ci: 8.07, votes: 9209 },
-        { name: "Grok Imagine Image 2.0 (20260801)", provider: "SpaceXAI", score: 1288.7, cost: null, publicApi: null, featured: true, ci: 4.64, votes: 48148 },
-        { name: "Reve 2.0", provider: "Reve", score: 1268.2, cost: null, publicApi: null, featured: true, ci: 6.24, votes: 15268 },
-        { name: "Muse Image", provider: "Meta", score: 1265.2, cost: null, publicApi: null, featured: true, ci: 4.21, votes: 68888 },
-        { name: "Gemini 3.1 Flash Image (nano-banana-2, Web Search)", provider: "Google", score: 1256.8, cost: null, publicApi: null, featured: true, ci: 3.61, votes: 93411 },
-      ],
-    },
+    dataset: imageArenaDataset,
     customColors: {},
   },
   {

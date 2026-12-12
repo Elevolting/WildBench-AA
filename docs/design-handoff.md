@@ -45,7 +45,7 @@
   - 主选单禁止塞回 `low, Default Fallback` 等冗余后缀（仅保留 `model-label.ts` 的向后解析兼容）。
 - **图标库与厂商选择器（`provider-library-modal.tsx`、`provider-capsule-picker.tsx`）**：
   - 禁止退回 `12 项/页` 的翻页器，保持单区流畅滚动网格（`pageSize={null}`）。
-  - 选中厂商的编辑卡片**必须渲染在网格正上方**（带「收起」按钮），切换分类时自动清理过期提示与跨分类残留选中态。
+  - 点击图标后，在当前视口打开图标预览与编辑对话框。关闭或按 Esc 后，焦点返回触发卡片并保留列表位置。从 Studio 的图标库进入时，Esc 只关闭最上层对话框。切换分类时清理过期提示与跨分类残留选中态。
   - 支持直接编辑任意厂商的「简介 / 别名」及任意模型卡的「用途 / 简介」（`custom-logos.ts`、`custom-models.ts`），并即时同步全站。
 - **弹窗溢出防线**：所有 `<dialog>` 内部的 CSS Grid 容器（如 `.presetModal`、`.modal`）必须显式声明 `grid-template-columns: minmax(0, 1fr)` 且直系子项带 `min-width: 0; max-width: 100%`，防止右上角按钮被裁切。
 - **拖拽排序（`ranking-reorder.tsx`、`score-chart.tsx`）**：保持整柱透明热区、最近中心点命中判定、拖拽中半透明浮影与紫色落点指示线。

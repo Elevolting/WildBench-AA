@@ -1,4 +1,5 @@
 import { gameIconEntries } from "./game-icon-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_LABEL, UNIVERSITY_PROVIDERS } from "./university-entries";
 
 export type ProviderCategory =
   | "foundation"
@@ -10,7 +11,8 @@ export type ProviderCategory =
   | "hardware"
   | "games"
   | "other-games"
-  | "memes";
+  | "memes"
+  | typeof UNIVERSITY_CATEGORY;
 
 export interface BuiltinProviderEntry {
   name: string;
@@ -32,6 +34,7 @@ export const PROVIDER_CATEGORIES: readonly { id: ProviderCategory; label: string
   { id: "games", label: "二次元游戏" },
   { id: "other-games", label: "其他游戏" },
   { id: "memes", label: "Meme 梗图" },
+  { id: UNIVERSITY_CATEGORY, label: UNIVERSITY_LABEL },
 ];
 
 export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
@@ -394,6 +397,7 @@ export const PROVIDER_CATALOG: readonly BuiltinProviderEntry[] = [
       { file: "game-the-log.png", label: "皇室战争滚木" },
     ],
   },
+  ...UNIVERSITY_PROVIDERS,
   { name: "奶蛙", alias: "Naiwa / 奶龙 / Nailong / Nailoong / 大笑奶蛙", category: "memes", color: "#F4C24B", logoFile: "meme-naiwa.png" },
 ];
 

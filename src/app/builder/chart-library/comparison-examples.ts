@@ -1,4 +1,4 @@
-import { omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscience-snapshot";
+import { domains, omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscience-snapshot";
 import { brandExamples } from "../brand-examples";
 import type { ChartExample } from "./chart-examples";
 import type { ChartMeasure } from "./chart-spec";
@@ -7,6 +7,26 @@ const numberAxis: ChartMeasure = { label: "净分", format: "number", better: "h
 const dateAxis: ChartMeasure = { label: "日期（UTC）", format: "date", better: "higher", scale: "linear", reversed: false };
 
 export const comparisonExamples: ChartExample[] = [
+  {
+    id: "knowledge-cumulative",
+    spec: {
+      kind: "cumulative", title: "知识评测净分的累计分布",
+      description: "每个台阶对应一个观测分数。横轴是净分，纵轴是分数小于或等于该值的配置占比。",
+      source: omniscienceSource, referenceUrl: omniscienceUrl,
+      measures: [{ ...numberAxis, label: "v1.1 净分" }],
+      rows: omniscienceModels.map(model => ({ name: model.name, provider: model.provider, group: "模型", values: [model.current] })),
+    },
+  },
+  {
+    id: "knowledge-rank-agreement",
+    spec: {
+      kind: "rank-correlation", title: "知识评测各领域的排序一致性",
+      description: "每对领域仅比较两列都有测量的模型配置。正值越大，两列对这些配置的排序越接近。",
+      source: omniscienceSource, referenceUrl: omniscienceUrl,
+      measures: domains.map(label => ({ ...numberAxis, label })),
+      rows: omniscienceModels.map(model => ({ name: model.name, provider: model.provider, group: "模型", values: [...model.domainScores] })),
+    },
+  },
   {
     id: "paired-versions",
     spec: {

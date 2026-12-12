@@ -1,29 +1,33 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
-import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "./catalog-display-name";
+import { changedCatalogField, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
+import { confirmWorkspaceExit, useUnsavedWarning } from "./use-unsaved-warning";
 import type { ModelPreset } from "./model-preset-entries";
+import { appendPresetModel, parseRankingInput, presetTarget, type PresetTarget } from "./_leaderboards/ranking-input";
 import styles from "./model-library.module.css";
 
 const prefix = "studio-model-library-detail";
 
-interface TargetBoard {
-  id: string;
-  title: string;
-  metric: string;
-}
-
 async function loadRankingActions() {
-  const [store, example] = await Promise.all([import("./leaderboard-store"), import("./example.json")]);
-  return { ...store, example: example.default };
+  const [store, storage, example] = await Promise.all([
+    import("./leaderboard-store"), import("./leaderboard-storage"), import("./example.json"),
+  ]);
+  return { ...store, ...storage, example: example.default };
 }
 
-export function ModelLibraryRankingAdd({ model }: { model: ModelPreset }) {
-  const [target, setTarget] = useState<TargetBoard | null>(null);
+export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leaveScore } }: {
+  model: ModelPreset;
+  removed: boolean;
+  guard: CatalogEditGuard;
+}) {
+  const [target, setTarget] = useState<PresetTarget | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedWarning(pending || dirty);
 
   async function run(action: () => Promise<void>) {
     if (inFlight.current) return;
@@ -48,52 +52,54 @@ export function ModelLibraryRankingAdd({ model }: { model: ModelPreset }) {
       if (state.recovery) throw new Error(`榜单需要先恢复。请打开工作台处理恢复提示。${state.recovery.reason}`);
       const board = state.boards.find(({ id }) => id === state.activeId);
       if (!board) throw new Error("没有可用的当前单榜。请在工作台选定一个榜单。");
-      setTarget({ id: board.id, title: board.dataset.title, metric: board.dataset.metric });
+      setTarget(presetTarget(board));
     });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input = event.currentTarget.elements.namedItem("score");
-    if (!target || !(input instanceof HTMLInputElement) || !input.checkValidity() || !Number.isFinite(input.valueAsNumber)) return;
-    const score = input.valueAsNumber;
+    if (removed || !target || !(input instanceof HTMLInputElement) || !input.reportValidity()) return;
+    const parsed = parseRankingInput("score", input.value, undefined);
+    if ("error" in parsed || parsed.value === null) {
+      setError("error" in parsed ? parsed.error : "请填写有效分数。");
+      input.focus();
+      return;
+    }
+    const score = parsed.value;
     return run(async () => {
       const { example, updateLeaderboardStore, updateBoardDataset } = await loadRankingActions();
       await updateLeaderboardStore(example, state => {
-        const current = state.boards.find(board => board.id === target.id);
-        if (!current || state.activeId !== target.id || current.dataset.metric !== target.metric || current.dataset.title !== target.title) {
-          throw new Error("当前单榜或评分指标已变化。请重新读取目标榜单，再确认提交。");
-        }
-        const name = catalogDisplayName(model);
-        const provider = catalogPublisherLabel(model);
-        if (hasRankingModel(current.dataset.models, { name, provider })) {
-          throw new Error(`「${name}」已在当前单榜。请在工作台修改已有分数。`);
-        }
-        const models = [...current.dataset.models, { name, provider, score, cost: null, publicApi: null, featured: true }];
-        return updateBoardDataset(state, current.id, { ...current.dataset, models }, new Date().toISOString());
+        const dataset = appendPresetModel(state, target, model, score);
+        return updateBoardDataset(state, target.id, dataset, new Date().toISOString());
       });
+      setDirty(false);
       setSaved(true);
     });
   }
 
   if (saved && target) return <div className={styles.notice} role="status" id={`${prefix}-added`}>
-    已加入「{target.title}」。 <Link href="/builder/studio" id={`${prefix}-open-board`} className={styles.sourceLink}>打开单榜工作台</Link>
+    已加入「{target.title}」。 <Link href="/builder/studio" onNavigate={event => { if (!confirmWorkspaceExit(undefined)) event.preventDefault(); }} id={`${prefix}-open-board`} className={styles.sourceLink}>打开单榜工作台</Link>
   </div>;
 
+  if (removed && !target && !error) return null;
+
   return <div>
-    {error && <p className={styles.error} role="alert">{error}</p>}
-    {target ? <form onSubmit={submit} id={`${prefix}-add-form`} className={styles.customForm} aria-busy={pending}>
+    {error && <p id={`${prefix}-error`} className={styles.error} role="alert">{error}</p>}
+    {target ? <form ref={scoreRef} onInput={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))}
+      onSubmit={submit} id={`${prefix}-add-form`} className={styles.customForm} aria-busy={pending}>
       <p>目标榜单「{target.title}」</p>
       <label htmlFor={`${prefix}-score`}>分数 · {target.metric}</label>
-      <input id={`${prefix}-score`} name="score" type="number" step="any" min={-1e9} max={1e9} required autoFocus disabled={pending} />
+      <input id={`${prefix}-score`} name="score" aria-describedby={removed ? "studio-model-library-removed" : error ? `${prefix}-error` : undefined}
+        type="number" step="any" min={-1e9} max={1e9} required autoFocus disabled={pending} readOnly={removed} />
       <div className={styles.controls}>
         <button type="button" id={`${prefix}-cancel-add`} className={styles.customToggle} disabled={pending}
-          onClick={() => { setTarget(null); setError(""); }}>取消</button>
-        <button type="button" id={`${prefix}-reload-board`} className={styles.customToggle} disabled={pending} onClick={prepare}>重新读取目标榜单</button>
-        <button type="submit" id={`${prefix}-submit-add`} className={styles.customToggle} disabled={pending}>确认加入</button>
+          onClick={() => leaveScore(() => { setTarget(null); setDirty(false); setError(""); })}>取消</button>
+        <button type="button" id={`${prefix}-reload-board`} className={styles.customToggle} disabled={pending || removed} onClick={prepare}>重新读取目标榜单</button>
+        <button type="submit" id={`${prefix}-submit-add`} className={styles.customToggle} disabled={pending || removed}>确认加入</button>
       </div>
     </form> : <div className={styles.controls}>
-      <button type="button" id={`${prefix}-start-add`} className={styles.customToggle} disabled={pending} onClick={prepare}>
+      <button type="button" id={`${prefix}-start-add`} className={styles.customToggle} disabled={pending || removed} onClick={prepare}>
         <Plus size={15} aria-hidden="true" /> 加入当前单榜
       </button>
     </div>}

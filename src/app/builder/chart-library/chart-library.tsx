@@ -1,39 +1,38 @@
 "use client";
 
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
 import builderStyles from "../builder.module.css";
+import { LogoWriteFeedback, useProviderLogoWrites } from "../use-provider-logo-writes";
 import { useCustomProviders } from "../custom-logos";
 import { downloadJson } from "../download-json";
 import { ProviderLibraryModal } from "../provider-library-modal";
-import { WorkspaceHeader } from "../workspace-header";
-import { chartExamples as existingExamples, type ChartExample } from "./chart-examples";
+import { WorkspaceHeader, WorkspaceMain } from "../workspace-header";
+import type { ChartExample } from "./chart-examples";
+import { chartExamples } from "./examples";
 import { ChartVisualEditor } from "./chart-visual-editor";
-import { comparisonExamples } from "./comparison-examples";
-import { personalityExamples } from "./personality-examples";
 import { releasePresets } from "./release-presets";
+import { CorrelationView, CumulativeView } from "./sample-statistics-views";
+import { BenchmarkEditionView } from "./benchmark-edition-view";
 import { BaselineView, PairedView, QuarterView } from "./comparison-views";
 import { PersonalityView } from "./personality-views";
-import { copyChartPng, exportChartPng } from "./export-chart-png";
+import { appearanceForSpec, readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
+import { useChartLibrarySession, type LibraryCard } from "./chart-library-session";
+import { useChartImage } from "./use-chart-image";
+import { useUnsavedWarning } from "../use-unsaved-warning";
+import { projectMenuLabels } from "../project-menu-labels";
 import motion from "../motion.module.css";
-import { chartLabels, readChartSpec, type ChartKind, type ChartSpec } from "./chart-spec";
+import { chartDefinitions, chartFamilies, supportsModelSelection } from "../../../shared/charts/chart-definitions";
+import type { ChartSpec } from "./chart-spec";
 import { BoxView, IntervalView } from "./interval-views";
 import { MetricView, type MetricAppearance } from "./metric-views";
 import { ModelSelection } from "./model-selection";
+import { TernaryView } from "./ternary-view";
 import { XYView } from "./xy-view";
 import styles from "./library.module.css";
 
-const chartExamples: ChartExample[] = [...existingExamples, ...comparisonExamples, ...personalityExamples];
 const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
-
-const chartFamilies: { label: string; kinds: ChartKind[] }[] = [
-  { label: "排名与构成", kinds: ["column", "category", "group", "stack", "share", "baseline"] },
-  { label: "能力与基准", kinds: ["matrix", "multiples", "heatmap", "radar"] },
-  { label: "个性与特质", kinds: ["personality-tree", "personality-ranking", "fingerprint", "trait-elo"] },
-  { label: "指标关系", kinds: ["scatter", "frontier", "linked", "paired", "calibration"] },
-  { label: "趋势与分布", kinds: ["line", "step", "quarter", "box", "interval"] },
-];
 
 const collections = chartFamilies.map((family) => ({
   label: family.label,
@@ -61,12 +60,17 @@ const releaseFamilies = [
   },
 ];
 
-function ChartView({ spec, onWeightsChange, onSelect, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void }) {
+function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean }) {
+  const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
+  if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} /></>;
+  if (spec.kind === "cumulative") return <>{selection}<CumulativeView spec={spec} /></>;
+  if (spec.kind === "rank-correlation") return <>{selection}<CorrelationView spec={spec} /></>;
+  if (spec.kind === "benchmark-editions") return <BenchmarkEditionView spec={spec} paletteMode={appearance.paletteMode} dark={!!appearance.dark} />;
   if (spec.kind === "quarter") return <QuarterView spec={spec} />;
   if (spec.kind === "paired") return <PairedView spec={spec} />;
   if (spec.kind === "baseline") return <BaselineView spec={spec} />;
   if (spec.kind === "heatmap" || spec.kind === "personality-tree" || spec.kind === "personality-ranking" || spec.kind === "fingerprint" || spec.kind === "trait-elo") {
-    return <PersonalityView spec={spec} onWeightsChange={onWeightsChange} />;
+    return <PersonalityView spec={spec} onWeightsChange={onWeightsChange} weightsDisabled={!selectionVisible} />;
   }
   if ("points" in spec && !spec.points.length) {
     return <p className={styles.empty}>{spec.kind === "calibration" ? "当前观测中没有达到 20 个有效回答的分箱。" : "当前观测中没有达到所设能力门槛的对象。"}</p>;
@@ -74,103 +78,110 @@ function ChartView({ spec, onWeightsChange, onSelect, ...appearance }: MetricApp
   if (spec.kind === "box") return <BoxView spec={spec} />;
   if (spec.kind === "interval") return <IntervalView spec={spec} />;
   if ("points" in spec) return <XYView spec={spec} />;
-  return <><ModelSelection spec={spec} onSelect={onSelect} /><MetricView {...appearance} spec={spec} selection={spec.selection} /></>;
+  return <>{selection}<MetricView {...appearance} spec={spec} selection={spec.selection} /></>;
+}
+
+function newChartId() {
+  return `custom-${Date.now()}-${crypto.randomUUID()}`;
 }
 
 export function ChartLibrary() {
-  const [current, setCurrent] = useState<ChartExample>(chartExamples[0]);
-  const [custom, setCustom] = useState<ChartExample | null>(null);
-  const [fileName, setFileName] = useState("");
+  const { current, cards, save, select, issues, unsaved } = useChartLibrarySession(allBuiltInCharts);
+  const customCards = [...cards.values()].filter(item => item.source !== null).sort((a, b) => a.id.localeCompare(b.id));
+  const customLabels = projectMenuLabels(customCards.map(item => item.spec.title));
+  const custom = current.source !== null ? current : customCards.at(-1);
+  const pendingCustomCount = customCards.filter(item => item.needsDownload).length;
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const latestImport = useRef(0);
-  const card = useRef<HTMLElement>(null);
-  const [exporting, setExporting] = useState(false);
-  const [copiedPng, setCopiedPng] = useState(false);
-  const [editor, setEditor] = useState<{ session: number; open: boolean } | null>(null);
+  const { card, exporting, copiedPng, savePng, handleCopyPng } = useChartImage(current, setError);
+  const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const hasPendingDraft = useRef(false);
   const editorToggle = useRef<HTMLButtonElement>(null);
-  const editorOpen = editor?.open === true;
+  const editorOpen = editor === "open";
+  const logoWrites = useProviderLogoWrites();
+  const { pendingSaves } = logoWrites;
+  const reportDraftChange = useCallback((dirty: boolean) => {
+    hasPendingDraft.current = dirty;
+    setEditorDirty(dirty);
+  }, []);
+  const preventDraftReplacement = useCallback(() => {
+    if (pendingSaves().length) return true;
+    if (!hasPendingDraft.current) return false;
+    setEditor("open");
+    setError("请先应用或取消当前修改，再切换图表或导入文件。");
+    return true;
+  }, [setEditor, setError, pendingSaves]);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
-  const [cardTheme, setCardTheme] = useState<"aa" | "dark" | "warm" | "academic">("aa");
-  const [paletteMode, setPaletteMode] = useState<NonNullable<MetricAppearance["paletteMode"]>>("provider");
-  const [labelPosition, setLabelPosition] = useState<NonNullable<MetricAppearance["labelPosition"]>>("auto");
-  // Subscribe so custom provider colors/logos re-render all 24 charts live.
+  const { theme: cardTheme, paletteMode, labelPosition } = current.appearance;
+  useUnsavedWarning(editorDirty || unsaved.size > 0);
+  // Subscribe so chart colors and logos follow provider edits.
   useCustomProviders();
-  const themeBg = cardTheme === "dark" ? "#0f172a" : cardTheme === "warm" ? "#faf7f2" : "#ffffff";
 
   useEffect(() => {
-    function openLinkedChart() {
+    function openLinkedChart(event?: HashChangeEvent) {
       const hash = window.location.hash.slice(1);
       const linked =
         allBuiltInCharts.find((example) => example.id === hash) ??
         chartExamples.find((example) => example.spec.kind === hash);
       if (linked) {
+        if (preventDraftReplacement()) {
+          if (event) window.history.replaceState(null, "", event.oldURL);
+          return;
+        }
         latestImport.current += 1;
-        setCurrent(linked);
+        select(linked.id);
         setEditor(null);
         setError("");
       }
     }
     openLinkedChart();
     window.addEventListener("hashchange", openLinkedChart);
-    return () => window.removeEventListener("hashchange", openLinkedChart);
-  }, []);
+    return () => {
+      window.removeEventListener("hashchange", openLinkedChart);
+      latestImport.current++;
+    };
+  }, [preventDraftReplacement, select]);
 
-  async function savePng() {
-    if (!card.current || exporting) return;
-    setExporting(true);
-    setError("");
-    try {
-      await exportChartPng(card.current, `chart-${current.spec.kind}-${cardTheme}.png`, themeBg);
-    } catch (issue) {
-      setError(`图片导出失败 · ${issue instanceof Error ? issue.message : String(issue)}`);
-    } finally {
-      setExporting(false);
-    }
+  function revise(patch: Partial<Pick<LibraryCard, "appearance" | "spec">>) {
+    latestImport.current++;
+    save({ ...current, ...patch, needsDownload: current.source !== null });
   }
 
-  async function handleCopyPng() {
-    if (!card.current || exporting) return;
-    setExporting(true);
-    setError("");
-    try {
-      await copyChartPng(card.current, themeBg);
-      setCopiedPng(true);
-      setTimeout(() => setCopiedPng(false), 2200);
-    } catch (issue) {
-      setError(`复制图片失败 · ${issue instanceof Error ? issue.message : String(issue)}`);
-    } finally {
-      setExporting(false);
-    }
+  function updateAppearance(patch: Partial<ChartAppearance>) {
+    revise({ appearance: { ...current.appearance, ...patch } });
   }
 
   function setSelection(selection: number[]) {
-    if (!("measures" in current.spec)) return;
-    const next = { ...current, spec: { ...current.spec, selection } };
-    setCurrent(next);
-    if (current.id === custom?.id) setCustom(next);
+    if ("measures" in current.spec) revise({ spec: { ...current.spec, selection } });
   }
 
   function setWeights(weights: number[]) {
-    if (current.spec.kind !== "personality-ranking") return;
-    const next = { ...current, spec: { ...current.spec, weights } };
-    setCurrent(next);
-    if (current.id === custom?.id) setCustom(next);
+    if (current.spec.kind === "personality-ranking") revise({ spec: { ...current.spec, weights } });
+  }
+
+  function exportDocument(event: MouseEvent<HTMLButtonElement>) {
+    if (event.detail > 1) return;
+    try {
+      downloadJson(serializeChartDocument(current), `chart-${current.spec.kind}.json`);
+      if (current.needsDownload) save({ ...current, needsDownload: false });
+    } catch (issue) {
+      setError(`图表 JSON 下载失败。${issue instanceof Error ? issue.message : String(issue)}`);
+    }
   }
 
   async function loadFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file) return;
+    if (!file || preventDraftReplacement()) return;
     const revision = ++latestImport.current;
     try {
       if (file.size > 2 * 1024 * 1024) throw new RangeError("文件须小于或等于 2 MB。");
-      const next = { id: `imported-${revision}`, spec: readChartSpec(await file.text()) };
-      if (revision !== latestImport.current) return;
-      setCurrent(next);
+      const next = readChartDocument(await file.text());
+      if (revision !== latestImport.current || preventDraftReplacement()) return;
+      save({ ...next, id: newChartId(), source: file.name, needsDownload: false });
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
-      setCustom(next);
-      setFileName(file.name);
       setEditor(null);
       setError("");
     } catch (issue) {
@@ -180,27 +191,38 @@ export function ChartLibrary() {
   }
 
   function selectChart(chart: ChartExample) {
+    if (preventDraftReplacement()) return;
     latestImport.current += 1;
-    setCurrent(chart);
+    select(chart.id);
     const isRelease = releasePresets.some((item) => item.id === chart.id);
-    const fragment = chart.id === custom?.id ? "" : isRelease ? `#${chart.id}` : `#${chart.spec.kind}`;
+    const fragment = chart.id.startsWith("custom-") ? "" : isRelease ? `#${chart.id}` : `#${chart.spec.kind}`;
     window.history.replaceState(null, "", window.location.pathname + window.location.search + fragment);
     setEditor(null);
     setError("");
   }
 
   function applyEditedSpec(nextSpec: ChartSpec) {
-    const next = { id: `edited-${++latestImport.current}`, spec: nextSpec };
-    setCurrent(next);
-    setCustom(next);
-    setFileName("可视化编辑");
+    reportDraftChange(false);
+    latestImport.current++;
+    save({
+      ...current, spec: nextSpec, appearance: appearanceForSpec(current.appearance, nextSpec), needsDownload: true,
+      id: current.source === null ? newChartId() : current.id,
+      source: current.source ?? "可视化编辑",
+    });
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setEditor(null);
     setError("");
   }
 
-  function closeEditor() {
-    setEditor(previous => previous?.open ? { ...previous, open: false } : previous);
+  function collapseEditor() {
+    setEditor(hasPendingDraft.current ? "collapsed" : null);
+    editorToggle.current?.focus();
+  }
+
+  function cancelEdit() {
+    reportDraftChange(false);
+    setEditor(null);
+    setError("");
     editorToggle.current?.focus();
   }
 
@@ -214,12 +236,12 @@ export function ChartLibrary() {
         ? "release"
         : collections.findIndex((family) => family.examples.some((item) => item.spec.kind === spec.kind));
   return (
-    <main className={`${builderStyles.workspace} ${styles.workspace}`} lang="zh-CN">
-      <WorkspaceHeader current="charts" actions={<>
+    <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
+      <WorkspaceHeader current="charts" pendingWritesAction={pendingSaves} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0} actions={<>
         <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
-        <button id="library-png" disabled={exporting} onClick={savePng}><Download size={16} /> {exporting ? "正在生成图片…" : "导出 PNG"}</button>
-        <button id="library-export" onClick={() => downloadJson(JSON.stringify(spec, null, 2), `chart-${spec.kind}.json`)}><Download size={16} /> 下载图表 JSON</button>
-        <button id="library-import" className={builderStyles.primary} onClick={() => input.current?.click()}><FileUp size={16} /> 导入图表 JSON</button>
+        <button id="library-png" disabled={exporting || logoWrites.pending} onClick={savePng}><Download size={16} /> {exporting ? "正在生成图片…" : editorDirty ? "导出已应用 PNG" : "导出 PNG"}</button>
+        <button id="library-export" onClick={exportDocument}><Download size={16} /> {editorDirty ? "下载已应用 JSON" : "下载图表 JSON"}</button>
+        <button id="library-import" className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
       </>} />
       <div className={builderStyles.headingBand}>
@@ -227,14 +249,20 @@ export function ChartLibrary() {
           <div>
             <div className={builderStyles.sectionTitleRow}>
               <span className={builderStyles.sectionSquare} aria-hidden="true" />
-              <h1>24 类榜单图表库</h1>
+              <h1>榜单图表库</h1>
             </div>
             <p>{chartExamples.length} 种 AA 风格图型 · 支持在线直接编辑数据、导入 JSON 与高分辨率 PNG 导出</p>
           </div>
         </div>
       </div>
       <div className={styles.content}>
+        <LogoWriteFeedback writes={logoWrites} />
         {error && <p className={builderStyles.error} id="library-import-error" role="alert">{error}</p>}
+        {[...issues].map(([id, message]) => <p key={id} className={builderStyles.error} role="alert">{message}</p>)}
+        {current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
+          {current.needsDownload ? "已应用，尚未下载 JSON。" : "自定义图表。"}当前标签页会保留此图，跨浏览器使用请下载 JSON。
+        </p>}
+        {editorDirty && <p id="library-pending-edit" className={builderStyles.notice} role="status">修改尚未应用。预览与下载使用已应用的图表。</p>}
         <div className={styles.dashboard}>
           <nav id="chart-navigation" className={styles.navigation} aria-label="图表类型">
             <div className={styles.groupPicker} role="group" aria-label="图型分类">
@@ -260,7 +288,8 @@ export function ChartLibrary() {
               </button>
               {custom && <button type="button" data-testid="chart-collection-custom"
                 className={motion.interactivePill}
-                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表</button>}
+                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表
+                {pendingCustomCount > 0 && ` · ${pendingCustomCount} 份未下载`}</button>}
             </div>
             {isReleaseActive && <div className={`${styles.releasePicker} ${motion.gridSwitch}`} role="group" aria-label="发布对比预设主题">
               {releaseFamilies.map((family) => (
@@ -289,7 +318,14 @@ export function ChartLibrary() {
             </div>}
             {custom && activeCollection === "custom" && (
               <div className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label="自定义图表">
-                <button type="button" className={motion.interactivePill} data-testid="library-custom" aria-current={current.id === custom.id ? "true" : undefined} onClick={() => selectChart(custom)} title={fileName}>{custom.spec.title}</button>
+                {customCards.map((item, index) => (
+                  <button type="button" key={item.id} className={motion.interactivePill}
+                    data-testid={current.id === item.id ? "library-custom" : `library-${item.id}`}
+                    data-chart-id={item.id} aria-current={current.id === item.id ? "true" : undefined}
+                    onClick={() => selectChart(item)} title={item.source ?? undefined}>
+                    {customLabels[index]}{item.needsDownload && " · 未下载"}
+                  </button>
+                ))}
               </div>
             )}
             {typeof activeCollection === "number" && activeCollection >= 0 && (
@@ -303,7 +339,7 @@ export function ChartLibrary() {
                     aria-current={current.id === item.id ? "true" : undefined}
                     onClick={() => selectChart(item)}
                   >
-                    {chartLabels[item.spec.kind]}
+                    {chartDefinitions[item.spec.kind].label}
                   </button>
                 ))}
               </div>
@@ -321,7 +357,7 @@ export function ChartLibrary() {
                   aria-label="图卡皮肤"
                   className={builderStyles.toolSelect}
                   value={cardTheme}
-                  onChange={(e) => setCardTheme(e.target.value as "aa" | "dark" | "warm" | "academic")}
+                  onChange={(e) => updateAppearance({ theme: e.target.value as ChartAppearance["theme"] })}
                 >
                   <option value="aa">AA 经典白</option>
                   <option value="dark">极客暗黑</option>
@@ -329,49 +365,50 @@ export function ChartLibrary() {
                   <option value="academic">学术极简</option>
                 </select>
                 <select id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={paletteMode}
-                  disabled={!["column", "category", "group", "stack", "share", "radar", "matrix", "multiples"].includes(spec.kind)}
-                  onChange={event => setPaletteMode(event.target.value === "distinct" ? "distinct" : "provider")}>
+                  disabled={!chartDefinitions[spec.kind].palette}
+                  onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
                   <option value="provider">配色：按厂商色</option>
                   <option value="distinct">配色：高区分度多彩</option>
                 </select>
                 {(spec.kind === "column" || spec.kind === "category") && <select id="library-label-pos-select" aria-label="柱值位置" className={builderStyles.toolSelect} value={labelPosition}
-                  onChange={event => setLabelPosition(event.target.value as NonNullable<MetricAppearance["labelPosition"]>)}>
+                  onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
                   <option value="auto">柱值：自动</option>
                   <option value="top">柱值：全部柱顶</option>
                   <option value="inside">柱值：全部柱内</option>
                 </select>}
-                <button ref={editorToggle} type="button" id="library-toggle-editor" className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
+                <button ref={editorToggle} type="button" id="library-toggle-editor" disabled={logoWrites.pending} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
                   aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
                   onClick={() => {
-                    if (editorOpen) closeEditor();
-                    else setEditor(previous => ({ session: (previous?.session ?? 0) + 1, open: true }));
+                    if (editorOpen) collapseEditor();
+                    else setEditor("open");
                   }}>
-                  <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : "可视化编辑 / 坐标轴"}
+                  <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : "可视化编辑 / 坐标轴"}
                 </button>
-                <button type="button" className={builderStyles.iconBtn} disabled={exporting} onClick={handleCopyPng}>
-                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copiedPng ? "已复制" : "复制图片"}
+                <button id="library-copy-png" type="button" className={builderStyles.iconBtn} disabled={exporting || logoWrites.pending} onClick={handleCopyPng}>
+                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copiedPng ? "已复制" : editorDirty ? "复制已应用图片" : "复制图片"}
                 </button>
-                <button type="button" className={builderStyles.iconBtn} disabled={exporting} onClick={savePng}>
-                  <ImageDown size={14} /> {exporting ? "导出中…" : "导出 PNG"}
+                <button id="library-card-png" type="button" className={builderStyles.iconBtn} disabled={exporting || logoWrites.pending} onClick={savePng}>
+                  <ImageDown size={14} /> {exporting ? "导出中…" : editorDirty ? "导出已应用 PNG" : "导出 PNG"}
                 </button>
               </div>
             </header>
             {editor && (
               <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={!editorOpen} data-export-exclude="true">
-                <div key={editor.session}>
-                  <ChartVisualEditor spec={spec} onApply={applyEditedSpec} onClose={closeEditor} />
-                </div>
+                <ChartVisualEditor logoWrites={logoWrites} spec={spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />
               </div>
             )}
-            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body"><ChartView paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
+            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body"><ChartView library={{ settings: current.appearance, update: updateAppearance }} selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
             <footer className={styles.source}>
-              <span>{spec.source}</span>
+              <span>{spec.source}
+                {"measures" in spec && spec.kind !== "benchmark-editions" && spec.valuesEdited &&
+                  <> · <strong id="library-values-edited">数据已编辑</strong></>}
+              </span>
               {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}
             </footer>
           </section>
         </div>
       </div>
       {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
-    </main>
+    </WorkspaceMain>
   );
 }

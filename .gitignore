@@ -8,3 +8,7 @@ next-env.d.ts
 .vercel/
 .DS_Store
 npm-debug.log*
+
+/src/app/builder/generated/catalog-index.json
+/src/app/builder/generated/model-lineage-details.json
+/src/shared/generated/preset-measures.json
