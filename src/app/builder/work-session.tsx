@@ -5,7 +5,7 @@ import { Database } from "lucide-react";
 import { apiPrefix } from "../../shared/import-api";
 import { sampleHeaders, validId, workRoute } from "../../shared/work-library";
 import type { SampleLibrary } from "./studio/sample-library";
-import { bindLibrary, type LibraryIdentity } from "./work-session-headers";
+import { bindLibrary, matrixSelectionKey, type LibraryIdentity } from "./work-session-headers";
 import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { openCatalog, closeCatalog } from "./joined-catalog";
 import ui from "./work-session.module.css";
@@ -37,13 +37,13 @@ function describe(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function load(identity: LibraryIdentity, ranking?: string) {
+async function load(identity: LibraryIdentity, ranking?: string, explicit = false) {
   const found = await identify();
   if (identity.id !== found.id) throw new Error("服务指向另一工作库，已停止连接。请检查目录或返回浏览器模式后重新选择。");
   const [{ SampleLibrary }, { default: example }] = await Promise.all([import("./studio/sample-library"), import("./example.json")]);
   bindLibrary(found.id);
   try {
-    const library = await SampleLibrary.join(example, ranking, found);
+    const library = await SampleLibrary.join(example, ranking, found, explicit);
     await openCatalog(found.id);
     return library;
   } catch (error) {
@@ -90,9 +90,20 @@ export function WorkSession({ children }: { children: ReactNode }) {
     }
     // The modal prevents inputs from changing while the selected library is loading.
     sessionStorage.getItem(key);
-    const library = await load(choice);
+    // A portable copy may designate a work, never a library. Resolve it only
+    // after the user explicitly confirms this service's identity.
+    const url = new URL(window.location.href);
+    const requested = url.pathname.replace(/\/$/, "") === "/builder/studio" ? url.searchParams.get("open") : null;
+    if (requested !== null && !validId(requested)) throw new Error("无效的作品 ID。请核对启动链接。");
+    const library = await load(choice, requested ?? undefined, Boolean(requested));
     try {
+      const initial = library.startup?.current;
+      if (initial?.body.kind === "matrix") sessionStorage.setItem(matrixSelectionKey(choice.id), initial.id);
       sessionStorage.setItem(key, JSON.stringify({ ...choice, ranking: library.snapshot().id }));
+      if (requested) {
+        url.searchParams.delete("open");
+        window.history.replaceState(window.history.state, "", url);
+      }
       change({ library });
     } catch (error) { closeCatalog(); bindLibrary(); throw error; }
   }
@@ -112,7 +123,7 @@ function Connected({ library, open, showVersion }: { library: SampleLibrary; ope
   const snapshot = useSyncExternalStore(library.subscribe, () => library.snapshot(), () => library.snapshot());
   const label = library.identity.name + (showVersion ? " · v" + snapshot.version : "");
   return <button type="button" className={ui.pill} title={"工作库：" + label} aria-label={"当前工作库：" + label}
-    id="work-session" data-library-id={library.identity.id} data-work-id={snapshot.id} data-version={snapshot.version}
+    id="work-session" data-library-id={library.identity.id} data-work-id={showVersion ? snapshot.id : undefined} data-version={showVersion ? snapshot.version : undefined}
     onClick={open}><Database size={16} /><span>{label}</span></button>;
 }
 
@@ -150,7 +161,7 @@ export function WorkSelector({ showVersion }: { showVersion: boolean }) {
       {busy && <p role="status">正在核对工作库…</p>}
       {error ? <p role="alert">{error}</p> : <p>{library ?
         "当前标签页的四个入口使用同一工作库。退出不会删除库中作品。" :
-        "仅此标签页加入。可在总览、Studio、图表库和模型卡库继续编辑。不会自动导入浏览器旧作。"}</p>}
+        "仅此标签页加入，四个入口共用。没有单榜时会建立一份内置示例，不会自动导入浏览器旧作。"}</p>}
       <div className={ui.options}>
         <button type="button" className={styles.chipBtn} disabled={busy} onClick={() => dialog.current?.close()}>取消</button>
         {choice && !error && <button type="button" className={styles.presetApplyBtn} id={library ? "work-leave" : "work-join"} disabled={busy}

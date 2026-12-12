@@ -52,13 +52,14 @@ async function required(id: string) {
 // Only retry ambiguous transport failures with the *same* operation ID and exact body.
 // A CAS miss must re-run the original Studio command against a fresh version instead.
 async function put(body: StoredLeaderboard, baseVersion: number): Promise<WorkSnapshot | null> {
+  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const request = await stagePayload(JSON.stringify({ body, baseVersion, operationId: crypto.randomUUID() }));
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     let data;
     try {
       response = await fetch(endpoint + "/" + encodeURIComponent(body.id), {
-        method: "PUT", headers: { ...joinedHeaders(), "Content-Type": "application/json" },
+        method: "PUT", headers,
         body: request, signal: AbortSignal.timeout(7000),
       });
       data = await response.json();
@@ -68,7 +69,11 @@ async function put(body: StoredLeaderboard, baseVersion: number): Promise<WorkSn
     }
     if (response.status === 409 && data.error === "VERSION_CONFLICT") return null;
     if (!response.ok) throw new Error("工作库拒绝保存：" + data.error);
-    return parseSnapshot(data.snapshot);
+    const saved = parseSnapshot(data.snapshot);
+    if (saved.id !== body.id || saved.version !== baseVersion + 1 || !sameDocumentValue(saved.body, body)) {
+      throw new Error("工作库回执与提交不一致，请核对版本和原稿。");
+    }
+    return saved;
   }
 }
 
@@ -84,19 +89,22 @@ export class SampleLibrary implements LeaderboardStorage {
   private state: LeaderboardStoreState;
 
   private constructor(private current: WorkSnapshot, private directory: WorkSummary[],
-      readonly identity: LibraryIdentity, readonly startup?: Awaited<ReturnType<typeof workClient.directory>>) {
+      readonly identity: LibraryIdentity, public startup?: Awaited<ReturnType<typeof workClient.directory>>) {
     this.state = stateFor(current, directory);
   }
 
-  static async join(example: RankingDataset, requested?: string | null, identity: LibraryIdentity = { id: "", name: "" }) {
+  finishOpening() { if (this.identity.id) this.startup = undefined; }
+
+  static async join(example: RankingDataset, requested?: string | null, identity: LibraryIdentity = { id: "", name: "" },
+      explicit = !identity.id) {
     let directory = await list();
+    const ranking = directory.find(item => item.id === requested);
+    const startup = explicit && requested && !ranking ? await workClient.directory(requested) : undefined;
+    if (explicit && requested && !ranking && startup?.current?.id !== requested) throw new Error("未找到指定作品，请检查工作库与回收站。");
     if (!directory.length) {
       await put(exampleBoard(example), 0);
       directory = await list();
     }
-    const ranking = directory.find(item => item.id === requested);
-    const startup = !identity.id && requested && !ranking ? await workClient.directory(requested) : undefined;
-    if (!identity.id && requested && !ranking && startup?.current?.id !== requested) throw new Error("未找到指定作品，请检查工作库与回收站。");
     const id = ranking?.id ?? directory.find(d => d.id === "default-example")?.id ?? directory[0]?.id;
     if (!id) throw new Error("未找到可打开的单榜。");
     return new SampleLibrary(await required(id), directory, identity, startup);

@@ -1,5 +1,5 @@
 import { catalogState, changeJoinedProvider, subscribeCatalog } from "./joined-catalog";
-import { withStorageLock } from "./storage-revision";
+import { StorageRevisionConflict, withStorageLock } from "./storage-revision";
 import { createLibraryEvents } from "./library-events";
 import { useSyncExternalStore } from "react";
 import { findCatalogProvider } from "./provider-catalog";
@@ -134,14 +134,14 @@ function changeEntry(
   // A built-in provider has editable defaults even before its first override.
   const baseColor = catalog?.color ?? "#475569";
   const colorChanged = (current?.color ?? baseColor) !== (expected?.color ?? baseColor);
-  const aliasChanged = current?.alias !== expected?.alias;
+  const aliasChanged = (current?.alias ?? "") !== (expected?.alias ?? "");
   const logoChanged = (current?.logo ?? null) !== (expected?.logo ?? null) || current?.logoVariant !== expected?.logoVariant;
   if ((!catalog && Boolean(current) !== Boolean(expected))
     || (change.kind === "remove" && (colorChanged || aliasChanged || logoChanged))
     || (change.kind === "color" && colorChanged)
     || (change.kind === "alias" && aliasChanged)
     || ((change.kind === "logo" || change.kind === "variant") && logoChanged)) {
-    throw new Error(`「${name}」的图标库设置已在其他页面更改，本次未保存。请重新打开该条目，核对后再修改。`);
+    throw new StorageRevisionConflict(`「${name}」的图标库设置已在其他页面更改，本次未保存。请重新打开该条目，核对后再修改。`);
   }
   if (change.kind === "remove") return null;
   const color = "color" in change ? change.color.trim() : current?.color ?? baseColor;

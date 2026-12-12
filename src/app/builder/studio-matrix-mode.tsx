@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
   ClipboardPaste,
   PanelLeftClose,
@@ -9,6 +9,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+import { useJoinedLibrary } from "./work-session";
+import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
@@ -35,16 +37,46 @@ import motion from "./motion.module.css";
 
 const MATRIX_INSPECTOR_TABS = [["data", "数据表"], ["columns", "基准与权重"], ["style", "标题与样式"]] as const;
 
-export function StudioMatrixMode({ modeSwitch, split, initialView, writes, pasteDrafts }: {
+interface MatrixModeProps {
   modeSwitch: ReactNode;
   split: ReturnType<typeof useStudioSplitWidth>;
   initialView: "poster" | "table";
   writes: RefObject<Map<string | null, MatrixWrite>>;
   pasteDrafts: ReturnType<typeof useMatrixPasteDrafts>;
-}) {
+}
+
+export function StudioMatrixMode(props: MatrixModeProps) {
+  const library = useJoinedLibrary();
+  if (!library) return <MatrixEditor {...props} />;
+  return <JoinedMatrixEditor {...props} library={library.identity.id} />;
+}
+
+function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: string }) {
+  const [attempt, retry] = useState(0);
+  const [result, setResult] = useState<{ joined?: JoinedMatrices; issue?: string }>({});
+  useEffect(() => {
+    let active = true;
+    void JoinedMatrices.open(library).then(joined => {
+      if (active) setResult({ joined });
+    }, error => {
+      if (active) setResult({ issue: error instanceof Error ? error.message : String(error) });
+    });
+    return () => { active = false; };
+  }, [library, attempt]);
+  if (result.joined) return <MatrixEditor joined={result.joined} {...props} />;
+  return <div className={styles.boardSwitcherRow}>
+    {props.modeSwitch}
+    {result.issue ? <>
+      <span role="alert" className={styles.error}>{result.issue}</span>
+      <button type="button" className={styles.chipBtn} onClick={() => { setResult({}); retry(n => n + 1); }}>重新读取</button>
+    </> : <span role="status">正在读取工作库矩阵…</span>}
+  </div>;
+}
+
+function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joined }: MatrixModeProps & { joined?: JoinedMatrices }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const { colors: savedModelColors, error: modelColorsError } = useModelColors();
-  const session = useMatrixSession(writes, initialView);
+  const session = useMatrixSession(writes, initialView, joined);
   const { draftId, saved, error, setError, recovery, conflict, saveStatus, currentDraft, commitDraft, presentation } = session;
   const unreadableList = recovery.unreadable?.raw;
   const { spec, presetId } = saved.draft;
@@ -68,10 +100,12 @@ export function StudioMatrixMode({ modeSwitch, split, initialView, writes, paste
   const {
     directory, documents, activeTemplate, missing, removed, creating, restoringDraft,
     notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste,
-    openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument,
+    openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument, changeJoined,
     createBlankTable, discardRecovery, restoreMatrixCopy,
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
+  const switching = Boolean(joined && (creating || saveStatus.state === "saving" || pastePending));
+  const unpublished = Boolean(joined && (switching || recovery.files.length || saveStatus.state === "failed" || pasteText.trim()));
 
   return (
     <>
@@ -91,17 +125,25 @@ export function StudioMatrixMode({ modeSwitch, split, initialView, writes, paste
             </button>
             {modeSwitch}
             <small id="studio-matrix-save-status" role="status" className={toolbar.status}
+              data-id={joined?.id} data-version={joined?.version}
               data-state={removed || saved.issue ? "failed" : saveStatus.state}>
-              {removed ? "原稿已删除" : saveStatus.label}
+              {joined && (joined.version ? "v" + joined.version + " " : "未入库 · ")}
+              {removed ? "原稿已删除" : saveStatus.label || (joined && (joined.version ? "工作库" : "编辑后保存"))}
             </small>
           </div>
           <select id="studio-matrix-document" aria-label="打开矩阵作品" className={styles.boardSelect}
-            value={draftId ?? ""} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
+            value={draftId ?? ""} disabled={switching} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
             onChange={(event) => openMatrix(event.target.value || null)}>
             {documents.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
+          {joined && <>
+            <button type="button" id="studio-matrix-refresh" disabled={switching}
+              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.refresh())}>刷新矩阵</button>
+            <button type="button" id="studio-matrix-undo" disabled={unpublished || !joined.canUndo}
+              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.undo())}>撤销</button>
+          </>}
           <select
-            id="studio-matrix-preset-select" disabled={missing || Boolean(removed)}
+            id="studio-matrix-preset-select" disabled={switching || missing || Boolean(removed)}
             aria-label="选择论文发布对比表预设"
             className={styles.boardSelect}
             value={presetId}
@@ -116,17 +158,17 @@ export function StudioMatrixMode({ modeSwitch, split, initialView, writes, paste
             {presetId === "custom-saved" && <option value="custom-saved">已保存的自定义表</option>}
             {presetId === "custom-blank" && <option value="custom-blank">空白自定义对比表</option>}
           </select>
-          <button type="button" id="studio-matrix-reset-preset" disabled={missing || Boolean(removed)} className={styles.chipBtn}
+          <button type="button" id="studio-matrix-reset-preset" disabled={switching || missing || Boolean(removed)} className={styles.chipBtn}
             onClick={() => applyMatrixPreset(activeTemplate?.id ?? (presetId.startsWith("custom-") ? MATRIX_PRESETS[0].id : presetId))}>
             <RotateCcw size={13} /> 重置
           </button>
-          <button type="button" id="studio-matrix-new" className={styles.chipBtn} onClick={event => { if (event.detail <= 1) void createBlankTable(); }} disabled={creating}>
+          <button type="button" id="studio-matrix-new" className={styles.chipBtn} onClick={event => { if (event.detail <= 1) void createBlankTable(); }} disabled={creating || switching}>
             <Plus size={13} /> 新建
           </button>
         </div>
         <div className={styles.toolRow}>
           <StudioMatrixPublish key={session.sessionKey} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
-            issue={saved.issue} onError={setError} creating={creating} createCopy={createDocument} />
+            issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument} />
         </div>
       </div>
 
@@ -187,7 +229,7 @@ export function StudioMatrixMode({ modeSwitch, split, initialView, writes, paste
         </div>
       )}
 
-      <div hidden={missing} inert={Boolean(removed)}
+      <div hidden={missing} inert={Boolean(removed || (joined && creating))}
         className={`${styles.studioGrid} ${motion.panelSwitch} ${collapsed ? styles.studioGridCollapsed : ""}`}
         style={!collapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
       >

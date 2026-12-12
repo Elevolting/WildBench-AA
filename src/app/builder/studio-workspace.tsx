@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { type CSSProperties, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LayoutGrid, Palette } from "lucide-react";
 import { presetPresentation } from "./studio/_ranking/ranking-appearance";
 import { useRankingAppearance } from "./studio/_ranking/use-ranking-appearance";
@@ -28,6 +28,7 @@ import type { MatrixWrite } from "./studio/_matrix/studio-matrix-session";
 import { useStudioModeSwitch, type StudioMode } from "./studio-tabs";
 import { navigateChartTabs } from "./chart-tab-navigation";
 import { useStudioDrawer } from "./use-studio-drawer";
+import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { WorkspaceHeader, WorkspaceMain } from "./workspace-header";
 import { RankingNumberInput } from "./studio-number-drafts";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
@@ -38,6 +39,7 @@ import { StudioRankingPreview } from "./studio/_ranking/studio-ranking-preview";
 import { StudioRankingStyle, StudioRankingAxes } from "./studio/_ranking/studio-ranking-settings";
 import { StudioRankingData } from "./studio/_ranking/studio-ranking-data";
 import type { SampleLibrary } from "./studio/sample-library";
+import { useJoinedLibrary } from "./work-session";
 import { SampleActions } from "./studio/sample-actions";
 import { StudioRankingStatus } from "./studio/_ranking/studio-ranking-status";
 
@@ -57,9 +59,11 @@ function noMatrixLink() {
   return false;
 }
 
-export function StudioWorkspace({ example, entry, library }: { example: RankingDataset; library?: SampleLibrary; entry?: "progression" | "poster" }) {
+export function StudioWorkspace({ example, entry, library: supplied }: { example: RankingDataset; library?: SampleLibrary; entry?: "progression" | "poster" }) {
+  const joined = useJoinedLibrary();
+  const library = supplied ?? joined;
   const split = useStudioSplitWidth();
-  const matrixPaste = useMatrixPasteDrafts();
+  const matrixPaste = useMatrixPasteDrafts(Boolean(library));
   const matrixWrites = useRef(new Map<string | null, MatrixWrite>());
   const editor = useStudioRankingEditor(example, library);
   const { store, activeBoard, dataset, activeSave, setError, undo } = editor;
@@ -68,9 +72,11 @@ export function StudioWorkspace({ example, entry, library }: { example: RankingD
   const error = editor.error || (activeSave?.status === "failed" ? activeSave.message : "");
 
   const matrixLink = useSyncExternalStore(subscribeBrowserLocation, hasMatrixLink, noMatrixLink);
-  const [selectedStudioMode, setStudioMode] = useState<StudioMode | null>(null);
+  const [selectedStudioMode, setStudioMode] = useState<StudioMode | null>(() =>
+    library?.identity.id && library.startup?.current?.body.kind === "matrix" ? "matrix" : null);
+  useEffect(() => { library?.finishOpening(); }, [library]);
   const legacy = Boolean(library && !library.identity.id);
-  const studioMode = library ? "ranking" : selectedStudioMode ?? (entry === "poster" || matrixLink ? "matrix" : "ranking");
+  const studioMode = legacy ? "ranking" : selectedStudioMode ?? (entry === "poster" || (!library && matrixLink) ? "matrix" : "ranking");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
   const drawer = useStudioDrawer();
   const editorCollapsed = drawer.collapsed;
@@ -142,7 +148,9 @@ export function StudioWorkspace({ example, entry, library }: { example: RankingD
     paste.change({ open: true });
     requestAnimationFrame(() => document.getElementById("studio-paste-input")?.focus());
   }
-  const modeSwitch = useStudioModeSwitch(studioMode, setStudioMode);
+  const modeSwitch = useStudioModeSwitch(studioMode, next => {
+    if (!library || !hasUnsavedChanges()) setStudioMode(next);
+  });
 
   return (
     <WorkspaceMain className={`${styles.workspace} ${styles.studioWorkspace}`}>
@@ -156,12 +164,12 @@ export function StudioWorkspace({ example, entry, library }: { example: RankingD
         }}
         hasUnsavedChangesAction={() => appearance.hasUnsavedAppearance() || editor.hasUnsavedData() ||
           numericDrafts.dirty() || newRows.dirty || paste.dirty || rows.labels.drafts.dirty() ||
-          matrixPaste.dirty || matrixWrites.current.size > 0}
-        current="studio" guardStudioExit={Boolean(library)} legacyLibrary={legacy}
+          matrixPaste.dirty || matrixWrites.current.size > 0 || (Boolean(library) && hasUnsavedChanges())}
+        current="studio" guardStudioExit={Boolean(library)} legacyLibrary={legacy} showWorkVersion={studioMode === "ranking"}
         actions={<>
           {library && studioMode === "ranking" && <SampleActions library={library} onError={setError} notify={setNotice}
             blocked={boardBusy || rows.invalidRow || Boolean(newRows.active) || paste.dirty} />}
-          {!legacy && <>
+          {!legacy && (!library || studioMode === "ranking") && <>
             <button id="studio-preset-btn" type="button" disabled={changingView} onClick={() => setPresetOpen(true)}>
               <LayoutGrid size={15} /> 预设模板 / 新建
             </button>
@@ -186,7 +194,7 @@ export function StudioWorkspace({ example, entry, library }: { example: RankingD
         <>
         <StudioRankingToolbar editor={editor} appearance={appearance} publication={publication} rows={rows}
           paste={paste} drawer={drawer} previewCardRef={previewCardRef} sample={Boolean(library)}
-          modeSwitch={library ? <small id="sample-version">{legacy ? "共享样例" : "单榜"} · v{library.snapshot().version}</small> : modeSwitch} boardBusy={boardBusy} />
+          modeSwitch={legacy && library ? <small id="sample-version">共享样例 · v{library.snapshot().version}</small> : modeSwitch} boardBusy={boardBusy} />
 
         <RankingRemovalNotice commands={editor} blocked={boardBusy} />
         <LeaderboardRecovery prefix="studio-ranking" example={example} recovery={store.recovery} />

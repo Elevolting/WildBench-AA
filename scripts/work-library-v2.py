@@ -438,7 +438,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--api-only", action="store_true", help="Check the API using synthetic historical browser fixtures")
     mode.add_argument("--browser-only", action="store_true", help="Check legacy browser compatibility only")
-    parser.add_argument("--expected-version", default="2.0.0-rc.1")
+    parser.add_argument("--expected-version", default=json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"])
     parser.add_argument("--evidence", type=Path, help="New, non-existing evidence directory")
     args = parser.parse_args()
     if args.evidence:

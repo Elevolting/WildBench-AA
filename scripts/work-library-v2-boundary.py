@@ -70,11 +70,21 @@ def boundary(root, browser):
             page.goto(url + "/builder/studio")
             page.locator("#studio-ranking-batch-table").wait_for()
             assert not requested
+            page.locator("#work-connect").click()
+            alert = page.locator('p[role="alert"]')
+            expect(alert).to_contain_text("此本机服务没有启用工作库")
+            assert len(requested) == 1 and requested[0].endswith("/work-library/internal/identity")
+            expect(page.locator("#work-join")).to_have_count(0)
+            assert not preview.exists()
+            print("PASS ordinary explicit join unavailable:", alert.inner_text())
+            requested.clear()
             page.goto(url + "/builder/studio?work=sample")
             page.locator("#join-sample").wait_for()
             assert not requested
             page.locator("#join-sample").click()
-            page.get_by_role("alert").filter(has_text="无法连接样例工作库").wait_for()
+            alert = page.locator('p[role="alert"]')
+            expect(alert).to_contain_text("无法连接工作库")
+            print("PASS legacy explicit join unavailable:", alert.inner_text())
             assert requested and not preview.exists()
             print("PASS disabled service: default browser route independent, explicit join reports unavailable")
     with service(preview, "preview", "new") as url:

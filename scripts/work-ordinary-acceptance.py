@@ -6,6 +6,7 @@ import subprocess, contextlib, sqlite3
 import argparse, base64, csv, hashlib, io, json, os, random, re, runpy, sys, time, traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from PIL import Image
@@ -193,6 +194,25 @@ def ranking_test(url,chrome,firefox):
     saved(a,url,work,4,initial,4.375)
     assert a.evaluate("localStorage.getItem('aa-builder-leaderboards-v2')")==local
     step("isolation",originalBrowserScore=12.375,unchangedSha256=sha(local.encode()))
+    # A single joined tab must keep its opt-in, not a global flag or URL switch.
+    for selector,route,control in [("#library-back","overview","#builder-board-select"),
+                                  ("#builder-chart-library","charts","#joined-chart-select"),
+                                  ("#builder-model-library-nav","models","#joined-catalog-status"),
+                                  ("#builder-studio-nav","studio","#studio-board-select")]:
+        a.locator(selector).click()
+        expect(a).to_have_url(url+ROUTES[route])
+        expect(a.locator(control)).to_be_visible(timeout=12000)
+        expect(a.locator("#work-session")).to_have_attribute("data-library-id",libids[0])
+        if route in ("studio","overview"):
+            expect(a.locator(control)).to_have_value(work)
+        step("joined-navigation",path=ROUTES[route],library=libids[0],currentWork=work)
+    a.locator("#work-session").click()
+    a.locator("#work-leave").click()
+    expect(a.locator("#work-connect")).to_be_visible()
+    cells(a)
+    expect(a.locator("#studio-model-score-0")).to_have_value("12.375")
+    assert a.evaluate("localStorage.getItem('aa-builder-leaderboards-v2')")==local
+    step("leave-restores-local-work",score=12.375)
     for p in (a,b):p.close()
     a=page_for(chrome,url,"studio","chromium-conflict")
     b=page_for(firefox,url,"studio","firefox-conflict")
@@ -309,6 +329,19 @@ def charts_test(url,chrome,firefox):
     b.locator("#joined-chart-refresh").click()
     assert chart_check(b,url,4,"warm","provider",work)==final
     assert decoded(export(b,"#library-export","chart-firefox.json"))==v2["document"](final)
+    a.locator("#library-theme-select").select_option("academic")
+    final=chart_check(a,url,5,"academic","provider",work)
+    b.locator("#library-theme-select").select_option("dark")
+    expect(b.locator("#joined-chart-status")).to_have_attribute("data-state","conflict")
+    b.screenshot(path=out/"chart-conflict.png")
+    draft=decoded(export(b,"#library-export","chart-draft.json"))
+    assert draft["libraryAppearance"]["theme"]=="dark"
+    assert v2["fetch"](url,"work-items/"+work)==final
+    b.locator("#joined-chart-fork").click()
+    copy=chart_check(b,url,1,"dark","provider")
+    assert copy["id"]!=work and v2["document"](copy)==draft
+    assert v2["fetch"](url,"work-items/"+work)==final
+    step("chart-conflict-fork",original=work,created=copy["id"],version=copy["version"])
     a.close();b.close()
     return final
 
@@ -331,7 +364,7 @@ def restored_checks(url,chrome,firefox,rank,chart_snapshot,cards):
     if chart_snapshot:
         c=page_for(chrome,url,"charts","restored-charts")
         c.locator("#joined-chart-select").select_option(chart_snapshot["id"])
-        assert chart_check(c,url,4,"warm","provider",chart_snapshot["id"])==chart_snapshot
+        assert chart_check(c,url,5,"academic","provider",chart_snapshot["id"])==chart_snapshot
         assert decoded(export(c,"#library-export","chart-restored.json"))==v2["document"](chart_snapshot)
         png(c,"#library-png","chart-restored")
         c.close()
@@ -417,12 +450,18 @@ def verify_sqlite(folder,inventory,rank,phase):
 
 
 def run(folder,chrome,firefox):
-    rank=chart_snapshot=cards=None
+    rank=chart_snapshot=cards=matrix_result=None
+    matrix=runpy.run_path(str(ROOT/"scripts/work-ordinary-matrix.py")) if "matrix" in args.only else None
+    shared=SimpleNamespace(**globals())
     with run_server(folder) as (url,lid):
         assert not v2["inventory"](url)
         if "ranking" in args.only:rank=ranking_test(url,chrome,firefox)
         if "charts" in args.only:chart_snapshot=charts_test(url,chrome,firefox)
         if "models" in args.only:cards=models_test(url,chrome,firefox)
+        if matrix:matrix_result=matrix["exercise"](shared,url,chrome,firefox)
+        if "visuals" in args.only:
+            visuals=runpy.run_path(str(ROOT/"scripts/work-ordinary-visuals.py"))
+            visuals["exercise"](shared,url,chrome,firefox)
         assert set(libids)=={lid}
         inventory=v2["inventory"](url)
         write("before-restart.json",inventory)
@@ -431,7 +470,7 @@ def run(folder,chrome,firefox):
         if rank:choose(tab,rank["id"],5,"overview")
         writes=[r for r in traffic if r["method"]=="PUT"]
         assert all(r["library"]==lid for r in writes),writes
-        for kind,suffix in (("ranking","studio"),("ranking","overview"),("models","models"),("charts","charts")):
+        for kind,suffix in (("ranking","studio"),("ranking","overview"),("models","models"),("charts","charts"),("matrix","matrix"),("visuals","visuals")):
             if kind in args.only:
                 assert any(r["page"].endswith("-"+suffix) and r["status"]==200 for r in writes),suffix
         step("ui-writes",count=len(writes),library=lid)
@@ -462,7 +501,20 @@ def run(folder,chrome,firefox):
         assert connect_page(tab,"surviving-tab")==new
         tab.close()
         step("new-library-requires-opt-in",oldId=lid,newId=new,oldIdentityStatus=409)
-        restored_checks(url,chrome,firefox,rank,chart_snapshot,cards)
+        # Preserve the original tab across the same-origin stale-identity check above.
+        # Only then close both browser processes and launch entirely fresh engines.
+        if rank or chart_snapshot or cards or matrix:
+            chrome.close();firefox.close()
+            assert not chrome.is_connected() and not firefox.is_connected()
+            step("browsers-exited",chromiumConnected=chrome.is_connected(),firefoxConnected=firefox.is_connected())
+            with p.chromium.launch(executable_path=os.getenv("QA_CHROMIUM")) as restarted_chrome,p.firefox.launch() as restarted_firefox:
+                step("browsers-relaunched",chromium=restarted_chrome.version,firefox=restarted_firefox.version)
+                try:
+                    restored_checks(url,restarted_chrome,restarted_firefox,rank,chart_snapshot,cards)
+                    if matrix:matrix["readback"](shared,url,restarted_chrome,matrix_result)
+                except BaseException:
+                    capture_failure()
+                    raise
         after=v2["inventory"](url)
         assert inventory==after
         write("after-restore.json",after)
@@ -472,13 +524,22 @@ def run(folder,chrome,firefox):
     assert not [r for r in traffic if r["status"]>=400],traffic[-10:]
 
 
+def capture_failure():
+    for i,ctx in enumerate(contexts):
+        for page in ctx.pages:
+            try:
+                page.screenshot(path=out/f"failed-{i}.png",timeout=3000)
+                write(f"failed-{i}.json",dict(url=page.url,text=page.locator("body").inner_text(timeout=2500)[:4000]))
+            except Exception:pass
+
+
 if __name__=="__main__":
     if not __debug__: raise SystemExit("Assertions required (remove -O)")
     parser=argparse.ArgumentParser()
     parser.add_argument("--seed",required=True,type=int)
     parser.add_argument("--evidence",required=True,type=Path)
     parser.add_argument("--app",type=Path,default=ROOT/".next/standalone")
-    parser.add_argument("--only",nargs="+",choices=["ranking","charts","models"],default=["ranking","charts","models"])
+    parser.add_argument("--only",nargs="+",choices=["ranking","charts","models","matrix","visuals"],default=["ranking","charts","models","matrix"])
     args=parser.parse_args()
     args.app=args.app.resolve()
     out=args.evidence.resolve();out.mkdir(parents=True,exist_ok=False)
@@ -491,12 +552,7 @@ if __name__=="__main__":
             step("browsers",chromium=chrome.version,firefox=firefox.version,build=report["build"])
             try:run(Path(t)/("隔离库-"+str(args.seed)),chrome,firefox)
             except BaseException:
-                for i,ctx in enumerate(contexts):
-                    for page in ctx.pages:
-                        try:
-                            page.screenshot(path=out/f"failed-{i}.png",timeout=3000)
-                            write(f"failed-{i}.json",dict(url=page.url,text=page.locator("body").inner_text(timeout=2500)[:4000]))
-                        except Exception:pass
+                capture_failure()
                 raise
         report["exitCode"]=0
     except BaseException:

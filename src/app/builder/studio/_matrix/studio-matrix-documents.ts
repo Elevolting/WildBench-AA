@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { importedMatrixInfo } from "../../../../shared/matrix-import";
 import { matrixDocumentOptions } from "./matrix-directory";
 import { MATRIX_PRESETS, createBlankDraft, createDraft, readMatrixDirectory, readMatrixDocument } from "./matrix-documents";
+import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { requestMatrixImport } from "../../local-api";
 import { replacementPresentation } from "../../matrix-presentation";
 import type { RecoveryFile } from "../../matrix-recovery";
@@ -10,20 +11,24 @@ import type { useMatrixPasteDrafts } from "./studio-matrix-paste-drafts";
 import type { MatrixSession } from "./studio-matrix-session";
 
 export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnType<typeof useMatrixPasteDrafts>, resetSelection: () => void) {
-  const { draftId, saved, setError, recovery, slotGeneration, switchDocument, currentDraft,
+  const { joined, draftId, saved, setError, recovery, slotGeneration, switchDocument, currentDraft,
     replaceMatrix, presentationRef } = session;
   const { spec } = saved.draft;
-  const activeTemplate = MATRIX_PRESETS.find(item => item.id === draftId && item.separateDraft);
+  const activeTemplate = joined ? undefined : MATRIX_PRESETS.find(item => item.id === draftId && item.separateDraft);
   const [notice, setNotice] = useState("");
-  const [directory, setDirectory] = useState(readMatrixDirectory);
+  const [directory, setDirectory] = useState(() => joined ? { documents: [], issue: null } : readMatrixDirectory());
   const creatingDocument = useRef(false);
   const [creating, setCreating] = useState(false);
+  useUnsavedWarning(Boolean(joined && creating));
   const [restoringDraft, setRestoringDraft] = useState<RecoveryFile | null>(null);
   const paste = pasteDrafts.read(draftId);
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
   const missing = Boolean(saved.issue && saved.raw === null && draftId?.startsWith("work-"));
   const removed = recovery.files.find(file => file.deletedId === draftId);
-  const documents = matrixDocumentOptions(directory.documents, {
+  const documents = joined
+    ? [...joined.documents.filter(row => row.id !== joined.id), { id: joined.id, title: spec.title }]
+      .map(row => ({ id: row.id, title: row.title + " · " + row.id.slice(-6) }))
+    : matrixDocumentOptions(directory.documents, {
     id: draftId ?? "", title: removed?.title ?? (missing ? "找不到该作品" : spec.title),
   });
   const pasteRequest = useRef<AbortController | null>(null);
@@ -33,7 +38,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   }, [draftId, pasteOpen, pasteText, keepPasteMeasures, removed]);
   const [matrixPasteWarnings, setMatrixPasteWarnings] = useState<string[]>([]);
 
-  function openMatrix(id: string | null) {
+  function showMatrix(id: string | null) {
     pasteRequest.current?.abort();
     resetSelection();
     pasteRequest.current = null;
@@ -46,20 +51,44 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
     setNotice("");
   }
 
+  async function changeJoined(action: () => Promise<void>) {
+    if (!joined || creatingDocument.current || session.saveStatus.state === "saving") return;
+    creatingDocument.current = true;
+    setCreating(true);
+    const generation = slotGeneration.current;
+    try {
+      await action();
+      if (slotGeneration.current === generation) showMatrix(joined.id);
+    } catch (error) {
+      if (slotGeneration.current === generation) setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (slotGeneration.current === generation) {
+        creatingDocument.current = false;
+        setCreating(false);
+      }
+    }
+  }
+
+  function openMatrix(id: string | null) {
+    if (!joined) return showMatrix(id);
+    void changeJoined(() => id ? joined.select(id) : joined.refresh());
+  }
+
   function refreshDocuments() {
-    setDirectory(readMatrixDirectory());
+    if (!joined) setDirectory(readMatrixDirectory());
   }
 
   async function createDocument(draft: MatrixDraft, deletedId?: string): Promise<boolean> {
-    if (creatingDocument.current) return false;
+    if (creatingDocument.current || (joined && session.saveStatus.state === "saving")) return false;
     creatingDocument.current = true;
     setCreating(true);
     const generation = slotGeneration.current;
     try {
       const id = `work-${crypto.randomUUID()}`;
-      await saveSavedMatrix(draft, id, null);
+      if (joined) await joined.create(id, draft);
+      else await saveSavedMatrix(draft, id, null);
       if (deletedId) pasteDrafts.transfer(deletedId, id);
-      if (slotGeneration.current === generation) openMatrix(id);
+      if (slotGeneration.current === generation) showMatrix(id);
       refreshDocuments();
       return true;
     } finally {
@@ -113,7 +142,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
       return;
     }
     const template = MATRIX_PRESETS.find((item) => item.id === id && item.separateDraft);
-    if (template) {
+    if (template && !joined) {
       openMatrix(template.id);
       return;
     }
@@ -175,7 +204,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   return {
     directory, documents, activeTemplate, missing, removed, creating, restoringDraft,
     notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste,
-    openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument,
+    openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument, changeJoined,
     createBlankTable, discardRecovery, restoreMatrixCopy,
   };
 }

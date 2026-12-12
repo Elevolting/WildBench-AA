@@ -20,6 +20,7 @@ interface PublishProps {
   issue: string | null;
   onError: (message: string) => void;
   creating: boolean;
+  blocked?: boolean;
   createCopy: (draft: MatrixDraft) => Promise<boolean>;
 }
 
@@ -30,12 +31,12 @@ interface CopyFeedback {
   snapshot: PublishSnapshot;
 }
 
-export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, colors, issue, onError, creating, createCopy }: PublishProps) {
+export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, colors, issue, onError, creating, blocked, createCopy }: PublishProps) {
   // Use the same validated snapshot as the rendered chart, including edits waiting for a storage lock.
   const { draft, presentation, publication, chartIssue } = visuals;
   const { theme, viewMode } = presentation;
   const themeBg = matrixThemes.find(item => item.id === theme)?.bg;
-  const canPublish = !issue && publication.publishedRows.length > 0;
+  const canPublish = !blocked && !issue && publication.publishedRows.length > 0;
   const canPublishImage = canPublish && !imageUnavailable && !chartIssue;
   const [copied, setCopied] = useState<CopyFeedback | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -116,7 +117,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   }
 
   return <>
-    <MatrixFileControls creating={creating} draftForExport={exportDraft} createCopy={createCopy} onError={onError} />
+    <MatrixFileControls blocked={blocked} creating={creating} draftForExport={exportDraft} createCopy={createCopy} onError={onError} />
     <button type="button" id="studio-matrix-export-csv" className={styles.iconBtn} disabled={!canPublish || exporting} onClick={event => void publish(event, handleExportCsv)}>
       <Download size={14} /> CSV
     </button>

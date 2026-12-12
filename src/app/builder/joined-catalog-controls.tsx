@@ -9,16 +9,27 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
   if (!state) return null;
   const status = state.pending ? "saving" : state.conflict ? "conflict" : state.error ? "failed" : "saved";
   return <div className={styles.notice}>
-    <span id="joined-catalog-status" data-id="workspace-models" data-version={state.version} data-state={status} role="status">
-      {state.pending ? "正在保存或读取…" : state.error || "模型卡库 · v" + state.version}
+    {(state.sources.length > 0 || state.batch) && <label>资料来源{" "}
+      <select id="joined-catalog-select" value={state.batch} className={styles.toolSelect}
+        disabled={disabled || state.pending} onChange={event => {
+          if (!state.recovery || window.confirm("切换将清除待下载的冲突稿，确认继续？")) {
+            void refreshCatalog(event.target.value).catch(() => {});
+          }
+        }}>
+        <option value="">默认资料</option>
+        {state.sources.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>{" "}
+    </label>}
+    <span id="joined-catalog-status" data-id={state.modelId} data-version={state.version} data-state={status} role="status">
+      {state.pending ? "正在保存或读取…" : state.error || (state.modelId ? "模型卡库 · v" + state.version : "仅厂商资料")}
     </span>{" "}
     <button type="button" id="joined-catalog-refresh" disabled={disabled || state.pending} onClick={() => {
       if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) void refreshCatalog().catch(() => {});
     }}>刷新模型和厂商</button>{" "}
     <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
       onClick={() => void undoCatalog().catch(() => {})}>撤销上次修改</button>{" "}
-    <button type="button" id="joined-catalog-export" disabled={state.pending}
-      onClick={() => downloadJson(state.models, "workspace-models-v" + state.version + ".json")}>导出模型卡</button>
+    <button type="button" id="joined-catalog-export" disabled={state.pending || !state.modelId}
+      onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
     {state.recovery && <button type="button" id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
   </div>;

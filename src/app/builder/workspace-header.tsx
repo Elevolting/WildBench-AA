@@ -39,6 +39,7 @@ export function WorkspaceHeader({
   current,
   guardStudioExit = false,
   legacyLibrary = false,
+  showWorkVersion = true,
   actions,
   hasUnsavedChangesAction,
   pendingWritesAction,
@@ -47,6 +48,7 @@ export function WorkspaceHeader({
   actions: ReactNode;
   guardStudioExit?: boolean;
   legacyLibrary?: boolean;
+  showWorkVersion?: boolean;
   hasUnsavedChangesAction?: () => boolean;
   pendingWritesAction?: () => readonly Promise<boolean>[];
 }) {
@@ -135,7 +137,7 @@ export function WorkspaceHeader({
             onNavigate={current === "models" ? undefined : event => navigate(event, "/builder/models")}>模型卡库</WorkspaceLink>
         </nav>
         <div className={sessionStyles.controls}>
-        {!legacyLibrary && <WorkSelector showVersion={current === "builder" || current === "studio"} />}
+        {!legacyLibrary && <WorkSelector showVersion={showWorkVersion && (current === "builder" || current === "studio")} />}
         <button
           type="button"
           id="workspace-theme-toggle"

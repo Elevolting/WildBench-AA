@@ -211,8 +211,11 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     }
   }
 
-  if (detailModel && detailSection) return <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
-    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => history.returnToList(() => showEditor(model))} />;
+  if (detailModel && detailSection) return <>
+    {!modal && <JoinedCatalogControls disabled />}
+    <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
+    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => history.returnToList(() => showEditor(model))} />
+  </>;
 
   const viewNavigation = <nav className={styles.catalogViews} aria-label="资料视图">
     {libraryViews.filter(item => !modal || item.id !== "providers").map(item =>

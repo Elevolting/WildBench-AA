@@ -20,9 +20,9 @@ export async function stagePayload(text: string, transfer?: Transfer) {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= size) return text;
   if (bytes.length > 32 * 1024 * 1024) throw new Error("超过 32 MiB，请分批导入。");
+  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
   const url = apiPrefix + "/migrations/stage/" + digest;
-  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const options = () => ({ headers, signal: transfer ? AbortSignal.any([transfer.signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
   const status = await fetch(url, options());
   if (!status.ok) throw new Error("无法读取暂存进度。");

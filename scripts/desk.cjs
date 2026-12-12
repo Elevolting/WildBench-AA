@@ -59,7 +59,8 @@ async function launch() {
       const store = new WorkStore(canonical, { create: false });
       try { store.save(copy); } finally { store.close(); }
     }
-    const url = new URL("http://127.0.0.1:" + server.address().port + "/builder/studio?work=sample");
+    const target = copy?.body.kind === "chart" ? "/builder/charts" : "/builder/studio";
+    const url = new URL("http://127.0.0.1:" + server.address().port + target);
     if (copy) url.searchParams.set("open", copy.id);
     console.log("Open: " + url.href);
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());

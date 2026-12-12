@@ -5,8 +5,9 @@ import { serializeMatrixFile, type MatrixDraft } from "./matrix-store";
 import { downloadJson } from "./download-json";
 import styles from "./builder.module.css";
 
-export function MatrixFileControls({ creating, draftForExport, createCopy, onError }: {
+export function MatrixFileControls({ blocked, creating, draftForExport, createCopy, onError }: {
   creating: boolean;
+  blocked?: boolean;
   draftForExport: () => MatrixDraft;
   createCopy: (draft: MatrixDraft) => Promise<boolean>;
   onError: (message: string) => void;
@@ -40,7 +41,7 @@ export function MatrixFileControls({ creating, draftForExport, createCopy, onErr
     } finally { setBusy(false); }
   }
   return <>
-    <button id="studio-matrix-export-project" type="button" className={styles.iconBtn} onClick={event => {
+    <button id="studio-matrix-export-project" disabled={blocked} type="button" className={styles.iconBtn} onClick={event => {
       if (event.detail > 1) return;
       try {
         downloadJson(serializeMatrixFile(draftForExport()), "wildbench-matrix.json");

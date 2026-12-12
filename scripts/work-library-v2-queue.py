@@ -93,6 +93,11 @@ def run(page, url, report):
     page.wait_for_url(url + "/builder")
     report["undoBeforeLeave"] = API(url)["version"]
     assert qa["first"](API(url))["cost"] == 7.25
+    assert report["undoBeforeLeave"] == 6
+    if report["ordinary"]:
+        expect(page.locator("#work-session")).to_have_attribute("data-work-id", ID)
+        expect(page.locator("#work-session")).to_have_attribute("data-version", "6")
+    assert not report["dialogs"]
     print("PASS immediate overview navigation after undo saved the pending version")
 
 
@@ -137,6 +142,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--part", choices=["run", "keyboard", "both"], default="both")
+    parser.add_argument("--ordinary", action="store_true", help="Use the ordinary Studio selector and retain its library in Overview")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=False)
     failures = []
@@ -151,7 +157,23 @@ if __name__ == "__main__":
                 other["id"] = "other"
                 other["dataset"]["models"][0]["score"] = 32
                 API(url, "other", {"baseVersion": 0, "operationId": "other-create", "body": other})
-                page = qa["join"](context, url)
+                if args.ordinary:
+                    page = context.new_page()
+                    page.set_default_timeout(12000)
+                    page.goto(url + "/builder/studio", wait_until="domcontentloaded")
+                    page.locator("#work-connect").click()
+                    page.locator("#work-join").click()
+                    page.locator("#work-session").wait_for()
+                    batch = page.locator("#studio-ranking-batch-table")
+                    if batch.get_attribute("aria-expanded") == "false": batch.click()
+                    page.locator("#studio-model-score-0").wait_for()
+                else:
+                    page = qa["join"](context, url)
+                report.update({"ordinary":args.ordinary, "entry":page.url, "dialogs":[]})
+                def dismiss(dialog):
+                    report["dialogs"].append(dialog.message)
+                    dialog.dismiss()
+                page.on("dialog", dismiss)
                 try:
                     case(page, url, report)
                 except Exception as error:
@@ -161,5 +183,6 @@ if __name__ == "__main__":
                     report["failure"] = str(error)
                     page.screenshot(path=args.evidence / (case.__name__ + ".png"))
                 finally:
+                    report["finalURL"] = page.url
                     (args.evidence / (case.__name__ + ".json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     assert not failures, failures

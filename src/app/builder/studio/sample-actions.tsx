@@ -1,6 +1,7 @@
 import dynamic from "next/dynamic";
 import { workClient } from "./work-client";
 import { useCallback, useRef, useState } from "react";
+import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
 import type { SampleLibrary } from "./sample-library";
 
@@ -14,10 +15,13 @@ export function SampleActions({ library, blocked, onError, notify }: {
   // the startup portal only after the Studio button itself has been attached.
   const onMount = useCallback((button: HTMLButtonElement | null) => {
     const parent = button?.closest("main");
-    if (parent && library.startup) setHub({ parent, initial: library.startup });
+    if (parent && library.startup && (!library.identity.id || library.startup.current?.body.kind !== "matrix")) {
+      setHub({ parent, initial: library.startup });
+    }
   }, [library]);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  useUnsavedWarning(busy);
   async function run(work: () => Promise<void>) {
     setBusy(true);
     onError("");

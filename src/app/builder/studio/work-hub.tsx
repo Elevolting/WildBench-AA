@@ -7,7 +7,7 @@ import { readDocumentJson } from "../../../shared/document-json";
 import { object } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import type { LegacyEntry, LegacyPlan } from "../../../shared/work-items";
-import { refreshCatalog } from "../joined-catalog";
+import { catalogState, refreshCatalog } from "../joined-catalog";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
 import { workClient, WorkConflict } from "./work-client";
@@ -34,8 +34,9 @@ export function WorkHub({ library, close, parent, initial }: {
   const [active, setActive] = useState(initial.current);
   const [batchId, setBatchId] = useState("");
   const [ack, setAck] = useState(false);
-  const [source, setSource] = useState("Chromium-A");
-  const [input, setInput] = useState<{ name: string; entries: LegacyEntry[]; file?: File; text?: string }>(() => ({ name: "内置混合样例", entries: legacyFixtures() }));
+  const [source, setSource] = useState(library.identity.id ? "" : "Chromium-A");
+  const [input, setInput] = useState<{ name: string; entries: LegacyEntry[]; file?: File; text?: string }>(() =>
+    library.identity.id ? { name: "未选择迁移包", entries: [] } : { name: "内置混合样例", entries: legacyFixtures() });
   const [preview, setPreview] = useState<LegacyPlan | null>(null);
   const [feedback, setFeedback] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -76,7 +77,7 @@ export function WorkHub({ library, close, parent, initial }: {
       setFeedback(error instanceof Error ? error.message : String(error));
     } finally { abort.current = null; report(""); setBusy(false); }
   }
-  async function refresh(id = active?.id, ranking?: string) {
+  async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
     const result = await workClient.directory(id);
     setActive(result.current);
     setBatches(result.batches);
@@ -85,10 +86,14 @@ export function WorkHub({ library, close, parent, initial }: {
     setAck(false);
     setPreview(null);
     await library.refresh(ranking);
-    if (library.identity.id) await refreshCatalog();
+    if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
   }
   async function read(file: File) {
     setPreview(null);
+    // A rejected replacement must never leave the preceding packet eligible.
+    setInput({ name: "未选择迁移包", entries: [] });
+    setLocation("");
+    setSource("");
     if (file.size > 32 * 1024 * 1024) throw new Error("迁移包超过 32 MiB，请分包。");
     const text = await file.text();
     const value = readDocumentJson(text);
@@ -99,7 +104,7 @@ export function WorkHub({ library, close, parent, initial }: {
     });
     setInput({ name: file.name, entries, file, text });
     if (typeof value.source === "string" && value.source.trim()) setSource(value.source);
-    return "已读取迁移包。请核对来源后预览。";
+    return library.identity.id ? "已读取迁移包。请核对来源后预览。" : "已读取样例包。请核对来源后预览。";
   }
   function dismiss() {
     if (!busy && !dirty) close();
@@ -145,11 +150,11 @@ export function WorkHub({ library, close, parent, initial }: {
                 if (file) void run(() => read(file));
               }} /></label>
               <button type="button" onClick={() => {
-                setInput({ name: "内置混合样例", entries: legacyFixtures() }); setPreview(null); setFeedback("");
+                setInput({ name: "内置混合样例", entries: legacyFixtures() }); setSource("Chromium-A"); setLocation(""); setPreview(null); setFeedback("");
               }}>使用内置样例</button>
             </div>
             <div className={styles.inline}>
-              <button type="button" id="legacy-preview" disabled={!source.trim()} onClick={() => run(async () => {
+              <button type="button" id="legacy-preview" disabled={!source.trim() || !input.entries.length} onClick={() => run(async () => {
                 setPreview(null);
                 abort.current = new AbortController();
                 const plan = await workClient.preview(await sourceData(), { signal: abort.current.signal, report });
@@ -161,7 +166,7 @@ export function WorkHub({ library, close, parent, initial }: {
                 const result = await workClient.commit(await sourceData(), preview!.planId);
                 setBatchId(result.batchId);
                 await refresh();
-                return result.rolledBack ? "此批已回退，请重新预览。" : library.identity.id ? "迁入成功，可在相应工作台打开。" : "已迁入样例。单榜可在工作台左上角切换。";
+                return result.rolledBack ? "此批已回退，请重新预览。" : library.identity.id ? "迁入成功。单榜、矩阵和图表按作品选择；模型卡库刷新后可在来源列表选择对应迁移批次。" : "已迁入样例。单榜可在工作台左上角切换。";
               })}>确认迁入</button>
             </div>
             {preview && <p>{sourceId} · {preview.rows.length} 项 · 重名会分开保存</p>}
@@ -189,7 +194,7 @@ export function WorkHub({ library, close, parent, initial }: {
               <label><input type="checkbox" id="rollback-ack" checked={ack} onChange={e => setAck(e.target.checked)} /> 仅撤回此批新增作品，保留原件</label>
               <button type="button" id="legacy-rollback" disabled={!ack} onClick={() => run(async () => {
                 await workClient.rollback(batch.batchId);
-                await refresh();
+                await refresh(undefined, undefined, batch.batchId);
                 return "已回退此批，原件仍可下载。";
               })}>回退此批</button>
             </>}

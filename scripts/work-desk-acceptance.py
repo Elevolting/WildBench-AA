@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import hashlib, json, os, re, runpy, shutil, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
+from urllib.request import Request
 from playwright.sync_api import sync_playwright, expect
 
 qa = runpy.run_path(str(Path(__file__).with_name("work-library-acceptance.py")))
@@ -47,7 +48,7 @@ def start(code, folder, mode, copy=None):
         with qa["OPENER"].open(url + "/api/v1/health", timeout=10) as response:
             health = json.load(response)
         assert health["buildId"] == (code/".next/BUILD_ID").read_text().strip()
-        rec = {"mode": mode, "copy": bool(copy), "health": health,
+        rec = {"mode": mode, "copy": bool(copy), "health": health, "entry":urlsplit(address).path,
                "spawn_to_health_ms": round((time.monotonic()-begin)*1000, 1)}
         report["runs"].append(rec)
         yield url, address
@@ -59,7 +60,7 @@ def start(code, folder, mode, copy=None):
         proc.wait(timeout=10)
         proc.stdout.close()
 
-def browser_page(browser, url, address):
+def browser_page(browser, url, address, kind="ranking", selected=None):
     ctx = browser.new_context(viewport={"width": 1500, "height": 940})
     def restrict(route):
         if route.request.url.startswith((url + "/", "data:", "blob:")): route.continue_()
@@ -70,8 +71,31 @@ def browser_page(browser, url, address):
     p = ctx.new_page()
     p.set_default_timeout(15000)
     p.on("pageerror", lambda e: report["page_errors"].append(str(e)))
+    assert "work" not in parse_qs(urlsplit(address).query)
+    assert urlsplit(address).path == ("/builder/charts" if kind=="chart" else "/builder/studio")
+    requests = []
+    p.on("request", lambda req: requests.append(urlsplit(req.url).path) if "/api/v1/" in req.url else None)
     assert p.goto(address, wait_until="domcontentloaded").ok
-    p.locator("#join-sample").click()
+    expect(p.locator("#work-connect")).to_be_visible()
+    assert not requests, requests
+    p.locator("#work-connect").click()
+    p.locator("#work-join").click()
+    session = p.locator("#work-session")
+    expect(session).to_be_visible()
+    report["runs"][-1].update({"kind":kind, "preJoinRequests":0, "library":session.get_attribute("data-library-id"),
+                               "selected":selected, "requests":requests})
+    if kind=="asset":
+        expect(p.locator("#work-items")).to_have_value(selected)
+    elif kind!="ranking":
+        status = p.locator("#studio-matrix-save-status" if kind=="matrix" else "#joined-chart-status")
+        expect(status).to_have_attribute("data-id",selected)
+        expect(status).to_have_attribute("data-version","1")
+    elif selected:
+        if not urlsplit(address).query:
+            p.locator("#studio-board-select").select_option(selected)
+        expect(session).to_have_attribute("data-work-id",selected)
+    assert "open" not in parse_qs(urlsplit(p.url).query)
+    if kind!="ranking": return p
     batch = p.locator("#studio-ranking-batch-table")
     batch.wait_for()
     if batch.get_attribute("aria-expanded") == "false": batch.click()
@@ -114,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
         assert key != old["id"]
         copied = qa["api"](url,key)
         assert copied["body"] == {**old["body"],"id":key} and copied["version"] == 1
-        p = browser_page(browser, url, address)
+        p = browser_page(browser, url, address, selected=key)
         edited = edit(p, url, key, 74.375)
         assert edited["version"] == 2 and qa["api"](url) == old
         p.screenshot(path=evidence/"desk-copy.png")
@@ -123,7 +147,8 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
     assert report["schema_after"] == 4
     with start(app, lib, "existing") as (url, address):
         assert qa["api"](url,key) == edited and qa["api"](url)==old
-        p = browser_page(browser, url, address+"&open="+key)
+        assert not urlsplit(address).query
+        p = browser_page(browser, url, address, selected=key)
         expect(p.locator("#studio-model-score-0")).to_have_value("74.375")
         again = edit(p,url,key,81.125)
         assert again["version"] == 3 and qa["api"](url) == old
@@ -132,6 +157,29 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
         standalone = parse_qs(urlsplit(address).query)["open"][0]
         assert qa["api"](url,standalone)["body"] == {**old["body"],"id":standalone}
     assert hashlib.sha256(file.read_bytes()).hexdigest()==source_sha
+    matrix = json.loads((qa["ROOT"]/"tests/work-library-v2-publish.json").read_text(encoding="utf-8"))
+    chart = dict(matrix["spec"],kind="column")
+    asset = {"name":"青石素材", "color":"#183952","logo":None}
+    for kind, doc in (("matrix",matrix), ("chart",chart), ("asset",asset)):
+        name = "original-" + kind
+        text = json.dumps(doc, ensure_ascii=False)
+        body = {"id":name, "kind":kind, "document":text}
+        portable = root / (name + ".json")
+        portable.write_text(json.dumps({"id":name,"version":7,"body":body},ensure_ascii=False), encoding="utf-8")
+        original = portable.read_bytes()
+        with start(app,root/("副本库 "+kind),"new",portable) as (url,address):
+            target = parse_qs(urlsplit(address).query)["open"][0]
+            assert target != name
+            p = browser_page(browser,url,address,kind,target)
+            req = Request(url+"/api/v1/work-items/"+target,headers={"X-WildBench-Sample":"1"})
+            with qa["OPENER"].open(req,timeout=10) as response:
+                saved=json.load(response)
+            assert saved["id"]==saved["body"]["id"]==target and saved["version"]==1
+            assert saved["body"]["kind"]==kind and json.loads(saved["body"]["document"])==doc
+            assert portable.read_bytes()==original
+            report["runs"][-1]["originalSHA256"]=hashlib.sha256(original).hexdigest()
+            p.screenshot(path=evidence/("desk-copy-"+kind+".png"))
+            p.context.close()
     for mode, bad, marker in (("new",lib,"Existing library"),("existing",root/"无此库","MISSING_LIBRARY"),
                               ("new",app/"禁止库","outside the installation")):
         result = subprocess.run(["node","desk.cjs",mode,str(bad)], cwd=app, capture_output=True, text=True,timeout=10)

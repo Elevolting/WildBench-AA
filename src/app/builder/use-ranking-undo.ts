@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createRankingProject, type LeaderboardStoreState } from "./leaderboard-store";
 import { previewBoardUndo, type RankingEdit } from "./leaderboard-undo";
-import { useUnsavedWarning } from "./use-unsaved-warning";
+import { warnUntilSaved } from "./use-unsaved-warning";
 import {
   consumeRankingHistory, emptyRankingHistory, recordRankingHistory, type RankingHistory,
 } from "./studio/_ranking/studio-ranking-history";
@@ -17,7 +17,6 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
   const [histories, setHistories] = useState<ReadonlyMap<string, RankingHistory>>(() => new Map());
   const [applying, setApplying] = useState(false);
   const pending = useRef<Promise<boolean> | null>(null);
-  useUnsavedWarning(applying);
   const history = histories.get(boardId) ?? emptyRankingHistory;
 
   function update(id: string, change: (previous: RankingHistory) => RankingHistory) {
@@ -36,9 +35,14 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
   // A successful storage read can still leave a conflicting undo for the user to resolve.
   function run(operation: () => Promise<boolean>) {
     if (pending.current) return;
+    // The header awaits this exact promise before checking for unrelated
+    // drafts. A layout-effect cleanup can lag behind its successful receipt
+    // and incorrectly veto the queued navigation.
+    const stopWarning = warnUntilSaved();
     setApplying(true);
     pending.current = operation().finally(() => {
       pending.current = null;
+      stopWarning();
       setApplying(false);
     });
     return pending.current;

@@ -67,6 +67,19 @@ export function createCatalogObserver() {
   };
 }
 
+// A publisher block can contain up to 24 small groups. Building a separate
+// heading + CSS grid for each offscreen group dominates layout when clearing a
+// search. Reserve the same rows at each responsive width until intersection.
+// Keep native headings/grid for single groups, the picker and mixed school sizes.
+function reserveBlock(groups: readonly Subgroup[]) {
+  if (groups.length < 2 || groups.some(({ items }) => items[0]?.category === UNIVERSITY_CATEGORY)) return;
+  const rows = (columns: number) => groups.reduce((n, group) => n + Math.ceil(group.items.length / columns), 0);
+  return {
+    "--rows-1": rows(1), "--rows-2": rows(2), "--rows-3": rows(3), "--rows-4": rows(4),
+    "--headings": groups.filter(group => group.label).length,
+  } as CSSProperties;
+}
+
 export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, colors, descriptions, onSelect, onDetail, onDelete, initialCard }: {
   observe: ReturnType<typeof createCatalogObserver>;
   initialCard: string | null;
@@ -151,7 +164,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     </li>;
   }
 
-  const mounted = !renderCards && size ? groups.slice(0, 1) : groups;
+  const reserve = !renderCards && !size && !scrollRoot ? reserveBlock(groups) : undefined;
+  const mounted = !renderCards && (size || reserve) ? groups.slice(0, 1) : groups;
   return <div ref={list} className={styles.modelBlock} data-mounted={renderCards ? "" : undefined}
     style={!renderCards && size ? { height: size.height } : undefined}
     onFocus={() => setFocused(true)}
@@ -165,8 +179,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     {mounted.map(({ items, label }, groupIndex) => {
       const dimensions: CSSProperties & { "--card-count": number } = { "--card-count": size ? 1 : items.length };
       return <Fragment key={label}>
-        {label && <h4 className={styles.subgroup}>{label}</h4>}
-        <ul style={renderCards ? undefined : dimensions} data-schools={items[0]?.category === UNIVERSITY_CATEGORY || undefined}>
+        {label && !reserve && <h4 className={styles.subgroup}>{label}</h4>}
+        <ul className={reserve ? styles.blockReserve : undefined} style={reserve ?? (renderCards ? undefined : dimensions)} data-schools={items[0]?.category === UNIVERSITY_CATEGORY || undefined}>
           {renderCards ? items.map(renderItem) : items.slice(0, scrollRoot && !size ? items.length : 1).map(({ model }, index) =>
             <li key={model.id} aria-hidden={index !== 0 || groupIndex !== 0 || undefined} className={styles.blockPlaceholder}>
               {groupIndex === 0 && index === 0 && <button type="button" className={styles.blockFocus}

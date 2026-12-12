@@ -1,5 +1,6 @@
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { warnUntilSaved } from "../../use-unsaved-warning";
+import type { JoinedMatrices } from "./joined-matrices";
+import { useUnsavedWarning, warnUntilSaved } from "../../use-unsaved-warning";
 import { readMatrixSlot } from "./matrix-documents";
 import { defaultMatrixPresentation, type MatrixPresentation } from "../../matrix-presentation";
 import { useMatrixRecovery } from "../../matrix-recovery";
@@ -12,7 +13,7 @@ export interface MatrixWrite {
 
 type WriteOutcome = "saved" | "saved-in-background" | "failed";
 type SaveStatus =
-  | { state: "saved"; label: "" | "已保存到本机" }
+  | { state: "saved"; label: "" | "已保存到本机" | "已保存到工作库" }
   | { state: "saving"; label: "保存中…" }
   | { state: "failed"; label: "未保存"; conflict: boolean; message: string };
 
@@ -20,11 +21,11 @@ const saving: SaveStatus = { state: "saving", label: "保存中…" };
 
 export type MatrixSession = ReturnType<typeof useMatrixSession>;
 
-export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrite>>, initialView: "poster" | "table") {
+export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrite>>, initialView: "poster" | "table", joined?: JoinedMatrices) {
   const [{ draftId, sessionKey }, setDocument] = useState(() => ({
-    draftId: new URLSearchParams(window.location.search).get("matrix"), sessionKey: 0,
+    draftId: joined?.id ?? new URLSearchParams(window.location.search).get("matrix"), sessionKey: 0,
   }));
-  const [saved, setSaved] = useState(() => readMatrixSlot(draftId));
+  const [saved, setSaved] = useState(() => joined?.saved ?? readMatrixSlot(draftId));
   const savedRef = useRef(saved);
   const activeDraftId = useRef<string | null>(draftId);
   const [presentation, setPresentation] = useState<MatrixPresentation>(() => {
@@ -34,7 +35,8 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   });
   const confirmedPresentation = useRef(presentation);
   const presentationRef = useRef(presentation);
-  const recovery = useMatrixRecovery();
+  const recovery = useMatrixRecovery(joined?.library);
+  useUnsavedWarning(Boolean(joined && recovery.files.length));
   const slotGeneration = useRef(0);
   const [actionError, setError] = useState("");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: "saved", label: "" });
@@ -62,7 +64,11 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       savedRef.current = stored;
       if (latest()) {
         setSaved(stored);
-        setSaveStatus({ state: "saved", label: "已保存到本机" });
+        if (joined && stored.draft.presentation) {
+          presentationRef.current = stored.draft.presentation;
+          setPresentation(stored.draft.presentation);
+        }
+        setSaveStatus({ state: "saved", label: joined ? "已保存到工作库" : "已保存到本机" });
       }
       return "saved";
     } catch (issue) {
@@ -107,14 +113,16 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   }, []);
 
   function switchDocument(id: string | null) {
-    const url = new URL(window.location.href);
-    if (id === null) url.searchParams.delete("matrix");
-    else url.searchParams.set("matrix", id);
-    window.history.replaceState(window.history.state, "", url);
+    if (!joined) {
+      const url = new URL(window.location.href);
+      if (id === null) url.searchParams.delete("matrix");
+      else url.searchParams.set("matrix", id);
+      window.history.replaceState(window.history.state, "", url);
+    }
     slotGeneration.current++;
     activeDraftId.current = id;
     setDocument({ draftId: id, sessionKey: slotGeneration.current });
-    const next = readMatrixSlot(id);
+    const next = joined?.saved ?? readMatrixSlot(id);
     const pending = writes.current.get(id);
     displaySaved(next);
     setError("");
@@ -131,27 +139,28 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     // Invalid input must never become the base revision of a subsequent valid edit.
     let snapshot: ReturnType<typeof prepareMatrixWrite>;
     try {
-      snapshot = prepareMatrixWrite(next);
+      snapshot = joined ? joined.prepare(next) : prepareMatrixWrite(next);
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
       return "failed";
     }
+    const displayed = currentDraft();
     const base = writes.current.get(slot)?.result ?? Promise.resolve(savedRef.current);
     const result: Promise<SavedMatrix> = base.then(current => {
       if (current.issue !== null) throw new Error(current.issue);
-      return writeMatrixSnapshot(snapshot, slot, current.raw);
+      return joined ? joined.save(slot, displayed, snapshot) : writeMatrixSnapshot(snapshot, slot, current.raw);
     }).catch((issue: unknown) => {
       if (writes.current.get(slot)?.result === result) {
         recovery.keep({ title: next.spec.title,
-          text: serializeMatrixDraft({ ...next, presentation: next.presentation ?? presentation }) });
+          text: serializeMatrixDraft({ ...snapshot.draft, presentation: next.presentation ?? presentation }) });
       }
       throw issue;
     });
     // The write may outlive this panel when switching back to the ranking tab.
     const stopWarning = warnUntilSaved();
-    const write = { draft: next, result };
+    const write = { draft: snapshot.draft, result };
     writes.current.set(slot, write);
-    setSaved({ ...savedRef.current, draft: next });
+    setSaved({ ...savedRef.current, draft: snapshot.draft });
     setError("");
     setSaveStatus(saving);
     try {
@@ -175,9 +184,9 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       presentationRef.current = previous;
       setPresentation(previous);
     }
-    return result === "saved" && currentDraft() !== next ? "saved-in-background" : result;
+    return !joined && result === "saved" && currentDraft() !== next ? "saved-in-background" : result;
   }
 
-  return { draftId, sessionKey, saved, error, setError, recovery, conflict, saveStatus, slotGeneration,
+  return { joined, draftId, sessionKey, saved, error, setError, recovery, conflict, saveStatus, slotGeneration,
     currentDraft, switchDocument, commitDraft, replaceMatrix, presentation, presentationRef, setPresentation };
 }

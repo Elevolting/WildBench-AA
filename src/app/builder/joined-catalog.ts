@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
-import { readAsset, type Item } from "../../shared/work-items";
+import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
 import { joinedDirectory, mergeFields } from "./joined-item";
-import { workClient, WorkConflict } from "./studio/work-client";
+import { workClient, WorkConflict, request } from "./studio/work-client";
 import { warnUntilSaved } from "./use-unsaved-warning";
 import { StorageRevisionConflict } from "./storage-revision";
 import type { CustomProviderEntry } from "./custom-logos";
@@ -13,7 +13,9 @@ const prefix = "workspace-provider-";
 const empty = serializeCustomData(parseCustomData(null));
 type Entries = Record<string, CustomProviderEntry>;
 type Change = { id: string; before: Item; after: Item };
+type Source = { id: string; title: string };
 type State = {
+  batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>;
   library: string; models: string; providers: string; version: number;
   pending: boolean; error: string; conflict: boolean; recovery: string; undo?: Change;
 };
@@ -27,7 +29,19 @@ export function subscribeCatalog(listener: () => void) {
 }
 export function catalogState() { return active; }
 export function useCatalogState() { return useSyncExternalStore(subscribeCatalog, catalogState, () => null); }
-export function closeCatalog() { generation++; active = null; emit(); }
+const batchKey = (library: string) => "wildbench.joined-catalog.v1:" + library;
+function rememberBatch(library: string, batch: string) {
+  try {
+    if (batch) sessionStorage.setItem(batchKey(library), batch);
+    else sessionStorage.removeItem(batchKey(library));
+  } catch { /* The current selection still lives in the shared tab session. */ }
+}
+export function closeCatalog() {
+  generation++;
+  if (active) rememberBatch(active.library, "");
+  active = null;
+  emit();
+}
 function assertLive(token: number) {
   if (token !== generation) throw new WorkConflict("工作库已切换，操作已停止。");
 }
@@ -44,35 +58,68 @@ function modelText(item: Item) {
 function template(id: string, document: string): Item {
   return { id, version: 0, body: { id, kind: "asset", document } };
 }
-function blankModels() {
-  return template(modelsId, JSON.stringify({ name: "工作库模型卡", color: "#475569", logo: null, modelLibrary: empty }));
+function blankModels(id: string) {
+  return template(id, JSON.stringify({ name: "工作库模型卡", color: "#475569", logo: null, modelLibrary: empty }));
 }
-async function load(token: number) {
+class MissingSource extends WorkConflict {}
+async function load(token: number, batch = "") {
   const listing = await joinedDirectory();
   assertLive(token);
-  const targets = listing.filter(row => row.id === modelsId || row.id.startsWith(prefix));
-  if (targets.some(row => row.id === modelsId && row.trashed)) throw new WorkConflict("模型卡库已移入回收站，请先还原。");
-  const entries: Entries = Object.create(null);
-  let models = empty;
-  let version = 0;
-  await Promise.all(targets.filter(row => !row.trashed).map(async row => {
-    const item = await workClient.read(row.id);
-    if (item.id !== row.id) throw new WorkConflict("素材 ID 不一致。");
-    if (row.id === modelsId) { models = modelText(item); version = item.version; }
-    else if (!hidden(item)) {
-      const provider = asset(item);
-      if (Object.hasOwn(entries, provider.name)) throw new WorkConflict("工作库包含同名厂商，未自动覆盖。");
-      entries[provider.name] = provider;
-    }
-  }));
+  const history = listing.some(row => row.kind === "asset" && row.id.startsWith("legacy-"))
+    ? await request<{ batches: Batch[] }>(migrationRoute) : { batches: [] };
   assertLive(token);
-  return { models, version, providers: JSON.stringify(entries) };
+  const assets = new Map(listing.filter(row => row.kind === "asset").map(row => [row.id, row]));
+  // Choose a migration batch explicitly. The same provider name can exist in
+  // two old browsers, so never flatten their snapshots into the new library.
+  const groups = history.batches.filter(item => !item.rolledBack &&
+    item.rows.some(row => assets.has(row.id)));
+  const sources = groups.map(item => ({ id: item.batchId, title: item.source + " · " + item.batchId.slice(0, 8) }));
+  const selected = groups.find(item => item.batchId === batch);
+  if (batch && !selected) throw new MissingSource("来源批次已回滚，请切回工作库默认资料。");
+  const ids = selected ? new Set(selected.rows.map(row => row.id)) : undefined;
+  const targets = [...assets.values()].filter(row => ids ? ids.has(row.id) : row.id === modelsId || row.id.startsWith(prefix));
+  const entries: Entries = Object.create(null);
+  const providerIds = new Map<string, string>();
+  let models = empty;
+  let modelId = selected ? "" : modelsId;
+  let version = 0;
+  // Bounded reads, avoiding a burst of 128 simultaneous images on large imports.
+  for (let n = 0; n < targets.length; n += 6) {
+    const items = await Promise.all(targets.slice(n, n + 6).filter(row => !row.trashed).map(async row => {
+      const item = await workClient.read(row.id);
+      if (item.id !== row.id || item.version < row.version) throw new WorkConflict("素材 ID 或版本不一致。");
+      return item;
+    }));
+    assertLive(token);
+    for (const item of items) {
+      const provider = asset(item);
+      if (provider.modelLibrary !== undefined || item.id === modelsId) {
+        if (version) throw new WorkConflict("同批次有多份模型库，请分别核对原件。");
+        modelId = item.id;
+        models = modelText(item);
+        version = item.version;
+      } else {
+        if (providerIds.has(provider.name)) throw new WorkConflict("同批次包含同名厂商，未自动覆盖。请分别迁移图标与厂商。");
+        providerIds.set(provider.name, item.id);
+        if (!hidden(item)) entries[provider.name] = provider;
+      }
+    }
+  }
+  return { batch, sources, modelId, providerIds, models, version, providers: JSON.stringify(entries) };
 }
 export async function openCatalog(library: string) {
   const token = ++generation;
-  const values = await load(token);
+  let batch = "";
+  try { batch = sessionStorage.getItem(batchKey(library)) ?? ""; } catch { /* optional */ }
+  let error = "";
+  const values = await load(token, batch).catch(issue => {
+    if (!(issue instanceof MissingSource)) throw issue;
+    rememberBatch(library, "");
+    error = "此前选择的迁移批次已移除，已返回默认资料。";
+    return load(token);
+  });
   assertLive(token);
-  active = { ...values, library, pending: false, error: "", recovery: "", conflict: false };
+  active = { ...values, library, pending: false, error, recovery: "", conflict: !!error };
   emit();
 }
 type Update = (current: Item) => { document: string; remove?: boolean };
@@ -95,10 +142,13 @@ async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
     throw issue;
   } finally { stop(); emit(); }
 }
-export async function refreshCatalog() {
+export async function refreshCatalog(batch = active?.batch ?? "") {
   await run(async token => {
-    const data = await load(token);
-    if (active) active = { ...active, ...data };
+    const data = await load(token, batch);
+    if (active) {
+      rememberBatch(active.library, batch);
+      active = { ...active, ...data, undo: active.batch === batch ? active.undo : undefined };
+    }
   });
 }
 async function updateItem(token: number, blank: Item, change: Update): Promise<Result> {
@@ -107,17 +157,25 @@ async function updateItem(token: number, blank: Item, change: Update): Promise<R
     const summary = (await joinedDirectory()).find(row => row.id === blank.id);
     assertLive(token);
     if (summary?.trashed) throw new WorkConflict("这份素材已被移入回收站，请先还原。");
+    if (!summary && (blank.version || blank.id.startsWith("legacy-"))) {
+      throw new WorkConflict("原作品已移除或来源已回滚，本次没有覆盖。");
+    }
     const before = summary ? await workClient.read(blank.id) : blank;
     assertLive(token);
     if (before.id !== blank.id || before.body.kind !== "asset") throw new WorkConflict("工作库素材身份不匹配。");
     const next = change(before);
     const body = { ...before.body, catalogRemoved: !!next.remove };
-    if (sameDocumentValue(JSON.parse(next.document), JSON.parse(before.body.document)) && hidden(before) === !!next.remove && before.version) {
+    if (sameDocumentValue(JSON.parse(normalizeDocument("asset", next.document)), JSON.parse(before.body.document)) && hidden(before) === !!next.remove && before.version) {
       return { before, after: before };
     }
     try {
       const after = await workClient.save({ ...before, body }, next.document);
       assertLive(token);
+      if (after.id !== before.id || after.body.id !== before.id || after.version !== before.version + 1 ||
+          hidden(after) !== !!next.remove || !sameDocumentValue(JSON.parse(after.body.document),
+            JSON.parse(normalizeDocument("asset", next.document)))) {
+        throw new Error("素材保存回执不一致，请刷新后核对。");
+      }
       return { before, after };
     } catch (issue) {
       if (!(issue instanceof WorkConflict) || count === 2) throw issue;
@@ -128,7 +186,7 @@ async function updateItem(token: number, blank: Item, change: Update): Promise<R
 function show(result: Result, undo?: Change) {
   if (!active) return;
   const { after } = result;
-  if (after.id === modelsId) active = { ...active, undo, models: modelText(after), version: after.version };
+  if (after.id === active.modelId) active = { ...active, undo, models: modelText(after), version: after.version };
   else {
     const providers: Entries = JSON.parse(active.providers);
     const data = asset(after);
@@ -144,7 +202,8 @@ function remember(result: Result) {
 export async function changeJoinedModels(update: (data: CustomModelData) => CustomModelData) {
   const draft = serializeCustomData(update(parseCustomData(active!.models)));
   return run(async token => {
-    const result = await updateItem(token, blankModels(), item => ({
+    if (!active?.modelId) throw new WorkConflict("此批次不含可用模型卡，请切换到默认资料后再创建。");
+    const result = await updateItem(token, blankModels(active.modelId), item => ({
       document: JSON.stringify({ ...asset(item), modelLibrary: serializeCustomData(update(parseCustomData(modelText(item)))) }),
     }));
     remember(result);
@@ -156,7 +215,9 @@ export async function changeJoinedProvider(name: string, change: (entry: CustomP
   const draft = change(Object.hasOwn(initial, name) ? initial[name] : null);
   return run(async token => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name));
-    const id = prefix + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
+    const imported = active?.providerIds.get(name);
+    if (active?.batch && !imported) throw new WorkConflict("此批次没有该厂商，请切换到默认资料再创建。");
+    const id = imported ?? prefix + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
     const blank = template(id, JSON.stringify({ name, color: "#475569", logo: null }));
     const result = await updateItem(token, blank, item => {
       const current = asset(item);
@@ -168,23 +229,42 @@ export async function changeJoinedProvider(name: string, change: (entry: CustomP
   }, JSON.stringify({ name, draft }));
 }
 
-function asMap(text: string) {
-  const data = parseCustomData(text);
-  return JSON.parse(JSON.stringify({ ...data, models: Object.fromEntries(data.models.map(card => [card.id, card])) }));
+function asMap(data: CustomModelData, descriptionKeys: Set<string>) {
+  // An omitted optional group is an empty set of fields, not a deletion of
+  // every property a different editor might have added in the meantime.
+  const models = Object.fromEntries(data.models.map(card => [card.id, { ...card, details: card.details ?? {} }]));
+  const descriptions = Object.fromEntries([...descriptionKeys].map(key =>
+    [key, Object.hasOwn(data.descriptions, key) ? data.descriptions[key] : {}]));
+  return JSON.parse(JSON.stringify({ ...data, models, descriptions }));
 }
 export async function undoCatalog() {
   const history = active?.undo;
   if (!history) return;
   await run(async token => {
     const result = await updateItem(token, history.after, current => {
-      if (history.id === modelsId) {
-        const data = mergeFields(asMap(modelText(history.after)), asMap(modelText(history.before)), asMap(modelText(current))) as unknown as {
+      if (history.id === active?.modelId) {
+        const states = [history.after, history.before, current].map(item => parseCustomData(modelText(item)));
+        const keys = new Set(states.flatMap(data => Object.keys(data.descriptions)));
+        const [after, before, latest] = states.map(data => asMap(data, keys));
+        const data = mergeFields(after, before, latest) as unknown as {
           models: Record<string, CustomModelData["models"][number]>; colors: CustomModelData["colors"]; descriptions: CustomModelData["descriptions"];
         };
+        const descriptions = Object.fromEntries(Object.entries(data.descriptions)
+          .filter(([, value]) => value && Object.keys(value).length));
         return { document: JSON.stringify({ ...asset(current),
-          modelLibrary: serializeCustomData({ ...data, models: Object.values(data.models) }) }) };
+          modelLibrary: serializeCustomData({ ...data, descriptions, models: Object.values(data.models) }) }) };
       }
-      if (current.version !== history.after.version) throw new WorkConflict("厂商已被其他页面更新，无法安全撤销。");
+      if (current.version !== history.after.version) {
+        if (!history.before.version || hidden(current) || hidden(history.after) || hidden(history.before)) {
+          throw new WorkConflict("厂商已被其他页面更新，无法安全撤销。");
+        }
+        const values = [history.after, history.before, current].map(item => JSON.parse(item.body.document));
+        // Icon data and its built-in variant make up one field.
+        const [after, before, live] = values.map(({ logo, logoVariant, ...fields }) => ({ ...fields, icon: [logo, logoVariant ?? null] }));
+        const merged = mergeFields(after, before, live) as { icon: [string | null, string | null] };
+        const { icon: [logo, logoVariant], ...rest } = merged;
+        return { document: JSON.stringify({ ...rest, logo, logoVariant: logoVariant ?? undefined }) };
+      }
       return { document: history.before.body.document, remove: !history.before.version || hidden(history.before) };
     });
     show(result);

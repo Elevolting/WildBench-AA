@@ -7,6 +7,7 @@ import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, t
 export class WorkConflict extends Error {}
 
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer): Promise<T> {
+  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const write = data !== undefined;
   const payload = write ? await stagePayload(JSON.stringify(data), transfer) : undefined;
   for (let attempt = 0; ; attempt++) {
@@ -14,7 +15,7 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
     let json;
     try {
       response = await fetch(apiPrefix + path, {
-        method: write ? method : "GET", headers: { ...joinedHeaders(), "Content-Type": "application/json" },
+        method: write ? method : "GET", headers,
         body: payload, cache: "no-store", signal: AbortSignal.timeout(8000),
       });
       json = await response.json();

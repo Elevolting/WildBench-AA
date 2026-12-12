@@ -923,3 +923,22 @@
   background: rgba(255, 255, 255, 0.06);
   color: #f4f4f6;
 }
+
+
+/* Sum height across groups: each later heading's 14px top margin cancels
+   the preceding grid's trailing gap. 1lh tracks the actual subgroup line. */
+.libraryPage .section ul.blockReserve {
+  display: block;
+  font-size: 14px;
+  --rows: var(--rows-1);
+  min-height: calc(var(--rows) * (var(--card-height) + var(--card-gap)) - var(--card-gap) + var(--headings) * (1lh + 5px));
+}
+@container (min-width: 526px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-2); }
+}
+@container (min-width: 796px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-3); }
+}
+@container (min-width: 1066px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-4); }
+}

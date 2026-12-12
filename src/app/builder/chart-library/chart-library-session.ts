@@ -1,3 +1,4 @@
+import { validId } from "../../../shared/work-library";
 import { joinedCharts } from "./joined-charts";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { readDocumentJson } from "../../../shared/document-json";
@@ -157,7 +158,18 @@ function libraryStore(examples: readonly ChartExample[], joined = false) {
 export function useChartLibrarySession(examples: readonly ChartExample[], joined = false) {
   const [store] = useState(() => libraryStore(examples, joined));
   const state = useSyncExternalStore(store.subscribe, store.read, store.server);
-  useEffect(() => { store.shared?.refresh(); }, [store]);
+  useEffect(() => {
+    // A desktop copy link identifies a document, not a library or consent.
+    // Keep the link inert until the user explicitly joins this tab.
+    if (!store.shared) return;
+    const url = new URL(window.location.href);
+    const targets = url.searchParams.getAll("open");
+    if (targets.length) {
+      url.searchParams.delete("open");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+    store.shared.refresh(targets.length === 1 && validId(targets[0]) ? targets[0] : undefined);
+  }, [store]);
   useLayoutEffect(() => {
     if (!store.shared) protectUndownloaded(state.cards);
   }, [state.cards, store]);

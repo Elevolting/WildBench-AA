@@ -10,11 +10,11 @@ interface MatrixPasteDraft {
 
 const emptyPaste: MatrixPasteDraft = { text: "", open: false, keepMeasures: true };
 
-export function useMatrixPasteDrafts() {
+export function useMatrixPasteDrafts(joined = false) {
   const [drafts, setDrafts] = useState<ReadonlyMap<string | null, MatrixPasteDraft>>(() => new Map());
   const dirty = [...drafts.values()].some(draft => draft.text.trim().length > 0);
   useUnsavedWarning(dirty);
-  useMatrixRemovalRecovery(id => Boolean(drafts.get(id)?.text.trim()));
+  useMatrixRemovalRecovery(id => Boolean(drafts.get(id)?.text.trim()), joined);
 
   function read(id: string | null) {
     return drafts.get(id) ?? emptyPaste;
