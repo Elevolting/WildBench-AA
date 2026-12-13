@@ -47,8 +47,10 @@ export function workRoutes(store: WorkStore, items = false) {
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
     const kind = c.req.header("X-WildBench-Receipt-Kind");
-    if (kind !== undefined && (!items || kind !== "chart")) return c.json({ error: "INVALID" }, 400);
-    const receipt = store.workReceipt(id, operation, !items ? "ranking" : kind === "chart" ? "chart" : "matrix");
+    if (kind !== undefined && (!items || (kind !== "chart" && kind !== "model"))) {
+      return c.json({ error: "INVALID" }, 400);
+    }
+    const receipt = store.workReceipt(id, operation, kind ?? (items ? "matrix" : "ranking"));
     return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
   });
   routes.get("/:id/history", c => {

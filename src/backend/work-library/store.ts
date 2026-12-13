@@ -357,12 +357,13 @@ export class WorkStore {
 
   // A revision and its operation are the same immutable row. Read that exact pair
   // and the active catalog head in one snapshot, without hydrating any work body.
-  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix' | 'chart') {
+  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix' | 'chart' | 'model') {
+    if (kind === 'model' && id !== 'workspace-models') return null
     checkToken(id)
     checkToken(operationId)
     const row = this.db.prepare(`SELECT c.version, r.version AS accepted
       FROM work_catalog c LEFT JOIN revisions r ON r.id=c.id AND r.operation_id=?
-      WHERE c.id=? AND c.kind=? AND c.trashed=0`).get(operationId, id, kind)
+      WHERE c.id=? AND c.kind=? AND c.trashed=0`).get(operationId, id, kind === 'model' ? 'asset' : kind)
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
   }
 

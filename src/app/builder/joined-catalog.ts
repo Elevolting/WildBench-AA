@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
+import { saveModelDescription } from "./joined-model-description";
+import { descriptionDraft, descriptionHash, forgetDescription, verifyDescription, type DescriptionFile } from "./_catalog/description-recovery";
 import { joinedDirectory, mergeFields } from "./joined-item";
 import { workClient, WorkConflict, request } from "./studio/work-client";
 import { warnUntilSaved } from "./use-unsaved-warning";
@@ -198,6 +200,25 @@ function show(result: Result, undo?: Change) {
 function remember(result: Result) {
   const { before, after } = result;
   show(result, before === after ? active?.undo : { id: after.id, before, after });
+}
+// The ordinary custom-card description editor is the only opt-in. Retain the
+// original full JSON fallback in memory; only a scalar delta can be persisted.
+export async function commitDescription(cardId: string, file: DescriptionFile) {
+  const { operation, original, target, attempted, cardHash } = file.entry;
+  if (!active || active.batch || active.modelId !== modelsId || operation.id !== modelsId ||
+      active.library !== operation.library || !active.version || !cardId.startsWith("custom:")) {
+    throw new WorkConflict("模型卡来源已切换，未写入。请返回原工作库的默认资料。");
+  }
+  const draft = descriptionDraft(active.models, cardId, target);
+  return run(async token => {
+    if (await descriptionHash(cardId) !== cardHash) throw new WorkConflict("模型卡身份不匹配，未写入。");
+    assertLive(token);
+    verifyDescription(file);
+    const result = await saveModelDescription(operation, cardId, original, target, attempted);
+    assertLive(token);
+    remember(result);
+    try { forgetDescription(file); } catch { /* Never delete a replacement after an acknowledged save. */ }
+  }, draft);
 }
 export async function changeJoinedModels(update: (data: CustomModelData) => CustomModelData) {
   const draft = serializeCustomData(update(parseCustomData(active!.models)));

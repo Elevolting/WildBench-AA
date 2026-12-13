@@ -1,3 +1,7 @@
+import { commitDescription, useCatalogState } from "../joined-catalog";
+import { downloadJson } from "../download-json";
+import { descriptionDraft, descriptionHash, forgetDescription, readDescriptions, stageDescription,
+  verifyDescription, type DescriptionFile } from "./description-recovery";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { changedCatalogField, type CatalogEditGuard } from "./catalog-edit-guard";
 import { canRank, descriptionOverrideFor, isFirstParty, recordSectionIds } from "./model-library-filter";
@@ -5,7 +9,7 @@ import { modelBrand } from "../model-brand";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
 import { modelLineage } from "../model-lineage";
-import { Fragment, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { splitModelLabel } from "../model-label";
 import { benchmarksForModel } from "../model-benchmark-library";
 import { ModelBenchmarkPanel } from "../model-benchmark-panel";
@@ -106,14 +110,32 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   </form>;
 }
 
-function ModelDescriptionSettings({ model, override, isCustom, storageError, guard: { formRef, leaveForm: leave } }: {
+function ModelDescriptionSettings({ model, override, isCustom, page, storageError, guard: { formRef, leaveForm: leave } }: {
   guard: CatalogEditGuard;
   model: ModelPreset;
   override: ModelDescriptionOverride | undefined;
   isCustom: boolean;
+  page: boolean;
   storageError: string;
 }) {
-  const [editing, setEditing] = useState<{ model: ModelPreset; override: ModelDescriptionOverride | undefined } | null>(null);
+  const [editing, setEditing] = useState<{ model: ModelPreset; override: ModelDescriptionOverride | undefined; file?: DescriptionFile } | null>(null);
+  const catalog = useCatalogState();
+  const library = page && isCustom && !override && catalog && !catalog.batch &&
+    catalog.modelId === "workspace-models" && catalog.version > 0 ? catalog.library : "";
+  const [records, setRecords] = useState<{
+    library: string; hash: string; files: DescriptionFile[]; issue: string;
+  }>();
+  useEffect(() => {
+    if (!library) return;
+    let live = true;
+    void descriptionHash(model.id).then(hash => {
+      if (live) setRecords({ library, hash, ...readDescriptions(library, hash) });
+    }, () => {
+      if (live) setRecords({ library, hash: "", files: [], issue: "不能校验本机暂存，关闭前请下载未保存稿。" });
+    });
+    return () => { live = false; };
+  }, [library, model.id]);
+  const scope = library && records?.library === library ? records : undefined;
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -136,7 +158,20 @@ function ModelDescriptionSettings({ model, override, isCustom, storageError, gua
     setError("");
     try {
       if (isCustom && description) {
-        await updateCustomModelDescription(editing.model, description);
+        const original = editing.model.details?.description ?? null;
+        const target = description.summary?.trim() || null;
+        const samePurpose = (description.useCase?.trim() || undefined) === editing.model.details?.purpose;
+        if (editing.file && (!samePurpose || !scope?.hash)) {
+          throw new Error("此待稿只能在原工作库核对简介，请先处理本条暂存。");
+        }
+        if (scope?.hash && catalog && samePurpose && (editing.file || original !== target)) {
+          const file = stageDescription(library, scope.hash, catalog.version, original, target, editing.file);
+          const files = scope.files.filter(item => item !== editing.file);
+          setEditing({ ...editing, file });
+          setRecords({ ...scope, files: [file, ...files] });
+          await commitDescription(model.id, file);
+          setRecords({ ...scope, ...readDescriptions(library, scope.hash) });
+        } else await updateCustomModelDescription(editing.model, description);
       } else {
         await setModelDescriptionOverride(editing.model.id, description, editing.override);
       }
@@ -168,6 +203,46 @@ function ModelDescriptionSettings({ model, override, isCustom, storageError, gua
     event.stopPropagation();
     if (!pending) leave(closeEditor);
   }}>
+    {scope?.issue && <p role="alert" className={styles.error}>{scope.issue}</p>}
+    {scope && catalog && scope.files.map((file, index) => {
+      const { operation, target } = file.entry;
+      const selected = editing?.file === file;
+      const blocked = pending || catalog.pending || (!!editing && !selected);
+      return <div key={operation.operationId} id={`joined-model-pending-${index}`}
+        data-work-id={operation.id} data-version={operation.baseVersion} data-card-hash={scope.hash}>
+        <p>待核对简介 · v{operation.baseVersion} · {scope.hash.slice(0, 10)}。
+          {file.issue ?? "仅此浏览器配置及地址保留，核对保存成功或手动清除后移除；清理浏览器数据也会删除。"}</p>
+        <div className={styles.controls}>
+          <button type="button" className={styles.customToggle} disabled={blocked} id={`joined-model-export-unsaved-${index}`}
+            onClick={() => {
+              try { downloadJson(descriptionDraft(catalog.models, model.id, target), "catalog-unsaved.json"); }
+              catch { downloadJson(JSON.stringify(file.entry), "description-delta.json"); }
+            }}>下载待核对稿</button>
+          {selected ?
+            <button type="button" className={styles.customToggle} disabled={blocked || !!storageError}
+              id={`joined-model-retry-unsaved-${index}`} onClick={() => formRef.current?.requestSubmit()}>核对并重试原卡</button> :
+            <button type="button" className={styles.customToggle} disabled={blocked} id={`joined-model-open-unsaved-${index}`}
+              onClick={() => {
+                try {
+                  verifyDescription(file);
+                  setDirty(true);
+                  setError("");
+                  setEditing({ model, override, file });
+                } catch (issue) { setError(String(issue)); }
+              }}>恢复到编辑区</button>}
+          <button type="button" className={styles.customToggle} disabled={blocked} id={`joined-model-discard-unsaved-${index}`}
+            onClick={() => {
+              if (!window.confirm("清除这条浏览器暂存并关闭本条编辑，不会改写工作库。确认清除？")) return;
+              try {
+                forgetDescription(file);
+                setRecords({ ...scope, files: scope.files.filter(item => item !== file) });
+                if (selected) closeEditor();
+              } catch (issue) { setError(String(issue)); }
+            }}>清除本条暂存</button>
+        </div>
+      </div>;
+    })}
+    {!editing && error && <p role="alert" className={styles.error}>{error}</p>}
     {(summary || useCase) && <dl className={styles.detailFacts}>
       {useCase && <><dt>用途</dt><dd id={`${prefix}-detail-use-case`}>{useCase}</dd></>}
       {summary && <><dt>简介</dt><dd id={`${prefix}-detail-summary`}>{summary}</dd></>}
@@ -175,7 +250,7 @@ function ModelDescriptionSettings({ model, override, isCustom, storageError, gua
     <div className={styles.controls}>
       <button ref={editButton} id={`${prefix}-description-edit`} type="button" className={styles.customToggle}
         aria-expanded={Boolean(editing)} aria-controls={editing ? `${prefix}-description-form` : undefined}
-        aria-disabled={pending} onClick={() => {
+        disabled={!!library && !editing && (!scope || !!scope.files.length)} aria-disabled={pending} onClick={() => {
           if (pending) return;
           if (editing) leave(closeEditor);
           else setEditing({ model, override });
@@ -184,9 +259,9 @@ function ModelDescriptionSettings({ model, override, isCustom, storageError, gua
     {editing && <form ref={formRef} id={`${prefix}-description-form`} className={`${styles.customForm} ${motion.detailReveal}`} aria-busy={pending}
       onChange={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} onSubmit={handleSubmit}>
       <label htmlFor={`${prefix}-description-use-case`}>用途</label>
-      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} disabled={pending} autoFocus />
+      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus />
       <label htmlFor={`${prefix}-description-summary`}>简介</label>
-      <textarea id={`${prefix}-description-summary`} name="summary" rows={3} defaultValue={initial?.summary} disabled={pending} />
+      <textarea id={`${prefix}-description-summary`} name="summary" rows={3} defaultValue={editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />
       <div className={styles.controls}>
         <button type="submit" id={`${prefix}-description-save`} className={styles.customToggle} disabled={pending || Boolean(storageError)}>保存简介</button>
         {editing.override && <button type="button" id={`${prefix}-description-reset`} className={styles.customToggle}
@@ -237,7 +312,7 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
     </div>}
     {removed && <p role="alert" id={`${prefix}-removed`} className={styles.error}>此卡已更名或移除。请复制需要的内容后返回列表。</p>}
     <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
-      isCustom={category === "custom"} storageError={settings.error} />
+      isCustom={category === "custom"} page={!onSelect && !removed} storageError={settings.error} />
     {references?.releases?.length ? <details className={`${styles.measurements} ${motion.detailsDisclosure}`} id="studio-model-release-links">
       <summary>发布记录 · {references.releases.length}</summary>
       <ul>{references.releases.map(release => <li key={release.id}>

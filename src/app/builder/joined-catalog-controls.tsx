@@ -1,3 +1,4 @@
+import { DescriptionFallback } from "./_catalog/description-fallback";
 import { useCatalogState, refreshCatalog, undoCatalog } from "./joined-catalog";
 import { downloadJson } from "./download-json";
 import { useUnsavedWarning } from "./use-unsaved-warning";
@@ -32,5 +33,7 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
       onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
     {state.recovery && <button type="button" id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
+    {!disabled && !state.batch && state.modelId === "workspace-models" && !state.pending &&
+      <DescriptionFallback key={state.library} library={state.library} />}
   </div>;
 }
