@@ -4,6 +4,7 @@ import { descriptionDraft, descriptionHash, forgetDescription, readDescriptions,
   verifyDescription, type DescriptionFile } from "./description-recovery";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { changedCatalogField, type CatalogEditGuard } from "./catalog-edit-guard";
+import { createUseCaseEnterGuard } from "./description-enter";
 import { canRank, descriptionOverrideFor, isFirstParty, recordSectionIds } from "./model-library-filter";
 import { modelBrand } from "../model-brand";
 import { ModelAttributionMark } from "../model-attribution-mark";
@@ -140,6 +141,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const editButton = useRef<HTMLButtonElement>(null);
+  const enter = useRef(createUseCaseEnterGuard<Element>());
   const { summary, useCase } = modelDescription(model, override);
 
   const initial = editing && modelDescription(editing.model, editing.override);
@@ -185,7 +187,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || enter.current.blocksSave(document.activeElement)) return;
     const fields = new FormData(event.currentTarget);
     const nextSummary = String(fields.get("summary") ?? "").trim();
     const nextUseCase = String(fields.get("useCase") ?? "").trim();
@@ -259,11 +261,23 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
     {editing && <form ref={formRef} id={`${prefix}-description-form`} className={`${styles.customForm} ${motion.detailReveal}`} aria-busy={pending}
       onChange={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} onSubmit={handleSubmit}>
       <label htmlFor={`${prefix}-description-use-case`}>用途</label>
-      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus />
+      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus
+        onCompositionStart={event => enter.current.start(event.currentTarget)}
+        onCompositionEnd={() => enter.current.end()}
+        onKeyDown={event => {
+          if (enter.current.down(event.currentTarget, event.nativeEvent)) event.preventDefault();
+        }}
+        onKeyUp={event => enter.current.up(event.nativeEvent)}
+        onBlur={() => enter.current.blur()} />
       <label htmlFor={`${prefix}-description-summary`}>简介</label>
       <textarea id={`${prefix}-description-summary`} name="summary" rows={3} defaultValue={editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />
       <div className={styles.controls}>
-        <button type="submit" id={`${prefix}-description-save`} className={styles.customToggle} disabled={pending || Boolean(storageError)}>保存简介</button>
+        <button type="submit" id={`${prefix}-description-save`} className={styles.customToggle} disabled={pending || Boolean(storageError)}
+          onPointerDown={() => enter.current.pointer()}
+          onClick={event => {
+            if (event.detail > 0) enter.current.pointer();
+            else if (enter.current.blocksSave(document.activeElement)) event.preventDefault();
+          }}>保存简介</button>
         {editing.override && <button type="button" id={`${prefix}-description-reset`} className={styles.customToggle}
           disabled={pending || Boolean(storageError)} onClick={() => leave(() => void saveDescription(null))}>恢复默认</button>}
         <button type="button" id={`${prefix}-description-cancel`} className={styles.customToggle} disabled={pending} onClick={() => leave(closeEditor)}>取消</button>
