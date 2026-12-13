@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+import { onBoardAction } from "./board-action";
 import { useJoinedLibrary } from "./work-session";
 import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
@@ -207,11 +208,12 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             原值 {original ?? "缺测"}，待保存 {target ?? "缺测"}。{file.issue}</span>
           <button type="button" id={`studio-matrix-export-unsaved-${index}`} className={styles.chipBtn}
             onClick={() => downloadJson(serializeMatrixDraft(file.draft), "matrix-draft-unsaved.json")}>下载未保存稿</button>
+          {/* Restoring the second row can put Retry under the same pointer. */}
           {review === file ?
             <button type="button" id={`studio-matrix-retry-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
-              onClick={() => void retryCell(file)}>核对并重试原表</button> :
+              onClick={onBoardAction(() => void retryCell(file))}>核对并重试原表</button> :
             <button type="button" id={`studio-matrix-open-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
-              onClick={() => openCell(file)}>恢复到编辑区</button>}
+              onClick={onBoardAction(() => openCell(file))}>恢复到编辑区</button>}
           <button type="button" id={`studio-matrix-discard-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
             onClick={event => { if (event.detail <= 1) discardCell(file); }}>清除本条暂存</button>
         </div>;
