@@ -526,9 +526,17 @@ export function ProviderLibraryPanel({ ref, onBrowseModels }: {
 
         {discardAdd && <DiscardDialog idPrefix="provider-lib-add-discard" message="新增图标尚未保存，确定放弃已填写的内容和图片吗？"
           onContinue={() => {
+            // close() has already restored native focus and any text selection.
+            const returned = document.activeElement;
             setDiscardAdd(null);
             setAdding(true);
-            requestAnimationFrame(() => draftName.current?.focus());
+            requestAnimationFrame(() => {
+              const active = document.activeElement;
+              const lost = !active?.isConnected || active === document.body || active === document.documentElement ||
+                active.matches(":disabled") || active.closest("[inert]");
+              // Reopening a collapsed form must not steal a new focus choice.
+              if (document.hasFocus() && (lost || (!adding && active === returned))) draftName.current?.focus();
+            });
           }}
           onDiscard={() => {
             setDiscardAdd(null);
