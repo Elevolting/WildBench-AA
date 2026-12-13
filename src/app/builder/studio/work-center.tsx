@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { joinedHeaders } from "../work-session-headers";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../../shared/work-items";
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
@@ -75,9 +76,9 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ initialId, list, disabled, run, refresh, openItem }: {
-  openItem: (target: WorkSummary) => Promise<string>;
-  initialId?: string; list: WorkSummary[]; disabled: boolean;
+export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openItem }: {
+  openItem: (target: WorkSummary, failed?: () => void) => Promise<string>;
+  initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
 }) {
@@ -91,6 +92,41 @@ export function WorkCenter({ initialId, list, disabled, run, refresh, openItem }
     (row.title + " " + kindNames[row.kind] + " " + row.id).toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? "") || b.updatedAt.localeCompare(a.updatedAt));
   const target = filtered.find(row => row.id === selected) ?? filtered[0];
+  const disabled = busy || dirty;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const resumeSearch = useRef<(() => void) | null>(null);
+
+  // A failed open can leave the same button pointing to a different work.
+  // Consume this failure once, after the fieldset has been enabled again.
+  useLayoutEffect(() => {
+    if (busy) return;
+    const resume = resumeSearch.current;
+    resumeSearch.current = null;
+    if (!dirty && !trash) resume?.();
+  });
+
+  function open(event: MouseEvent<HTMLButtonElement>) {
+    resumeSearch.current = null;
+    const field = searchInput.current;
+    const dialog = event.currentTarget.closest("dialog:modal");
+    const library = joinedHeaders()["X-WildBench-Library"];
+    if (target.kind === "ranking" || event.detail !== 0 || document.activeElement !== event.currentTarget ||
+        !document.hasFocus() || !field || !dialog || !library) return run(() => openItem(target));
+    const { value, selectionStart, selectionEnd, selectionDirection } = field;
+    return run(() => openItem(target, () => {
+      resumeSearch.current = () => {
+        if (joinedHeaders()["X-WildBench-Library"] !== library || !document.hasFocus() ||
+            document.visibilityState !== "visible" || document.activeElement !== document.body ||
+            field !== searchInput.current || !field.isConnected || field.closest("dialog:modal") !== dialog ||
+            field.matches(":disabled") || field.closest("[inert]") || !field.getClientRects().length || field.value !== value) return;
+        field.focus();
+        if (selectionStart !== null && selectionEnd !== null) {
+          field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? "none");
+        }
+      };
+    }));
+  }
+
   async function show(id: string) {
     await refresh(id);
     setTrash(false);
@@ -125,7 +161,7 @@ export function WorkCenter({ initialId, list, disabled, run, refresh, openItem }
       }} /></label>
     </div>
     <div className={styles.inline}>
-      <input id="center-search" type="search" aria-label="搜索作品" value={search} placeholder="搜索标题、类型或 ID"
+      <input ref={searchInput} id="center-search" type="search" aria-label="搜索作品" value={search} placeholder="搜索标题、类型或 ID"
         onChange={e => { setSearch(e.target.value); select(""); }} />
       <label><input type="checkbox" id="center-trash-view" checked={trash} onChange={e => { setTrash(e.target.checked); select(""); }} /> 回收站</label>
       <span>{filtered.length} 项</span>
@@ -136,7 +172,7 @@ export function WorkCenter({ initialId, list, disabled, run, refresh, openItem }
       </select>
       <div className={styles.inline}>
         {!trash && <>
-          <button type="button" id="center-open" onClick={() => run(() => openItem(target))}>打开</button>
+          <button type="button" id="center-open" onClick={open}>打开</button>
           <button type="button" id="center-copy" onClick={() => run(async () => {
             const id = crypto.randomUUID();
             await write({ ...await fetchVersion(target), id, version: 0 }, name.trim() || target.title + " 副本");

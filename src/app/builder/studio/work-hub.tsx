@@ -133,7 +133,7 @@ export function WorkHub({ library, close, parent, initial }: {
     await library.refresh(ranking);
     if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
   }
-  async function openItem(target: WorkSummary) {
+  async function openItem(target: WorkSummary, failed?: () => void) {
     if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
     const { id, title } = target;
     const verifyLibrary = () => {
@@ -169,6 +169,7 @@ export function WorkHub({ library, close, parent, initial }: {
       const row = result.items.find(item => item.id === id);
       if (!current || current.body.kind !== target.kind || current.version < target.version) {
         setItems(result.items);
+        failed?.();
         const reason = !row ? "不在活动目录中" : row.trashed ? "已移入回收站" : "版本或标识未能核实";
         return `未打开「${title}」：${reason}。请重新选择作品。`;
       }
@@ -182,6 +183,7 @@ export function WorkHub({ library, close, parent, initial }: {
       if (target.kind === "ranking") {
         throw new WorkConflict(`未打开单榜「${title}」（${id}）。${error instanceof Error ? error.message : String(error)}请在作品中心重新选择。`);
       }
+      failed?.();
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -351,7 +353,7 @@ export function WorkHub({ library, close, parent, initial }: {
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
           </p> : <WorkCenter key={copy?.id} initialId={copy?.id ?? initial.current?.id}
-            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} openItem={openItem} />}
+            list={[...rankings, ...items]} busy={busy} dirty={dirty} run={run} refresh={refresh} openItem={openItem} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
