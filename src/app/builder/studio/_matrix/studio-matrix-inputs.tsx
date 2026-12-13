@@ -151,6 +151,12 @@ export function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride
 
 export const matrixCapsulePrefix = "studio-matrix-capsules";
 
+// The provider field also contains a picker with its own search and keys.
+function isProviderName(target: EventTarget): target is HTMLInputElement {
+  return target instanceof HTMLInputElement && target.id === `${matrixCapsulePrefix}-provider` &&
+    target.name === "provider" && target.type === "text" && target.form?.id === `${matrixCapsulePrefix}-record`;
+}
+
 export function MatrixCapsuleFields({ row, measures, formRef, saving, status, onSave, onChange }: {
   row: MetricRow;
   measures: readonly ChartMeasure[];
@@ -178,7 +184,14 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
             onKeyUp={event => nameEnter.current.up(event.nativeEvent)}
             onBlur={() => nameEnter.current.blur()} />
         </label>
-        <div className={styles.field}>
+        <div className={styles.field}
+          onCompositionStart={event => { if (isProviderName(event.target)) nameEnter.current.start(event.target); }}
+          onCompositionEnd={event => { if (isProviderName(event.target)) nameEnter.current.end(); }}
+          onKeyDown={event => {
+            if (isProviderName(event.target) && nameEnter.current.down(event.target, event.nativeEvent)) event.preventDefault();
+          }}
+          onKeyUp={event => { if (isProviderName(event.target)) nameEnter.current.up(event.nativeEvent); }}
+          onBlur={event => { if (isProviderName(event.target)) nameEnter.current.blur(); }}>
           <label htmlFor={`${matrixCapsulePrefix}-provider`}>厂商</label>
           <ProviderCapsuleField id={`${matrixCapsulePrefix}-provider`} name="provider" required maxLength={60}
             defaultValue={row.provider} disabled={saving} onChange={onChange} />

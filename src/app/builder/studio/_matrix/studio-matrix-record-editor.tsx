@@ -32,6 +32,25 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
     setCapsuleStatus("");
   }
 
+  function canCancel() {
+    const form = capsuleFormRef.current;
+    if (capsuleSavingRef.current || !form) return false;
+    // An incomplete number can report "" without a change event. Conversely,
+    // a saved "63.00" may still be displayed after its default becomes "63".
+    const pending = Array.from(form.elements).some(field => {
+      if (!(field instanceof HTMLInputElement)) return false;
+      if (field.validity.badInput) return true;
+      if (field.value === field.defaultValue) return false;
+      if (field.type !== "number" || !field.value || !field.defaultValue || !field.validity.valid) return true;
+      return !Number.isFinite(field.valueAsNumber) || field.valueAsNumber !== Number(field.defaultValue);
+    });
+    if (pending) {
+      setDirty(true);
+      setCapsuleStatus("本行尚未保存。请继续编辑，或选择“保存此模型”或“放弃本行修改”。");
+    }
+    return !pending;
+  }
+
   async function saveCapsuleRow(): Promise<boolean> {
     if (capsuleSavingRef.current) return false;
     const form = capsuleFormRef.current;
@@ -93,7 +112,7 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
   return <ModelCapsuleEditor idPrefix={matrixCapsulePrefix} title="编辑模型 / Agent"
     models={spec.rows.map((row, index) => ({ key: String(index), name: row.name, provider: row.provider }))}
     selectedKey={String(selectedCapsuleRow)} onSelect={selectCapsuleRow}
-    onClose={onClose} onBeforeClose={saveCapsuleRow} closeDisabled={capsuleSaving}>
+    onClose={onClose} onBeforeClose={saveCapsuleRow} canCancel={canCancel} closeDisabled={capsuleSaving}>
     <MatrixCapsuleFields key={selectedCapsuleRow} row={spec.rows[selectedCapsuleRow]} measures={spec.measures}
       formRef={capsuleFormRef} onSave={saveCapsuleRow} saving={capsuleSaving} status={capsuleStatus} onChange={onChange} />
   </ModelCapsuleEditor>;

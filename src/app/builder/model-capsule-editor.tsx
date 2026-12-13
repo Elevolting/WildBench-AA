@@ -87,12 +87,16 @@ interface ModelCapsuleEditorProps {
   children: ReactNode;
   closeDisabled?: boolean;
   onBeforeClose?: () => Promise<boolean>;
+  /** Opt in to a read-only cancel path, distinct from explicit save-and-close. */
+  canCancel?: () => boolean;
 }
 
-export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose }: ModelCapsuleEditorProps) {
+export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose, canCancel }: ModelCapsuleEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLElement>(null);
+  const composing = useRef<EventTarget | null>(null);
+  const imeEscape = useRef(false);
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(0);
 
@@ -106,6 +110,13 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
   async function closeEditor() {
     if (closeDisabled) return;
     if (onBeforeClose && !await onBeforeClose()) return;
+    dialogRef.current?.close();
+    onClose();
+  }
+
+  function cancelEditor() {
+    if (!canCancel) return closeEditor();
+    if (closeDisabled || imeEscape.current || composing.current || !canCancel()) return;
     dialogRef.current?.close();
     onClose();
   }
@@ -133,8 +144,34 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
   const selected = models.find(model => model.key === selectedKey);
 
   return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
-    aria-labelledby={`${idPrefix}-title`} onKeyDown={event => closeDialogFromSearch(event, closeEditor)}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); closeEditor(); }}>
+    aria-labelledby={`${idPrefix}-title`}
+    onCompositionStart={event => {
+      if (canCancel && event.target instanceof Element && event.target.closest("dialog") === event.currentTarget) {
+        composing.current = event.target;
+      }
+    }}
+    onCompositionEnd={event => { if (composing.current === event.target) composing.current = null; }}
+    onBlur={event => { if (composing.current === event.target) composing.current = null; }}
+    onKeyDown={event => {
+      if (canCancel) {
+        if (!(event.target instanceof Element) || event.target.closest("dialog") !== event.currentTarget) return;
+        // Let the IME handle Escape. The following native cancel may arrive after compositionend.
+        imeEscape.current = (event.key === "Escape" || event.code === "Escape") &&
+          (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current === event.target ||
+            (event.repeat && imeEscape.current));
+        if (imeEscape.current) return;
+      }
+      closeDialogFromSearch(event, cancelEditor);
+    }}
+    onKeyUp={event => {
+      if (event.key === "Escape" || event.code === "Escape") imeEscape.current = false;
+    }}
+    onCancel={event => {
+      if (canCancel && event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEditor();
+    }}>
     <header className={styles.header}>
       <h2 id={`${idPrefix}-title`}>{title}</h2>
       <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={closeEditor}>
