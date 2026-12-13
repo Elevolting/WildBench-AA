@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
 import { assignNewRowIds, type LeaderboardStoreState, type StoredLeaderboard } from "../../leaderboard-store";
 import type { LeaderboardStorage } from "../../leaderboard-storage";
@@ -9,7 +9,7 @@ import {
 } from "./studio-ranking-session";
 import {
   discardPendingRecovery, forgetRecovery, keepRecovery, openRecovery, pendingEdits, readRecoveryExcerpt,
-  resolveSecondEdit, type Recovery,
+  readVerifiedScoreExcerpt, resolveSecondEdit, type Recovery,
 } from "./studio-small-recovery";
 import { downloadJson } from "../../download-json";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
@@ -39,16 +39,50 @@ export function useStudioRankingSaves(
   }
 
   const [revision, setRevision] = useState(0);
+  const [verifying, setVerifying] = useState("");
+  const checking = useRef(false);
+  const scope = useRef(0);
+  // A late reply must not cause a download even after switching away and back.
+  useLayoutEffect(() => () => { scope.current++; }, [storage, board.id]);
   const recoveries = useMemo(() => {
     const id = board.id;
     if (saves.has(id)) return;
+    function checkActive() {
+      if (latest.current.has(id) || storage.load(example, "").activeId !== id) {
+        throw new Error("当前榜单或编辑状态已变化，请回到原榜单核对。");
+      }
+    }
     return {
       ...pendingEdits(storage, id),
-      manage(item: Recovery, action: "download" | "clear") {
+      async verifyMetric(item: Recovery) {
+        if (checking.current) return;
+        checking.current = true;
+        const started = scope.current;
+        const op = item.operation;
+        setVerifying(op.operationId);
         try {
-          if (latest.current.has(id) || storage.load(example, "").activeId !== id) {
-            throw new Error("当前榜单或编辑状态已变化，请回到原榜单核对。");
+          checkActive();
+          const excerpt = await readVerifiedScoreExcerpt(storage, id, item);
+          if (scope.current !== started) return;
+          checkActive();
+          // Recheck the exact local bytes after the final asynchronous boundary.
+          readRecoveryExcerpt(storage, id, item);
+          downloadJson(JSON.stringify(excerpt, null, 2), `ranking-edit-verified-${op.operationId.slice(0, 8)}.json`);
+          setError("");
+        } catch (error) {
+          if (scope.current === started) {
+            const reason = error instanceof Error ? error.message : String(error);
+            setError(`无法核对原指标，未下载。${reason} 可另选“下载暂存差量”。`);
           }
+        } finally {
+          checking.current = false;
+          setVerifying("");
+        }
+      },
+      manage(item: Recovery, action: "download" | "clear") {
+        if (checking.current) return;
+        try {
+          checkActive();
           if (action === "download") {
             const excerpt = readRecoveryExcerpt(storage, id, item);
             downloadJson(JSON.stringify(excerpt, null, 2), `ranking-edit-excerpt-${item.operation.operationId.slice(0, 8)}.json`);
@@ -63,7 +97,7 @@ export function useStudioRankingSaves(
   }, [saves, storage, board.id, example, revision, setError]);
 
   function recover(item: Recovery) {
-    if (latest.current.has(board.id) || storage.load(example, "").activeId !== board.id) return;
+    if (checking.current || latest.current.has(board.id) || storage.load(example, "").activeId !== board.id) return;
     try {
       const draft = openRecovery(storage, board.id, item);
       setError("");
@@ -202,7 +236,7 @@ export function useStudioRankingSaves(
   }
 
   return {
-    saves, recoveries, recover, currentDataset, patchDataset, editText, setProviderColor, retry, discard, pendingWrite, flushAll,
+    saves, recoveries: recoveries && { ...recoveries, verifying }, recover, currentDataset, patchDataset, editText, setProviderColor, retry, discard, pendingWrite, flushAll,
     hasUnsavedData: () => latest.current.size > 0,
     flushText: () => { void flush(board.id); },
     draftFor: (id: string) => latest.current.get(id)?.draft,

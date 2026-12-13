@@ -367,6 +367,18 @@ export class WorkStore {
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
   }
 
+  // Only the requested immutable revision, with its active ranking head at
+  // lookup time. No history walk, "recent" update, recovery or new revision.
+  activeRankingRevision(id: string, baseVersion: number) {
+    checkToken(id)
+    if (!Number.isSafeInteger(baseVersion) || baseVersion < 1) fail('INVALID')
+    const row = this.db.prepare(`SELECT r.id, r.version, r.body, c.version AS head
+      FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=?
+      WHERE c.id=? AND c.kind='ranking' AND c.trashed=0 AND c.version>=r.version
+      AND c.version=(SELECT MAX(version) FROM revisions WHERE id=c.id)`).get(baseVersion, id)
+    return row ? { revision: snapshot(row, this.db), head: Number(row.head) } : null
+  }
+
   history(id: string): Snapshot[] {
     checkToken(id)
     return this.db.prepare('SELECT * FROM revisions WHERE id=? ORDER BY version DESC').all(id).map(row => snapshot(row, this.db))

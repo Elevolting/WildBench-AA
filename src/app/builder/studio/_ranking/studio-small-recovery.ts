@@ -1,6 +1,8 @@
 import { readDocumentJson, sameDocumentValue } from "../../../../shared/document-json";
 import { readDataset, type RankingDataset } from "../../../../shared/ranking";
-import { validId, type WorkSnapshot } from "../../../../shared/work-library";
+import { apiPrefix } from "../../../../shared/import-api";
+import { context, fingerprint, validHistoricalMetric, validScoreRow } from "../../../../shared/ranking-score-context";
+import { object, validId, workRoute, type WorkSnapshot } from "../../../../shared/work-library";
 import { joinedHeaders } from "../../work-session-headers";
 import type { LeaderboardStorage } from "../../leaderboard-storage";
 import type { RankingOperation, SampleLibrary } from "../sample-library";
@@ -30,27 +32,6 @@ export function joinedBoard(storage: LeaderboardStorage, id: string) {
   return library && current && current.id === id ? { library, current } : undefined;
 }
 
-// A synchronous corruption check, not an authorization mechanism. Old records cannot
-// furnish a PUT: only Studio's ordinary edit/merge + current library version check can.
-function fingerprint(value: string) {
-  let result = 2166136261;
-  for (let i = 0; i < value.length; i++) result = Math.imul(result ^ value.charCodeAt(i), 16777619);
-  return (result >>> 0).toString(16);
-}
-function context(dataset: RankingDataset, changes: readonly Change[]) {
-  const cells = new Set(changes.map(change => change.row));
-  const scores = changes.some(c => !c.row && c.field === "metric");
-  const costs = changes.some(c => !c.row && c.field === "costLabel");
-  const units = scores || costs || changes.some(c => c.row);
-  // A heading edit must not relabel measurements changed since the original draft.
-  // Fingerprint the affected column, not the board, and ignore display order.
-  const rows = units ? dataset.models.filter(row => cells.has(row.rowId) ||
-    (scores && row.score !== null) || (costs && row.cost !== null))
-    .sort((a, b) => a.rowId! < b.rowId! ? -1 : a.rowId === b.rowId ? 0 : 1)
-    .map(row => [row.rowId, cells.has(row.rowId) ? [row.name, row.provider, row.endpoint, row.serviceTier] : null,
-      scores ? row.score : null, costs ? row.cost : null]) : [];
-  return fingerprint(JSON.stringify(units ? [dataset.metric, dataset.costLabel, dataset.sourceUrl, rows] : []));
-}
 function changesFor(draft: StudioRankingDraft) {
   const a = draft.base, b = draft.dataset, changes: Change[] = [];
   if (draft.colors || a.models.length !== b.models.length) throw new Error(unsupported);
@@ -309,4 +290,47 @@ export function discardPendingRecovery(storage: LeaderboardStorage, id: string, 
     localStorage.removeItem(name);
     if (localStorage.getItem(name) !== null) throw new Error(corrupt);
   } catch { throw new Error("无法确认是否已清除此条暂存，请重新加载后核对。"); }
+}
+
+// Separate from the local-only excerpt. Verify just one score against its own
+// revision, never the current metric. The legacy checksum is not a credential.
+export async function readVerifiedScoreExcerpt(storage: LeaderboardStorage, id: string, item: Recovery) {
+  const excerpt = readRecoveryExcerpt(storage, id, item);
+  const { raw } = item;
+  const joined = joinedBoard(storage, id);
+  if (!joined || !raw) throw new Error(corrupt);
+  const { library, current } = joined;
+  const head = current.version;
+  const score = excerpt.changes.find(c => c.field === "score");
+  const { baseVersion } = excerpt;
+  if (excerpt.hasPreviousAttempt || !score || !validScoreRow(score.row) ||
+      !Number.isFinite(score.before) || !Number.isFinite(score.after) ||
+      excerpt.changes.some(c => c !== score && (c.field !== "originalMeasurement" || c.row !== score.row ||
+        c.before !== undefined || !c.after || typeof c.after !== "object" ||
+        Object.keys(c.after).some(k => k !== "score" && k !== "cost") ||
+        !("score" in c.after) || c.after.score !== score.before))) {
+    throw new Error("仅支持核对单行分数修改的原指标。原指标未知，仍可下载本地差量。");
+  }
+  try {
+    const entry = decode(raw, library, current);
+    const path = apiPrefix + workRoute + "/" + id + "/history/" + baseVersion + "/score-context";
+    const reply = await fetch(path, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000),
+      headers: { ...joinedHeaders(), "X-WildBench-Score-Row": score.row, "X-WildBench-Score-Context": entry.context } });
+    if (reply.status !== 200 || reply.headers.get("X-WildBench-Library") !== library ||
+        reply.headers.get("X-WildBench-Head-Version") !== String(head)) throw new Error(corrupt);
+    const text = await reply.text();
+    if (text.length > 2048) throw new Error(corrupt);
+    const data = readDocumentJson(text);
+    onlyKeys(data, ["id", "baseVersion", "row", "score", "metric"]);
+    if (!object(data) || data.id !== id || data.baseVersion !== baseVersion || data.row !== score.row ||
+        data.score !== score.before || !validHistoricalMetric(data.metric)) throw new Error(corrupt);
+    // Not a transaction. Reject a changed selection, head or exact local key
+    // after the response, including a sibling tab removing the same draft.
+    const active = joinedBoard(storage, id);
+    if (active?.library !== library || active.current.version !== head || item.raw !== raw) throw new Error(corrupt);
+    return { ...readRecoveryExcerpt(storage, id, item), originalMetric: data.metric,
+      metricSource: "work-library-history" as const };
+  } catch {
+    throw new Error("无法核对原榜历史版本，原指标未知。未写入工作库，仍可下载本地差量。");
+  }
 }

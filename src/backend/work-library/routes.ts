@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { readDocumentJson } from "../../shared/document-json";
-import { object, validId, validateBoard } from "../../shared/work-library";
+import { context, validHistoricalMetric, validScoreRow } from "../../shared/ranking-score-context";
+import { readDocumentJson, type JsonObject } from "../../shared/document-json";
+import { object, validId, validateBoard, type WorkBoard } from "../../shared/work-library";
 import { validateItem } from "../../shared/work-items";
 import type { WorkStore } from "./store";
 import { progress, upload, unpack } from "./staging";
@@ -52,6 +53,34 @@ export function workRoutes(store: WorkStore, items = false) {
     }
     const receipt = store.workReceipt(id, operation, kind ?? (items ? "matrix" : "ranking"));
     return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+  });
+  if (!items) routes.get("/:id/history/:version/score-context", c => {
+    // createApi verifies the supplied library against the open store. Require
+    // an explicit selection even for a read; never put the row/hash in the URL.
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const { id, version } = c.req.param();
+    const row = c.req.header("X-WildBench-Score-Row");
+    const expected = c.req.header("X-WildBench-Score-Context");
+    const baseVersion = Number(version);
+    if (c.req.method !== "GET" || new URL(c.req.url).search || !validId(id) || !/^[1-9]\d{0,15}$/.test(version) ||
+        !Number.isSafeInteger(baseVersion) || !validScoreRow(row) || !expected || !/^[0-9a-f]{1,8}$/.test(expected)) {
+      return c.json({ error: "INVALID" }, 400);
+    }
+    const unavailable = () => c.json({ error: "NOT_FOUND" }, 404);
+    try {
+      const record = store.activeRankingRevision(id, baseVersion);
+      if (!record || "kind" in record.revision.body) return unavailable();
+      const body = record.revision.body as JsonObject;
+      validateBoard(body, id);
+      const { dataset }: WorkBoard = body;
+      const model = dataset.models.find(m => m.rowId === row);
+      if (!model || !validHistoricalMetric(dataset.metric) ||
+          context(dataset, [{ row, field: "score" }]) !== expected) return unavailable();
+      c.header("X-WildBench-Head-Version", String(record.head));
+      c.header("X-WildBench-Library", library);
+      return c.json({ id, baseVersion, row, score: model.score, metric: dataset.metric });
+    } catch { return unavailable(); }
   });
   routes.get("/:id/history", c => {
     const id = c.req.param("id");

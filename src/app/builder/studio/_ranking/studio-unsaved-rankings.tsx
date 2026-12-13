@@ -19,7 +19,7 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
     if (save.status === "failed") ids.add(id);
   }
   const pending = editor.recoveries;
-  const pendingBusy = editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed;
+  const pendingBusy = !!pending?.verifying || editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed;
   return <>
     {pending?.warning && <p role="alert" className={styles.error}>{pending.warning}</p>}
     {pending?.found.map(item => {
@@ -32,6 +32,11 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
           onClick={() => editor.recover(item)}>恢复到编辑区</button>
         <button type="button" className={styles.chipBtn} data-testid="studio-recovery-download" disabled={pendingBusy}
           title="仅含本次变更，不是可导入的完整榜单" onClick={() => pending.manage(item, "download")}>下载暂存差量</button>
+        <button type="button" className={styles.chipBtn} data-testid="studio-recovery-verify-metric" disabled={pendingBusy}
+          title="从原工作库历史版本核对指标，下载供人工核对的修改摘录，不是可导入的完整榜单"
+          onClick={() => { void pending.verifyMetric(item); }}>
+          {pending.verifying === op.operationId ? "正在核对原指标…" : "核对原指标并下载"}
+        </button>
         <button type="button" className={styles.chipBtn} data-testid="studio-recovery-clear" disabled={pendingBusy}
           onClick={() => {
             if (window.confirm(`清除此条本机暂存（${label}）？清除后无法恢复，不影响工作库或其他暂存。建议先下载暂存差量。`)) {
