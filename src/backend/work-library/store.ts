@@ -357,7 +357,7 @@ export class WorkStore {
 
   // A revision and its operation are the same immutable row. Read that exact pair
   // and the active catalog head in one snapshot, without hydrating any work body.
-  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix') {
+  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix' | 'chart') {
     checkToken(id)
     checkToken(operationId)
     const row = this.db.prepare(`SELECT c.version, r.version AS accepted

@@ -90,6 +90,7 @@ export function ChartLibrary() {
   const joined = !!useJoinedLibrary();
   const { current, cards, save, select, issues, unsaved, shared } = useChartLibrarySession(allBuiltInCharts, joined);
   const work = shared?.read();
+  const pendingTheme = !!work?.themes?.files.length;
   const busy = work?.status === "saving" || work?.status === "loading";
   const customCards = [...cards.values()].filter(item => item.source !== null).sort((a, b) => a.id.localeCompare(b.id));
   const customLabels = projectMenuLabels(customCards.map(item => item.spec.title));
@@ -113,7 +114,7 @@ export function ChartLibrary() {
   const preventDraftReplacement = useCallback(() => {
     if (pendingSaves().length) return true;
     if (shared?.blocked()) {
-      setError("请先等待保存完成，或将未保存的图表另存为副本。");
+      setError("请先等待保存完成或处理未保存的图表，再切换图表。");
       return true;
     }
     if (!hasPendingDraft.current) return false;
@@ -296,16 +297,37 @@ export function ChartLibrary() {
                 shared.refresh();
               } else shared.refresh(work.base?.id);
             }}>刷新</button>
-          <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty}
+          <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty || pendingTheme}
             onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
           <button type="button" id="joined-chart-fork" disabled={busy || editorDirty}
             onClick={() => { setEditor(null); setError(""); shared.save(current, true); }}>另存为副本</button>
           <span id="joined-chart-status" role="status" data-id={work.base?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status}>
             {work.error || (work.status === "loading" ? "正在读取…" : work.status === "saving" ? "正在保存…" :
               work.status === "saved" ? "已入库 · v" + work.base?.version : "内置模板 · 修改后自动保存为新作品")}
-            {work.dirty && !busy ? " 请另存为副本或下载未保存的 JSON。" : ""}
+            {work.dirty && !busy ? work.review ? " 请核对原图或下载未保存稿。" : " 请另存为副本或下载未保存的 JSON。" : ""}
           </span>
         </div>}
+        {work?.themes?.issue && <p role="alert" className={builderStyles.error}>{work.themes.issue}</p>}
+        {shared && work?.themes?.files.map((file, index) => {
+          const { original, target, operation } = file.entry;
+          const disabled = busy || editorDirty || logoWrites.pending || (!!work.review && work.review !== file);
+          const names = { aa: "AA 经典白", dark: "极客暗黑", warm: "暖纸编辑", academic: "学术极简" };
+          return <div className={styles.joined} key={operation.operationId} id={`joined-chart-pending-${index}`}
+            data-work-id={operation.id} data-version={operation.baseVersion}>
+            <span>待核对 · v{operation.baseVersion} · 图卡皮肤：{names[original]} → {names[target]}。{file.issue}</span>
+            <button type="button" id={`joined-chart-export-unsaved-${index}`} disabled={disabled} onClick={() => {
+              try { downloadJson(serializeChartDocument(shared.preview(file)), "chart-theme-unsaved.json"); }
+              catch (issue) { setError(issue instanceof Error ? issue.message : String(issue)); }
+            }}>下载未保存稿</button>
+            {work.review === file ?
+              <button type="button" id={`joined-chart-retry-unsaved-${index}`} disabled={disabled}
+                onClick={() => shared.retryTheme(file)}>核对并重试原图</button> :
+              <button type="button" id={`joined-chart-open-unsaved-${index}`} disabled={disabled}
+                onClick={() => { setError(""); shared.reviewTheme(file); }}>恢复到预览</button>}
+            <button type="button" id={`joined-chart-discard-unsaved-${index}`} disabled={disabled}
+              onClick={() => shared.discardTheme(file)}>清除本条暂存</button>
+          </div>;
+        })}
         {!joined && current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
           {current.needsDownload ? "已应用，尚未下载 JSON。" : "自定义图表。"}当前标签页会保留此图，跨浏览器使用请下载 JSON。
         </p>}
@@ -400,11 +422,16 @@ export function ChartLibrary() {
               </div>
               <div className={styles.cardHeadTools} data-export-exclude="true">
                 <select
-                  id="library-theme-select"
+                  id="library-theme-select" disabled={!!work?.base?.version && editorDirty}
                   aria-label="图卡皮肤"
                   className={builderStyles.toolSelect}
                   value={cardTheme}
-                  onChange={(e) => updateAppearance({ theme: e.target.value as ChartAppearance["theme"] })}
+                  onChange={event => {
+                    const theme = event.target.value as ChartAppearance["theme"];
+                    if (!shared) return updateAppearance({ theme });
+                    latestImport.current++;
+                    shared.setTheme(current, theme);
+                  }}
                 >
                   <option value="aa">AA 经典白</option>
                   <option value="dark">极客暗黑</option>
@@ -412,18 +439,18 @@ export function ChartLibrary() {
                   <option value="academic">学术极简</option>
                 </select>
                 <select id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={paletteMode}
-                  disabled={!chartDefinitions[spec.kind].palette}
+                  disabled={pendingTheme || !chartDefinitions[spec.kind].palette}
                   onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
                   <option value="provider">配色：按厂商色</option>
                   <option value="distinct">配色：高区分度多彩</option>
                 </select>
-                {(spec.kind === "column" || spec.kind === "category") && <select id="library-label-pos-select" aria-label="柱值位置" className={builderStyles.toolSelect} value={labelPosition}
+                {(spec.kind === "column" || spec.kind === "category") && <select id="library-label-pos-select" disabled={pendingTheme} aria-label="柱值位置" className={builderStyles.toolSelect} value={labelPosition}
                   onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
                   <option value="auto">柱值：自动</option>
                   <option value="top">柱值：全部柱顶</option>
                   <option value="inside">柱值：全部柱内</option>
                 </select>}
-                <button ref={editorToggle} type="button" id="library-toggle-editor" disabled={logoWrites.pending} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
+                <button ref={editorToggle} type="button" id="library-toggle-editor" disabled={logoWrites.pending || (pendingTheme && !editorOpen)} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
                   aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
                   onClick={() => {
                     if (editorOpen) collapseEditor();
@@ -444,7 +471,7 @@ export function ChartLibrary() {
                 <ChartVisualEditor logoWrites={logoWrites} spec={spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />
               </div>
             )}
-            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body"><ChartView library={{ settings: current.appearance, update: updateAppearance }} selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
+            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body" inert={pendingTheme}><ChartView library={{ settings: current.appearance, update: updateAppearance }} selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={labelPosition} dark={cardTheme === "dark"} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
             <footer className={styles.source}>
               <span>{spec.source}
                 {"measures" in spec && spec.kind !== "benchmark-editions" && spec.valuesEdited &&
