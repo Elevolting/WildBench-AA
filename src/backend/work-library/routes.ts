@@ -39,14 +39,14 @@ export function workRoutes(store: WorkStore, items = false) {
   const routes = new Hono();
   routes.use("*", protect);
   routes.get("/", c => c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) }));
-  if (!items) routes.get("/:id/receipt", c => {
+  routes.get("/:id/receipt", c => {
     // The API's library guard verifies the identity. Unlike the old sample endpoints,
     // absence of an explicit selection is not allowed for operation lookups.
     if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
     const id = c.req.param("id");
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
-    const receipt = store.rankingReceipt(id, operation);
+    const receipt = store.workReceipt(id, operation, items ? "matrix" : "ranking");
     return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
   });
   routes.get("/:id/history", c => {

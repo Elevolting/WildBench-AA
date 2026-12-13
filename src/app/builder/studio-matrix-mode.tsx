@@ -19,6 +19,7 @@ import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
 import { useMatrixEditing } from "./studio/_matrix/studio-matrix-editing";
 import { MatrixRecordEditor } from "./studio/_matrix/studio-matrix-record-editor";
 import { type MatrixWrite, useMatrixSession } from "./studio/_matrix/studio-matrix-session";
+import { serializeMatrixDraft } from "./matrix-store";
 import { downloadJson } from "./download-json";
 import { useStudioDrawer } from "./use-studio-drawer";
 import { useModelColors } from "./model-colors";
@@ -77,6 +78,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const { colors: savedModelColors, error: modelColorsError } = useModelColors();
   const session = useMatrixSession(writes, initialView, joined);
+  const { cellFiles, cells, review, openCell, discardCell, retryCell } = session;
   const { draftId, saved, error, setError, recovery, conflict, saveStatus, currentDraft, commitDraft, presentation } = session;
   const unreadableList = recovery.unreadable?.raw;
   const { spec, presetId } = saved.draft;
@@ -105,7 +107,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
   const switching = Boolean(joined && (creating || saveStatus.state === "saving" || pastePending));
-  const unpublished = Boolean(joined && (switching || recovery.files.length || saveStatus.state === "failed" || pasteText.trim()));
+  const unpublished = Boolean(joined && (switching || recovery.files.length || cellFiles.length || saveStatus.state === "failed" || pasteText.trim()));
 
   return (
     <>
@@ -190,20 +192,44 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           </button>
         )}
       </p>}
+      {cells.issue && <div className={styles.error} role="alert" id="studio-matrix-cell-warning">
+        {cells.issue}
+        {cells.unmatched.map((text, i) => <button type="button" className={styles.chipBtn} key={i}
+          onClick={() => downloadJson(text, "matrix-cell-change.json")}>下载未匹配的数值记录 {i + 1}</button>)}
+      </div>}
+      {cellFiles.map((file, index) => {
+        const { row, column, original, target, operation } = file.entry;
+        const r = file.draft.rowIds!.indexOf(row);
+        const c = file.draft.columnIds!.indexOf(column);
+        return <div key={operation.operationId} className={styles.error} id={`studio-matrix-pending-${index}`}
+          data-work-id={operation.id} data-version={operation.baseVersion} data-row-id={row} data-column-id={column}>
+          <span>待核对 · v{operation.baseVersion} · {file.draft.spec.rows[r].name} / {file.draft.spec.measures[c].label}：
+            原值 {original ?? "缺测"}，待保存 {target ?? "缺测"}。{file.issue}</span>
+          <button type="button" id={`studio-matrix-export-unsaved-${index}`} className={styles.chipBtn}
+            onClick={() => downloadJson(serializeMatrixDraft(file.draft), "matrix-draft-unsaved.json")}>下载未保存稿</button>
+          {review === file ?
+            <button type="button" id={`studio-matrix-retry-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
+              onClick={() => void retryCell(file)}>核对并重试原表</button> :
+            <button type="button" id={`studio-matrix-open-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
+              onClick={() => openCell(file)}>恢复到编辑区</button>}
+          <button type="button" id={`studio-matrix-discard-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
+            onClick={event => { if (event.detail <= 1) discardCell(file); }}>清除本条暂存</button>
+        </div>;
+      })}
       {recovery.files.map((file, index) => (
         <div key={index} className={styles.error}>
           {file.deletedId
             ? <span id={file.deletedId === draftId ? "studio-matrix-deleted" : undefined}>「{file.title}」已在其他标签页删除。可将本页内容保存为副本。</span>
             : <span>「{file.title}」有待保存的更改。</span>}
-          <button type="button" id={`studio-matrix-export-unsaved-${index}`} className={styles.chipBtn}
+          <button type="button" id={`studio-matrix-export-unsaved-${index + cellFiles.length}`} className={styles.chipBtn}
             onClick={() => downloadJson(file.text, "matrix-draft-unsaved.json")}>
             下载未保存稿
           </button>
-          <button type="button" id={`studio-matrix-restore-unsaved-${index}`} className={styles.chipBtn}
+          <button type="button" id={`studio-matrix-restore-unsaved-${index + cellFiles.length}`} className={styles.chipBtn}
             disabled={creating || restoringDraft !== null} onClick={() => void restoreMatrixCopy(file)}>
             {restoringDraft === file ? "正在保存…" : "保存为独立副本"}
           </button>
-          <button type="button" id={`studio-matrix-discard-unsaved-${index}`} className={styles.chipBtn}
+          <button type="button" id={`studio-matrix-discard-unsaved-${index + cellFiles.length}`} className={styles.chipBtn}
             disabled={creating || restoringDraft !== null} onClick={event => { if (event.detail <= 1) discardRecovery(file); }}>
             {file.deletedId && pasteDrafts.read(file.deletedId).text.trim() ? "清除待保存稿和粘贴内容" : "清除待保存稿"}
           </button>

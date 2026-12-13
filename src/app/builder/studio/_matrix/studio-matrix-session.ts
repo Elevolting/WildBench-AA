@@ -1,4 +1,5 @@
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { cellRecoveries, forgetCell, stageCell, verifyCell, type CellEdit } from "./matrix-cell-recovery";
 import type { JoinedMatrices } from "./joined-matrices";
 import { useUnsavedWarning, warnUntilSaved } from "../../use-unsaved-warning";
 import { readMatrixSlot } from "./matrix-documents";
@@ -7,6 +8,7 @@ import { useMatrixRecovery } from "../../matrix-recovery";
 import { MatrixDraftConflict, prepareMatrixWrite, writeMatrixSnapshot, serializeMatrixDraft, type MatrixDraft, type SavedMatrix } from "../../matrix-store";
 
 export interface MatrixWrite {
+  edit?: CellEdit;
   draft: MatrixDraft;
   result: Promise<SavedMatrix>;
 }
@@ -36,7 +38,17 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   const confirmedPresentation = useRef(presentation);
   const presentationRef = useRef(presentation);
   const recovery = useMatrixRecovery(joined?.library);
-  useUnsavedWarning(Boolean(joined && recovery.files.length));
+  function loadCells() {
+    return joined ? cellRecoveries(joined, joined.saved.draft) : { files: [], issue: "", unmatched: [] };
+  }
+  const [cells, setCells] = useState(loadCells);
+  const [review, setReview] = useState<CellEdit | undefined>();
+  const active = useRef<CellEdit | undefined>(undefined);
+  function showReview(edit?: CellEdit) {
+    active.current = edit;
+    setReview(edit);
+  }
+  useUnsavedWarning(Boolean(joined && (recovery.files.length || cells.files.length || review)));
   const slotGeneration = useRef(0);
   const [actionError, setError] = useState("");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: "saved", label: "" });
@@ -49,7 +61,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   }
 
   function currentDraft() {
-    return writes.current.get(activeDraftId.current)?.draft ?? savedRef.current.draft;
+    return writes.current.get(activeDraftId.current)?.draft ?? active.current?.draft ?? savedRef.current.draft;
   }
 
   async function observeWrite(slot: string | null, write: MatrixWrite): Promise<WriteOutcome> {
@@ -63,6 +75,10 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       }
       savedRef.current = stored;
       if (latest()) {
+        if (write.edit) {
+          showReview();
+          setCells(loadCells());
+        }
         setSaved(stored);
         if (joined && stored.draft.presentation) {
           presentationRef.current = stored.draft.presentation;
@@ -73,7 +89,9 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       return "saved";
     } catch (issue) {
       if (slotGeneration.current === generation && latest()) {
-        setSaved(savedRef.current);
+        showReview(write.edit);
+        setSaved(write.edit ? { ...savedRef.current, draft: write.edit.draft } : savedRef.current);
+        if (write.edit) setCells(loadCells());
         presentationRef.current = confirmedPresentation.current;
         setPresentation(confirmedPresentation.current);
         setSaveStatus({
@@ -121,6 +139,8 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     }
     slotGeneration.current++;
     activeDraftId.current = id;
+    showReview();
+    setCells(loadCells());
     setDocument({ draftId: id, sessionKey: slotGeneration.current });
     const next = joined?.saved ?? readMatrixSlot(id);
     const pending = writes.current.get(id);
@@ -133,9 +153,37 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     if (pending) void resumeWrite(id, pending);
   }
 
-  async function submitDraft(next: MatrixDraft): Promise<WriteOutcome> {
+  function openCell(edit: CellEdit) {
+    if (!joined || writes.current.has(joined.id) || joined.id !== edit.entry.operation.id ||
+        joined.library !== edit.entry.operation.library) return;
+    try {
+      verifyCell(edit);
+      showReview(edit);
+      setSaved({ ...savedRef.current, draft: edit.draft });
+      setError("");
+      setSaveStatus({ state: "failed", label: "未保存", conflict: false,
+        message: "已将待核对数值恢复到编辑区，尚未写入。请核对后重试原表。" });
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+  }
+
+  function discardCell(edit: CellEdit) {
+    if (!joined || writes.current.has(joined.id)) return;
+    forgetCell(edit);
+    setCells(loadCells());
+    if (active.current !== edit) return;
+    showReview();
+    setSaved(savedRef.current);
+    setError("");
+    setSaveStatus({ state: "saved", label: "" });
+  }
+
+  async function submitDraft(next: MatrixDraft, retry?: CellEdit): Promise<WriteOutcome> {
     const slot = activeDraftId.current;
     const presentation = presentationRef.current;
+    if (joined && cells.files.length && !active.current) {
+      setError("这张表有尚未核对的单元格。请先恢复到编辑区并核对原表，或下载后清除本条暂存。本次输入未保存。");
+      return "failed";
+    }
     // Invalid input must never become the base revision of a subsequent valid edit.
     let snapshot: ReturnType<typeof prepareMatrixWrite>;
     try {
@@ -145,20 +193,38 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       return "failed";
     }
     const displayed = currentDraft();
-    const base = writes.current.get(slot)?.result ?? Promise.resolve(savedRef.current);
-    const result: Promise<SavedMatrix> = base.then(current => {
+    const pending = writes.current.get(slot);
+    const base = pending?.result ?? Promise.resolve(savedRef.current);
+    const result: Promise<SavedMatrix> = base.then(async current => {
       if (current.issue !== null) throw new Error(current.issue);
-      return joined ? joined.save(slot, displayed, snapshot) : writeMatrixSnapshot(snapshot, slot, current.raw);
+      if (!joined) return writeMatrixSnapshot(snapshot, slot, current.raw);
+      if (slot !== joined.id) throw new MatrixDraftConflict("已切换矩阵，未覆盖其他作品。");
+      if (retry) {
+        if (active.current !== retry || pending) throw new Error("待核对数值已变化，请重新读取。");
+        verifyCell(retry);
+        write.edit = retry;
+      } else {
+        write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
+      }
+      const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit);
+      if (write.edit) forgetCell(write.edit);
+      return stored;
     }).catch((issue: unknown) => {
-      if (writes.current.get(slot)?.result === result) {
-        recovery.keep({ title: next.spec.title,
+      if (writes.current.get(slot)?.result === result && !write.edit) {
+        // A queued second cell value may follow a rejected PUT. Keep its own intent and
+        // the earlier operation together, without automatically retrying the failed base.
+        if (pending?.edit && joined && joined.id === slot) {
+          try { write.edit = stageCell(joined, displayed, snapshot.draft, pending.edit); }
+          catch { /* Other changes still have the existing per-tab download path. */ }
+        }
+        if (!write.edit && !retry) recovery.keep({ title: next.spec.title,
           text: serializeMatrixDraft({ ...snapshot.draft, presentation: next.presentation ?? presentation }) });
+        if (!write.edit) write.edit = active.current;
       }
       throw issue;
     });
-    // The write may outlive this panel when switching back to the ranking tab.
     const stopWarning = warnUntilSaved();
-    const write = { draft: snapshot.draft, result };
+    const write: MatrixWrite = { draft: snapshot.draft, result };
     writes.current.set(slot, write);
     setSaved({ ...savedRef.current, draft: snapshot.draft });
     setError("");
@@ -187,6 +253,9 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     return !joined && result === "saved" && currentDraft() !== next ? "saved-in-background" : result;
   }
 
-  return { joined, draftId, sessionKey, saved, error, setError, recovery, conflict, saveStatus, slotGeneration,
+  const cellFiles = review ? [review, ...cells.files.filter(file =>
+    file.entry.operation.operationId !== review.entry.operation.operationId)] : cells.files;
+  return { cells, cellFiles, review, openCell, discardCell, retryCell: (edit: CellEdit) => submitDraft(edit.draft, edit),
+    joined, draftId, sessionKey, saved, error, setError, recovery, conflict, saveStatus, slotGeneration,
     currentDraft, switchDocument, commitDraft, replaceMatrix, presentation, presentationRef, setPresentation };
 }

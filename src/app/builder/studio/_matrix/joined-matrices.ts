@@ -1,4 +1,5 @@
 import { normalizeDocument, type Item } from "../../../../shared/work-items";
+import type { CellEdit } from "./matrix-cell-recovery";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../../joined-item";
 import { joinedHeaders, matrixSelectionKey } from "../../work-session-headers";
 import {
@@ -107,14 +108,15 @@ export class JoinedMatrices {
     return prepareMatrixWrite(identified(draft));
   }
 
-  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot) {
+  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot, edit?: CellEdit) {
     assertLibrary(this.library);
     if (this.id !== id) throw new MatrixDraftConflict("已切换矩阵，原稿未写入新表。");
     // A queued input is a delta against the last displayed optimistic draft.
     // Rebase that delta only, not the entire pre-merge sheet, on the next version.
     const base = { ...this.item, body: { ...this.item.body, document: serializeMatrixDraft(localBase) } };
     try {
-      const change = await saveJoinedChange(base, next.raw);
+      const change = await saveJoinedChange(base, next.raw, edit?.entry.operation,
+        edit?.attempted && serializeMatrixDraft(edit.attempted));
       const { before, after } = change;
       const history = before === after ? this.history : before.version ? change : undefined;
       const draft = after.body.document === normalizeDocument("matrix", next.raw)

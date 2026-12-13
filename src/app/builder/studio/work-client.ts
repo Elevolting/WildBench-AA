@@ -6,7 +6,8 @@ import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, t
 
 export class WorkConflict extends Error {}
 
-export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer): Promise<T> {
+export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
+    verify?: () => void): Promise<T> {
   const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const write = data !== undefined;
   const payload = write ? await stagePayload(JSON.stringify(data), transfer) : undefined;
@@ -20,6 +21,7 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
       });
       json = await response.json();
     } catch (error) {
+      verify?.();
       if (!attempt) continue;
       throw new Error("未收到工作库回执，请先核对已保存版本。", { cause: error });
     }
@@ -54,11 +56,26 @@ export const workClient = {
   recover: (item: WorkSummary, targetVersion: number) => request(route(item) + "/recover",
     { baseVersion: item.version, targetVersion, operationId: crypto.randomUUID() }),
   trash: (item: WorkSummary) => request(route(item) + "/trash", { baseVersion: item.version, trashed: !item.trashed }),
-  async save(item: Item, document: string) {
+  async matrixReceipt(head: Item, token: string): Promise<number | null> {
+    const message = "无法核对矩阵操作与活动版本，请保留待稿并检查工作库和回收站。";
+    try {
+      const response = await fetch(apiPrefix + itemsRoute + "/" + encodeURIComponent(head.id) + "/receipt", {
+        headers: { ...joinedHeaders(), "X-WildBench-Operation": token },
+        cache: "no-store", signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error(message);
+      const { version, acceptedVersion } = await response.json();
+      if (version !== head.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
+          acceptedVersion < 2 || acceptedVersion > version))) throw new Error(message);
+      return acceptedVersion;
+    } catch (issue) { throw new WorkConflict(message, { cause: issue }); }
+  },
+  async save(item: Item, document: string, intent?: { operationId: string; verify: () => void }) {
     const body = { ...item.body, id: item.id, document: normalizeDocument(item.body.kind, document) };
-    const data = await request<{ snapshot: Item }>(itemsRoute + "/" + item.id, {
-      body, baseVersion: item.version, operationId: crypto.randomUUID(),
-    }, "PUT");
+    const data = await request<{ snapshot: Item; replayed?: boolean }>(itemsRoute + "/" + item.id, {
+      body, baseVersion: item.version, operationId: intent?.operationId ?? crypto.randomUUID(),
+    }, "PUT", undefined, intent?.verify);
+    if (data.replayed) intent?.verify();
     return data.snapshot;
   },
 };
