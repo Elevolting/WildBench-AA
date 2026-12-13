@@ -1,4 +1,5 @@
-import { commitDescription, useCatalogState } from "../joined-catalog";
+import { commitDescription, commitPurpose, useCatalogState } from "../joined-catalog";
+import { stagePurpose, type PurposeIntent, type PurposeSource } from "./purpose-intent";
 import { downloadJson } from "../download-json";
 import { descriptionDraft, descriptionHash, forgetDescription, readDescriptions, stageDescription,
   verifyDescription, type DescriptionFile } from "./description-recovery";
@@ -119,7 +120,10 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   page: boolean;
   storageError: string;
 }) {
-  const [editing, setEditing] = useState<{ model: ModelPreset; override: ModelDescriptionOverride | undefined; file?: DescriptionFile } | null>(null);
+  const [editing, setEditing] = useState<{
+    model: ModelPreset; override: ModelDescriptionOverride | undefined; file?: DescriptionFile;
+    source?: PurposeSource; purpose?: PurposeIntent;
+  } | null>(null);
   const catalog = useCatalogState();
   const library = page && isCustom && !override && catalog && !catalog.batch &&
     catalog.modelId === "workspace-models" && catalog.version > 0 ? catalog.library : "";
@@ -145,7 +149,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   const { summary, useCase } = modelDescription(model, override);
 
   const initial = editing && modelDescription(editing.model, editing.override);
-  useUnsavedWarning(dirty || pending);
+  useUnsavedWarning(dirty || pending || !!editing?.purpose);
 
   function closeEditor() {
     setEditing(null);
@@ -166,7 +170,15 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         if (editing.file && (!samePurpose || !scope?.hash)) {
           throw new Error("此待稿只能在原工作库核对简介，请先处理本条暂存。");
         }
-        if (scope?.hash && catalog && samePurpose && (editing.file || original !== target)) {
+        const sameSummary = (initial?.summary?.trim() || null) === target;
+        if (editing.purpose || (editing.source && !editing.file && !samePurpose && sameSummary)) {
+          if (!editing.source || !sameSummary || editing.source.library !== library || editing.source.cardId !== model.id) {
+            throw new Error("请先在原工作库核对这张卡的用途，勿同时修改简介。");
+          }
+          const purpose = stagePurpose(editing.source, description.useCase?.trim() || null, editing.purpose);
+          setEditing({ ...editing, purpose });
+          await commitPurpose(purpose);
+        } else if (scope?.hash && catalog && samePurpose && (editing.file || original !== target)) {
           const file = stageDescription(library, scope.hash, catalog.version, original, target, editing.file);
           const files = scope.files.filter(item => item !== editing.file);
           setEditing({ ...editing, file });
@@ -255,13 +267,16 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         disabled={!!library && !editing && (!scope || !!scope.files.length)} aria-disabled={pending} onClick={() => {
           if (pending) return;
           if (editing) leave(closeEditor);
-          else setEditing({ model, override });
+          else setEditing({ model, override, source: library && catalog ? {
+            library, baseVersion: catalog.version, cardId: model.id, original: model.details?.purpose ?? null,
+          } : undefined });
         }}><Pencil size={15} aria-hidden="true" /> 编辑简介</button>
     </div>
     {editing && <form ref={formRef} id={`${prefix}-description-form`} className={`${styles.customForm} ${motion.detailReveal}`} aria-busy={pending}
       onChange={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} onSubmit={handleSubmit}>
       <label htmlFor={`${prefix}-description-use-case`}>用途</label>
       <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus
+        data-purpose-pending={editing.purpose ? "true" : undefined}
         onCompositionStart={event => enter.current.start(event.currentTarget)}
         onCompositionEnd={() => enter.current.end()}
         onKeyDown={event => {
@@ -269,8 +284,11 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         }}
         onKeyUp={event => enter.current.up(event.nativeEvent)}
         onBlur={() => enter.current.blur()} />
+      {editing.purpose && !pending && <p id="joined-model-purpose-pending" role="status">
+        用途待核对，仅此编辑页保留。请先单独保存用途再改简介。下载未保存稿只含上次提交的内容。
+      </p>}
       <label htmlFor={`${prefix}-description-summary`}>简介</label>
-      <textarea id={`${prefix}-description-summary`} name="summary" rows={3} defaultValue={editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />
+      <textarea id={`${prefix}-description-summary`} name="summary" rows={3} readOnly={!!editing.purpose} defaultValue={editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />
       <div className={styles.controls}>
         <button type="submit" id={`${prefix}-description-save`} className={styles.customToggle} disabled={pending || Boolean(storageError)}
           onPointerDown={() => enter.current.pointer()}

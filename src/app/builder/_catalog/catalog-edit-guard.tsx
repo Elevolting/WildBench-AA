@@ -5,7 +5,7 @@ export function changedCatalogField(form: HTMLFormElement | null): HTMLElement |
   if (!form) return null;
   for (const field of form.elements) {
     if (field instanceof HTMLSelectElement && field.dataset.initialMode && field.value !== field.dataset.initialMode) return field;
-    if (field instanceof HTMLInputElement && field.validity.badInput) return field;
+    if (field instanceof HTMLInputElement && (field.validity.badInput || field.dataset.purposePending === "true")) return field;
     if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
       && field.value.trim() !== field.defaultValue.trim()) return field;
   }

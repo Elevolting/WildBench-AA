@@ -16,16 +16,29 @@ export interface ModelOperation {
 }
 
 const models = "workspace-models";
-const changed = "模型库版本或自建卡已变化，无法确认仍是原卡。本次简介未覆盖工作库，请保留待稿核对。";
 const unknown = "未能核对模型卡回执，请保留待稿，检查工作库和回收站。";
 const validText = (text: string | null) => text === null ||
   (typeof text === "string" && text !== "" && text.trim() === text);
 
+export function saveModelDescription(operation: ModelOperation, cardId: string, original: string | null,
+    target: string | null, attempted?: string | null): Promise<JoinedChange> {
+  return saveCardText("description", operation, cardId, original, target, attempted);
+}
+
+// Purpose is a separate, in-form intent. Do not reuse persistent description
+// deltas or derive the field from the text, HTTP payload or operation token.
+export function saveModelPurpose(operation: ModelOperation, cardId: string, original: string | null,
+    target: string | null, attempted?: string | null): Promise<JoinedChange> {
+  return saveCardText("purpose", operation, cardId, original, target, attempted);
+}
+
 // Custom IDs derive from [provider,name], not a permanent card UUID. A delete
 // followed by a same-name creation would reuse one. Do not rebase a pending
-// description across even an apparently unrelated, unattributed revision.
-export async function saveModelDescription(operation: ModelOperation, cardId: string, original: string | null,
-    target: string | null, attempted?: string | null): Promise<JoinedChange> {
+// edit across even an apparently unrelated, unattributed revision.
+async function saveCardText(field: "description" | "purpose", operation: ModelOperation, cardId: string,
+    original: string | null, target: string | null, attempted?: string | null): Promise<JoinedChange> {
+  const label = field === "description" ? "简介" : "用途";
+  const changed = `模型库版本或自建卡已变化，无法确认仍是原卡。本次${label}未覆盖工作库，请保留待稿核对。`;
   const { library, id, operationId, baseVersion, previous } = operation;
   const firstVersion = previous?.baseVersion ?? baseVersion;
   if (id !== models || !validId(library) || !validId(operationId) ||
@@ -34,7 +47,7 @@ export async function saveModelDescription(operation: ModelOperation, cardId: st
       typeof cardId !== "string" || !cardId.startsWith("custom:") || !validText(original) || !validText(target) ||
       (previous ? !validId(previous.operationId) || previous.operationId === operationId ||
         attempted === undefined || !validText(attempted) || attempted === original : attempted !== undefined)) {
-    throw new WorkConflict("待核对的简介与原模型卡或操作不符。");
+    throw new WorkConflict(`待核对的${label}与原模型卡或操作不符。`);
   }
   const check = () => {
     if (joinedHeaders()["X-WildBench-Library"] !== library) throw new WorkConflict("工作库已切换，未写入新库。");
@@ -54,7 +67,7 @@ export async function saveModelDescription(operation: ModelOperation, cardId: st
     const data = parseCustomData(asset.modelLibrary);
     const model = data.models.find(m => m.id === cardId);
     if (!model || Object.hasOwn(data.descriptions, cardId)) throw new WorkConflict(changed);
-    return { item, asset, data, value: model.details?.description ?? null };
+    return { item, asset, data, value: model.details?.[field] ?? null };
   }
 
   async function accepted(item: Item, token: string): Promise<number | null> {
@@ -87,7 +100,7 @@ export async function saveModelDescription(operation: ModelOperation, cardId: st
   if (value === target) return { before: item, after: item };
 
   const next = JSON.stringify({ ...asset, modelLibrary: serializeCustomData({ ...data, models: data.models.map(card =>
-    card.id === cardId ? { ...card, details: readDetails({ ...card.details, description: target ?? undefined }) } : card) }) });
+    card.id === cardId ? { ...card, details: readDetails({ ...card.details, [field]: target ?? undefined }) } : card) }) });
   check();
   let uncertain = false, after: Item | undefined;
   try {

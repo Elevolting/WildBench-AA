@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
-import { saveModelDescription } from "./joined-model-description";
+import { saveModelDescription, saveModelPurpose } from "./joined-model-description";
+import { purposeDraft, type PurposeIntent } from "./_catalog/purpose-intent";
 import { descriptionDraft, descriptionHash, forgetDescription, verifyDescription, type DescriptionFile } from "./_catalog/description-recovery";
 import { joinedDirectory, mergeFields } from "./joined-item";
 import { workClient, WorkConflict, request } from "./studio/work-client";
@@ -201,7 +202,18 @@ function remember(result: Result) {
   const { before, after } = result;
   show(result, before === after ? active?.undo : { id: after.id, before, after });
 }
-// The ordinary custom-card description editor is the only opt-in. Retain the
+export async function commitPurpose(intent: PurposeIntent) {
+  const { operation, cardId, original, target, attempted } = intent;
+  if (!active || active.batch || active.modelId !== modelsId || active.library !== operation.library ||
+      active.version !== operation.baseVersion) throw new WorkConflict("模型卡库已变化，未写入用途。请核对原稿。");
+  const draft = purposeDraft(active.models, intent);
+  return run(async token => {
+    const result = await saveModelPurpose(operation, cardId, original, target, attempted);
+    assertLive(token);
+    remember(result);
+  }, draft);
+}
+// The ordinary custom-card description editor is the only persistence opt-in. Retain the
 // original full JSON fallback in memory; only a scalar delta can be persisted.
 export async function commitDescription(cardId: string, file: DescriptionFile) {
   const { operation, original, target, attempted, cardHash } = file.entry;
