@@ -45,7 +45,10 @@ function publish(draft: MatrixDraft) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function MatrixFields({ data, update }: { data: MatrixDraft; update: (draft: MatrixDraft) => void }) {
+function MatrixFields({ data, update, invalid, mark }: {
+  data: MatrixDraft; update: (draft: MatrixDraft) => void;
+  invalid: string[]; mark: (id: string, bad: boolean) => void;
+}) {
   const { rows, measures } = data.spec;
   const result = matrixPublication(data, defaultMatrixPresentation("weighted-bar"));
   function changeRow(index: number, change: Partial<typeof rows[number]>) {
@@ -68,13 +71,30 @@ function MatrixFields({ data, update }: { data: MatrixDraft; update: (draft: Mat
           {rows.map((row, i) => <tr key={i}>
             <th>{row.name}</th><td><input type="checkbox" aria-label={"隐藏 " + row.name} checked={Boolean(row.hidden)}
               onChange={e => changeRow(i, { hidden: e.target.checked })} /></td>
-            {row.values.map((value, j) => <td key={j}><input id={`work-cell-${i}-${j}`} type="number" step="any"
-              aria-label={row.name + " " + measures[j].label} value={value ?? ""} placeholder="缺测"
-              onChange={e => changeRow(i, { values: row.values.map((v, k) => k !== j ? v : e.target.value === "" ? null : Number(e.target.value)) })} /></td>)}
+            {row.values.map((value, j) => {
+              const id = `work-cell-${i}-${j}`;
+              const bad = invalid.includes(id);
+              return <td key={j}><input id={id} type="number" step="any" aria-label={row.name + " " + measures[j].label}
+                aria-invalid={bad || undefined} aria-describedby={bad ? "work-number-error" : undefined}
+                value={bad ? "" : value ?? ""} placeholder="缺测"
+                onInput={event => {
+                  // An incomplete number and an intentional deletion both expose "".
+                  // Listen for input, not change/blur: React can coalesce equal empty values.
+                  const field = event.currentTarget;
+                  if (field.validity.badInput) return mark(id, true);
+                  if (bad && field.value === "" && document.activeElement !== field) return;
+                  if (bad) mark(id, false);
+                  const next = field.value === "" ? null : field.valueAsNumber;
+                  changeRow(i, { values: row.values.map((v, k) => k === j ? next : v) });
+                }} /></td>;
+            })}
           </tr>)}
         </tbody>
       </table>
     </div>
+    {invalid.length > 0 && <p id="work-number-error" role="alert">
+      有 {invalid.length} 个数值未输入完整，尚未写入。请补全数字，或删除全部内容表示缺测。排名暂用上次有效值。
+    </p>}
     <p>综合排名：{result.publishedRows.map(r => r.row.name + " · " + r.weightedScore?.toFixed(3) +
       "（" + r.measured + "/" + r.possible + "）").join("、") || "暂无可参与计分的记录"}</p>
   </>;
@@ -123,6 +143,25 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
 }) {
   const [draft, setDraft] = useState(() => openItem(item));
   const [undo, setUndo] = useState<Draft[]>([]);
+  const [invalid, setInvalid] = useState<string[]>([]);
+  const [reset, setReset] = useState(0);
+  function mark(id: string, bad: boolean) {
+    if (bad) change(true);
+    setInvalid(ids => bad ? ids.includes(id) ? ids : [...ids, id] : ids.filter(key => key !== id));
+  }
+  function resetInvalid() {
+    if (!invalid.length) return;
+    setInvalid([]);
+    // Remount even for an originally missing cell: React sees "" before and after undo.
+    setReset(n => n + 1);
+  }
+  function withDraft(action: (text: string) => void) {
+    if (invalid.length) {
+      document.getElementById(invalid[0])?.focus();
+      return;
+    }
+    action(serialize(draft));
+  }
   function update(next: Draft) {
     setUndo(previous => [...previous, draft]);
     change(true);
@@ -139,7 +178,7 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
       <input id="work-title" value={draft.kind === "asset" ? draft.data.alias : draft.data.spec.title}
         onChange={e => rename(e.target.value)} />
     </label>
-    {draft.kind === "matrix" && <MatrixFields data={draft.data} update={data => update({ kind: "matrix", data })} />}
+    {draft.kind === "matrix" && <MatrixFields key={reset} data={draft.data} invalid={invalid} mark={mark} update={data => update({ kind: "matrix", data })} />}
     {draft.kind === "chart" && <ChartFields data={draft.data} update={data => update({ kind: "chart", data })} />}
     {draft.kind === "asset" && <div className={styles.inline}>
       {draft.data.modelLibrary && <button type="button" onClick={() =>
@@ -180,20 +219,25 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
     if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) ||
         event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
-    if (!event.repeat && !busy && !locked && dirty) save(serialize(draft));
+    if (!event.repeat && !busy && !locked && dirty) withDraft(save);
   }}>
     {locked && !dirty ? <fieldset disabled className={styles.fields}>{fields}</fieldset> : fields}
     <div className={styles.inline}>
-      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty || locked} onClick={() => save(serialize(draft))}>保存修改</button>
+      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty || locked} onClick={() => withDraft(save)}>保存修改</button>
       {dirty && <>
-        <button type="button" id="work-undo" disabled={!undo.length} onClick={() => {
+        <button type="button" id="work-undo" disabled={!undo.length && !invalid.length} onClick={() => {
+          if (invalid.length) {
+            resetInvalid();
+            change(undo.length > 0);
+            return;
+          }
           setDraft(undo[undo.length - 1]);
           setUndo(undo.slice(0, -1));
           change(undo.length > 1);
-        }}>撤销操作</button>
-        <button type="button" id="work-copy-draft" disabled={pendingCopy} onClick={() => copy(serialize(draft))}>另存副本</button>
-        <button type="button" id="work-draft" onClick={() => downloadJson(serialize(draft), "unsaved-" + item.id + ".json")}>下载未保存稿</button>
-        <button type="button" id="work-discard" onClick={() => { setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
+        }}>{invalid.length ? "撤销无效输入" : "撤销操作"}</button>
+        <button type="button" id="work-copy-draft" disabled={pendingCopy} onClick={() => withDraft(copy)}>另存副本</button>
+        <button type="button" id="work-draft" onClick={() => withDraft(text => downloadJson(text, "unsaved-" + item.id + ".json"))}>下载未保存稿</button>
+        <button type="button" id="work-discard" onClick={() => { resetInvalid(); setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
       </>}
       {!dirty && <>
         <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>
