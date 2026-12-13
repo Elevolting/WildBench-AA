@@ -78,7 +78,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   const legacy = Boolean(library && !library.identity.id);
   const studioMode = legacy ? "ranking" : selectedStudioMode ?? (entry === "poster" || (!library && matrixLink) ? "matrix" : "ranking");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
-  const drawer = useStudioDrawer();
+  const drawer = useStudioDrawer(studioMode === "ranking" ? activeBoard.id : undefined);
   const editorCollapsed = drawer.collapsed;
 
   const appearance = useRankingAppearance(editor);
