@@ -1,5 +1,6 @@
 import { sameDocumentValue } from "../../../shared/document-json";
 import { validId } from "../../../shared/work-library";
+import { joinedHeaders } from "../work-session-headers";
 import type { ChartOperation } from "../joined-chart-theme";
 import type { ChartAppearance, ChartDocument } from "./chart-document";
 
@@ -65,6 +66,52 @@ export function forgetEdit(edit: ChartEdit) {
   localStorage.removeItem(key(edit.entry));
 }
 
+// The row index is not an identity: removing one entry can move a different
+// draft into the same screen position. Bind each issued object to its original
+// bytes, without creating any extra persistent record.
+const issued = new WeakMap<ChartEdit, { encoded: string; stored: boolean }>();
+function issueEdit(entry: Entry, encoded: string, stored: boolean): ChartEdit {
+  const file = stored ? { entry, raw: encoded } : { entry, issue: offline };
+  issued.set(file, { encoded, stored });
+  return file;
+}
+
+// The caller also checks that this exact object is still selected for the
+// current chart and version. This path must not be used for acknowledged saves.
+export function manualClear(file: ChartEdit) {
+  const original = issued.get(file);
+  const { entry } = file;
+  const op = entry.operation;
+  const changed = "待稿或工作库已变化，未清除。请重新读取原图核对。";
+  const only = (record: object, allowed: string[]) => Object.keys(record).every(k => allowed.includes(k));
+  if (!original || joinedHeaders()["X-WildBench-Library"] !== op.library || encode(entry) !== original.encoded ||
+      !only(entry, ["field", "operation", "kind", "original", "target", "attempted"]) ||
+      !only(op, ["id", "library", "operationId", "baseVersion", "previous"]) ||
+      (op.previous !== undefined && (!op.previous || !only(op.previous, ["operationId", "baseVersion"])))) {
+    throw new Error(changed);
+  }
+  if (!original.stored) {
+    // Staging failed. Even if a key of the same name now exists, this action
+    // only releases the in-memory draft; never read or delete that key.
+    if (file.raw !== undefined || file.issue !== offline) throw new Error(changed);
+    issued.delete(file);
+    return;
+  }
+  if (file.raw !== original.encoded || file.issue !== undefined) throw new Error(changed);
+  const name = key(entry);
+  // Web Storage has no cross-tab compare-and-remove. Our writer never updates
+  // a key in place. Check immediately before removal and verify the result.
+  try {
+    const local = localStorage;
+    if (local.getItem(name) !== original.encoded) throw new Error(changed);
+    local.removeItem(name);
+    if (local.getItem(name) !== null) throw new Error(changed);
+  } catch {
+    throw new Error("无法确认已清除此条暂存，请重新读取原图核对。");
+  }
+  issued.delete(file);
+}
+
 function validate(src: Source, entry: Entry) {
   if (entry.field !== undefined && entry.field !== "title") throw new Error(invalid);
   const allowed = entry.field === "title" ? title : theme;
@@ -107,9 +154,9 @@ function stage(src: Source, original: string, target: string, prior?: ChartEdit,
     if (raw.length > (field ? 4096 : 2048) || localStorage.getItem(key(entry)) !== null) throw new Error(offline);
     localStorage.setItem(key(entry), raw);
     if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
-  } catch { return { entry, issue: offline }; }
+  } catch { return issueEdit(entry, raw, false); }
   if (prior) try { forgetEdit(prior); } catch { /* Leave a changed record for review. */ }
-  return { entry, raw };
+  return issueEdit(entry, raw, true);
 }
 
 export const readThemes = (src: Source) => read(src);
@@ -134,7 +181,7 @@ function read(src: Source, field?: "title") {
         const entry = JSON.parse(JSON.parse(raw)[1]) as Entry;
         validate(src, entry);
         if (entry.field !== field || key(entry) !== k || encode(entry) !== raw) throw new Error(invalid);
-        files.push({ entry, raw });
+        files.push(issueEdit(entry, raw, true));
       } catch { issue = invalid; }
     }
   } catch { issue = offline; }

@@ -3,7 +3,7 @@ import type { WorkSummary } from "../../../shared/work-library";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../joined-item";
 import { saveChartTheme, saveChartTitle } from "../joined-chart-theme";
 import { joinedHeaders } from "../work-session-headers";
-import { stageTitle, sameExceptTitle, applyValue, forgetEdit, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
+import { stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
 import { readChartDocument, serializeChartDocument } from "./chart-document";
@@ -105,14 +105,18 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     } catch (error) { fail(error); }
   }
   function discardEdit(file: ChartEdit) {
-    if (pending) return;
+    if (pending || (state.dirty && !state.review)) return false;
     try {
       const { base } = checkFile(file);
-      forgetEdit(file);
+      manualClear(file);
       loaded(base, state.undo);
       // The discarded intent may already have committed despite a lost receipt.
       refresh(base.id);
-    } catch (error) { fail(error); }
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    }
   }
   function retryEdit(file: ChartEdit) {
     if (pending || state.review !== file) return;

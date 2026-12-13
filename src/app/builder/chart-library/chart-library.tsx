@@ -316,7 +316,7 @@ export function ChartLibrary() {
           const disabled = busy || editorDirty || logoWrites.pending || (!!work.review && work.review !== file);
           const names: Record<string, string> = { aa: "AA 经典白", dark: "极客暗黑", warm: "暖纸编辑", academic: "学术极简" };
           return <div className={styles.joined} key={operation.operationId} id={`joined-chart-pending-${index}`}
-            data-work-id={operation.id} data-version={operation.baseVersion} data-field={file.entry.field ?? "theme"}>
+            data-work-id={operation.id} data-operation-id={operation.operationId} data-version={operation.baseVersion} data-field={file.entry.field ?? "theme"}>
             <span>待核对 · v{operation.baseVersion} · {file.entry.field === "title"
               ? <>图表标题：{original} → {target}。{!file.issue && "仅此浏览器及地址暂存，核对成功或手动清除后移除。"}</>
               : <>图卡皮肤：{names[original]} → {names[target]}。</>}{file.issue}</span>
@@ -330,7 +330,21 @@ export function ChartLibrary() {
               <button type="button" id={`joined-chart-open-unsaved-${index}`} disabled={disabled}
                 onClick={() => { setEditor(null); setError(""); shared.reviewEdit(file); }}>恢复到预览</button>}
             <button type="button" id={`joined-chart-discard-unsaved-${index}`} disabled={disabled}
-              onClick={() => { setEditor(null); shared.discardEdit(file); }}>清除本条暂存</button>
+              onKeyDown={event => {
+                if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+              }}
+              onClick={event => {
+                // The next row can move under the pointer before the second click.
+                const button = event.currentTarget;
+                const stale = () => !button.isConnected || button.disabled || shared.read() !== work ||
+                  hasPendingDraft.current || pendingSaves().length > 0;
+                if (event.detail > 1 || disabled || stale()) return;
+                const action = file.raw ? "清除本条本机暂存" : "放弃本条未能暂存的页面修改";
+                const change = file.entry.field === "title" ? `图表标题：${JSON.stringify(target)}` : `图卡皮肤：${names[target]}`;
+                const label = `图表 ${operation.id} · 基准 v${operation.baseVersion} · 操作 ${operation.operationId.slice(0, 8)}`;
+                if (!window.confirm(`${action}？\n${label}\n${change}\n清除后无法恢复，不影响工作库和其他暂存。建议先下载未保存稿。`)) return;
+                if (!stale() && shared.discardEdit(file)) setEditor(null);
+              }}>{file.raw ? "清除本条暂存" : "放弃本条未暂存修改"}</button>
           </div>;
         })}
         {!joined && current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
