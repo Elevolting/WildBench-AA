@@ -1,3 +1,4 @@
+import { sameDocumentValue } from "../../../shared/document-json";
 import { validId } from "../../../shared/work-library";
 import type { ChartOperation } from "../joined-chart-theme";
 import type { ChartAppearance, ChartDocument } from "./chart-document";
@@ -5,19 +6,24 @@ import type { ChartAppearance, ChartDocument } from "./chart-document";
 export type Theme = ChartAppearance["theme"];
 type Source = { id: string; library: string; version: number; kind: string };
 interface Entry {
+  // The original theme v1 JSON has no field property. A title must be explicit.
+  field?: "title";
   operation: ChartOperation;
   kind: string;
-  original: Theme;
-  target: Theme;
-  attempted?: Theme;
+  original: string;
+  target: string;
+  attempted?: string;
 }
-export interface ThemeEdit { entry: Entry; raw?: string; issue?: string }
+export interface ChartEdit { entry: Entry; raw?: string; issue?: string }
 
-const offline = "浏览器无法保留本次图卡皮肤。请在关闭前先下载未保存稿。";
-const invalid = "图卡皮肤暂存损坏或与原图不符，已保留，未自动应用。";
-const prefix = (src: Pick<Source, "library" | "id">) => "wildbench.chart-theme.v1." + src.library + "." + src.id + ".";
-const key = (op: ChartOperation) => prefix(op) + op.operationId;
+const offline = "浏览器无法保留本次暂存。请在关闭前先下载未保存稿。";
+const invalid = "图表暂存损坏或与原图不符，已保留，未自动应用。";
+const prefix = (src: Pick<Source, "library" | "id">, field?: "title") =>
+  "wildbench.chart-" + (field ?? "theme") + ".v1." + src.library + "." + src.id + ".";
+const key = (entry: Entry) => prefix(entry.operation, entry.field) + entry.operation.operationId;
 const theme = (v: unknown): v is Theme => v === "aa" || v === "dark" || v === "warm" || v === "academic";
+
+const title = (v: unknown): v is string => typeof v === "string" && !!v && v.length <= 100 && v.trim() === v;
 
 // Check for accidental corruption, not authentication. Never persist a chart or its assets.
 function encode(entry: Entry) {
@@ -31,37 +37,65 @@ export function withTheme<T extends ChartDocument>(card: T, target: Theme): T {
   return { ...card, appearance: { ...card.appearance, theme: target } };
 }
 
-export function verifyTheme(edit: ThemeEdit) {
-  if (edit.raw && localStorage.getItem(key(edit.entry.operation)) !== edit.raw) {
+export function withTitle<T extends ChartDocument>(card: T, value: string): T {
+  if (!title(value)) throw new Error(invalid);
+  return { ...card, spec: { ...card.spec, title: value } };
+}
+
+export function sameExceptTitle(before: ChartDocument, after: ChartDocument) {
+  return title(after.spec.title) && sameDocumentValue({ ...before.spec, title: after.spec.title }, after.spec) &&
+    sameDocumentValue(before.appearance, after.appearance);
+}
+
+export function applyValue<T extends ChartDocument>(card: T, edit: ChartEdit, value: string): T {
+  if (edit.entry.field === "title") return withTitle(card, value);
+  if (!theme(value)) throw new Error(invalid);
+  return withTheme(card, value);
+}
+
+export function verifyEdit(edit: ChartEdit) {
+  if (edit.raw && localStorage.getItem(key(edit.entry)) !== edit.raw) {
     throw new Error("暂存已在其他页面变更，请重新读取原图。");
   }
 }
 
-export function forgetTheme(edit: ThemeEdit) {
+export function forgetEdit(edit: ChartEdit) {
   if (!edit.raw) return;
-  verifyTheme(edit);
-  localStorage.removeItem(key(edit.entry.operation));
+  verifyEdit(edit);
+  localStorage.removeItem(key(edit.entry));
 }
 
 function validate(src: Source, entry: Entry) {
+  if (entry.field !== undefined && entry.field !== "title") throw new Error(invalid);
+  const allowed = entry.field === "title" ? title : theme;
   const op = entry.operation;
   const valid = (ref: { operationId: string; baseVersion: number }) =>
     validId(ref.operationId) && Number.isSafeInteger(ref.baseVersion) &&
     ref.baseVersion > 0 && ref.baseVersion <= src.version;
   if (!validId(src.library) || !validId(src.id) || !valid(op) || op.id !== src.id || op.library !== src.library ||
-      src.kind !== entry.kind || !theme(entry.original) || !theme(entry.target) ||
+      src.kind !== entry.kind || !allowed(entry.original) || !allowed(entry.target) ||
       (op.previous ? !valid(op.previous) || op.previous.baseVersion > op.baseVersion ||
-        op.previous.operationId === op.operationId || !theme(entry.attempted) || entry.attempted === entry.original
+        op.previous.operationId === op.operationId || !allowed(entry.attempted) || entry.attempted === entry.original
         : entry.attempted !== undefined || entry.original === entry.target)) throw new Error(invalid);
 }
 
-export function stageTheme(src: Source, original: Theme, target: Theme, prior?: ThemeEdit): ThemeEdit {
+export function stageTheme(src: Source, original: Theme, target: Theme, prior?: ChartEdit) {
+  return stage(src, original, target, prior);
+}
+
+export function stageTitle(src: Source, original: string, target: string, prior?: ChartEdit) {
+  return stage(src, original, target, prior, "title");
+}
+
+function stage(src: Source, original: string, target: string, prior?: ChartEdit, field?: "title"): ChartEdit {
   const { id, library, kind, version } = src;
   const operation: ChartOperation = { id, library, baseVersion: version, operationId: crypto.randomUUID() };
-  const entry: Entry = { operation, kind, original, target };
+  const entry: Entry = { field, operation, kind, original, target };
   if (prior) {
-    verifyTheme(prior);
+    verifyEdit(prior);
     validate(src, prior.entry);
+    if (prior.entry.field !== field) throw new Error(invalid);
+    if (prior.entry.target === target) return prior;
     const first = prior.entry.operation.previous ?? prior.entry.operation;
     operation.previous = { operationId: first.operationId, baseVersion: first.baseVersion };
     entry.attempted = prior.entry.attempted ?? prior.entry.target;
@@ -70,30 +104,41 @@ export function stageTheme(src: Source, original: Theme, target: Theme, prior?: 
   validate(src, entry);
   const raw = encode(entry);
   try {
-    if (raw.length > 2048 || localStorage.getItem(key(operation)) !== null) throw new Error(offline);
-    localStorage.setItem(key(operation), raw);
-    if (localStorage.getItem(key(operation)) !== raw) throw new Error(offline);
+    if (raw.length > (field ? 4096 : 2048) || localStorage.getItem(key(entry)) !== null) throw new Error(offline);
+    localStorage.setItem(key(entry), raw);
+    if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
   } catch { return { entry, issue: offline }; }
-  if (prior) try { forgetTheme(prior); } catch { /* Leave a changed record for review. */ }
+  if (prior) try { forgetEdit(prior); } catch { /* Leave a changed record for review. */ }
   return { entry, raw };
 }
 
-export function readThemes(src: Source) {
-  const files: ThemeEdit[] = [];
+export const readThemes = (src: Source) => read(src);
+export const readTitles = (src: Source) => read(src, "title");
+
+export function readEdits(src: Source) {
+  const themes = readThemes(src);
+  const titles = readTitles(src);
+  return { files: [...themes.files, ...titles.files], issue: themes.issue || titles.issue };
+}
+
+function read(src: Source, field?: "title") {
+  const files: ChartEdit[] = [];
   let issue = "";
   if (src.version > 0) try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (!k?.startsWith(prefix(src))) continue;
+      if (!k?.startsWith(prefix(src, field))) continue;
       try {
         const raw = localStorage.getItem(k);
-        if (!raw || raw.length > 2048) throw new Error(invalid);
+        if (!raw || raw.length > (field ? 4096 : 2048)) throw new Error(invalid);
         const entry = JSON.parse(JSON.parse(raw)[1]) as Entry;
         validate(src, entry);
-        if (key(entry.operation) !== k || encode(entry) !== raw) throw new Error(invalid);
+        if (entry.field !== field || key(entry) !== k || encode(entry) !== raw) throw new Error(invalid);
         files.push({ entry, raw });
       } catch { issue = invalid; }
     }
   } catch { issue = offline; }
   return { files, issue };
 }
+
+export { verifyEdit as verifyTheme, forgetEdit as forgetTheme };

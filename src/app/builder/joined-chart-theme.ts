@@ -15,14 +15,39 @@ export interface ChartOperation {
   previous?: { operationId: string; baseVersion: number };
 }
 
-function withTheme(chart: ChartDocument, theme: ChartAppearance["theme"]): ChartDocument {
-  return { ...chart, appearance: { ...chart.appearance, theme } };
+interface Projection<T extends string> {
+  label: "图卡皮肤" | "标题";
+  value: (chart: ChartDocument) => T;
+  apply: (chart: ChartDocument, value: T) => ChartDocument;
 }
 
-// The default AA appearance is omitted in portable JSON. Compare the parsed enum,
-// not the presence of libraryAppearance, and patch only that enum on the latest head.
-export async function saveChartTheme(base: Item, document: string, operation: ChartOperation,
+const theme: Projection<ChartAppearance["theme"]> = {
+  label: "图卡皮肤",
+  value: chart => chart.appearance.theme,
+  apply: (chart, value) => ({ ...chart, appearance: { ...chart.appearance, theme: value } }),
+};
+const title: Projection<string> = {
+  label: "标题",
+  value: chart => chart.spec.title,
+  apply: (chart, value) => ({ ...chart, spec: { ...chart.spec, title: value } }),
+};
+
+// The default AA appearance is omitted in portable JSON. Compare parsed fields,
+// never the presence of libraryAppearance or the position of a work in the list.
+export function saveChartTheme(base: Item, document: string, operation: ChartOperation,
     attempted?: string): Promise<JoinedChange> {
+  return saveField(theme, base, document, operation, attempted);
+}
+
+export function saveChartTitle(base: Item, document: string, operation: ChartOperation,
+    attempted?: string): Promise<JoinedChange> {
+  return saveField(title, base, document, operation, attempted);
+}
+
+// Only these two projections can enter. Reapply one scalar to the active head;
+// never replay a stale chart body over another editor's data or appearance.
+async function saveField<T extends string>(field: Projection<T>, base: Item, document: string,
+    operation: ChartOperation, attempted?: string): Promise<JoinedChange> {
   const prior = operation.previous;
   if (!validId(base.id) || base.body.id !== base.id || base.body.kind !== "chart" || !Number.isSafeInteger(base.version) ||
       operation.id !== base.id || !validId(operation.library) || !validId(operation.operationId) ||
@@ -39,11 +64,11 @@ export async function saveChartTheme(base: Item, document: string, operation: Ch
   const original = readChartDocument(base.body.document);
   const desired = readChartDocument(document);
   const first = attempted === undefined ? desired : readChartDocument(attempted);
-  const goal = desired.appearance.theme;
-  if (first.appearance.theme === original.appearance.theme ||
-      !sameDocumentValue(withTheme(original, first.appearance.theme), first) ||
-      !sameDocumentValue(withTheme(original, goal), desired)) {
-    throw new WorkConflict("此待稿只能修改现有图表的图卡皮肤。");
+  const goal = field.value(desired);
+  if (field.value(first) === field.value(original) ||
+      !sameDocumentValue(field.apply(original, field.value(first)), first) ||
+      !sameDocumentValue(field.apply(original, goal), desired)) {
+    throw new WorkConflict("此待稿只能修改现有图表的" + field.label + "。");
   }
 
   async function latest() {
@@ -74,19 +99,22 @@ export async function saveChartTheme(base: Item, document: string, operation: Ch
     } catch (cause) { throw new WorkConflict(message, { cause }); }
   }
 
-  const conflict = "图卡皮肤已在其他页面修改。本次输入已保留，未覆盖工作库。";
+  const conflict = field.label + "已在其他页面修改。本次输入已保留，未覆盖工作库。";
   for (let attempt = 0; attempt < 3; attempt++) {
     const { item, chart } = await latest();
-    const from = prior && (await accepted(item, prior)) !== null ? first.appearance.theme : original.appearance.theme;
+    const from = prior && (await accepted(item, prior)) !== null ? field.value(first) : field.value(original);
     const recorded = item.version > operation.baseVersion ? await accepted(item, operation) : null;
-    const current = chart.appearance.theme;
+    const current = field.value(chart);
     if (recorded !== null || current === goal) {
       if (current !== goal) throw new WorkConflict(conflict);
-      if (recorded === null && from !== goal) throw new WorkConflict("当前皮肤相同，但未确认本次操作，请保留待稿核对。");
+      if (recorded === null && from !== goal) {
+        const name = field.label === "标题" ? "标题" : "皮肤";
+        throw new WorkConflict("当前" + name + "相同，但未确认本次操作，请保留待稿核对。");
+      }
       return { before: item, after: item };
     }
     if (current !== from) throw new WorkConflict(conflict);
-    const next = serializeChartDocument(withTheme(chart, goal));
+    const next = serializeChartDocument(field.apply(chart, goal));
     let uncertain = false, saved: Item | undefined;
     check();
     try {
@@ -106,9 +134,9 @@ export async function saveChartTheme(base: Item, document: string, operation: Ch
     if (await accepted(head.item, operation) !== item.version + 1) {
       throw new Error("未确认图表保存凭据，当前活动版本 v" + head.item.version + "。请保留待稿并核对。");
     }
-    if (head.chart.appearance.theme !== goal) throw new WorkConflict(conflict);
+    if (field.value(head.chart) !== goal) throw new WorkConflict(conflict);
     // Do not let undo of an old receipt erase a newer palette, label or data edit.
-    const inverse = serializeChartDocument(withTheme(head.chart, from));
+    const inverse = serializeChartDocument(field.apply(head.chart, from));
     return { before: { ...item, body: { ...item.body, document: inverse } }, after: head.item };
   }
   throw new WorkConflict("工作库持续变化，未覆盖其他修改。");

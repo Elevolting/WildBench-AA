@@ -1,9 +1,9 @@
 import type { Item } from "../../../shared/work-items";
 import type { WorkSummary } from "../../../shared/work-library";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../joined-item";
-import { saveChartTheme } from "../joined-chart-theme";
+import { saveChartTheme, saveChartTitle } from "../joined-chart-theme";
 import { joinedHeaders } from "../work-session-headers";
-import { forgetTheme, readThemes, stageTheme, verifyTheme, withTheme, type ThemeEdit, type Theme } from "./theme-recovery";
+import { stageTitle, sameExceptTitle, applyValue, forgetEdit, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
 import { readChartDocument, serializeChartDocument } from "./chart-document";
@@ -17,8 +17,8 @@ interface State {
   base?: Item;
   undo?: JoinedChange;
   dirty: boolean;
-  themes?: ReturnType<typeof readThemes>;
-  review?: ThemeEdit;
+  edits?: ReturnType<typeof readEdits>;
+  review?: ChartEdit;
 }
 
 function cardOf(item: Item): LibraryCard {
@@ -29,7 +29,7 @@ function cardOf(item: Item): LibraryCard {
 }
 
 // The work library remains the only source of cards. Browser recovery can
-// supply only a pending theme enum for the explicitly selected existing ID.
+// supply only one pending theme enum or title for the explicitly selected existing ID.
 export function joinedCharts(show: (card: LibraryCard) => void, notify: () => void) {
   const library = joinedHeaders()["X-WildBench-Library"];
   function source(base: Item, card: LibraryCard) {
@@ -48,7 +48,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     const card = cardOf(base);
     const rows = state.rows.filter(row => row.id !== base.id);
     rows.push({ id: base.id, title: card.spec.title, version: base.version });
-    state = { rows, base, undo, themes: readThemes(source(base, card)), status: "saved", error: "", dirty: false };
+    state = { rows, base, undo, edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
     show(card);
   }
   function run(write: boolean, job: () => Promise<void>) {
@@ -76,8 +76,8 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       loaded(base, state.undo?.after.id === id ? state.undo : undefined);
     });
   }
-  function checkFile(file: ThemeEdit) {
-    if (!state.base || !state.themes?.files.includes(file) || (state.review && state.review !== file)) {
+  function checkFile(file: ChartEdit) {
+    if (!state.base || !state.edits?.files.includes(file) || (state.review && state.review !== file)) {
       throw new WorkConflict("当前待稿已变化，请重新读取原图。");
     }
     const base = state.base;
@@ -85,45 +85,46 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     const src = source(base, card);
     const op = file.entry.operation;
     if (src.id !== op.id || src.library !== op.library || src.kind !== file.entry.kind || src.version < op.baseVersion) {
-      throw new WorkConflict("图卡皮肤与原图不符，未写入。");
+      throw new WorkConflict("待稿与原图不符，未写入。");
     }
     return { base, card };
   }
-  function preview(file: ThemeEdit) {
-    return withTheme(checkFile(file).card, file.entry.target);
+  function preview(file: ChartEdit) {
+    return applyValue(checkFile(file).card, file, file.entry.target);
   }
   function fail(error: unknown) {
     change({ status: "failed", error: error instanceof Error ? error.message : String(error) });
   }
-  function reviewTheme(file: ThemeEdit) {
+  function reviewEdit(file: ChartEdit) {
     if (pending || state.dirty) return;
     try {
       const card = preview(file);
-      verifyTheme(file);
+      verifyEdit(file);
       state = { ...state, dirty: true, review: file, status: "failed", error: "已恢复到预览，尚未写入。请核对后重试原图。" };
       show(card);
     } catch (error) { fail(error); }
   }
-  function discardTheme(file: ThemeEdit) {
+  function discardEdit(file: ChartEdit) {
     if (pending) return;
     try {
       const { base } = checkFile(file);
-      forgetTheme(file);
+      forgetEdit(file);
       loaded(base, state.undo);
       // The discarded intent may already have committed despite a lost receipt.
       refresh(base.id);
     } catch (error) { fail(error); }
   }
-  function retryTheme(file: ThemeEdit) {
+  function retryEdit(file: ChartEdit) {
     if (pending || state.review !== file) return;
     run(true, async () => {
       const { base, card } = checkFile(file);
-      verifyTheme(file);
+      verifyEdit(file);
       const { operation, original, target, attempted } = file.entry;
-      const document = (theme: Theme) => serializeChartDocument(withTheme(card, theme));
+      const document = (value: string) => serializeChartDocument(applyValue(card, file, value));
+      const submit = file.entry.field === "title" ? saveChartTitle : saveChartTheme;
       const start = { ...base, body: { ...base.body, document: document(original) } };
-      const change = await saveChartTheme(start, document(target), operation, attempted && document(attempted));
-      try { forgetTheme(file); } catch { /* A confirmed write stays confirmed; retain replaced records. */ }
+      const change = await submit(start, document(target), operation, attempted && document(attempted));
+      try { forgetEdit(file); } catch { /* A confirmed write stays confirmed; retain replaced records. */ }
       loaded(change.after, change.before === change.after ? state.undo : change);
     });
   }
@@ -132,28 +133,60 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     const draft = withTheme(current, target);
     if (!state.base?.version || state.dirty && !state.review) return save(draft);
     const prior = state.review;
-    if (!prior && state.themes?.files.length) {
-      return fail("请先恢复或处理待核对的图卡皮肤。此次选择未保存。");
+    if (prior?.entry.field === "title" || (!prior && state.edits?.files.length)) {
+      return fail("请先恢复或处理待核对的图表修改。此次选择未保存。");
     }
     try {
       const src = source(state.base, current);
       const edit = stageTheme(src, current.appearance.theme, target, prior);
-      const themes = readThemes(src);
-      themes.files = [edit, ...themes.files.filter(f => f.entry.operation.operationId !== edit.entry.operation.operationId)];
-      state = { ...state, dirty: true, themes, review: edit };
-      show({ ...draft, needsDownload: false });
-      retryTheme(edit);
+      startEdit(edit, draft);
     } catch (error) { fail(error); }
+  }
+  function startEdit(edit: ChartEdit, draft: LibraryCard) {
+    const edits = readEdits(source(state.base!, draft));
+    edits.files = [edit, ...edits.files.filter(f => f.entry.field !== edit.entry.field ||
+      f.entry.operation.operationId !== edit.entry.operation.operationId)];
+    state = { ...state, dirty: true, edits, review: edit };
+    show({ ...draft, needsDownload: false });
+    retryEdit(edit);
+  }
+  // Only an explicit Apply from the editor can create a pending title. Never
+  // put row data, metadata, fresh templates or multi-field edits into this slot.
+  function applyVisual(draft: LibraryCard) {
+    if (pending) return false;
+    const base = state.base;
+    const prior = state.review;
+    if (base?.version && draft.id === base.id && (!state.dirty || prior)) {
+      if (state.edits?.files.length && prior?.entry.field !== "title") {
+        fail("请先处理待核对的图表修改。编辑器内的内容尚未应用。");
+        return false;
+      }
+      try {
+        const original = cardOf(base);
+        const target = draft.spec.title;
+        if (sameExceptTitle(original, draft) && (prior || original.spec.title !== target)) {
+          const edit = stageTitle(source(base, original), original.spec.title, target, prior);
+          startEdit(edit, draft);
+          return true;
+        }
+        if (prior) {
+          fail("当前只能继续修改待核对的标题。其他改动仍在编辑器中，尚未应用。");
+          return false;
+        }
+      } catch (error) { fail(error); return false; }
+    }
+    save(draft);
+    return true;
   }
   function save(card: LibraryCard, fork = false) {
     if (pending) return;
     const copy = fork || !state.base || card.id !== state.base.id;
-    if (!copy && state.themes?.files.length) return fail("请先处理待核对的图卡皮肤。此次修改未保存。");
+    if (!copy && state.edits?.files.length) return fail("请先处理待核对的图表修改。此次修改未保存。");
     const id = copy ? (fork || card.source === null ? "custom-" + crypto.randomUUID() : card.id) : card.id;
     const draft = { ...card, id, source: "工作库", needsDownload: false };
     const base: Item = copy ? { id, version: 0, body: { kind: "chart", id, document: "" } } : state.base!;
     const last = copy ? undefined : state.undo;
-    state = { ...state, base, undo: last, dirty: true, themes: undefined, review: undefined };
+    state = { ...state, base, undo: last, dirty: true, edits: undefined, review: undefined };
     show(draft);
     run(true, async () => {
       const result = await saveJoinedChange(base, serializeChartDocument(draft));
@@ -163,7 +196,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   }
   function undo() {
     const last = state.undo;
-    if (!last || state.dirty || state.themes?.files.length) return;
+    if (!last || state.dirty || state.edits?.files.length) return;
     run(true, async () => {
       // Inverse against the acknowledged commit, not the stale editing base.
       const result = await saveJoinedChange(last.after, last.before.body.document);
@@ -174,7 +207,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { rows: state.rows, status: "template", error: "", dirty: false };
   }
   return {
-    read: () => state, refresh, save, reset, undo, setTheme, preview, reviewTheme, retryTheme, discardTheme,
+    read: () => state, refresh, save, reset, undo, setTheme, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
     blocked: () => !!pending || state.dirty,
     pending: () => pending ? [pending] : [],
   };
