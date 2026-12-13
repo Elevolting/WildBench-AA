@@ -7,7 +7,11 @@ import {
   afterCommittedDraft, applyStudioDraft, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
   type RankingTextEdit, type StudioRankingDraft,
 } from "./studio-ranking-session";
-import { forgetRecovery, keepRecovery, openRecovery, pendingEdits, resolveSecondEdit, type Recovery } from "./studio-small-recovery";
+import {
+  discardPendingRecovery, forgetRecovery, keepRecovery, openRecovery, pendingEdits, readRecoveryExcerpt,
+  resolveSecondEdit, type Recovery,
+} from "./studio-small-recovery";
+import { downloadJson } from "../../download-json";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 
 interface CommittedDraft {
@@ -34,7 +38,29 @@ export function useStudioRankingSaves(
     setSaves(next);
   }
 
-  const recoveries = useMemo(() => saves.has(board.id) ? undefined : pendingEdits(storage, board.id), [saves, storage, board.id]);
+  const [revision, setRevision] = useState(0);
+  const recoveries = useMemo(() => {
+    const id = board.id;
+    if (saves.has(id)) return;
+    return {
+      ...pendingEdits(storage, id),
+      manage(item: Recovery, action: "download" | "clear") {
+        try {
+          if (latest.current.has(id) || storage.load(example, "").activeId !== id) {
+            throw new Error("当前榜单或编辑状态已变化，请回到原榜单核对。");
+          }
+          if (action === "download") {
+            const excerpt = readRecoveryExcerpt(storage, id, item);
+            downloadJson(JSON.stringify(excerpt, null, 2), `ranking-edit-excerpt-${item.operation.operationId.slice(0, 8)}.json`);
+            return;
+          }
+          discardPendingRecovery(storage, id, item);
+          setRevision(revision + 1);
+          setError("");
+        } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+      },
+    };
+  }, [saves, storage, board.id, example, revision, setError]);
 
   function recover(item: Recovery) {
     if (latest.current.has(board.id) || storage.load(example, "").activeId !== board.id) return;

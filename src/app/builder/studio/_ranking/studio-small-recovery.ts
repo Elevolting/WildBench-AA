@@ -1,6 +1,7 @@
 import { readDocumentJson, sameDocumentValue } from "../../../../shared/document-json";
 import { readDataset, type RankingDataset } from "../../../../shared/ranking";
 import { validId, type WorkSnapshot } from "../../../../shared/work-library";
+import { joinedHeaders } from "../../work-session-headers";
 import type { LeaderboardStorage } from "../../leaderboard-storage";
 import type { RankingOperation, SampleLibrary } from "../sample-library";
 import type { StudioRankingDraft } from "./studio-ranking-session";
@@ -17,6 +18,8 @@ const storageError = "无法在此浏览器保全，请先下载未保存稿再�
 const unsupported = "此修改不属于可暂存的小稿，请先下载未保存稿再离开。";
 const corrupt = "暂存记录损坏或与当前作品不符，无法保证恢复。未写入工作库。";
 const limit = 65536;
+const unsafeText = /(?:file:|"[a-z]:[\\/]|"(?:\/[^/\s]+\/|\\\\)|data:image\/|Bearer |[?&](?:key|token|signature)=)/i;
+const operationUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 function prefix(library: string, id: string) { return "wildbench.studio-edit.v1." + library + "." + id + "."; }
 function key(op: RankingOperation) { return prefix(op.library, op.id) + op.operationId; }
 
@@ -144,7 +147,7 @@ export function keepRecovery(storage: LeaderboardStorage, draft: StudioRankingDr
     const item: Entry = { operation, changes, context: context(draft.base, changes) };
     const text = JSON.stringify(item);
     const raw = JSON.stringify([fingerprint(text), text]);
-    if (raw.length > limit || /(?:file:|"[a-z]:[\\/]|"(?:\/[^/\s]+\/|\\\\)|data:image\/|Bearer |[?&](?:key|token|signature)=)/i.test(text)) throw new Error(unsupported);
+    if (raw.length > limit || unsafeText.test(text)) throw new Error(unsupported);
     const name = key(operation);
     if (localStorage.getItem(name) !== null) throw new Error(storageError);
     localStorage.setItem(name, raw);
@@ -183,7 +186,7 @@ function decode(raw: string | null, library: string, current: WorkSnapshot): Ent
   if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[1] !== "string" || pair[0] !== fingerprint(pair[1])) throw new Error(corrupt);
   const entry = JSON.parse(pair[1]) as Entry;
   const op = entry.operation;
-  if (op.library !== library || op.id !== current.id || !validId(op.operationId) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(op.operationId) || !Number.isSafeInteger(op.baseVersion) ||
+  if (op.library !== library || op.id !== current.id || !validId(op.operationId) || !operationUuid.test(op.operationId) || !Number.isSafeInteger(op.baseVersion) ||
       op.baseVersion < 1 || op.baseVersion > current.version || typeof op.updatedAt !== "string" || !Number.isFinite(Date.parse(op.updatedAt)) ||
       !Array.isArray(entry.changes) || !entry.changes.length || typeof entry.context !== "string") throw new Error(corrupt);
   if (op.previous && (!validId(op.previous.operationId) || op.previous.operationId === op.operationId ||
@@ -215,4 +218,95 @@ export function openRecovery(storage: LeaderboardStorage, id: string, item: Reco
   if (context(base, changes) !== expected) throw new Error("模型身份、指标、计费单位或对应数值已变化。未写入，请先核对原榜。");
   const recovery = item.operation.previous ? { ...item, attempted: patched("attempted") } : item;
   return { boardId: id, originalBoard: board, base, dataset, steps: [{ before: base, after: dataset }], recovery };
+}
+
+// A rejected restore (e.g. the metric changed) must never copy today's units,
+// rows or labels into an old delta. Validate each field in isolation, using the
+// ordinary domain parser for scalar ranges without requiring the old row to exist.
+function onlyKeys(value: unknown, allowed: string[]) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(k => !allowed.includes(k))) throw new Error(corrupt);
+}
+
+function excerptValue(cell: Change, value: unknown): unknown {
+  const { field, row } = cell;
+  const measurement = { score: 0, cost: null, source: "-", sourceUrl: "#" };
+  const sample = { name: "-", provider: "-", score: 0, cost: null, publicApi: null,
+    ...(field === "originalIdentity" ? { originalMeasurement: measurement } : {}) };
+  const sheet = { title: "-", metric: "-", source: "-", sourceUrl: "#" };
+  readDataset(JSON.stringify(row === undefined
+    ? { ...sheet, [field]: value, models: [] }
+    : { ...sheet, models: [{ ...sample, [field]: value }] }));
+  if (field === "originalIdentity" && value !== undefined) {
+    onlyKeys(value, ["name", "provider", "endpoint", "serviceTier"]);
+  }
+  if (field === "originalMeasurement" && value !== undefined) {
+    const numeric = ["score", "cost", "ci", "votes", "estimate", "low", "high"];
+    onlyKeys(value, [...numeric, "source", "sourceUrl"]);
+    // The generated measurement can contain a URL outside the edited field.
+    return Object.fromEntries(Object.entries(value as object).filter(([name]) => numeric.includes(name)));
+  }
+  return value;
+}
+
+function checkedExcerpt(storage: LeaderboardStorage, id: string, item: Recovery) {
+  const joined = joinedBoard(storage, id);
+  const { operation, raw } = item;
+  if (!joined || joined.library !== joinedHeaders()["X-WildBench-Library"] || joined.library !== operation.library ||
+      !validId(id) || operation.id !== id || joined.current.body.id !== id || !Number.isSafeInteger(joined.current.version) ||
+      !raw || localStorage.getItem(key(operation)) !== raw) throw new Error(corrupt);
+
+  const entry = decode(raw, joined.library, joined.current);
+  const op = entry.operation;
+  const text = JSON.stringify(entry);
+  // Only bytes our writer could have produced. Reject duplicate keys, malformed
+  // timestamps, extra properties and records selected under another command.
+  if (JSON.stringify([fingerprint(text), text]) !== raw || !sameDocumentValue(op, operation) ||
+      new Date(op.updatedAt).toISOString() !== op.updatedAt || !/^[0-9a-f]{1,8}$/.test(entry.context) ||
+      unsafeText.test(text)) throw new Error(corrupt);
+  onlyKeys(entry, ["operation", "changes", "context"]);
+  onlyKeys(op, ["id", "library", "operationId", "baseVersion", "updatedAt", "previous"]);
+  if (op.previous !== undefined) {
+    onlyKeys(op.previous, ["operationId", "baseVersion"]);
+    if (!operationUuid.test(op.previous.operationId)) throw new Error(corrupt);
+  }
+
+  const seen = new Set<string>();
+  const changes = entry.changes.map(cell => {
+    onlyKeys(cell, ["field", "row", "before", "after", "attempted"]);
+    const { row, field, attempted } = cell;
+    const name = JSON.stringify([row, field]);
+    if (!(row === undefined ? header : fields).has(field) || seen.has(name) ||
+        (row !== undefined && (typeof row !== "string" || !row.trim() || row.length > 80)) ||
+        (!attempted && sameDocumentValue(cell.before, cell.after))) throw new Error(corrupt);
+    seen.add(name);
+    if (attempted !== undefined) {
+      onlyKeys(attempted, ["value"]);
+      if (!op.previous || sameDocumentValue(cell.before, attempted.value)) throw new Error(corrupt);
+    }
+    return { row, field, before: excerptValue(cell, cell.before), after: excerptValue(cell, cell.after),
+      ...(attempted ? { attempted: { value: excerptValue(cell, attempted.value) } } : {}) };
+  });
+  // Catch paths embedded in labels as well as the writer's leading-path guard.
+  if (/(?:[a-z]:\\|\\\\|(?:^|[\s"（(])\/[^/\s]+\/)/i.test(JSON.stringify(changes))) throw new Error(corrupt);
+  return { format: "wildbench.studio-edit-excerpt", version: 1,
+    notice: "仅供人工核对的本地修改摘录，不是可导入的榜单。未记录的原指标及单位无法推断。原始测量仅列数值。缺少属性表示未设置，null 表示缺测或未知，0 是有效值。attempted 为曾尝试的修改，不证明已保存。",
+    workId: op.id, baseVersion: op.baseVersion, updatedAt: op.updatedAt, hasPreviousAttempt: !!op.previous, changes };
+}
+
+export function readRecoveryExcerpt(storage: LeaderboardStorage, id: string, item: Recovery) {
+  try { return checkedExcerpt(storage, id, item); }
+  catch { throw new Error("暂存已变化、损坏或无法核实，请重新加载原库和榜单后核对。"); }
+}
+
+export function discardPendingRecovery(storage: LeaderboardStorage, id: string, item: Recovery) {
+  readRecoveryExcerpt(storage, id, item);
+  // localStorage has no cross-tab transaction. Our writer never updates a key
+  // in place. Recheck its exact bytes immediately before removal and verify it.
+  const name = key(item.operation);
+  try {
+    if (localStorage.getItem(name) !== item.raw) throw new Error(corrupt);
+    localStorage.removeItem(name);
+    if (localStorage.getItem(name) !== null) throw new Error(corrupt);
+  } catch { throw new Error("无法确认是否已清除此条暂存，请重新加载后核对。"); }
 }

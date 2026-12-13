@@ -19,15 +19,27 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
     if (save.status === "failed") ids.add(id);
   }
   const pending = editor.recoveries;
+  const pendingBusy = editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed;
   return <>
     {pending?.warning && <p role="alert" className={styles.error}>{pending.warning}</p>}
-    {pending?.found.map(item => <div key={item.operation.operationId} className={styles.notice}
-      data-testid="studio-recovery-pending" role="status">
-      <span>此榜有待核对的本机暂存 · v{item.operation.baseVersion} · {new Date(item.operation.updatedAt).toLocaleString()}</span>
-      <button type="button" className={styles.chipBtn} data-testid="studio-recovery-open"
-        disabled={editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed}
-        onClick={() => editor.recover(item)}>恢复到编辑区</button>
-    </div>)}
+    {pending?.found.map(item => {
+      const op = item.operation;
+      const label = `v${op.baseVersion} · ${new Date(op.updatedAt).toLocaleString()} · ${op.operationId.slice(0, 8)}`;
+      return <div key={op.operationId} className={styles.notice}
+        data-testid="studio-recovery-pending" data-operation-id={op.operationId} role="status">
+        <span>此榜有待核对的本机暂存 · {label}</span>
+        <button type="button" className={styles.chipBtn} data-testid="studio-recovery-open" disabled={pendingBusy}
+          onClick={() => editor.recover(item)}>恢复到编辑区</button>
+        <button type="button" className={styles.chipBtn} data-testid="studio-recovery-download" disabled={pendingBusy}
+          title="仅含本次变更，不是可导入的完整榜单" onClick={() => pending.manage(item, "download")}>下载暂存差量</button>
+        <button type="button" className={styles.chipBtn} data-testid="studio-recovery-clear" disabled={pendingBusy}
+          onClick={() => {
+            if (window.confirm(`清除此条本机暂存（${label}）？清除后无法恢复，不影响工作库或其他暂存。建议先下载暂存差量。`)) {
+              pending.manage(item, "clear");
+            }
+          }}>清除此条暂存</button>
+      </div>;
+    })}
     {[...ids].map(id =>
       <UnsavedRanking key={id} boardId={id} editor={editor} appearance={appearance} notifyBoard={notifyBoard} />)}
   </>;
