@@ -3,6 +3,7 @@
 import { type ChangeEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
+import { onBoardAction } from "../board-action";
 import builderStyles from "../builder.module.css";
 import { LogoWriteFeedback, useProviderLogoWrites } from "../use-provider-logo-writes";
 import { useCustomProviders } from "../custom-logos";
@@ -326,9 +327,9 @@ export function ChartLibrary() {
             }}>下载未保存稿</button>
             {work.review === file ?
               <button type="button" id={`joined-chart-retry-unsaved-${index}`} disabled={disabled}
-                onClick={() => { setEditor(null); shared.retryEdit(file); }}>核对并重试原图</button> :
+                onClick={onBoardAction(() => { setEditor(null); shared.retryEdit(file); })}>核对并重试原图</button> :
               <button type="button" id={`joined-chart-open-unsaved-${index}`} disabled={disabled}
-                onClick={() => { setEditor(null); setError(""); shared.reviewEdit(file); }}>恢复到预览</button>}
+                onClick={onBoardAction(() => { setEditor(null); setError(""); shared.reviewEdit(file); })}>恢复到预览</button>}
             <button type="button" id={`joined-chart-discard-unsaved-${index}`} disabled={disabled}
               onKeyDown={event => {
                 if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
