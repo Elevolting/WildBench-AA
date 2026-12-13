@@ -50,6 +50,9 @@ function MatrixFields({ data, update, invalid, mark }: {
   invalid: string[]; mark: (id: string, bad: boolean) => void;
 }) {
   const { rows, measures } = data.spec;
+  const [weightText, setWeightText] = useState<Record<string, string>>({});
+  const weightErrors = invalid.filter(id => id.startsWith("work-weight-")).length;
+  const cellErrors = invalid.length - weightErrors;
   const result = matrixPublication(data, defaultMatrixPresentation("weighted-bar"));
   function changeRow(index: number, change: Partial<typeof rows[number]>) {
     update({ ...data, spec: { ...data.spec, rows: rows.map((row, i) => i === index ? { ...row, ...change } : row) } });
@@ -64,10 +67,26 @@ function MatrixFields({ data, update, invalid, mark }: {
       <table>
         <thead><tr><th>模型</th><th>隐藏</th>{measures.map((m, i) => <th key={i}>{m.label}</th>)}</tr></thead>
         <tbody>
-          <tr><th colSpan={2}>权重</th>{measures.map((m, i) => <td key={i}>
-            <input type="number" aria-label={m.label + " 权重"} min={0} max={100} step="any" value={data.weights[i]}
-              onChange={e => update({ ...data, weights: data.weights.map((n, j) => i === j ? Number(e.target.value) : n) })} />
-          </td>)}</tr>
+          <tr><th colSpan={2}>权重</th>{measures.map((m, i) => {
+            const id = `work-weight-${i}`;
+            const bad = invalid.includes(id);
+            return <td key={i}>
+              <input id={id} type="number" aria-label={m.label + " 权重"} min={0} max={100} step="any" required
+                aria-invalid={bad || undefined} aria-describedby={bad ? "work-number-error" : undefined}
+                value={bad ? weightText[id] : data.weights[i]} onInput={event => {
+                  const field = event.currentTarget;
+                  const value = field.valueAsNumber;
+                  // Unlike a missing measurement, a blank weight cannot stand for zero.
+                  if (!field.validity.valid || !Number.isFinite(value) || value < 0 || value > 100) {
+                    const text = field.value;
+                    setWeightText(previous => ({ ...previous, [id]: text }));
+                    return mark(id, true);
+                  }
+                  if (bad) mark(id, false);
+                  update({ ...data, weights: data.weights.map((n, j) => i === j ? value : n) });
+                }} />
+            </td>;
+          })}</tr>
           {rows.map((row, i) => <tr key={i}>
             <th>{row.name}</th><td><input type="checkbox" aria-label={"隐藏 " + row.name} checked={Boolean(row.hidden)}
               onChange={e => changeRow(i, { hidden: e.target.checked })} /></td>
@@ -93,7 +112,9 @@ function MatrixFields({ data, update, invalid, mark }: {
       </table>
     </div>
     {invalid.length > 0 && <p id="work-number-error" role="alert">
-      有 {invalid.length} 个数值未输入完整，尚未写入。请补全数字，或删除全部内容表示缺测。排名暂用上次有效值。
+      {weightErrors > 0 && <>有 {weightErrors} 个权重无效，请输入 0–100 的数字。若不计分，请明确输入 0。</>}
+      {cellErrors > 0 && <>有 {cellErrors} 个数值未输入完整，请补全数字或删除全部内容表示缺测。</>}
+      尚未写入。排名暂用上次有效值。
     </p>}
     <p>综合排名：{result.publishedRows.map(r => r.row.name + " · " + r.weightedScore?.toFixed(3) +
       "（" + r.measured + "/" + r.possible + "）").join("、") || "暂无可参与计分的记录"}</p>
