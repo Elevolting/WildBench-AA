@@ -22,7 +22,7 @@ async function request(path = "", body?: string) {
   return data;
 }
 
-export function PackPanel({ disabled, onImport }: { disabled: boolean; onImport(text: string): Promise<void> }) {
+export function PackPanel({ disabled, onImport }: { disabled: boolean; onImport(loadSnapshot: () => Promise<string>): Promise<void> }) {
   const [state, setState] = useState<PackList | null>(null);
   const [selection, setSelection] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,7 +63,7 @@ export function PackPanel({ disabled, onImport }: { disabled: boolean; onImport(
           return "已切换。已有作品的测量值没有变化。";
         })}>切换到此版</button>
         <button id="packs-create" type="button" disabled={selection !== state.active} onClick={() => run(async () => {
-          await onImport(JSON.stringify(await request("/" + selection + "/snapshot")));
+          await onImport(async () => JSON.stringify(await request("/" + selection + "/snapshot")));
           return "已用该版测量值新建单榜，可返回工作台继续编辑。";
         })}>从当前版新建单榜</button>
         <button id="packs-export" type="button" onClick={() => run(async () => {

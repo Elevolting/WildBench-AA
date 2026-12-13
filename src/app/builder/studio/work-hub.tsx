@@ -93,6 +93,26 @@ export function WorkHub({ library, close, parent, initial }: {
       setFeedback(error instanceof Error ? error.message : String(error));
     } finally { abort.current = null; report(""); setBusy(false); }
   }
+  // Lock the editor before the snapshot request. PackPanel owns error reporting,
+  // so unlike run() this must reject on failure, not resolve as if imported.
+  async function createFromPack(loadSnapshot: () => Promise<string>) {
+    if (busy || dirty || pendingCopy) throw new Error("请先处理当前作品。");
+    setBusy(true);
+    try {
+      const text = await loadSnapshot();
+      try { await library.importSample(text); }
+      catch (error) {
+        throw new Error("未能确认导入结果。请先刷新工作库核对，勿重复新建。" + String(error));
+      }
+      try { await refresh(); }
+      catch (error) {
+        throw new Error("单榜已导入，但未能刷新工作库。请先刷新核对。" + String(error));
+      }
+    } finally {
+      setBusy(false);
+      setFeedback("");
+    }
+  }
   async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
     await applyDirectory(await workClient.directory(id), ranking, removedBatch);
   }
@@ -264,10 +284,7 @@ export function WorkHub({ library, close, parent, initial }: {
               })}>回退此批</button>
             </>}
           </fieldset>}
-          <PackPanel disabled={dirty || busy || pendingCopy} onImport={async text => {
-            await library.importSample(text);
-            await refresh();
-          }} />
+          <PackPanel disabled={dirty || busy || pendingCopy} onImport={createFromPack} />
         </div>
         <section className={styles.main}>
           {pendingCopy ? <p id="work-copy-status" role="status">
