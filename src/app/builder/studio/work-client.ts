@@ -1,7 +1,7 @@
 import { joinedHeaders } from "../work-session-headers";
 import { stagePayload, type Transfer } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
-import { workRoute, type WorkSummary } from "../../../shared/work-library";
+import { validId, workRoute, type WorkSummary } from "../../../shared/work-library";
 import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, type LegacyEntry, type LegacyPlan } from "../../../shared/work-items";
 
 export class WorkConflict extends Error {}
@@ -35,14 +35,50 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
   }
 }
 
+// Only an explicit open requires this exact target. A general refresh can
+// still choose the first available item when its former selection disappears.
+function activeTarget(items: WorkSummary[], id: string) {
+  const matches = items.filter(row => row.id === id);
+  const row = matches[0];
+  return matches.length === 1 && row.trashed === false && Number.isSafeInteger(row.version) && row.version > 0 &&
+    (row.kind === "asset" || row.kind === "chart" || row.kind === "matrix") ? row : null;
+}
+
 type ImportSource = { source: string; entries: LegacyEntry[] };
 export const workClient = {
   read: (id: string) => request<Item>(itemsRoute + "/" + id),
-  async directory(id?: string) {
+  async directory(id?: string, mode?: "exact") {
+    const library = mode === "exact" ? joinedHeaders()["X-WildBench-Library"] : undefined;
+    function verifyLibrary() {
+      if (joinedHeaders()["X-WildBench-Library"] !== library) {
+        throw new WorkConflict("工作库已切换，请重新选择作品。");
+      }
+    }
     const [works, history, singles] = await Promise.all([
       request<{ items: WorkSummary[] }>(itemsRoute), request<{ batches: Batch[] }>(migrationRoute),
       request<{ items: WorkSummary[] }>(workRoute),
     ]);
+    if (mode === "exact") {
+      verifyLibrary();
+      if (!validId(id)) throw new WorkConflict("作品标识无效，请重新选择。");
+      const result = { items: works.items, rankings: singles.items, current: null, batches: history.batches };
+      const target = activeTarget(works.items, id);
+      if (!target) return result;
+
+      // GET /:id can also return a trashed revision. A stale detail response
+      // therefore cannot authorize editing without a second active listing.
+      const item = await request<Item>(itemsRoute + "/" + id);
+      verifyLibrary();
+      const { items } = await request<{ items: WorkSummary[] }>(itemsRoute);
+      verifyLibrary();
+      const latest = activeTarget(items, id);
+      if (!latest || latest.kind !== target.kind || latest.version !== target.version ||
+          item?.id !== id || item.body?.id !== id || item.body.kind !== target.kind || item.version !== target.version) {
+        return { ...result, items };
+      }
+      normalizeDocument(item.body.kind, item.body.document);
+      return { ...result, items, current: item };
+    }
     const items = works.items;
     const target = items.find(it => it.id === id && !it.trashed) ?? items.find(it => !it.trashed);
     const current = target ? await request<Item>(itemsRoute + "/" + target.id) : null;

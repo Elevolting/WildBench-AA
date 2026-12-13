@@ -75,7 +75,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ initialId, list, disabled, run, refresh, close }: {
+export function WorkCenter({ initialId, list, disabled, run, refresh, openItem, close }: {
+  openItem: (target: WorkSummary) => Promise<string>;
   initialId?: string; list: WorkSummary[]; disabled: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string, ranking?: string) => Promise<void>; close: () => void;
@@ -136,9 +137,10 @@ export function WorkCenter({ initialId, list, disabled, run, refresh, close }: {
       <div className={styles.inline}>
         {!trash && <>
           <button type="button" id="center-open" onClick={() => run(async () => {
+            if (target.kind !== "ranking") return openItem(target);
             await workClient.recent(target);
-            if (target.kind === "ranking") { await refresh(undefined, target.id); close(); }
-            else await refresh(target.id);
+            await refresh(undefined, target.id);
+            close();
             return "已打开 " + target.title;
           })}>打开</button>
           <button type="button" id="center-copy" onClick={() => run(async () => {

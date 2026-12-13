@@ -4,10 +4,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, X } from "lucide-react";
 import { readDocumentJson } from "../../../shared/document-json";
-import { object } from "../../../shared/work-library";
+import { object, type WorkSummary } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import type { Item, LegacyEntry, LegacyPlan } from "../../../shared/work-items";
 import { catalogState, refreshCatalog } from "../joined-catalog";
+import { joinedHeaders } from "../work-session-headers";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
 import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
@@ -45,6 +46,7 @@ export function WorkHub({ library, close, parent, initial }: {
   const [items, setItems] = useState(initial.items);
   const [batches, setBatches] = useState(initial.batches);
   const [active, setActive] = useState(initial.current);
+  const [unresolved, setUnresolved] = useState("");
   const [copy, setCopy] = useState<{ id: string; status: "unverified" | "offline" | "blocked" | "ready" }>();
   const pendingCopy = !!copy && copy.status !== "ready";
   const locked = copy?.status === "unverified" || copy?.status === "blocked";
@@ -114,10 +116,15 @@ export function WorkHub({ library, close, parent, initial }: {
     }
   }
   async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
-    await applyDirectory(await workClient.directory(id), ranking, removedBatch);
+    if (!id && unresolved) {
+      // Refreshing a failed open must not select the first unrelated editor.
+      const result = await workClient.directory(unresolved, "exact");
+      await applyDirectory({ ...result, current: null }, ranking, removedBatch);
+    } else await applyDirectory(await workClient.directory(id), ranking, removedBatch);
   }
   async function applyDirectory(result: Awaited<ReturnType<typeof workClient.directory>>, ranking?: string, removedBatch?: string) {
     setActive(result.current);
+    if (result.current) setUnresolved("");
     setBatches(result.batches);
     setItems(result.items);
     setRankings(result.rankings);
@@ -125,6 +132,39 @@ export function WorkHub({ library, close, parent, initial }: {
     setPreview(null);
     await library.refresh(ranking);
     if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
+  }
+  async function openItem(target: WorkSummary) {
+    if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
+    const { id, title } = target;
+    const verifyLibrary = () => {
+      if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library.identity.id) {
+        throw new WorkConflict("工作库已切换，请回到原库。");
+      }
+    };
+    setActive(null);
+    setUnresolved(id);
+    try {
+      verifyLibrary();
+      await workClient.recent(target);
+      verifyLibrary();
+      const result = await workClient.directory(id, "exact");
+      verifyLibrary();
+      const { current } = result;
+      const row = result.items.find(item => item.id === id);
+      if (!current || current.body.kind !== target.kind || current.version < target.version) {
+        setItems(result.items);
+        const reason = !row ? "不在活动目录中" : row.trashed ? "已移入回收站" : "版本或标识未能核实";
+        return `未打开「${title}」：${reason}。请重新选择作品。`;
+      }
+      const name = workTitle(current);
+      await applyDirectory({ ...result, current: null });
+      verifyLibrary();
+      setActive(current);
+      setUnresolved("");
+      return "已打开 " + name;
+    } catch (error) {
+      throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   async function refreshCopy(saved: Item, allowOffline: boolean) {
     const { id } = saved;
@@ -292,7 +332,7 @@ export function WorkHub({ library, close, parent, initial }: {
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
           </p> : <WorkCenter key={copy?.id} initialId={copy?.id ?? initial.current?.id}
-            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} close={close} />}
+            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} openItem={openItem} close={close} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
@@ -332,7 +372,8 @@ export function WorkHub({ library, close, parent, initial }: {
                 setDirty(false);
                 return "已保存至 v" + saved.version + "。";
               })} />
-          </> : <p>选择左侧的迁移包，预览并确认迁入后，即可编辑作品。</p>}
+          </> : unresolved ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
+            : <p>选择左侧的迁移包，预览并确认迁入后，即可编辑作品。</p>}
         </section>
       </div>
       <footer id="work-feedback" role="status">{busy ? progress ?
