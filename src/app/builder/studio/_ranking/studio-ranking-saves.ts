@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
 import { assignNewRowIds, type LeaderboardStoreState, type StoredLeaderboard } from "../../leaderboard-store";
 import type { LeaderboardStorage } from "../../leaderboard-storage";
@@ -7,6 +7,7 @@ import {
   afterCommittedDraft, applyStudioDraft, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
   type RankingTextEdit, type StudioRankingDraft,
 } from "./studio-ranking-session";
+import { forgetRecovery, keepRecovery, openRecovery, pendingEdits, type Recovery } from "./studio-small-recovery";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 
 interface CommittedDraft {
@@ -32,6 +33,22 @@ export function useStudioRankingSaves(
     setSaves(next);
   }
 
+  const recoveries = useMemo(() => saves.has(board.id) ? undefined : pendingEdits(storage, board.id), [saves, storage, board.id]);
+
+  function recover(item: Recovery) {
+    if (latest.current.has(board.id) || storage.load(example, "").activeId !== board.id) return;
+    try {
+      const draft = openRecovery(storage, board.id, item);
+      setError("");
+      dispatch({ status: "restore", draft, message: "已恢复到编辑区，本次恢复未写入工作库。核对后可重试保存、下载或放弃。" });
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+  }
+
+  function prepare(draft: StudioRankingDraft, prior?: StudioRankingDraft) {
+    const recovery = keepRecovery(storage, draft, prior?.recovery);
+    return recovery || draft.recovery ? { ...draft, recovery } : draft;
+  }
+
   function cancelTimer(id: string) {
     const timer = timers.current.get(id);
     if (timer !== undefined) window.clearTimeout(timer);
@@ -44,24 +61,32 @@ export function useStudioRankingSaves(
     let edits: readonly RankingEdit[] = [];
     let state: LeaderboardStoreState;
     try {
-      state = await storage.update(example, previous => {
-        // Read once inside the lock. Every edit queued for this board before this point shares one write.
-        draft = latest.current.get(id)?.draft ?? first;
-        const applied = applyStudioDraft(previous, draft, new Date().toISOString());
+      const rankingOperation = first.recovery?.operation;
+      const update = (previous: LeaderboardStoreState) => {
+        // Never bind a newer edit to an already allocated idempotency key.
+        draft = rankingOperation ? first : latest.current.get(id)?.draft ?? first;
+        const applied = applyStudioDraft(previous, draft, rankingOperation?.updatedAt ?? new Date().toISOString());
         edits = applied.edits;
         return applied.state;
-      });
+      };
+      state = await storage.update(example, rankingOperation ? Object.assign(update, { rankingOperation }) : update);
     } catch (issue) {
       // A rejected write covers every edit waiting on it, even if the lock was never granted.
       const pending = latest.current.get(id);
-      if (pending) dispatch({ status: "failed", draft: pending.draft, message: issue instanceof Error ? issue.message : String(issue) });
+      if (pending) {
+        const info = pending.draft.recovery;
+        const hint = info?.issue ?? (info?.raw ? "可在此浏览器的相同地址、工作库和榜单找回暂存。" : "");
+        const reason = issue instanceof Error ? issue.message : String(issue);
+        dispatch({ status: "failed", draft: pending.draft, message: reason + hint });
+      }
       return null;
     }
+    forgetRecovery(draft.recovery);
     if (edits.length) record(id, edits);
     const current = latest.current.get(id);
     if (current && current.draft !== draft) {
       // Any edit submitted after the lock callback only contributes the delta beyond this write.
-      const next = afterCommittedDraft(current.draft, draft);
+      const next = prepare(afterCommittedDraft(current.draft, draft), current.draft);
       dispatch({ status: "saving", draft: next });
       return commit(next);
     }
@@ -85,7 +110,7 @@ export function useStudioRankingSaves(
     const identified = patch.models
       ? { ...patch, models: assignNewRowIds({ ...displayed, models: patch.models }).models }
       : patch;
-    const draft = editStudioRanking({ ...board, dataset: displayed }, latest.current, identified);
+    const draft = prepare(editStudioRanking({ ...board, dataset: displayed }, latest.current, identified), latest.current.get(board.id)?.draft);
     dispatch({ status: "saving", draft });
     return draft;
   }
@@ -98,7 +123,7 @@ export function useStudioRankingSaves(
 
   function setProviderColor(provider: string, color: string) {
     setError("");
-    const draft = editProviderColor({ ...board, dataset: displayed }, latest.current, provider, color);
+    const draft = prepare(editProviderColor({ ...board, dataset: displayed }, latest.current, provider, color), latest.current.get(board.id)?.draft);
     dispatch({ status: "saving", draft });
     void flush(board.id);
   }
@@ -122,7 +147,11 @@ export function useStudioRankingSaves(
   }
 
   function discard(draft: StudioRankingDraft) {
-    if (latest.current.get(draft.boardId)?.status === "failed") dispatch({ status: "clear", draft });
+    const current = latest.current.get(draft.boardId);
+    if (current?.status === "failed" && current.draft === draft) {
+      forgetRecovery(draft.recovery);
+      dispatch({ status: "clear", draft });
+    }
   }
 
   function pendingWrite(id: string) {
@@ -137,7 +166,7 @@ export function useStudioRankingSaves(
   }
 
   return {
-    saves, currentDataset, patchDataset, editText, setProviderColor, retry, discard, pendingWrite, flushAll,
+    saves, recoveries, recover, currentDataset, patchDataset, editText, setProviderColor, retry, discard, pendingWrite, flushAll,
     hasUnsavedData: () => latest.current.size > 0,
     flushText: () => { void flush(board.id); },
     draftFor: (id: string) => latest.current.get(id)?.draft,

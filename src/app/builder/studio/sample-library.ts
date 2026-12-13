@@ -1,4 +1,5 @@
 import { joinedHeaders, type LibraryIdentity } from "../work-session-headers";
+import { mergeLeaderboardColors, mergeLeaderboardDataset } from "../ranking-merge";
 import { workClient } from "./work-client";
 import { confirmImport, matchesIntent, type RankingImport } from "./ranking-import";
 import { stagePayload } from "./stage-upload";
@@ -52,15 +53,19 @@ async function required(id: string) {
 
 // Only retry ambiguous transport failures with the *same* operation ID and exact body.
 // A CAS miss must re-run the original Studio command against a fresh version instead.
-async function put(body: StoredLeaderboard, baseVersion: number): Promise<WorkSnapshot | null> {
+type CheckReceipt = () => Promise<WorkSnapshot>;
+
+async function put(body: StoredLeaderboard, baseVersion: number, operationId: string = crypto.randomUUID(),
+    check?: CheckReceipt): Promise<WorkSnapshot | null> {
   const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
-  const request = await stagePayload(JSON.stringify({ body, baseVersion, operationId: crypto.randomUUID() }));
+  const text = JSON.stringify({ body, baseVersion, operationId });
+  const request = await stagePayload(text);
   return send(body.id, request, headers, async saved =>
-    saved.version === baseVersion + 1 && sameDocumentValue(saved.body, body));
+    saved.version === baseVersion + 1 && sameDocumentValue(saved.body, body), request === text ? check : undefined);
 }
 
 async function send(id: string, request: string, headers: Record<string, string>,
-    matches: (saved: WorkSnapshot) => Promise<boolean>): Promise<WorkSnapshot | null> {
+    matches: (saved: WorkSnapshot) => Promise<boolean>, check?: CheckReceipt): Promise<WorkSnapshot | null> {
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     let data;
@@ -72,6 +77,7 @@ async function send(id: string, request: string, headers: Record<string, string>
       data = await response.json();
     } catch (issue) {
       if (!attempt) continue;
+      if (check) return check();
       throw new Error("未收到保存回执。请保留草稿并核对工作库。", { cause: issue });
     }
     if (response.status === 409 && data.error === "VERSION_CONFLICT") return null;
@@ -80,11 +86,64 @@ async function send(id: string, request: string, headers: Record<string, string>
     if (saved.id !== id || !await matches(saved)) {
       throw new Error("工作库回执与提交不一致，请核对版本和原稿。");
     }
+    // Idempotent replay acknowledges an old command, not necessarily the current version.
+    if (check && (attempt || data.replayed)) return check();
     return saved;
   }
 }
 
-type Update = ((state: LeaderboardStoreState) => LeaderboardStoreState) & { rankingImport?: RankingImport };
+export interface RankingOperation {
+  operationId: string;
+  library: string;
+  id: string;
+  baseVersion: number;
+  updatedAt: string;
+}
+
+type Update = ((state: LeaderboardStoreState) => LeaderboardStoreState) & {
+  rankingImport?: RankingImport;
+  rankingOperation?: RankingOperation;
+};
+
+function requireBinding(op: RankingOperation, library: string, target: string) {
+  if (!library || op.library !== library || op.id !== target || joinedHeaders()["X-WildBench-Library"] !== library) {
+    throw new Error("工作库或榜单已切换，请回到原库核对未保存稿。");
+  }
+}
+
+// GET by ID alone also returns recycled works. Check the active catalog before treating a
+// retry as a no-op, publishing a late receipt, or attempting a three-way merge.
+async function checkActive(op: RankingOperation, library: string, head: WorkSnapshot) {
+  requireBinding(op, library, head.id);
+  const directory = await list();
+  requireBinding(op, library, head.id);
+  if (head.version < op.baseVersion || !directory.some(row => row.id === head.id && row.version === head.version)) {
+    throw new Error("活动目录与作品版本不符，请保留草稿，核对最新版本和回收站。");
+  }
+  return head;
+}
+
+async function checkRankingSave(op: RankingOperation, library: string, before: WorkSnapshot, draft: StoredLeaderboard) {
+  requireBinding(op, library, before.id);
+  const head = await required(before.id).then(current => checkActive(op, library, current)).catch(issue => {
+    throw new Error("未收到保存回执或回执过期，无法核对活动版本，请保留草稿并检查工作库与回收站。", { cause: issue });
+  });
+  if (head.version === before.version) {
+    throw new Error("未收到保存回执，核对时工作库仍为 v" + head.version + "，请保留草稿并重试。");
+  }
+  if (head.version > before.version) {
+    if (sameDocumentValue(head.body, draft)) return head;
+    // Read-only inclusion check. Never rerun the original updater (it may mutate undo state).
+    const base = before.body;
+    const edited = { ...base, dataset: draft.dataset, customColors: draft.customColors, updatedAt: draft.updatedAt };
+    if (sameDocumentValue(edited, draft) &&
+        sameDocumentValue(mergeLeaderboardDataset(base.dataset, draft.dataset, head.body.dataset), head.body.dataset) &&
+        sameDocumentValue(mergeLeaderboardColors(base.customColors, draft.customColors, head.body.customColors), head.body.customColors)) {
+      return head;
+    }
+  }
+  throw new Error("当前版本未能确认本次修改，请保留草稿并核对最新榜单。");
+}
 
 function stateFor(current: WorkSnapshot, directory: readonly WorkSummary[]): LeaderboardStoreState {
   return { activeId: current.id, boards: [current.body], directory };
@@ -190,8 +249,15 @@ export class SampleLibrary implements LeaderboardStorage {
     return this.enqueue(async () => {
       if (this.state.activeId !== target) throw new Error("已切换作品，原稿未写入新榜。");
       if (updater.rankingImport) return this.importFile(updater.rankingImport);
+      const op = updater.rankingOperation;
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (op) requireBinding(op, this.identity.id, target);
         const current = await required(target);
+        if (op) {
+          requireBinding(op, this.identity.id, target);
+          // Same-base writes already have an active/version guard in the SQLite transaction.
+          if (current.version !== op.baseVersion) await checkActive(op, this.identity.id, current);
+        }
         const previous = stateFor(current, this.directory);
         let next: LeaderboardStoreState;
         try { next = updater(previous); }
@@ -200,15 +266,27 @@ export class SampleLibrary implements LeaderboardStorage {
           throw issue;
         }
         if (!next.boards.some(board => board.id === target)) throw new Error("请从作品中心移入回收站。");
+        if (op && (next.activeId !== target || next.boards.length !== 1)) {
+          throw new Error("未保存稿与目标作品不符，未另建或覆盖。");
+        }
         const changed = next.boards.filter(board => board.id !== target || !sameDocumentValue(current.body, board));
         if (!changed.length) {
+          if (op && current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
           if (next.activeId === target) return this.publish(current);
           return this.publish(await required(next.activeId));
         }
         if (changed.length !== 1) throw new Error("每次只能保存一份作品。");
         const [body] = changed;
         const creating = body.id !== target;
-        const saved = await put(body, creating ? 0 : current.version);
+        if (op && sameDocumentValue(current.body, { ...body, updatedAt: current.body.updatedAt })) {
+          if (current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
+          return this.publish(current);
+        }
+        // Reuse the persisted attempt only at its original base. A CAS rebase is a new request.
+        const token = op && op.baseVersion === current.version && body.updatedAt === op.updatedAt
+          ? op.operationId : undefined;
+        const saved = await put(body, creating ? 0 : current.version, token,
+          op ? () => checkRankingSave(op, this.identity.id, current, body) : undefined);
         if (saved) return this.publish(saved, creating ? await list() : this.directory);
       }
       throw new Error("工作库连续发生修改，请保留草稿并重试。");

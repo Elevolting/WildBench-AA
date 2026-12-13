@@ -18,8 +18,19 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
   for (const [id, save] of editor.saves) {
     if (save.status === "failed") ids.add(id);
   }
-  return [...ids].map(id =>
-    <UnsavedRanking key={id} boardId={id} editor={editor} appearance={appearance} notifyBoard={notifyBoard} />);
+  const pending = editor.recoveries;
+  return <>
+    {pending?.warning && <p role="alert" className={styles.error}>{pending.warning}</p>}
+    {pending?.found.map(item => <div key={item.operation.operationId} className={styles.notice}
+      data-testid="studio-recovery-pending" role="status">
+      <span>此榜有待核对的本机暂存 · v{item.operation.baseVersion} · {new Date(item.operation.updatedAt).toLocaleString()}</span>
+      <button type="button" className={styles.chipBtn} data-testid="studio-recovery-open"
+        disabled={editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed}
+        onClick={() => editor.recover(item)}>恢复到编辑区</button>
+    </div>)}
+    {[...ids].map(id =>
+      <UnsavedRanking key={id} boardId={id} editor={editor} appearance={appearance} notifyBoard={notifyBoard} />)}
+  </>;
 }
 
 function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedProps & { boardId: string }) {
@@ -58,7 +69,7 @@ function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedPro
   }
 
   return <div className={styles.notice} data-testid={style ? "studio-appearance-failed" : "studio-data-failed"} role="alert">
-    <span>「{title}」{data && style ? "的数据和外观" : style ? "的外观" : "的数据"}未保存。
+    <span>「{title}」{data && style ? "的数据和外观" : style ? "的外观" : "的数据"}{data?.draft.recovery && /回执|核对/.test(data.message) ? "待核对。" : "未保存。"}
       {data && boardId !== editor.activeBoard.id && data.message}{style?.error}
     </span>
     <button type="button" data-testid="studio-ranking-copy-unsaved" className={styles.chipBtn} disabled={busy}

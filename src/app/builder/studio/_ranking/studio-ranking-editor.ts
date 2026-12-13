@@ -14,7 +14,7 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   const writes = useRef(new Map<string, Set<StoreWrite>>());
   const undo = useRankingUndo(boardId, updateStore);
   const {
-    saves, currentDataset, patchDataset, editText, flushText, setProviderColor, retry, discard, pendingWrite, flushAll, draftFor, hasUnsavedData,
+    saves, recoveries, recover, currentDataset, patchDataset, editText, flushText, setProviderColor, retry, discard, pendingWrite, flushAll, draftFor, hasUnsavedData,
   } = useStudioRankingSaves(example, storedBoard, undo.record, setError, storage);
   const activeSave = saves.get(boardId);
   const activeBoard = activeSave?.draft.colors ? { ...storedBoard, customColors: activeSave.draft.colors.draft } : storedBoard;
@@ -72,7 +72,7 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   }
 
   return {
-    ...commands, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, activeSave, error, setError, undo,
+    ...commands, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
     latestStore: () => storage.load(example, ""),
     write,

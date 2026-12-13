@@ -3,6 +3,7 @@ import type { RankedModel, RankingDataset } from "../../../../shared/ranking";
 import type { LeaderboardStoreState, StoredLeaderboard } from "../../leaderboard-store";
 import { applyRankingColors, applyRankingEdit, type RankingEdit } from "../../ranking-edit";
 import { captureRemovedEndpoints, type RankingEdit as UndoStep } from "../../leaderboard-undo";
+import type { Recovery } from "./studio-small-recovery";
 import { appendPendingEdit } from "./studio-ranking-history";
 import { sameRankingValue } from "../../ranking-merge";
 
@@ -10,6 +11,7 @@ export type RankingTextEdit = Partial<Pick<RankingDataset, "title" | "metric" | 
 type DatasetField = keyof RankingDataset;
 
 export interface StudioRankingDraft extends RankingEdit {
+  recovery?: Recovery;
   originalBoard: StoredLeaderboard;
   steps: readonly UndoStep[];
 }
@@ -19,11 +21,18 @@ export type RankingSave =
   | { status: "failed"; draft: StudioRankingDraft; message: string };
 
 export type RankingSaves = ReadonlyMap<string, RankingSave>;
-export type RankingSaveAction = RankingSave | { status: "clear"; draft: StudioRankingDraft };
+export type RankingSaveAction = RankingSave
+  | { status: "clear"; draft: StudioRankingDraft }
+  | { status: "restore"; draft: StudioRankingDraft; message: string };
 
 /** A late lock callback belongs to the exact submitted draft, even after a retry or board switch. */
 export function updateRankingSaves(saves: RankingSaves, action: RankingSaveAction): RankingSaves {
   const { boardId } = action.draft;
+  if (action.status === "restore") {
+    // An explicit open starts a review, not a queued write or a late completion.
+    if (saves.has(boardId)) return saves;
+    return new Map(saves).set(boardId, { ...action, status: "failed" });
+  }
   if (action.status !== "saving" && saves.get(boardId)?.draft !== action.draft) return saves;
   const next = new Map(saves);
   if (action.status === "clear") next.delete(boardId);

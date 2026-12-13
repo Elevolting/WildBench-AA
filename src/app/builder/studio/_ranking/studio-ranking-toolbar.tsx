@@ -37,7 +37,8 @@ function DuplicateButton({ busy, blocked, duplicate }: {
   </button>;
 }
 
-function SaveIndicator({ rows, board, state, hasInput, stored, readOnly }: {
+function SaveIndicator({ rows, board, state, hasInput, stored, readOnly, verify }: {
+  verify: boolean;
   rows: StudioRankingRows;
   board: string;
   state: SaveState;
@@ -55,8 +56,8 @@ function SaveIndicator({ rows, board, state, hasInput, stored, readOnly }: {
     saving: "保存中", draft: "待提交", saved: stored ? "已保存" : "自动保存",
     failed: "未保存", readonly: "只读",
   };
-  return <small id="studio-ranking-save-status" role="status" className={toolbar.status} data-state={status}>
-    {captions[status]}
+  return <small id="studio-ranking-save-status" role="status" className={toolbar.status} data-state={verify && status === "saved" ? "draft" : status}>
+    {verify && (status === "saved" || status === "failed") ? "待核对" : captions[status]}
   </small>;
 }
 
@@ -89,7 +90,7 @@ export function StudioRankingToolbar({
   const exportBlocked = editor.logoWrites.pending || failed || appearance.invalidNumber || invalidRow || paste.pending || changingView;
 
   return (
-    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state}>
+    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && editor.recoveries?.found.length ? "draft" : state}>
       <div className={styles.boardSwitcherRow}>
         <div className={toolbar.mode}>
           <button
@@ -105,6 +106,8 @@ export function StudioRankingToolbar({
           </button>
           {modeSwitch}
           <SaveIndicator rows={rows} board={activeBoard.id} state={state} hasInput={hasInput}
+            verify={Boolean(editor.recoveries?.found.length || (activeSave?.status === "failed" &&
+              activeSave.draft.recovery && /回执|核对/.test(activeSave.message)))}
             stored={Boolean(activeBoard.updatedAt)} readOnly={Boolean(store.recovery || store.readError)} />
         </div>
         <select
