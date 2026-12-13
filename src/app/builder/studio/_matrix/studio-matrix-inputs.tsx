@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 import type { ChartMeasure, MetricRow, ValueFormat } from "../../chart-library/chart-spec";
 import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
+import { createUseCaseEnterGuard } from "../../_catalog/description-enter";
 import { ProviderCapsuleField } from "../../provider-capsule-picker";
 import styles from "../../builder.module.css";
 
@@ -159,12 +160,23 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
   onSave: () => Promise<boolean>;
   onChange: () => void;
 }) {
+  const nameEnter = useRef(createUseCaseEnterGuard<Element>());
   return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={styles.editorSection}
-    onSubmit={event => { event.preventDefault(); void onSave(); }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
+    onSubmit={event => {
+      event.preventDefault();
+      if (!nameEnter.current.blocksSave(document.activeElement)) void onSave();
+    }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
     <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className={styles.metaGrid}>
         <label className={styles.field}>模型 / Agent 名称
-          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name} />
+          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name}
+            onCompositionStart={event => nameEnter.current.start(event.currentTarget)}
+            onCompositionEnd={() => nameEnter.current.end()}
+            onKeyDown={event => {
+              if (nameEnter.current.down(event.currentTarget, event.nativeEvent)) event.preventDefault();
+            }}
+            onKeyUp={event => nameEnter.current.up(event.nativeEvent)}
+            onBlur={() => nameEnter.current.blur()} />
         </label>
         <div className={styles.field}>
           <label htmlFor={`${matrixCapsulePrefix}-provider`}>厂商</label>
@@ -182,7 +194,12 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
         })}
       </div>
       <div className={styles.toolRow}>
-        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit">
+        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit"
+          onPointerDown={() => nameEnter.current.pointer()}
+          onClick={event => {
+            if (event.detail > 0) nameEnter.current.pointer();
+            else if (nameEnter.current.blocksSave(document.activeElement)) event.preventDefault();
+          }}>
           {saving ? "保存中…" : "保存此模型"}
         </button>
         <button id={`${matrixCapsulePrefix}-discard`} className={styles.chipBtn} type="reset">放弃本行修改</button>
