@@ -20,7 +20,7 @@
 
 ## 2.0.0-rc.2 源码候选
 
-上方 Windows 便携包仍是 1.1.2。新版仅供隔离验收，不要用于个人作品。Node 24 下依次运行 `npm ci`、`npm run build`、`node .next/standalone/desk.cjs new "/绝对路径/新试用库"`。打开终端输出的普通地址，点击「选择工作库」核对库 ID，再点「加入此工作库」。另一浏览器也需主动加入；没有加入时仍是各自浏览器的本地作品。重启请将 `new` 改为 `existing`。
+上方 Windows 便携包仍是 1.1.2。新版仅供隔离验收，不要用于个人作品。Node 24 下依次运行 `npm ci`、`npm run build`、`node .next/standalone/desk.cjs new "/绝对路径/新试用库"`。打开终端输出的普通地址，点击「选择工作库」核对库 ID，再点「加入此工作库」。另一浏览器也需主动加入；没有加入时仍是各自浏览器的本地作品。重启请将 `new` 改为 `existing`。工作台首次成功启动会在库目录登记本机端口，重启默认复用。需要指定旧地址时请参阅下方「本机运行和备份」；端口占用时不要打开原网址。
 
 [从空目录独立验收](tests/ordinary-acceptance.md) · [迁移、复跑与回退](docs/2.0.0-replay.md) · [本机运行和备份](docs/2.0.0-local-delivery.md)
 

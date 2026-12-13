@@ -54,12 +54,31 @@ export function startServer(root: string, webRoot: string | null, port: number) 
     if (mode === "new" && exists) throw new Error("Existing library: use existing mode or a fresh directory.");
     if (mode === "existing" && !exists) throw new Error("MISSING_LIBRARY: check your directory or explicitly initialize with WILDBENCH_SAMPLE_MODE=new.");
   }
-  const store = directory ? new WorkStore(directory, { create: mode === "new" }) : undefined;
-  if (directory && !existsSync(join(directory, "workspace-profile"))) {
-    writeFileSync(join(directory, "workspace-profile"), profile, { flag: "wx", mode: 0o600 });
-  }
-  const app = createServerApp({ version, buildId }, webRoot, store);
-  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, address => {
+  // Bind the real listener first: opening a WorkStore can create or upgrade a database.
+  // No close-and-rebind probe, and no application requests before initialization succeeds.
+  let store: WorkStore | undefined;
+  let app: ReturnType<typeof createServerApp> | undefined;
+  const server = serve({
+    hostname: "127.0.0.1", port,
+    fetch: (request, env) => app ? app.fetch(request, env) : new Response(null, { status: 503 }),
+  }, address => {
+    try {
+      store = directory ? new WorkStore(directory, { create: mode === "new" }) : undefined;
+      if (directory && !existsSync(join(directory, "workspace-profile"))) {
+        writeFileSync(join(directory, "workspace-profile"), profile, { flag: "wx", mode: 0o600 });
+      }
+      app = createServerApp({ version, buildId }, webRoot, store);
+    } catch (error) {
+      // This first, synchronous listening handler must reject once(server, "listening")
+      // before any later listener could treat a failed open as ready.
+      server.close();
+      if (server.listenerCount("error")) server.emit("error", error);
+      else {
+        console.error(error);
+        process.exitCode = 1;
+      }
+      return;
+    }
     console.info({ service: "WildBench-AA", version, buildId, port: address.port });
   });
   server.once("close", () => store?.close());
