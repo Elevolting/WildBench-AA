@@ -5,6 +5,7 @@ import { workRoute, type WorkSummary } from "../../../shared/work-library";
 import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, type LegacyEntry, type LegacyPlan } from "../../../shared/work-items";
 
 export class WorkConflict extends Error {}
+export class ItemListUnavailable extends Error {}
 
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
     verify?: () => void): Promise<T> {
@@ -26,6 +27,9 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
       throw new Error("未收到工作库回执，请先核对已保存版本。", { cause: error });
     }
     if (response.status === 409) throw new WorkConflict("工作库已变化，未覆盖其他修改。");
+    if (!write && path === itemsRoute && response.status === 503) {
+      throw new ItemListUnavailable("请求未完成：" + (json.error ?? response.status));
+    }
     if (!response.ok) throw new Error("请求未完成：" + (json.error ?? response.status));
     return json;
   }

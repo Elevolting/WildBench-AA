@@ -116,8 +116,9 @@ function ChartFields({ data, update }: { data: ChartDocument; update: (draft: Ch
   </>;
 }
 
-export function WorkEditor({ item, busy, dirty, change, save, copy, run }: {
+export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy }: {
   run: (action: () => Promise<string>) => Promise<void>;
+  locked?: boolean; pendingCopy?: boolean;
   item: Item; busy: boolean; dirty: boolean; change: (value: boolean) => void; save: (text: string) => void; copy: (text: string) => void;
 }) {
   const [draft, setDraft] = useState(() => openItem(item));
@@ -132,12 +133,7 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run }: {
     else if (draft.kind === "matrix") update({ ...draft, data: { ...draft.data, spec: { ...draft.data.spec, title: value } } });
     else update({ ...draft, data: { ...draft.data, spec: { ...draft.data.spec, title: value } } });
   }
-  return <fieldset disabled={busy} className={styles.fields} onKeyDown={event => {
-    if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) ||
-        event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
-    event.preventDefault();
-    if (!event.repeat && !busy && dirty) save(serialize(draft));
-  }}>
+  const fields = <>
     <p>{dirty ? "试做中 · 尚未写入" : "已保存 · v" + item.version}</p>
     <label>{draft.kind === "asset" ? draft.data.name + " · 素材别名" : "标题"}
       <input id="work-title" value={draft.kind === "asset" ? draft.data.alias : draft.data.spec.title}
@@ -179,15 +175,23 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run }: {
         onChange={e => update({ ...draft, data: { ...draft.data, color: e.target.value } })} />
       <span>{draft.data.color}</span>
     </div>}
+  </>;
+  return <fieldset disabled={busy} className={styles.fields} onKeyDown={event => {
+    if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) ||
+        event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (!event.repeat && !busy && !locked && dirty) save(serialize(draft));
+  }}>
+    {locked && !dirty ? <fieldset disabled className={styles.fields}>{fields}</fieldset> : fields}
     <div className={styles.inline}>
-      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty} onClick={() => save(serialize(draft))}>保存修改</button>
+      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty || locked} onClick={() => save(serialize(draft))}>保存修改</button>
       {dirty && <>
         <button type="button" id="work-undo" disabled={!undo.length} onClick={() => {
           setDraft(undo[undo.length - 1]);
           setUndo(undo.slice(0, -1));
           change(undo.length > 1);
         }}>撤销操作</button>
-        <button type="button" id="work-copy-draft" onClick={() => copy(serialize(draft))}>另存副本</button>
+        <button type="button" id="work-copy-draft" disabled={pendingCopy} onClick={() => copy(serialize(draft))}>另存副本</button>
         <button type="button" id="work-draft" onClick={() => downloadJson(serialize(draft), "unsaved-" + item.id + ".json")}>下载未保存稿</button>
         <button type="button" id="work-discard" onClick={() => { setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
       </>}

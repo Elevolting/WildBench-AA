@@ -6,11 +6,12 @@ import { Download, X } from "lucide-react";
 import { readDocumentJson } from "../../../shared/document-json";
 import { object } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
-import type { LegacyEntry, LegacyPlan } from "../../../shared/work-items";
+import type { Item, LegacyEntry, LegacyPlan } from "../../../shared/work-items";
 import { catalogState, refreshCatalog } from "../joined-catalog";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
-import { workClient, WorkConflict } from "./work-client";
+import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
+import { prepareCopyVersion, verifyCopyDirectory, verifyCopyLibrary } from "./work-draft-copy";
 import { PackPanel } from "./pack-panel";
 import { WorkCenter } from "./work-center";
 import { WorkEditor, workTitle } from "./work-editor";
@@ -44,6 +45,9 @@ export function WorkHub({ library, close, parent, initial }: {
   const [items, setItems] = useState(initial.items);
   const [batches, setBatches] = useState(initial.batches);
   const [active, setActive] = useState(initial.current);
+  const [copy, setCopy] = useState<{ id: string; status: "unverified" | "offline" | "blocked" | "ready" }>();
+  const pendingCopy = !!copy && copy.status !== "ready";
+  const locked = copy?.status === "unverified" || copy?.status === "blocked";
   const [batchId, setBatchId] = useState("");
   const [ack, setAck] = useState(false);
   const [source, setSource] = useState(library.identity.id ? "" : "Chromium-A");
@@ -90,7 +94,9 @@ export function WorkHub({ library, close, parent, initial }: {
     } finally { abort.current = null; report(""); setBusy(false); }
   }
   async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
-    const result = await workClient.directory(id);
+    await applyDirectory(await workClient.directory(id), ranking, removedBatch);
+  }
+  async function applyDirectory(result: Awaited<ReturnType<typeof workClient.directory>>, ranking?: string, removedBatch?: string) {
     setActive(result.current);
     setBatches(result.batches);
     setItems(result.items);
@@ -100,6 +106,47 @@ export function WorkHub({ library, close, parent, initial }: {
     await library.refresh(ranking);
     if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
   }
+  async function refreshCopy(saved: Item, allowOffline: boolean) {
+    const { id } = saved;
+    setCopy({ id, status: "blocked" });
+    let result: Awaited<ReturnType<typeof workClient.directory>>;
+    try {
+      verifyCopyLibrary(library.identity.id);
+      result = await workClient.directory(id);
+      verifyCopyDirectory(library.identity.id, saved, result);
+    } catch (error) {
+      if (allowOffline && error instanceof ItemListUnavailable) {
+        verifyCopyLibrary(library.identity.id);
+        setCopy({ id, status: "offline" });
+        return `已另存副本 ${id}，目录暂不可用。当前编辑的是副本，请稍后刷新。`;
+      }
+      return `副本 ${id} 已写入，但目录未核实，暂停保存。请核对原库。${String(error)}`;
+    }
+    setCopy({ id, status: "ready" });
+    try {
+      await applyDirectory(result);
+    } catch (error) {
+      return `副本 ${id} 已核实，但其他资料未刷新。${String(error)}`;
+    }
+    return `已打开副本 ${id} · v${result.current!.version}。`;
+  }
+
+  async function copyDraft(source: Item, text: string) {
+    if (pendingCopy) throw new WorkConflict("请先核对副本。");
+    const id = crypto.randomUUID();
+    const commit = prepareCopyVersion(library.identity.id, { id, version: 0, body: { ...source.body, id } }, text);
+    let saved: Item;
+    try {
+      saved = await commit();
+    } catch (error) {
+      setCopy({ id, status: "unverified" });
+      throw new WorkConflict(`未能确认副本 ${id}。请下载未保存稿，核对原库后再操作。${String(error)}`);
+    }
+    setActive(saved);
+    setDirty(false);
+    return refreshCopy(saved, true);
+  }
+
   async function read(file: File) {
     setPreview(null);
     // A rejected replacement must never leave the preceding packet eligible.
@@ -132,13 +179,19 @@ export function WorkHub({ library, close, parent, initial }: {
       onCancel={e => { e.preventDefault(); dismiss(); }}>
       <header>
         <h2 id="work-heading">{library.identity.id ? library.identity.name + " · 作品中心" : "本机样例工作库"}</h2>
-        <button type="button" onClick={() => run(async () => { await refresh(); return "已刷新工作库。"; })}
+        <button type="button" onClick={() => run(async () => {
+          if (active && copy?.id === active.id) return refreshCopy(active, copy.status !== "blocked");
+          if (pendingCopy) verifyCopyLibrary(library.identity.id);
+          await refresh();
+          if (pendingCopy) setCopy(undefined);
+          return "已刷新工作库。";
+        })}
           id="work-refresh" disabled={dirty || busy}>刷新</button>
         <button type="button" id="work-close" aria-label="关闭工作库" disabled={busy} onClick={dismiss}><X size={16} /></button>
       </header>
       <div className={styles.layout}>
         <div className={styles.side}>
-          <fieldset disabled={busy || dirty} className={styles.fields}>
+          <fieldset disabled={busy || dirty || pendingCopy} className={styles.fields}>
             <h3>迁入旧版作品</h3>
             <p>每个浏览器配置使用不同来源名。只读取选中的迁移包，不扫描本站数据。</p>
             <label>来源标识<input id="legacy-source" maxLength={120} value={source}
@@ -187,7 +240,7 @@ export function WorkHub({ library, close, parent, initial }: {
               {row.reason && <p>{row.reason}</p>}
             </li>)}</ul>}
           </fieldset>
-          {batch && <fieldset disabled={busy || dirty} className={styles.fields}>
+          {batch && <fieldset disabled={busy || dirty || pendingCopy} className={styles.fields}>
             <h3>迁移记录</h3>
             <select aria-label="迁移批次" id="legacy-batch" value={batch.batchId} onChange={e => { setBatchId(e.target.value); setAck(false); }}>
               {batches.map(b => <option key={b.batchId} value={b.batchId}>{b.source} · {b.createdAt.slice(0, 19)} UTC {b.rolledBack ? "已回退" : ""}</option>)}
@@ -211,16 +264,21 @@ export function WorkHub({ library, close, parent, initial }: {
               })}>回退此批</button>
             </>}
           </fieldset>}
-          <PackPanel disabled={dirty || busy} onImport={async text => {
+          <PackPanel disabled={dirty || busy || pendingCopy} onImport={async text => {
             await library.importSample(text);
             await refresh();
           }} />
         </div>
         <section className={styles.main}>
-          <WorkCenter initialId={initial.current?.id} list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} close={close} />
+          {pendingCopy ? <p id="work-copy-status" role="status">
+            {copy.status === "unverified" ? "副本回执待核对，请下载未保存稿。" :
+              copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
+            {" "}{copy.id}
+          </p> : <WorkCenter key={copy?.id} initialId={copy?.id ?? initial.current?.id}
+            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} close={close} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
-            <select id="work-items" aria-label="工作库作品" disabled={busy || dirty} value={active.id}
+            <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
               onChange={e => {
                 const id = e.target.value;
                 setActive(null);
@@ -232,19 +290,26 @@ export function WorkHub({ library, close, parent, initial }: {
                   return "";
                 });
               }}>
-              {items.filter(item => !item.trashed).map(item => <option value={item.id} key={item.id}>
+              {pendingCopy && active.id === copy.id ? <option value={active.id}>
+                {kinds[active.body.kind]} · {workTitle(active)} · v{active.version} · {active.id.slice(-6)}（副本 · 目录待核对）
+              </option> : items.filter(item => !item.trashed).map(item => <option value={item.id} key={item.id}>
                 {item.kind === "ranking" ? "单榜" : kinds[item.kind]} · {item.title} · v{item.version} · {item.id.slice(-6)}
               </option>)}
             </select>
             <WorkEditor key={active.id + ":" + active.version} item={active} run={run} busy={busy} dirty={dirty} change={setDirty}
-              copy={text => run(async () => {
-                const saved = await workClient.save({ ...active, id: crypto.randomUUID(), version: 0 }, text);
-                setDirty(false);
-                await refresh(saved.id);
-                return "已另存副本。";
-              })}
+              locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
               save={text => run(async () => {
-                const saved = await workClient.save(active, text);
+                if (locked) throw new WorkConflict("请先核对副本。");
+                let saved: Item;
+                if (copy?.id === active.id) {
+                  const commit = prepareCopyVersion(library.identity.id, active, text);
+                  try {
+                    saved = await commit();
+                  } catch (error) {
+                    setCopy({ id: active.id, status: "blocked" });
+                    throw new WorkConflict(`未能确认副本修改，请先下载待稿，核对工作库。${String(error)}`);
+                  }
+                } else saved = await workClient.save(active, text);
                 setActive(saved);
                 setItems(items.map(item => item.id === saved.id ? { ...item, version: saved.version, title: workTitle(saved) } : item));
                 setDirty(false);
