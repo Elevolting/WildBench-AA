@@ -83,8 +83,6 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const { draftId, saved, error, setError, recovery, conflict, saveStatus, currentDraft, commitDraft, presentation } = session;
   const unreadableList = recovery.unreadable?.raw;
   const { spec, presetId } = saved.draft;
-  const drawer = useStudioDrawer();
-  const collapsed = drawer.collapsed;
   const [modelLibOpen, setModelLibOpen] = useState(false);
   const [batchTableOpen, setBatchTableOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -109,6 +107,14 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
   const switching = Boolean(joined && (creating || saveStatus.state === "saving" || pastePending));
+  const drawer = useStudioDrawer(undefined, joined ? {
+    library: joined.library, id: joined.id, version: joined.version, sessionKey: session.sessionKey,
+    draft: saved.draft, paste, review: directionReview,
+    active: joined.id === draftId && inspectorTab === "data" && pasteOpen && !switching && !missing && !removed,
+    batchActive: joined.id === draftId && inspectorTab === "data" && batchTableOpen && !switching &&
+      !missing && !removed && saveStatus.state === "saved" && !review,
+  } : undefined);
+  const collapsed = drawer.collapsed;
   // A cell may publish a notice on blur between pointer down and click.
   // Keep a stable space for notices so both the toolbar and preview stay put.
   const noticesInTable = !collapsed && inspectorTab === "data" && batchTableOpen && !missing && !removed && !(joined && creating);
