@@ -41,7 +41,14 @@ export function SampleActions({ library, blocked, onError, notify }: {
     })}>{library.identity.id ? "刷新单榜" : "刷新样例"}</button>
     <button type="button" id="sample-export" disabled={busy || blocked} onClick={() => run(async () => {
       const selected = library.snapshot();
-      await library.refresh();
+      if (library.identity.id) {
+        // Exporting must not silently select another board if this one disappeared.
+        try { await library.refresh(selected.id, "exact"); }
+        catch (issue) {
+          const reason = issue instanceof Error ? issue.message : String(issue);
+          throw new Error(`未导出目标单榜（${selected.id}）：${reason}请核对原榜或重新选择目标。`);
+        }
+      } else await library.refresh();
       const current = library.snapshot();
       if (current.id !== selected.id || current.version !== selected.version) {
         throw new Error("工作库已更新，请核对后再次导出。");
