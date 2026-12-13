@@ -141,12 +141,28 @@ export function WorkHub({ library, close, parent, initial }: {
         throw new WorkConflict("工作库已切换，请回到原库。");
       }
     };
-    setActive(null);
-    setUnresolved(id);
+    if (target.kind !== "ranking") {
+      setActive(null);
+      setUnresolved(id);
+    }
     try {
       verifyLibrary();
       await workClient.recent(target);
       verifyLibrary();
+      if (target.kind === "ranking") {
+        // Finish auxiliary reads before publishing a new selection. A recent
+        // receipt only acknowledges the visit; the target may now be gone.
+        if (library.identity.id) await refreshCatalog();
+        verifyLibrary();
+        const state = await library.refresh(id, "exact");
+        verifyLibrary();
+        const current = library.snapshot();
+        if (state.activeId !== id || current.id !== id || current.body.id !== id) {
+          throw new WorkConflict("打开的单榜标识不一致。");
+        }
+        close();
+        return "已打开 " + current.body.dataset.title;
+      }
       const result = await workClient.directory(id, "exact");
       verifyLibrary();
       const { current } = result;
@@ -163,6 +179,9 @@ export function WorkHub({ library, close, parent, initial }: {
       setUnresolved("");
       return "已打开 " + name;
     } catch (error) {
+      if (target.kind === "ranking") {
+        throw new WorkConflict(`未打开单榜「${title}」（${id}）。${error instanceof Error ? error.message : String(error)}请在作品中心重新选择。`);
+      }
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -332,7 +351,7 @@ export function WorkHub({ library, close, parent, initial }: {
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
           </p> : <WorkCenter key={copy?.id} initialId={copy?.id ?? initial.current?.id}
-            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} openItem={openItem} close={close} />}
+            list={[...rankings, ...items]} disabled={busy || dirty} run={run} refresh={refresh} openItem={openItem} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}

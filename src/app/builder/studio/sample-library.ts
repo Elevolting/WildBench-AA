@@ -27,11 +27,23 @@ function exampleBoard(example: RankingDataset) {
   return { ...board, artwork: { logos, entries } };
 }
 
-async function list(): Promise<WorkSummary[]> {
+async function list(includeTrashed = false): Promise<WorkSummary[]> {
   const response = await fetch(endpoint, { headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(7000) });
   if (!response.ok) throw new Error("无法连接工作库。请检查本机服务及所选目录。");
   const { items } = await response.json();
-  return items.filter((item: WorkSummary) => !item.trashed);
+  return includeTrashed ? items : items.filter((item: WorkSummary) => !item.trashed);
+}
+
+function exactVersion(rows: WorkSummary[], id: string) {
+  const matches = rows.filter(row => row.id === id);
+  if (!matches.length) throw new Error("未找到目标单榜。");
+  const [row] = matches;
+  if (matches.length !== 1 || row.kind !== "ranking" || !Number.isSafeInteger(row.version) || row.version < 1) {
+    throw new Error("无法核实目标单榜。");
+  }
+  if (row.trashed === true) throw new Error("目标单榜已移入回收站。");
+  if (row.trashed !== false) throw new Error("无法核实目标单榜。");
+  return row.version;
 }
 
 async function read(id: string): Promise<WorkSnapshot | null> {
@@ -248,8 +260,31 @@ export class SampleLibrary implements LeaderboardStorage {
     return result;
   }
 
-  refresh(id?: string) {
+  refresh(id?: string, mode?: "exact") {
     return this.enqueue(async () => {
+      // Only an explicit open pins a destination. No listener (including the
+      // tab selection) may see a fallback before the requested head is verified.
+      if (mode === "exact") {
+        if (!validId(id)) throw new Error("无效的目标单榜。");
+        const checkLibrary = () => {
+          if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== this.identity.id) throw new Error("工作库已切换。");
+        };
+        checkLibrary();
+        const before = await list(true);
+        checkLibrary();
+        const version = exactVersion(before, id);
+        const head = await required(id);
+        checkLibrary();
+        if ("kind" in head.body) throw new Error("无法核实目标单榜。");
+        // A detail GET can succeed even after trash. Recheck active membership;
+        // a later concurrent write is still subject to the server's save guards.
+        const after = await list(true);
+        checkLibrary();
+        if (exactVersion(after, id) !== version || head.version !== version) {
+          throw new Error("目标单榜版本已变化。");
+        }
+        return this.publish(head, after.filter(item => !item.trashed));
+      }
       const directory = await list();
       const selected = id ?? this.state.activeId;
       const target = directory.find(item => item.id === selected) ?? directory[0];
