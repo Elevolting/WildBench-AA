@@ -28,7 +28,7 @@ import { ModelLibraryPicker } from "./model-library-picker";
 import { StudioHiddenRows } from "./studio-table-controls";
 import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
-import { MatrixBatchTable } from "./studio/_matrix/studio-matrix-batch-table";
+import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
 import { StudioMatrixPreview } from "./studio/_matrix/studio-matrix-preview";
 import { useMatrixVisuals } from "./studio/_matrix/studio-matrix-visuals";
@@ -88,6 +88,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const [modelLibOpen, setModelLibOpen] = useState(false);
   const [batchTableOpen, setBatchTableOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  const partials = useBatchPartials(session);
   const previewRef = useRef<HTMLElement>(null);
   const [imageUnavailable, setImageUnavailable] = useState(false);
   const reportImageNotice = useCallback((notice: HTMLParagraphElement | null) => setImageUnavailable(notice !== null), []);
@@ -108,6 +109,9 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
   const switching = Boolean(joined && (creating || saveStatus.state === "saving" || pastePending));
+  // A cell may publish a notice on blur between pointer down and click.
+  // Keep a stable space for notices so both the toolbar and preview stay put.
+  const noticesInTable = !collapsed && inspectorTab === "data" && batchTableOpen && !missing && !removed && !(joined && creating);
   const unpublished = Boolean(joined && (switching || recovery.files.length || cellFiles.length || saveStatus.state === "failed" || pasteText.trim()));
 
   return (
@@ -175,6 +179,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         </div>
       </div>
 
+      {!noticesInTable && partials.notices}
       {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
       {directory.issue && <p className={styles.error} role="alert">读取矩阵作品列表失败。{directory.issue}</p>}
       {modelColorsError && <p id="studio-matrix-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
@@ -331,9 +336,17 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别；无法判定时请先选择方向。计分列默认权重 50。</small>
                   </div>
                 )}
-                {batchTableOpen && <MatrixBatchTable key={session.sessionKey} visuals={visuals} colorKey={draftId ?? presetId}
+                {batchTableOpen && <MatrixBatchTable key={session.sessionKey} partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
                   actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, removeRow,
                     currentProvider: index => currentDraft().spec.rows[index]?.provider }} />}
+                {noticesInTable && joined && (
+                  <div role="region" aria-label="批量表格输入提示" tabIndex={0}
+                    style={{ blockSize: "4.5em", minInlineSize: 0, overflow: "auto", overflowWrap: "anywhere",
+                      display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignContent: "start" }}>
+                    {partials.notices.length ? partials.notices :
+                      <small>离开单元格时保存有效数值。清空表示缺测；按 Esc 放弃当前输入。</small>}
+                  </div>
+                )}
               </section>
             )}
             {inspectorTab === "columns" && <MatrixColumnInspector key={session.sessionKey} visuals={visuals} draftId={draftId}

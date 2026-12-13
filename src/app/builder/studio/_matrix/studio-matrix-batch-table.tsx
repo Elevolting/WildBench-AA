@@ -1,3 +1,6 @@
+import { useRef, useState } from "react";
+import { useUnsavedWarning } from "../../use-unsaved-warning";
+import type { MatrixSession } from "./studio-matrix-session";
 import { Trash2 } from "lucide-react";
 import { onBoardAction } from "../../board-action";
 import type { MetricRow } from "../../chart-library/chart-spec";
@@ -16,7 +19,146 @@ interface BatchActions {
   removeRow: (index: number) => Promise<void>;
 }
 
-export function MatrixBatchTable({ visuals, colorKey, actions }: {
+interface PartialCell {
+  work: string;
+  version: number;
+  generation: number;
+  row: string;
+  column: string;
+  label: string;
+  text: string;
+  issue: string;
+  phase: "editing" | "invalid" | "saving" | "held";
+}
+
+// Event-time ledger for this MatrixEditor only. React state is its render snapshot.
+// The object reference, not a row index or the input text, is the CAS token.
+export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDraft, slotGeneration, review, saveStatus }: MatrixSession) {
+  const live = useRef(new Map<string, PartialCell>());
+  const inFlight = useRef(new Map<string, PartialCell>());
+  const [items, setItems] = useState<ReadonlyMap<string, PartialCell>>(() => new Map());
+  useUnsavedWarning(items.size > 0);
+  const work = joined && joined.id === draftId ? JSON.stringify([joined.library, draftId]) : null;
+  const version = joined?.version ?? 0;
+  const draft = saved.draft;
+
+  function identity(data: typeof draft, r: number, c: number) {
+    const row = data.spec.rows[r], measure = data.spec.measures[c];
+    const rowId = data.rowIds?.[r], columnId = data.columnIds?.[c];
+    if (!work || !rowId || !columnId || !row || !measure) return null;
+    return JSON.stringify([work, sessionKey, version, rowId, columnId,
+      row.name, row.provider, measure, row.values[c]]);
+  }
+
+  function replace(key: string, before: PartialCell | undefined, next?: PartialCell) {
+    const map = live.current;
+    if (map.get(key) !== before) return false;
+    if (next) map.set(key, next);
+    else map.delete(key);
+    setItems(new Map(map));
+    return true;
+  }
+
+  function cell(r: number, c: number, commit: BatchActions["updateCellValue"]) {
+    const key = identity(draft, r, c);
+    const row = draft.rowIds?.[r], column = draft.columnIds?.[c];
+    if (!joined || !key || !work || !row || !column) return;
+    const item = items.get(key);
+    const lane = JSON.stringify([work, row, column]);
+    const sameSession = (token: PartialCell) => slotGeneration.current === token.generation &&
+      joined.id === draftId && JSON.stringify([joined.library, joined.id]) === token.work;
+    return {
+      text: item?.text ?? null,
+      issue: item?.issue ?? "",
+      edit(text: string) {
+        const prior = live.current.get(key);
+        if (prior?.text === text) return;
+        replace(key, prior, { work, version, row, column, text, generation: slotGeneration.current,
+          label: draft.spec.rows[r].name + " / " + draft.spec.measures[c].label,
+          phase: "editing", issue: "" });
+      },
+      cancel(text: string) {
+        const entry = live.current.get(key);
+        if (entry && entry.phase !== "saving" && entry.text === text && sameSession(entry)) replace(key, entry);
+      },
+      async blur(text: string, parse: () => number | null) {
+        const entry = live.current.get(key);
+        if (!entry || entry.phase !== "editing" || entry.text !== text) return;
+        try {
+          if (!sameSession(entry) || joined.version !== entry.version || identity(currentDraft(), r, c) !== key) {
+            replace(key, entry, { ...entry, phase: "held", issue: "当前版本或单元格已变化，未提交这条输入。" });
+            return;
+          }
+        } catch (error) {
+          const issue = "无法核对单元格，未提交。" + (error instanceof Error ? error.message : String(error));
+          replace(key, entry, { ...entry, phase: "held", issue });
+          return;
+        }
+        let parsed: number | null;
+        try {
+          parsed = parse();
+        } catch (error) {
+          const issue = "输入未保存，旧值已保留。" + (error instanceof Error ? error.message : String(error));
+          replace(key, entry, { ...entry, phase: "invalid", issue });
+          return;
+        }
+        // A new token can replace the visible entry before the old promise settles.
+        // Never mistake an optimistic value for a confirmed no-op while that save is pending.
+        if (inFlight.current.has(lane)) {
+          replace(key, entry, { ...entry, phase: "held", issue: "该格仍在保存，已保留新输入，请核对后再编辑。" });
+          return;
+        }
+        if (parsed === (draft.spec.rows[r].values[c] ?? null)) {
+          if (review || saveStatus.state !== "saved") {
+            replace(key, entry, { ...entry, phase: "held", issue: "显示值尚待核实，请先核对原保存状态。" });
+            return;
+          }
+          replace(key, entry);
+          return;
+        }
+        const sending: PartialCell = { ...entry, phase: "saving" };
+        if (!replace(key, entry, sending)) return;
+        inFlight.current.set(lane, sending);
+        let issue = "未确认保存，请查看原保存提示。若已有待核对记录，请使用原记录核对。";
+        try {
+          const accepted = await commit(c, r, parsed);
+          if (accepted === true && sameSession(sending)) {
+            replace(key, sending);
+            return;
+          }
+        } catch (error) {
+          issue = "未确认保存。" + (error instanceof Error ? error.message : String(error));
+        } finally {
+          if (inFlight.current.get(lane) === sending) inFlight.current.delete(lane);
+        }
+        replace(key, sending, { ...sending, phase: "held", issue });
+      },
+    };
+  }
+
+  const notices = [];
+  for (const [key, item] of items) {
+    if (item.work !== work || item.phase === "saving") continue;
+    const r = draft.rowIds?.indexOf(item.row) ?? -1, c = draft.columnIds?.indexOf(item.column) ?? -1;
+    if (identity(draft, r, c) === key) {
+      if (item.issue) notices.push(
+        <small key={key} role="status">{item.label}：{item.issue} 原文仅在本页保留，不替代原表的保存和核对记录。请展开数据表修正，或在该格按 Esc 放弃本页输入。</small>
+      );
+      continue;
+    }
+    notices.push(<div key={key} role="status" className={styles.error}>
+      原 v{item.version} 的本页输入，不自动套用。{item.issue} 离开页面前请自行复制：
+      {item.label}（行 {item.row}，列 {item.column}）<code>{JSON.stringify(item.text)}</code>
+      <button type="button" className={styles.chipBtn} onClick={event => onBoardAction(() => {
+        if (window.confirm("只放弃这条本页输入？不会修改工作库或删除待核对记录。")) replace(key, item);
+      })(event)}>放弃此条输入</button>
+    </div>);
+  }
+  return { cell, notices };
+}
+
+export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
+  partial: ReturnType<typeof useBatchPartials>["cell"];
   visuals: MatrixVisuals;
   colorKey: string;
   actions: BatchActions;
@@ -65,6 +207,7 @@ export function MatrixBatchTable({ visuals, colorKey, actions }: {
               {spec.measures.map((measure, cIdx) => (
                 <td key={cIdx}>
                   <MatrixCellInput
+                    partial={partial(rIdx, cIdx, updateCellValue)}
                     id={`studio-matrix-score-${rIdx}-${cIdx}`}
                     label={`第 ${rIdx + 1} 行 ${measure.label}`}
                     value={row.values[cIdx]}

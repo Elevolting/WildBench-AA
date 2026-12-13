@@ -68,17 +68,27 @@ export function MatrixCellInput({
   label,
   value,
   format,
+  partial,
   onCommit,
 }: {
   id: string;
   label: string;
   value: number | null | undefined;
   format: ValueFormat;
+  partial?: {
+    text: string | null;
+    issue: string;
+    edit: (text: string) => void;
+    cancel: (text: string) => void;
+    blur: (text: string, parse: () => number | null) => Promise<void>;
+  };
   onCommit: (next: number | null) => void;
 }) {
   const normalized = value === undefined ? null : value;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [issue, setIssue] = useState("");
+  const [local, setDraft] = useState<string | null>(null);
+  const [localIssue, setIssue] = useState("");
+  const draft = partial ? partial.text : local;
+  const issue = partial ? partial.issue : localIssue;
   const issueId = `${id}-issue`;
   const storedText = normalized === null ? "" : String(normalized);
   useUnsavedWarning(draft !== null && draft !== storedText);
@@ -93,9 +103,20 @@ export function MatrixCellInput({
       placeholder="—"
       aria-invalid={issue ? true : undefined}
       aria-describedby={issue ? issueId : undefined}
-      onChange={event => { setDraft(event.target.value); setIssue(""); }}
-      onKeyDown={event => editKey(event, () => { setDraft(null); setIssue(""); })}
-      onBlur={() => {
+      onChange={event => {
+        if (partial) partial.edit(event.currentTarget.value);
+        else { setDraft(event.target.value); setIssue(""); }
+      }}
+      onKeyDown={event => editKey(event, () => {
+        if (partial) partial.cancel(event.currentTarget.value);
+        else { setDraft(null); setIssue(""); }
+      })}
+      onBlur={event => {
+        if (partial) {
+          const text = event.currentTarget.value;
+          void partial.blur(text, () => parseMatrixCellEdit(text, format));
+          return;
+        }
         if (draft === null) return;
         setDraft(null);
         let parsed: number | null;
@@ -108,7 +129,15 @@ export function MatrixCellInput({
         if (parsed !== normalized) onCommit(parsed);
       }}
     />
-    {issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
+    {partial ? (
+      <span style={{ display: "block", position: "relative", blockSize: "1.5em" }}>
+        {issue && <small id={issueId} role="alert" title={issue}
+          style={{ position: "absolute", inset: 0, lineHeight: 1.5, color: "var(--ui-danger)", whiteSpace: "nowrap" }}>
+          <span aria-hidden="true">未保存</span>
+          <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" }}>{issue}</span>
+        </small>}
+      </span>
+    ) : issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
   </>;
 }
 
