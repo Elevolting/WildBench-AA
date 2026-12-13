@@ -114,9 +114,26 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
     onClose();
   }
 
-  function cancelEditor() {
+  function revealPendingEdit() {
+    // The header can stay visible while the action row is below the fold.
+    const dialog = dialogRef.current;
+    const form = formRef.current?.querySelector("form");
+    const focus = document.activeElement;
+    requestAnimationFrame(() => {
+      if (!dialog?.open || dialogRef.current !== dialog || !form || formRef.current?.querySelector("form") !== form ||
+          !document.hasFocus() || document.activeElement !== focus || form.closest("[inert]")) return;
+      const status = document.getElementById(`${idPrefix}-status`);
+      if (status && form.contains(status)) status.scrollIntoView({ behavior: "instant", block: "nearest" });
+    });
+  }
+
+  function cancelEditor(source: "keyboard" | "button" = "keyboard") {
     if (!canCancel) return closeEditor();
-    if (closeDisabled || imeEscape.current || composing.current || !canCancel()) return;
+    if (closeDisabled || (source === "keyboard" && imeEscape.current) || composing.current) return;
+    if (!canCancel()) {
+      if (source === "button") revealPendingEdit();
+      return;
+    }
     dialogRef.current?.close();
     onClose();
   }
@@ -174,7 +191,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
     }}>
     <header className={styles.header}>
       <h2 id={`${idPrefix}-title`}>{title}</h2>
-      <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={closeEditor}>
+      <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={canCancel ? () => cancelEditor("button") : closeEditor}>
         <X size={20} aria-hidden="true" />
       </button>
     </header>
