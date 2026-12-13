@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { RankingUndo } from "./studio/sample-library";
 import { createRankingProject, type LeaderboardStoreState } from "./leaderboard-store";
 import { previewBoardUndo, type RankingEdit } from "./leaderboard-undo";
 import { warnUntilSaved } from "./use-unsaved-warning";
@@ -15,6 +16,8 @@ type UpdateStore = (update: (state: LeaderboardStoreState) => LeaderboardStoreSt
 
 export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
   const [histories, setHistories] = useState<ReadonlyMap<string, RankingHistory>>(() => new Map());
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlyMap<RankingEdit, RankingUndo>>(() => new Map());
+  const [newer, setNewer] = useState<string>();
   const [applying, setApplying] = useState(false);
   const pending = useRef<Promise<boolean> | null>(null);
   const history = histories.get(boardId) ?? emptyRankingHistory;
@@ -24,6 +27,7 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
   }
 
   function record(id: string, edits: readonly RankingEdit[]) {
+    setNewer(undefined);
     const at = Date.now();
     update(id, previous => edits.reduce((history, edit) => recordRankingHistory(history, edit, at), previous));
   }
@@ -48,11 +52,13 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
     return pending.current;
   }
 
-  function apply(request: UndoRequest) {
-    if (!request.edits.length) return;
+  function apply(request: UndoRequest, single = false) {
+    if (!request.edits.length || (!single && request.edits.some(edit => unconfirmed.has(edit)))) return;
     return run(async () => {
       let blocked = false;
-      const saved = await updateStore(state => {
+      const edit = request.edits[0];
+      const rankingUndo: RankingUndo = { id: request.boardId, attempt: unconfirmed.get(edit)?.attempt };
+      const restore = (state: LeaderboardStoreState) => {
         const board = state.boards.find(item => item.id === request.boardId);
         if (!board) throw new Error("无法撤销，该榜单已被删除。");
         const preview = previewBoardUndo(request.edits, board);
@@ -60,8 +66,19 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
         if (blocked) return state;
         const restored = { ...preview.value, updatedAt: new Date().toISOString() };
         return { ...state, boards: state.boards.map(item => item.id === board.id ? restored : item) };
-      });
+      };
+      const saved = await updateStore(single ? Object.assign(restore, { rankingUndo }) : restore);
+      if (single) {
+        setNewer(rankingUndo.newer ? request.boardId : undefined);
+        setUnconfirmed(previous => {
+          const next = new Map(previous);
+          if (!saved && rankingUndo.attempt) next.set(edit, rankingUndo);
+          else next.delete(edit);
+          return next;
+        });
+      }
       if (!saved) return false;
+      blocked ||= Boolean(rankingUndo.unproven);
       if (blocked) update(request.boardId, previous => ({ ...previous, group: null, conflict: request.edits }));
       else consume(request);
       return !blocked;
@@ -87,12 +104,14 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
 
   return {
     count: history.available,
+    verify: history.edits.some(edit => unconfirmed.has(edit)),
+    newer: newer === boardId,
     canRevert: history.edits.length > 0,
     conflict: Boolean(history.conflict),
     applying,
     pendingChange: () => pending.current ? [pending.current] : [],
     record,
-    undo: () => apply({ boardId, edits: history.available ? history.edits.slice(-1) : [] }),
+    undo: () => apply({ boardId, edits: history.available ? history.edits.slice(-1) : [] }, true),
     revertAll: () => apply({ boardId, edits: history.edits }),
     saveCopy,
     keepCurrent: () => update(boardId, previous => ({ ...previous, conflict: null })),

@@ -90,7 +90,7 @@ export function StudioRankingToolbar({
   const exportBlocked = editor.logoWrites.pending || failed || appearance.invalidNumber || invalidRow || paste.pending || changingView;
 
   return (
-    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && editor.recoveries?.found.length ? "draft" : state}>
+    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && (undo.verify || editor.recoveries?.found.length) ? "draft" : state}>
       <div className={styles.boardSwitcherRow}>
         <div className={toolbar.mode}>
           <button
@@ -106,7 +106,7 @@ export function StudioRankingToolbar({
           </button>
           {modeSwitch}
           <SaveIndicator rows={rows} board={activeBoard.id} state={state} hasInput={hasInput}
-            verify={Boolean(editor.recoveries?.found.length || (activeSave?.status === "failed" &&
+            verify={Boolean(undo.verify || editor.recoveries?.found.length || (activeSave?.status === "failed" &&
               activeSave.draft.recovery && /回执|核对/.test(activeSave.message)))}
             stored={Boolean(activeBoard.updatedAt)} readOnly={Boolean(store.recovery || store.readError)} />
         </div>
@@ -135,11 +135,12 @@ export function StudioRankingToolbar({
         >
           <Undo2 size={13} /> 撤销{undo.count > 0 && <span className={toolbar.secondary}>({undo.count})</span>}
         </button>
+        {undo.newer && <small role="status">已核实撤销，当前榜单还有更新，已保留最新版本。</small>}
         <button
           type="button"
           id="studio-revert-all"
           className={styles.chipBtn}
-          disabled={!undo.canRevert || boardBusy}
+          disabled={!undo.canRevert || undo.verify || boardBusy}
           onClick={undo.revertAll}
           title="还原本标签页对当前榜单的全部数据修改"
         >

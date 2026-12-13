@@ -101,8 +101,18 @@ export interface RankingOperation {
   previous?: { operationId: string; baseVersion: number };
 }
 
+// Session-only metadata for one explicitly selected Studio undo. Never sent
+// to browser storage; the original edit owns its attempt across a retry.
+export interface RankingUndo {
+  id: string;
+  attempt?: { op: RankingOperation; body: StoredLeaderboard };
+  unproven?: boolean;
+  newer?: boolean;
+}
+
 type Update = ((state: LeaderboardStoreState, accepted?: boolean) => LeaderboardStoreState) & {
   rankingImport?: RankingImport;
+  rankingUndo?: RankingUndo;
   rankingOperation?: RankingOperation;
 };
 
@@ -280,12 +290,76 @@ export class SampleLibrary implements LeaderboardStorage {
     });
   }
 
+  private async undo(target: string, update: Update, undo: RankingUndo) {
+    const library = this.identity.id;
+    if (undo.id !== target || joinedHeaders()["X-WildBench-Library"] !== library) {
+      throw new Error("工作库或榜单已切换，请回到原库核对撤销。");
+    }
+    // An old replay is evidence of this operation, not proof of the current
+    // head. Never run the updater again once its exact receipt is confirmed.
+    const reconcile = async (op: RankingOperation, head: WorkSnapshot) => {
+      await checkActive(op, library, head);
+      const version = await acceptedVersion(op, library, head, op.operationId);
+      if (version === null) return null;
+      if (version !== op.baseVersion + 1) throw new Error("撤销回执版本不符，请核对工作库。");
+      if (head.version === version && !sameDocumentValue(head.body, undo.attempt?.body)) {
+        throw new Error("撤销回执与当前内容不符，请核对工作库。");
+      }
+      undo.newer = head.version > version;
+      return head;
+    };
+    for (let retry = 0; retry < 3; retry++) {
+      const current = await required(target);
+      const prior = undo.attempt;
+      if (prior) {
+        requireBinding(prior.op, library, target);
+        const confirmed = await reconcile(prior.op, current);
+        requireBinding(prior.op, library, target);
+        if (confirmed) return this.publish(confirmed);
+      }
+      const previous = stateFor(current, this.directory);
+      const next = update(previous);
+      const [body] = next.boards;
+      if (next.activeId !== target || next.boards.length !== 1 || body?.id !== target) {
+        throw new Error("撤销目标不符，未另建或覆盖。");
+      }
+      const sameBase = prior && current.version === prior.op.baseVersion;
+      const op = sameBase ? prior.op : { id: target, library, baseVersion: current.version,
+        operationId: crypto.randomUUID(), updatedAt: body.updatedAt };
+      requireBinding(op, library, target);
+      if (sameDocumentValue(current.body, { ...body, updatedAt: current.body.updatedAt })) {
+        if (!prior) await checkActive(op, library, current);
+        // A peer may already have supplied this value. No time-only write
+        // and no consumption of our undo without a matching receipt.
+        undo.unproven = true;
+        return this.publish(current);
+      }
+      if (sameBase && !sameDocumentValue(body, { ...prior.body, updatedAt: body.updatedAt })) {
+        throw new Error("撤销内容已变化，请先核对原操作。");
+      }
+      const request = sameBase ? prior.body : body;
+      undo.attempt = { op, body: request };
+      const saved = await put(request, current.version, op.operationId, async () => {
+        const verified = await reconcile(op, await required(target));
+        if (!verified) throw new Error("未收到撤销回执，未能核实本次操作，请再次点击撤销核对。");
+        return verified;
+      });
+      if (saved) {
+        requireBinding(op, library, target);
+        return this.publish(saved);
+      }
+      undo.attempt = undefined; // Explicit CAS conflict: recompute against a new active head.
+    }
+    throw new Error("工作库连续发生修改，请核对后重新撤销。");
+  }
+
   update = (_example: RankingDataset, updater: Update) => {
     // Capture before queueing. A delayed edit must never retarget the new selection.
     const target = this.state.activeId;
     return this.enqueue(async () => {
       if (this.state.activeId !== target) throw new Error("已切换作品，原稿未写入新榜。");
       if (updater.rankingImport) return this.importFile(updater.rankingImport);
+      if (updater.rankingUndo && this.identity.id) return this.undo(target, updater, updater.rankingUndo);
       const op = updater.rankingOperation;
       for (let attempt = 0; attempt < 3; attempt++) {
         if (op) requireBinding(op, this.identity.id, target);
