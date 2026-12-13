@@ -5,7 +5,7 @@ import { confirmImport, matchesIntent, type RankingImport } from "./ranking-impo
 import { stagePayload } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
 import { readDocumentJson, sameDocumentValue } from "../../../shared/document-json";
-import { parseSnapshot, workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
+import { parseSnapshot, validId, workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import type { RankingDataset } from "../../../shared/ranking";
 import { defaultLeaderboardStore, type LeaderboardStoreState, type StoredLeaderboard } from "../leaderboard-store";
 import type { LeaderboardStorage } from "../leaderboard-storage";
@@ -98,9 +98,10 @@ export interface RankingOperation {
   id: string;
   baseVersion: number;
   updatedAt: string;
+  previous?: { operationId: string; baseVersion: number };
 }
 
-type Update = ((state: LeaderboardStoreState) => LeaderboardStoreState) & {
+type Update = ((state: LeaderboardStoreState, accepted?: boolean) => LeaderboardStoreState) & {
   rankingImport?: RankingImport;
   rankingOperation?: RankingOperation;
 };
@@ -123,7 +124,40 @@ async function checkActive(op: RankingOperation, library: string, head: WorkSnap
   return head;
 }
 
-async function checkRankingSave(op: RankingOperation, library: string, before: WorkSnapshot, draft: StoredLeaderboard) {
+async function acceptedVersion(op: RankingOperation, library: string, head: WorkSnapshot, token: string) {
+  const message = "未能核对前次操作与活动版本，请保留草稿并检查工作库与回收站。";
+  requireBinding(op, library, head.id);
+  if (!validId(token)) throw new Error(message);
+  try {
+    const response = await fetch(endpoint + "/" + encodeURIComponent(head.id) + "/receipt", {
+      headers: { ...joinedHeaders(), "X-WildBench-Operation": token },
+      cache: "no-store", signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) throw new Error(message);
+    const data = await response.json();
+    requireBinding(op, library, head.id);
+    const recorded = data.acceptedVersion;
+    if (data.version !== head.version || (recorded !== null &&
+        (!Number.isSafeInteger(recorded) || recorded < 2 || recorded > data.version))) throw new Error(message);
+    return recorded as number | null;
+  } catch (issue) { throw new Error(message, { cause: issue }); }
+}
+
+async function priorAccepted(op: RankingOperation, library: string, head: WorkSnapshot) {
+  const prior = op.previous;
+  if (!prior) return;
+  if (prior.operationId === op.operationId || !Number.isSafeInteger(prior.baseVersion) ||
+      prior.baseVersion < 1 || prior.baseVersion > head.version) throw new Error("前次操作与版本不符，请保留草稿。");
+  const version = await acceptedVersion(op, library, head, prior.operationId);
+  if (version === prior.baseVersion + 1) return true;
+  // Absence applies only at the observed head. Later versions may contain a
+  // CAS rebase with a fresh token which cannot be attributed to this editor.
+  if (version === null && head.version <= prior.baseVersion + 1) return false;
+  throw new Error("未能核对前次操作的版本，请保留草稿并核对最新榜单。");
+}
+
+async function checkRankingSave(op: RankingOperation, library: string, before: WorkSnapshot,
+    draft: StoredLeaderboard, token: string) {
   requireBinding(op, library, before.id);
   const head = await required(before.id).then(current => checkActive(op, library, current)).catch(issue => {
     throw new Error("未收到保存回执或回执过期，无法核对活动版本，请保留草稿并检查工作库与回收站。", { cause: issue });
@@ -132,6 +166,9 @@ async function checkRankingSave(op: RankingOperation, library: string, before: W
     throw new Error("未收到保存回执，核对时工作库仍为 v" + head.version + "，请保留草稿并重试。");
   }
   if (head.version > before.version) {
+    if (await acceptedVersion(op, library, head, token) !== before.version + 1) {
+      throw new Error("未找到本次操作的保存凭据，请保留草稿并核对最新榜单。");
+    }
     if (sameDocumentValue(head.body, draft)) return head;
     // Read-only inclusion check. Never rerun the original updater (it may mutate undo state).
     const base = before.body;
@@ -258,9 +295,11 @@ export class SampleLibrary implements LeaderboardStorage {
           // Same-base writes already have an active/version guard in the SQLite transaction.
           if (current.version !== op.baseVersion) await checkActive(op, this.identity.id, current);
         }
+        const accepted = op?.previous ? await priorAccepted(op, this.identity.id, current) : undefined;
+        if (op) requireBinding(op, this.identity.id, target);
         const previous = stateFor(current, this.directory);
         let next: LeaderboardStoreState;
-        try { next = updater(previous); }
+        try { next = updater(previous, accepted); }
         catch (issue) {
           this.publish(current);
           throw issue;
@@ -284,9 +323,9 @@ export class SampleLibrary implements LeaderboardStorage {
         }
         // Reuse the persisted attempt only at its original base. A CAS rebase is a new request.
         const token = op && op.baseVersion === current.version && body.updatedAt === op.updatedAt
-          ? op.operationId : undefined;
+          ? op.operationId : crypto.randomUUID();
         const saved = await put(body, creating ? 0 : current.version, token,
-          op ? () => checkRankingSave(op, this.identity.id, current, body) : undefined);
+          op ? () => checkRankingSave(op, this.identity.id, current, body, token) : undefined);
         if (saved) return this.publish(saved, creating ? await list() : this.directory);
       }
       throw new Error("工作库连续发生修改，请保留草稿并重试。");

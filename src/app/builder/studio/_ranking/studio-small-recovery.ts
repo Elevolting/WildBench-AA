@@ -7,9 +7,9 @@ import type { StudioRankingDraft } from "./studio-ranking-session";
 
 // Only scalar data edits and their original measurement fields. Do not cache a board, artwork,
 // a workspace path, user profile or the surrounding catalog. Never read keys before opt-in.
-type Change = { row?: string; field: string; before?: unknown; after?: unknown };
+type Change = { row?: string; field: string; before?: unknown; after?: unknown; attempted?: { value?: unknown } };
 type Entry = { operation: RankingOperation; changes: Change[]; context: string };
-export type Recovery = { operation: RankingOperation; raw?: string; issue?: string };
+export type Recovery = { operation: RankingOperation; raw?: string; issue?: string; attempted?: RankingDataset };
 const header = new Set(["title", "metric", "source", "costLabel", "sortDirection"]);
 const fields = new Set(["name", "provider", "score", "cost", "hidden", "publicApi", "featured", "ci", "votes",
   "originalMeasurement", "originalIdentity", "customColor", "endpoint", "serviceTier", "taskMinutes"]);
@@ -76,13 +76,70 @@ export function forgetRecovery(item?: Recovery) {
   } catch { /* Never turn a confirmed SQLite write into a failed one. */ }
 }
 
-export function keepRecovery(storage: LeaderboardStorage, draft: StudioRankingDraft, replaced?: Recovery) {
+// A second edit can cancel the first one locally while the server has already committed it.
+// Keep the ambiguous intermediate cells, not the full sheet or a chain of stored drafts.
+function includeAttempt(draft: StudioRankingDraft, changes: Change[], attempted: RankingDataset) {
+  const previous = changesFor({ ...draft, dataset: attempted });
+  for (const cell of previous) {
+    const match = changes.find(c => c.row === cell.row && c.field === cell.field);
+    const change = match ?? { ...cell, after: cell.before };
+    change.attempted = { value: cell.after };
+    if (!match) changes.push(change);
+  }
+}
+
+// Reconstruct the true editing baseline only after the library has identified the first
+// command. A third party writing the same value is not proof that this editor wrote it.
+export function resolveSecondEdit(draft: StudioRankingDraft, current: RankingDataset, accepted?: boolean): StudioRankingDraft {
+  if (!draft.recovery?.operation.previous) return draft;
+  const attempted = draft.recovery.attempted;
+  if (!attempted || accepted === undefined) throw new Error("未能核对上一次保存，请保留本次输入并重试。");
+  const base = accepted ? attempted : draft.base;
+  // A → B → A (unconfirmed B) and A → B → B (confirmed B) can both be empty
+  // relative to their true base. A competing C must not silently replace either intent.
+  const cells = changesFor({ ...draft, dataset: attempted });
+  const value = (dataset: RankingDataset, change: Change) => {
+    const row = change.row === undefined ? dataset : dataset.models.find(model => model.rowId === change.row);
+    if (!row) throw new Error("原模型行已变化，请保留本次输入并核对原榜。");
+    return Reflect.get(row, change.field);
+  };
+  for (const cell of cells) {
+    const original = value(base, cell);
+    if (sameDocumentValue(original, value(draft.dataset, cell)) && !sameDocumentValue(original, value(current, cell))) {
+      throw new Error("该字段已在另一个标签页修改，本次输入已保留，未覆盖工作库。");
+    }
+  }
+  let dataset = draft.dataset;
+  if (!accepted && dataset.models !== base.models) {
+    // preserveMeasurement can add the original measurement on the first keystroke.
+    // A cancelled, uncommitted value must not leave just that generated field behind.
+    const models = dataset.models.map((row, i) => {
+      const original = base.models[i];
+      if (!original || original.originalMeasurement || !row.originalMeasurement ||
+          !sameDocumentValue(attempted.models[i]?.originalMeasurement, row.originalMeasurement) ||
+          !sameDocumentValue(original, { ...row, originalMeasurement: undefined })) return row;
+      return original;
+    });
+    dataset = { ...dataset, models };
+  }
+  return { ...draft, base, dataset, steps: [{ before: base, after: dataset }] };
+}
+
+export function keepRecovery(storage: LeaderboardStorage, draft: StudioRankingDraft, replaced?: Recovery,
+    pending?: StudioRankingDraft): Recovery | undefined {
   const joined = joinedBoard(storage, draft.boardId);
   if (!joined) return;
   const operation: RankingOperation = { library: joined.library, id: draft.boardId, baseVersion: joined.current.version,
     operationId: crypto.randomUUID(), updatedAt: new Date().toISOString() };
+  const first = pending?.recovery;
+  const attempted = first?.attempted ?? (first ? pending?.dataset : undefined);
+  if (first && attempted) {
+    const prior = first.operation.previous ?? first.operation;
+    operation.previous = { operationId: prior.operationId, baseVersion: prior.baseVersion };
+  }
   try {
     const changes = changesFor(draft);
+    if (attempted) includeAttempt(draft, changes, attempted);
     if (!changes.length) { forgetRecovery(replaced); return; }
     const item: Entry = { operation, changes, context: context(draft.base, changes) };
     const text = JSON.stringify(item);
@@ -94,9 +151,9 @@ export function keepRecovery(storage: LeaderboardStorage, draft: StudioRankingDr
     if (localStorage.getItem(name) !== raw) throw new Error(storageError);
     // Supersede only this editor's exact earlier draft, never another tab's key.
     forgetRecovery(replaced);
-    return { operation, raw };
+    return { operation, raw, attempted };
   } catch (error) {
-    return { operation, issue: error instanceof Error && error.message === unsupported ? unsupported : storageError };
+    return { operation, attempted, issue: error instanceof Error && error.message === unsupported ? unsupported : storageError };
   }
 }
 
@@ -129,6 +186,9 @@ function decode(raw: string | null, library: string, current: WorkSnapshot): Ent
   if (op.library !== library || op.id !== current.id || !validId(op.operationId) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(op.operationId) || !Number.isSafeInteger(op.baseVersion) ||
       op.baseVersion < 1 || op.baseVersion > current.version || typeof op.updatedAt !== "string" || !Number.isFinite(Date.parse(op.updatedAt)) ||
       !Array.isArray(entry.changes) || !entry.changes.length || typeof entry.context !== "string") throw new Error(corrupt);
+  if (op.previous && (!validId(op.previous.operationId) || op.previous.operationId === op.operationId ||
+      !Number.isSafeInteger(op.previous.baseVersion) || op.previous.baseVersion < 1 ||
+      op.previous.baseVersion > op.baseVersion || !entry.changes.some(c => c.attempted))) throw new Error(corrupt);
   return entry;
 }
 
@@ -138,19 +198,21 @@ export function openRecovery(storage: LeaderboardStorage, id: string, item: Reco
       localStorage.getItem(key(item.operation)) !== item.raw) throw new Error("暂存已变化，请重新加载后核对。");
   const board = joined.current.body;
   const { changes, context: expected } = decode(item.raw, joined.library, joined.current);
-  function patched(side: "before" | "after") {
+  function patched(side: "before" | "after" | "attempted") {
     const next = { ...board.dataset, models: board.dataset.models.map(model => ({ ...model })) };
     for (const patch of changes) {
       const { row, field } = patch;
       const target = row === undefined ? next : next.models.find(model => model.rowId === row);
       if (!target || !(row === undefined ? header : fields).has(field)) throw new Error(corrupt);
-      if (patch[side] === undefined) Reflect.deleteProperty(target, field);
-      else Reflect.set(target, field, patch[side]);
+      const value = side === "attempted" ? (patch.attempted ? patch.attempted.value : patch.before) : patch[side];
+      if (value === undefined) Reflect.deleteProperty(target, field);
+      else Reflect.set(target, field, value);
     }
     readDataset(JSON.stringify(next));
     return next;
   }
   const base = patched("before"), dataset = patched("after");
   if (context(base, changes) !== expected) throw new Error("模型身份、指标、计费单位或对应数值已变化。未写入，请先核对原榜。");
-  return { boardId: id, originalBoard: board, base, dataset, steps: [{ before: base, after: dataset }], recovery: item };
+  const recovery = item.operation.previous ? { ...item, attempted: patched("attempted") } : item;
+  return { boardId: id, originalBoard: board, base, dataset, steps: [{ before: base, after: dataset }], recovery };
 }

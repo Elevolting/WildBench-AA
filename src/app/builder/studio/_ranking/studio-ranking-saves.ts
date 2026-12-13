@@ -7,7 +7,7 @@ import {
   afterCommittedDraft, applyStudioDraft, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
   type RankingTextEdit, type StudioRankingDraft,
 } from "./studio-ranking-session";
-import { forgetRecovery, keepRecovery, openRecovery, pendingEdits, type Recovery } from "./studio-small-recovery";
+import { forgetRecovery, keepRecovery, openRecovery, pendingEdits, resolveSecondEdit, type Recovery } from "./studio-small-recovery";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 
 interface CommittedDraft {
@@ -25,6 +25,7 @@ export function useStudioRankingSaves(
   const displayed = saves.get(board.id)?.draft.dataset ?? board.dataset;
   const timers = useRef(new Map<string, number>());
   const queued = useRef(new Map<string, Promise<CommittedDraft | null>>());
+  const submitting = useRef(new Map<string, StudioRankingDraft>());
   useUnsavedWarning(saves.size > 0);
 
   function dispatch(action: RankingSaveAction) {
@@ -44,8 +45,11 @@ export function useStudioRankingSaves(
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
   }
 
-  function prepare(draft: StudioRankingDraft, prior?: StudioRankingDraft) {
-    const recovery = keepRecovery(storage, draft, prior?.recovery);
+  function prepare(draft: StudioRankingDraft, prior?: StudioRankingDraft, committed = false) {
+    const saved = latest.current.get(draft.boardId);
+    const pending = committed ? undefined : submitting.current.get(draft.boardId) ??
+      (saved?.status === "failed" || prior?.recovery?.operation.previous ? prior : undefined);
+    const recovery = keepRecovery(storage, draft, prior?.recovery, pending);
     return recovery || draft.recovery ? { ...draft, recovery } : draft;
   }
 
@@ -62,10 +66,14 @@ export function useStudioRankingSaves(
     let state: LeaderboardStoreState;
     try {
       const rankingOperation = first.recovery?.operation;
-      const update = (previous: LeaderboardStoreState) => {
+      submitting.current.set(id, first);
+      const update = (previous: LeaderboardStoreState, accepted?: boolean) => {
         // Never bind a newer edit to an already allocated idempotency key.
         draft = rankingOperation ? first : latest.current.get(id)?.draft ?? first;
-        const applied = applyStudioDraft(previous, draft, rankingOperation?.updatedAt ?? new Date().toISOString());
+        const head = previous.boards.find(row => row.id === id);
+        if (!head) throw new Error("榜单不存在，请保留本次输入。");
+        const resolved = resolveSecondEdit(draft, head.dataset, accepted);
+        const applied = applyStudioDraft(previous, resolved, rankingOperation?.updatedAt ?? new Date().toISOString());
         edits = applied.edits;
         return applied.state;
       };
@@ -80,13 +88,15 @@ export function useStudioRankingSaves(
         dispatch({ status: "failed", draft: pending.draft, message: reason + hint });
       }
       return null;
+    } finally {
+      if (submitting.current.get(id) === first) submitting.current.delete(id);
     }
     forgetRecovery(draft.recovery);
     if (edits.length) record(id, edits);
     const current = latest.current.get(id);
     if (current && current.draft !== draft) {
       // Any edit submitted after the lock callback only contributes the delta beyond this write.
-      const next = prepare(afterCommittedDraft(current.draft, draft), current.draft);
+      const next = prepare(afterCommittedDraft(current.draft, draft), current.draft, true);
       dispatch({ status: "saving", draft: next });
       return commit(next);
     }
