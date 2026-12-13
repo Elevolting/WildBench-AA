@@ -12,6 +12,8 @@ export interface ParsedMatrixResult {
   rows: MetricRow[];
   warnings: string[];
   retainedColumns: number;
+  /** New, unrecognized scoring columns. The provisional "better" is not a user choice. */
+  reviewColumns?: number[];
 }
 
 export const importedMatrixInfo = {
@@ -51,7 +53,13 @@ export function readMatrixImportResult(value: unknown): ParsedMatrixResult {
   const spec = readChartSpec(JSON.stringify({ ...importedMatrixInfo, measures: value.measures, rows: value.rows }));
   if (spec.kind !== "matrix") throw new TypeError("导入结果不是多指标表。");
   if (value.retainedColumns < 0 || value.retainedColumns > spec.measures.length) throw new RangeError("保留的指标列数超出表格范围。");
+  const review = "reviewColumns" in value ? value.reviewColumns : [];
+  if (!Array.isArray(review) || new Set(review).size !== review.length ||
+      !review.every(i => Number.isSafeInteger(i) && i >= 0 && i < spec.measures.length && isScoreMeasure(spec.measures[i]))) {
+    throw new TypeError("待确认的计分列无效。");
+  }
   return {
+    ...(review.length ? { reviewColumns: review } : {}),
     measures: spec.measures, rows: spec.rows, weights: readWeights(value.weights, spec.measures),
     warnings: value.warnings, retainedColumns: value.retainedColumns,
   };

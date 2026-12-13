@@ -18,12 +18,13 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
     activeBoard, dataset, coloredRows, query, sorted, previewRows, scope, topChoices,
     chartSelection, selectionError, matchedCount, featuredCount, showSource, shareable, comparison,
   } = view;
+  const shareMismatch = Boolean(view.shared && comparison.hasPicks && !comparison.canCompare);
   const selection = JSON.stringify([activeBoard.id, query.toString()]);
   const exportLabel = publicationView(view) === view.activeTab ? "下载发布 JSON"
     : view.activeTab === "compare" ? "下载名单 JSON（PK 未选齐）" : "下载名单 JSON（无可绘制点）";
 
   async function copyShareLink() {
-    if (!shareable) return;
+    if (!shareable || shareMismatch) return;
     try {
       const picks = comparison.hasPicks || view.activeTab !== "compare" ? comparison :
         { left: sorted[comparison.leftIndex]?.selectionKey ?? "", right: sorted[comparison.rightIndex]?.selectionKey ?? "" };
@@ -45,9 +46,9 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
   }
 
   return <>
-    {view.shared && comparison.hasPicks && !comparison.canCompare && <p role="status" id="share-mismatch">
-      分享的对比项不完整、已被筛选或身份与当前快照不符。未自动替换模型。
-      <button type="button" className={styles.chipBtn} onClick={comparison.clear}>重新选择</button>
+    {shareMismatch && <p role="status" id="share-mismatch">
+      分享的对比项不完整、已被筛选或身份与当前快照不符。未自动替换模型。请调整筛选或重选后再分享，也可下载当前名单。
+      <button type="button" className={styles.chipBtn} onClick={comparison.clear}>清除原对比，恢复默认</button>
     </p>}
     <button type="button" id="builder-toggle-settings" className={panel.toggle}
       aria-controls="builder-publication-settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}>
@@ -74,7 +75,8 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
         <button id="builder-export-publication" title={`仅下载当前发布名单的 ${sorted.length} 项，保留当前顺序`} className={styles.chipBtn} type="button" disabled={changingBoard || !sorted.length}
           onClick={onBoardAction(downloadPublication)}>{exportLabel}</button>
         {shareable && <button id="builder-share" className={styles.chipBtn} type="button" title="链接使用接收端的图标和配色。如需保留本机素材，请下载 JSON。"
-          disabled={changingBoard || !!selectionError} onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}
+          disabled={changingBoard || !!selectionError || shareMismatch}
+          onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}
         {shareStatus?.selection === selection && <span role="status">{shareStatus.message}</span>}
       </div>
       <p>按{publicationOrderLabel(dataset)}取前 N 项。PK 仅绘两项，预算覆盖只统计有对应报价的模型。完整作品另存全部编辑行。</p>

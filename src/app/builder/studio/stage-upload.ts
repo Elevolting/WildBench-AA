@@ -1,7 +1,8 @@
 import { joinedHeaders } from "../work-session-headers";
 import { apiPrefix } from "../../../shared/import-api";
 
-const size = 512 * 1024;
+export const chunkSize = 512 * 1024;
+const size = chunkSize;
 const hexDigits = Array.from({ length: 256 }, (_, index) => index.toString(16).padStart(2, "0"));
 function hex(bytes: Uint8Array) {
   let value = "";
@@ -15,7 +16,7 @@ export interface Transfer {
 }
 
 // Stable digest is the resume key. Chunk retries are byte-checked; SQL rows remain invisible to the work directory.
-export async function stagePayload(text: string, transfer?: Transfer) {
+export async function stagePayload(text: string, transfer?: Transfer, rankingImport = false) {
   if (text.length < size / 4) return text;
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= size) return text;
@@ -26,14 +27,30 @@ export async function stagePayload(text: string, transfer?: Transfer) {
   const options = () => ({ headers, signal: transfer ? AbortSignal.any([transfer.signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
   const status = await fetch(url, options());
   if (!status.ok) throw new Error("无法读取暂存进度。");
-  const parts = new Set<number>((await status.json()).parts);
+  const { parts, receipts } = await status.json() as {
+    parts: number[];
+    receipts?: { n: number; size: number; sha256: string | null; tag: string }[];
+  };
+  const known = new Map(receipts?.map(item => [item.n, item]));
   const total = Math.ceil(bytes.length / size);
   for (let n = 0; n < total; n++) {
-    if (parts.has(n)) continue;
-    transfer?.report("分块暂存 " + (n + 1) + "/" + total);
-    const encoded = hex(bytes.subarray(n * size, (n + 1) * size));
-    const response = await fetch(url, { ...options(), method: "PUT", body: JSON.stringify({ n, size: bytes.length, encoded }) });
-    if (!response.ok) throw new Error(`第 ${n + 1}/${total} 块暂存失败，请选择相同文件续传。`);
+    transfer?.signal.throwIfAborted();
+    const chunk = bytes.subarray(n * size, (n + 1) * size);
+    const prior = known.get(n);
+    if (!receipts && parts.includes(n)) continue; // Previous server: whole-file check still applies.
+    if (prior && prior.size === bytes.length &&
+        prior.sha256 === hex(new Uint8Array(await crypto.subtle.digest("SHA-256", chunk)))) continue;
+    transfer?.report((prior ? "修复暂存块 " : "分块暂存 ") + (n + 1) + "/" + total);
+    const body = JSON.stringify({ n, size: bytes.length, encoded: hex(chunk), replaceTag: prior?.tag });
+    try {
+      const response = await fetch(url, { ...options(), method: "PUT", body });
+      if (!response.ok) throw new Error(String(response.status));
+    } catch (issue) {
+      transfer?.signal.throwIfAborted();
+      const next = rankingImport ? "请在同一工作库重选原文件续传。" :
+        transfer ? "请使用相同来源和文件重新预览续传。" : "请保留原稿并重试。";
+      throw new Error(`第 ${n + 1}/${total} 块暂存失败，${next}`, { cause: issue });
+    }
   }
   return JSON.stringify({ stage: digest });
 }

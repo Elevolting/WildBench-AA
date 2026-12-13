@@ -1,3 +1,4 @@
+import type { RankingImport } from "../studio/ranking-import";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RankingDataset, RankingProject } from "../../../shared/ranking";
 import { browserLeaderboards, type LeaderboardStorage } from "../leaderboard-storage";
@@ -69,7 +70,13 @@ export function useBoardCommands(
     return duplicateBoard(previous, activeBoard.id, crypto.randomUUID(), new Date().toISOString());
   }
 
-  function createRanking(project: RankingProject) {
+  function createRanking(project: RankingProject | undefined, rankingImport?: RankingImport) {
+    // Preserve the ordinary queue and navigation guards. Never fall back to a
+    // new board (or browser storage) for a pinned work-library operation.
+    if (rankingImport) return changeBoard(Object.assign(() => {
+      throw new Error("请重新加入原工作库后确认。");
+    }, { rankingImport }));
+    if (!project) throw new Error("未找到导入的榜单。");
     return changeBoard(previous => createRankingProject(previous, project, crypto.randomUUID(), new Date().toISOString()));
   }
 

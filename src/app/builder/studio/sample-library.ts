@@ -1,5 +1,6 @@
 import { joinedHeaders, type LibraryIdentity } from "../work-session-headers";
 import { workClient } from "./work-client";
+import { confirmImport, matchesIntent, type RankingImport } from "./ranking-import";
 import { stagePayload } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
 import { readDocumentJson, sameDocumentValue } from "../../../shared/document-json";
@@ -54,11 +55,17 @@ async function required(id: string) {
 async function put(body: StoredLeaderboard, baseVersion: number): Promise<WorkSnapshot | null> {
   const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const request = await stagePayload(JSON.stringify({ body, baseVersion, operationId: crypto.randomUUID() }));
+  return send(body.id, request, headers, async saved =>
+    saved.version === baseVersion + 1 && sameDocumentValue(saved.body, body));
+}
+
+async function send(id: string, request: string, headers: Record<string, string>,
+    matches: (saved: WorkSnapshot) => Promise<boolean>): Promise<WorkSnapshot | null> {
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     let data;
     try {
-      response = await fetch(endpoint + "/" + encodeURIComponent(body.id), {
+      response = await fetch(endpoint + "/" + encodeURIComponent(id), {
         method: "PUT", headers,
         body: request, signal: AbortSignal.timeout(7000),
       });
@@ -70,14 +77,14 @@ async function put(body: StoredLeaderboard, baseVersion: number): Promise<WorkSn
     if (response.status === 409 && data.error === "VERSION_CONFLICT") return null;
     if (!response.ok) throw new Error("工作库拒绝保存：" + data.error);
     const saved = parseSnapshot(data.snapshot);
-    if (saved.id !== body.id || saved.version !== baseVersion + 1 || !sameDocumentValue(saved.body, body)) {
+    if (saved.id !== id || !await matches(saved)) {
       throw new Error("工作库回执与提交不一致，请核对版本和原稿。");
     }
     return saved;
   }
 }
 
-type Update = (state: LeaderboardStoreState) => LeaderboardStoreState;
+type Update = ((state: LeaderboardStoreState) => LeaderboardStoreState) & { rankingImport?: RankingImport };
 
 function stateFor(current: WorkSnapshot, directory: readonly WorkSummary[]): LeaderboardStoreState {
   return { activeId: current.id, boards: [current.body], directory };
@@ -156,11 +163,33 @@ export class SampleLibrary implements LeaderboardStorage {
     });
   }
 
+  private importFile({ intent, request }: RankingImport) {
+    return confirmImport(this.identity.id, intent, async () => {
+      const { id } = intent;
+      const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
+      const mismatch = "作品 " + id + " 已修改、移入回收站或回执不符。请到作品中心核对，未覆盖或另建。";
+      const matches = async (snapshot: WorkSnapshot) =>
+        snapshot.version === 1 && matchesIntent(snapshot.body, intent);
+      const prior = await read(id);
+      if (prior && !await matches(prior)) throw new Error(mismatch);
+      if (!prior && !request) throw new Error("未查到已写入的作品，请重选原文件继续导入。");
+      const saved = prior ?? await send(id, request, headers, matches);
+      if (!saved) throw new Error(mismatch);
+      // A replay returns the original revision, not necessarily the current head.
+      const directory = await list();
+      if (!directory.some(row => row.id === id && row.version === 1)) throw new Error(mismatch);
+      const head = await required(id);
+      if (head.version !== 1 || !sameDocumentValue(head.body, saved.body)) throw new Error(mismatch);
+      return this.publish(head, directory);
+    });
+  }
+
   update = (_example: RankingDataset, updater: Update) => {
     // Capture before queueing. A delayed edit must never retarget the new selection.
     const target = this.state.activeId;
     return this.enqueue(async () => {
       if (this.state.activeId !== target) throw new Error("已切换作品，原稿未写入新榜。");
+      if (updater.rankingImport) return this.importFile(updater.rankingImport);
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = await required(target);
         const previous = stateFor(current, this.directory);

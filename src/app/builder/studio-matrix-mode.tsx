@@ -99,7 +99,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const { updateMeasure, editMeasureLabel, addMeasure, removeMeasure, updateWeight, resetWeights } = matrixColumnActions(session);
   const {
     directory, documents, activeTemplate, missing, removed, creating, restoringDraft,
-    notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste,
+    notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste, directionReview, chooseDirection,
     openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument, changeJoined,
     createBlankTable, discardRecovery, restoreMatrixCopy,
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
@@ -276,16 +276,31 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                       onChange={(e) => pasteDrafts.change(draftId, { text: e.target.value })}
                       placeholder={"直接粘贴论文表格或 Excel（首行为表头，如：模型, 厂商, AIME 2025, GPQA, SWE-bench）"}
                     />
+                    {directionReview && <fieldset id="studio-matrix-paste-review" disabled={pastePending}>
+                      <legend>请先确认以下指标的计分方向，原表尚未替换</legend>
+                      <div className={styles.toolRow}>
+                        {directionReview.parsed.reviewColumns?.map(i => <label key={i}>
+                          {directionReview.parsed.measures[i].label}
+                          <select id={"studio-matrix-paste-direction-" + i} value={directionReview.choices[i] ?? ""}
+                            onChange={e => chooseDirection(i, e.target.value)}>
+                            <option value="" disabled>请选择方向</option>
+                            <option value="higher">越高越好</option>
+                            <option value="lower">越低越好</option>
+                          </select>
+                        </label>)}
+                      </div>
+                    </fieldset>}
                     <div className={styles.toolRow}>
                       <label className={styles.chipBtn}>
                         <input id="studio-matrix-paste-keep-measures" type="checkbox" checked={keepPasteMeasures}
                           onChange={event => pasteDrafts.change(draftId, { keepMeasures: event.target.checked })} /> 保留同名指标的单位、方向和权重
                       </label>
-                      <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste} disabled={pastePending}>
-                        {pastePending ? "正在导入…" : "解析并替换当前对比表"}
+                      <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste}
+                        disabled={pastePending || directionReview?.parsed.reviewColumns?.some(i => !directionReview.choices[i])}>
+                        {pastePending ? "正在导入…" : directionReview ? "确认方向并替换当前对比表" : "解析并替换当前对比表"}
                       </button>
                     </div>
-                    <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别，计分列默认权重 50。</small>
+                    <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别；无法判定时请先选择方向。计分列默认权重 50。</small>
                   </div>
                 )}
                 {batchTableOpen && <MatrixBatchTable key={session.sessionKey} visuals={visuals} colorKey={draftId ?? presetId}

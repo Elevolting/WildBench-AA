@@ -175,8 +175,8 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
             </button>
             {studioMode === "ranking" && <RankingFileInput buttonId="studio-ranking-import" inputId="studio-ranking-file"
               boardId={activeBoard.id} disabled={boardBusy} saveError={editor.error} onError={setError}
-              onImport={async project => {
-                const saved = await editor.createRanking(project);
+              onImport={async (project, candidate) => {
+                const saved = await editor.createRanking(project, candidate);
                 if (saved) notifyBoard(saved.activeId, "已将榜单导入为独立副本。");
                 return saved !== null;
               }} />}

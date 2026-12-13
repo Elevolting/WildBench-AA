@@ -99,7 +99,7 @@ export function migrationRoutes(store: WorkStore) {
   const routes = new Hono();
   routes.use("*", protect);
   routes.get("/stage/:digest", c => {
-    try { return c.json({ parts: progress(store, c.req.param("digest")) }); }
+    try { return c.json(progress(store, c.req.param("digest"))); }
     catch (issue) { return failure(c, issue); }
   });
   routes.put("/stage/:digest", async c => {

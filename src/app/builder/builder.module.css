@@ -3131,3 +3131,22 @@
     transition: none;
   }
 }
+
+/* Long metric names must not set the width of the direction review. */
+.editorSection :global(#studio-matrix-paste-review) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.editorSection :global(#studio-matrix-paste-review) label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.editorSection :global(#studio-matrix-paste-review) :is(legend, select) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}

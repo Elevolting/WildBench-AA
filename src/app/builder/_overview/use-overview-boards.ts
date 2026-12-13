@@ -1,3 +1,4 @@
+import type { RankingImport } from "../studio/ranking-import";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { publicationQuery } from "./ranking-publication-file";
 import type { RankingDataset, RankingFile, RankingProject } from "../../../shared/ranking";
@@ -84,9 +85,9 @@ export function useOverviewBoards(example: RankingDataset) {
     setError("");
   }
 
-  async function importFile(project: RankingFile) {
-    const saved = await commands.createRanking(project);
-    if (saved && project.publishedView) changeRankingQuery(publicationQuery(project, saved.activeId));
+  async function importFile(project: RankingFile | undefined, candidate?: RankingImport) {
+    const saved = await commands.createRanking(project, candidate);
+    if (saved && project?.publishedView) changeRankingQuery(publicationQuery(project, saved.activeId));
     return saved !== null;
   }
 

@@ -20,6 +20,18 @@ import styles from "./work-hub.module.css";
 const statusText = { new: "新增", duplicate: "已存在", damaged: "保留原件", conflict: "来源冲突" };
 const kinds = { matrix: "矩阵", chart: "图表", asset: "素材" };
 
+// File.text() replaces malformed UTF-8 with U+FFFD. That would make a
+// downloaded “original” differ from the input without warning. Keep the BOM
+// for exact re-read comparisons; readDocumentJson handles it at parse time.
+async function readLegacyText(file: File) {
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("迁移包不是有效的 UTF-8。未导入，请保留原件并检查文件编码。");
+  }
+}
+
 export function WorkHub({ library, close, parent, initial }: {
   library: SampleLibrary; close: () => void; parent: HTMLElement;
   initial: Awaited<ReturnType<typeof workClient.directory>>;
@@ -47,7 +59,7 @@ export function WorkHub({ library, close, parent, initial }: {
   async function sourceData() {
     if (input.file) {
       let text;
-      try { text = await input.file.text(); } catch { /* File on disk has changed. */ }
+      try { text = await readLegacyText(input.file); } catch { /* File on disk has changed. */ }
       if (text !== input.text) {
         setPreview(null);
         throw new Error("原件已变化或无法重读，请重新选择并预览。");
@@ -95,7 +107,7 @@ export function WorkHub({ library, close, parent, initial }: {
     setLocation("");
     setSource("");
     if (file.size > 32 * 1024 * 1024) throw new Error("迁移包超过 32 MiB，请分包。");
-    const text = await file.text();
+    const text = await readLegacyText(file);
     const value = readDocumentJson(text);
     if (!object(value) || !Array.isArray(value.entries) || !value.entries.length) throw new Error("请选择包含 entries 的迁移包。");
     const entries = value.entries.map(entry => {

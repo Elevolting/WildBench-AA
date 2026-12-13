@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { importedMatrixInfo } from "../../../../shared/matrix-import";
+import { importedMatrixInfo, type ParsedMatrixResult } from "../../../../shared/matrix-import";
 import { matrixDocumentOptions } from "./matrix-directory";
 import { MATRIX_PRESETS, createBlankDraft, createDraft, readMatrixDirectory, readMatrixDocument } from "./matrix-documents";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
@@ -33,6 +33,19 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   });
   const pasteRequest = useRef<AbortController | null>(null);
   const [pastePending, setPastePending] = useState(false);
+  const [pendingReview, setPendingReview] = useState<{
+    paste: typeof paste; draft: MatrixDraft; generation: number; sessionKey: number; parsed: ParsedMatrixResult;
+    choices: Partial<Record<number, "higher" | "lower">>;
+  } | null>(null);
+  // A change to the clipboard draft (even changing back), options or worksheet
+  // must never apply directions to the wrong columns or replace a newer draft.
+  const directionReview = pendingReview && pendingReview.paste === paste && pendingReview.draft === saved.draft &&
+    pendingReview.sessionKey === session.sessionKey ? pendingReview : null;
+  function chooseDirection(index: number, choice: string) {
+    if (!directionReview || !directionReview.parsed.reviewColumns?.includes(index)) return;
+    if (choice !== "higher" && choice !== "lower") return;
+    setPendingReview({ ...directionReview, choices: { ...directionReview.choices, [index]: choice } });
+  }
   useLayoutEffect(() => () => {
     pasteRequest.current?.abort();
   }, [draftId, pasteOpen, pasteText, keepPasteMeasures, removed]);
@@ -41,6 +54,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   function showMatrix(id: string | null) {
     pasteRequest.current?.abort();
     resetSelection();
+    setPendingReview(null);
     pasteRequest.current = null;
     setPastePending(false);
     creatingDocument.current = false;
@@ -170,7 +184,12 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
     setNotice("");
     setMatrixPasteWarnings([]);
     try {
-      const parsed = await requestMatrixImport(keepPasteMeasures
+      if (directionReview && (directionReview.generation !== generation || directionReview.draft !== draft)) {
+        setPendingReview(null);
+        setNotice("对比表已修改，请重新解析粘贴内容。");
+        return;
+      }
+      const parsed = directionReview?.parsed ?? await requestMatrixImport(keepPasteMeasures
         ? { rawText: pasteText, measures: draft.spec.measures, weights: draft.weights }
         : { rawText: pasteText }, controller.signal);
       if (!isCurrent()) return;
@@ -178,13 +197,22 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
         setNotice("解析期间对比表已修改，未替换数据。请核对后重新导入。");
         return;
       }
-      const next = { ...importedMatrixInfo, measures: parsed.measures, rows: parsed.rows };
+      if (parsed.reviewColumns?.length && !directionReview) {
+        setPendingReview({ paste, generation, sessionKey: session.sessionKey, draft, parsed, choices: {} });
+        return;
+      }
+      if (parsed.reviewColumns?.some(i => !directionReview?.choices[i])) return;
+      const measures = parsed.measures.map((measure, i) => ({
+        ...measure, better: directionReview?.choices[i] ?? measure.better,
+      }));
+      const next = { ...importedMatrixInfo, measures, rows: parsed.rows };
       const presentation = replacementPresentation(presentationRef.current,
         presentationRef.current.viewMode === "poster" ? "poster" : "table");
       const replacement = { ...createDraft(next, "custom-saved"), weights: parsed.weights, presentation };
       const outcome = await replaceMatrix(replacement);
       if (outcome === "failed") return;
       // A completed background write may clear its submitted buffer, never subsequent typing.
+      setPendingReview(current => current === directionReview ? null : current);
       pasteDrafts.finish(draftId, paste);
       if (outcome !== "saved" || !isCurrent()) return;
       resetSelection();
@@ -203,7 +231,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
 
   return {
     directory, documents, activeTemplate, missing, removed, creating, restoringDraft,
-    notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste,
+    notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste, directionReview, chooseDirection,
     openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument, changeJoined,
     createBlankTable, discardRecovery, restoreMatrixCopy,
   };

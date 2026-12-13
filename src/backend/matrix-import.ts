@@ -39,6 +39,7 @@ interface ImportedMeasure {
   measure: ChartMeasure;
   weight: number;
   retained?: true;
+  review?: true;
 }
 
 function readCsvMeasure(header: string, cells: readonly string[], known: ChartMeasure | undefined, retained: ImportedMeasure | undefined, location: string): ImportedMeasure {
@@ -55,8 +56,22 @@ function readCsvMeasure(header: string, cells: readonly string[], known: ChartMe
   if (known) return { measure: known, weight: isScoreMeasure(known) ? 50 : 0 };
   const currency = axisCurrency(header);
   const format = currency === "USD" || /\bUSD\b|美元/i.test(header) ? "usd" : currency ? "number" : detectFormat(cells);
-  const lower = format === "usd" || /成本|耗时|延迟|用时|\b(?:cost|latency|duration)\b/i.test(header);
-  return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false }, weight: 50 };
+  // "Time" can be a timestamp. Only duration labels or an explicit time unit
+  // determine that smaller is better. Do not reinterpret dates or metadata.
+  const name = header.normalize("NFKC").trim();
+  // A reduction in latency is not itself latency. Match the whole metric,
+  // allowing a time unit only, and ask about any other qualification.
+  const duration = name.replace(/(?:\s*(?:\(|\[|\/|:)\s*|\s+)(?:毫秒|秒|分钟|小时|ms|s|secs?|seconds?|mins?|minutes?|hrs?|hours?)\s*[)\]]?$/i, "").trim();
+  const timed = /^(?:耗时|延迟|用时|时长|latency|duration|elapsed time)$/i.test(duration) ||
+    (duration !== name && /^(?:时间|time)$/i.test(duration));
+  // Currency determines representation, not preference (e.g. profit or cost savings).
+  const moneyLabel = currency ? name.replace(/\s*\([^()]+\)$/, "") : name;
+  const expense = /^(?:成本|费用|每任务成本|cost|cost per task)$/i.test(moneyLabel);
+  const price = Boolean(currency && /^(?:价格|单价|报价|price)$/i.test(moneyLabel));
+  const lower = format !== "date" && (expense || price || timed);
+  const higher = format !== "date" && /^(?:得分|分数|评分|准确率|正确率|通过率|score|accuracy)(?:\s*\(%\)|\s*%)?$/i.test(name);
+  return { measure: { label: header, format, better: lower ? "lower" : "higher", scale: "linear", reversed: false },
+    weight: 50, ...(!lower && !higher ? { review: true as const } : {}) };
 }
 
 export function importMatrix(input: unknown): ParsedMatrixResult {
@@ -123,5 +138,6 @@ export function importMatrix(input: unknown): ParsedMatrixResult {
   });
   if (!rows.length) throw new Error("未能解析出有效模型行，请至少提供一行模型数据。");
   return readMatrixImportResult({ measures, weights: definitions.map(({ weight }) => weight), rows, warnings,
+    reviewColumns: definitions.flatMap((def, i) => def.review ? [i] : []),
     retainedColumns: definitions.filter(({ retained }) => retained).length });
 }
