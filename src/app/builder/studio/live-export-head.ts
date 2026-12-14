@@ -3,15 +3,16 @@ import { itemsRoute } from "../../../shared/work-items";
 import { validId, workRoute, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 
-export type ExportHead = { library: string; kind: "ranking" | "matrix"; id: string; version: number };
+export type ExportHead = { library: string; kind: "ranking" | "matrix" | "chart"; id: string; version: number };
 
 // A successful save receipt is not a statement about the current head. Only
-// live Studio outputs need this check; explicitly chosen snapshots stay pinned.
+// live Studio and chart outputs need this check; explicitly chosen snapshots stay pinned.
 export async function verifyExportHead({ library, kind, id, version }: ExportHead) {
   const headers = joinedHeaders();
   const mismatch = "工作库或作品已变化，请刷新后核对预览。";
   if (!validId(library) || headers["X-WildBench-Library"] !== library || !validId(id) ||
-      !Number.isSafeInteger(version) || version <= 0 || (kind !== "ranking" && kind !== "matrix")) throw new Error(mismatch);
+      !Number.isSafeInteger(version) || version <= 0 ||
+      (kind !== "ranking" && kind !== "matrix" && kind !== "chart")) throw new Error(mismatch);
   let rows: WorkSummary[];
   try {
     const response = await fetch(apiPrefix + (kind === "ranking" ? workRoute : itemsRoute), {

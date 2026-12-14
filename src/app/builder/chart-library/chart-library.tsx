@@ -89,7 +89,8 @@ function newChartId() {
 }
 
 export function ChartLibrary() {
-  const joined = !!useJoinedLibrary();
+  const library = useJoinedLibrary();
+  const joined = !!library;
   const { current, cards, save, select, issues, unsaved, shared } = useChartLibrarySession(allBuiltInCharts, joined);
   const work = shared?.read();
   const pendingEdit = !!work?.edits?.files.length;
@@ -101,7 +102,7 @@ export function ChartLibrary() {
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const latestImport = useRef(0);
-  const { card, exporting, copiedPng, savePng, handleCopyPng } = useChartImage(current, setError);
+  const { card, exportSavedJson, exporting, copiedPng, savePng, handleCopyPng } = useChartImage(current, setError, library?.identity.id, shared?.read);
   const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const feedback = saveFeedback(!work || work.status === "template" ? "idle" : work.status, {
@@ -177,9 +178,13 @@ export function ChartLibrary() {
 
   function exportDocument(event: MouseEvent<HTMLButtonElement>) {
     if (event.detail > 1) return;
+    const download = () => downloadJson(serializeChartDocument(current), `chart-${current.spec.kind}.json`);
+    // Only a live, saved chart needs a head check. A local draft is also
+    // the user's offline recovery copy and must stay downloadable.
+    if (work?.base?.version && !work.dirty) return exportSavedJson(download);
     try {
-      downloadJson(serializeChartDocument(current), `chart-${current.spec.kind}.json`);
-      if (current.needsDownload) save({ ...current, needsDownload: false });
+      download();
+      if (!shared && current.needsDownload) save({ ...current, needsDownload: false });
     } catch (issue) {
       setError(`图表 JSON 下载失败。${issue instanceof Error ? issue.message : String(issue)}`);
     }
@@ -256,8 +261,8 @@ export function ChartLibrary() {
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
       <WorkspaceHeader current="charts" pendingWritesAction={() => [...pendingSaves(), ...shared?.pending() ?? []]} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0 || !!work?.dirty} actions={<>
         <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
-        <button id="library-png" disabled={exporting || logoWrites.pending} onClick={savePng}><Download size={16} /> {exporting ? "正在生成图片…" : editorDirty ? "导出已应用 PNG" : "导出 PNG"}</button>
-        <button id="library-export" onClick={exportDocument}><Download size={16} /> {editorDirty ? "下载已应用 JSON" : "下载图表 JSON"}</button>
+        <button id="library-png" disabled={exporting || logoWrites.pending} onClick={savePng}><Download size={16} /> {exporting ? "正在导出…" : editorDirty ? "导出已应用 PNG" : "导出 PNG"}</button>
+        <button id="library-export" disabled={exporting && !!work?.base?.version && !work.dirty} onClick={exportDocument}><Download size={16} /> {editorDirty ? "下载已应用 JSON" : "下载图表 JSON"}</button>
         <button id="library-import" disabled={busy || work?.dirty} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
       </>} />

@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { verifyExportHead } from "../src/app/builder/studio/live-export-head";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 
-for (const kind of ["ranking", "matrix"] as const) {
-  test(`Studio ${kind}: a save receipt is not proof of the current live export head`, async () => {
+for (const kind of ["ranking", "matrix", "chart"] as const) {
+  const label = kind === "chart" ? "Chart library" : `Studio ${kind}`;
+  test(`${label}: a save receipt is not proof of the current live export head`, async () => {
     const scope = { library: "fixture", kind, id: "work-a", version: 41 };
     const row = { id: scope.id, kind, version: scope.version, title: "同名", trashed: false };
     const sibling = { ...row, id: "work-b" };
@@ -23,7 +24,7 @@ for (const kind of ["ranking", "matrix"] as const) {
     };
     try {
       await verifyExportHead(scope);
-      for (const items of [[sibling], [row, row], [{ ...row, trashed: true }], [{ ...row, kind: "chart" }],
+      for (const items of [[sibling], [row, row], [{ ...row, trashed: true }], [{ ...row, kind: kind === "chart" ? "matrix" : "chart" }],
         [{ ...row, version: 40 }], [{ ...row, version: 42 }, sibling]]) {
         reply = () => Response.json({ items });
         await assert.rejects(verifyExportHead(scope), /工作库/);
