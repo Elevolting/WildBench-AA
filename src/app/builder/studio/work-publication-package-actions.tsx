@@ -1,24 +1,31 @@
 import { useRef, useState } from "react";
 import { rankPublishedRows } from "../../../shared/matrix-publication-diff";
-import { buildMatrixPublicationPackage } from "../../../shared/matrix-publication-package";
+import { buildMatrixPublicationPackage, verifiedPublicProjection } from "../../../shared/matrix-publication-package";
 import { buildOfflinePublicationPackage } from "../../../shared/offline-publication-package";
 import { publishedIdentity, type PublicationRecord } from "../../../shared/matrix-publication-snapshot";
+import { publicationExportLabels, PublicationScopeError, type PublicationExport } from "../../../shared/publication-scope";
+import { downloadJson } from "../download-json";
 
-export function PublicationPackageActions({ record, isCurrent }: { record: PublicationRecord; isCurrent: () => boolean }) {
-  const [left, setLeft] = useState("");
-  const [right, setRight] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [issue, setIssue] = useState("");
-  const downloading = useRef(false);
-  const { rows, columns } = record.snapshot;
-  const selected = rankPublishedRows(record.snapshot).filter(({ row }) => row.id === left || row.id === right);
+// Both ZIPs and the dialog's JSON button share a single in-flight export per
+// selection. Switching snapshots invalidates a late result, even on re-read.
+export function usePublicationDownload(record: PublicationRecord | undefined, isCurrent: () => boolean,
+  onIssue: (message: string) => void) {
+  const downloading = useRef<PublicationRecord | undefined>(undefined);
+  const [pending, setPending] = useState<PublicationRecord>();
 
-  async function exportPackage(offline: boolean) {
-    if (downloading.current || !isCurrent()) return;
-    downloading.current = true;
-    setBusy(true);
-    setIssue("");
+  async function download(format: PublicationExport) {
+    if (!record || !isCurrent()) return onIssue("请回原工作库重新读取快照。");
+    if (downloading.current === record) return;
+    downloading.current = record;
+    setPending(record);
+    onIssue("");
     try {
+      if (format === "json") {
+        const { body, version, digest } = await verifiedPublicProjection(record, "json");
+        if (isCurrent()) downloadJson(body, "publication-v" + version + "-" + digest.slice(0, 12) + ".json");
+        return;
+      }
+      const offline = format === "offline";
       const bytes = await (offline ? buildOfflinePublicationPackage : buildMatrixPublicationPackage)(record);
       if (!isCurrent()) return;
       const link = document.createElement("a");
@@ -31,22 +38,35 @@ export function PublicationPackageActions({ record, isCurrent }: { record: Publi
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (error) {
-      if (isCurrent()) setIssue(error instanceof Error ? error.message : "无法生成发布包。");
+      if (isCurrent()) onIssue(error instanceof PublicationScopeError ? error.message :
+        "未生成" + publicationExportLabels[format] + "。请重新读取快照后重试。");
     } finally {
-      downloading.current = false;
-      setBusy(false);
+      if (downloading.current === record) {
+        downloading.current = undefined;
+        setPending(undefined);
+      }
     }
   }
+  return { busy: !!record && pending === record, download };
+}
+
+export function PublicationPackageActions({ record, busy, download }: {
+  record: PublicationRecord; busy: boolean; download: (format: PublicationExport) => Promise<void>;
+}) {
+  const [left, setLeft] = useState("");
+  const [right, setRight] = useState("");
+  const { rows, columns } = record.snapshot;
+  const selected = rankPublishedRows(record.snapshot).filter(({ row }) => row.id === left || row.id === right);
 
   return <section aria-label="单期快照复算与 PK">
-    <button type="button" id="publication-download-pack" disabled={busy} onClick={event => {
-      if (event.detail < 2) void exportPackage(false);
+    <p id="publication-package-scope">v{record.version} · {rows.length} 项公开名单 · {record.snapshot.citations?.length ?? 0} 条公开出处。分享前请核对文字与来源。</p>
+    <p id="publication-pack-scope">复算包提供原值、成绩表、复算方法、出处和校验清单。</p>
+    <button type="button" id="publication-download-pack" aria-describedby="publication-package-scope publication-pack-scope" disabled={busy} onClick={event => {
+      if (event.detail < 2) void download("standard");
     }}>下载可复算发布包</button>
-    <p id="publication-offline-scope">离线包只含 v{record.version} 的 {rows.length} 项公开名单、原值、复算资料及
-      {record.snapshot.citations?.length ?? 0} 条公开出处。分享前请核对文字与来源，解压后打开 index.html。</p>
-    <button type="button" id="publication-download-offline" aria-describedby="publication-offline-scope" disabled={busy}
-      onClick={event => { if (event.detail < 2) void exportPackage(true); }}>下载离线只读包</button>
-    {issue && <p role="alert">{issue}</p>}
+    <p id="publication-offline-scope">离线包另含只读榜单。解压后打开 index.html，可筛选、对比和导出批注。</p>
+    <button type="button" id="publication-download-offline" aria-describedby="publication-package-scope publication-offline-scope" disabled={busy}
+      onClick={event => { if (event.detail < 2) void download("offline"); }}>下载离线只读包</button>
     <div id="publication-public-sources">
       {record.snapshot.schema === 1 ? <p>快照未冻结外部评测来源。未记录的出处不会从现稿补齐。</p> :
         record.snapshot.kind === "ranking" && !record.snapshot.includePublicSources ?

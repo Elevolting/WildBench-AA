@@ -1,16 +1,16 @@
 import { useRef, useState } from "react";
 import { compareMatrixPublications, rankPublishedRows } from "../../../shared/matrix-publication-diff";
+import { checkComparisonScope, PublicationScopeError } from "../../../shared/publication-scope";
 import type { RankingPublicationSnapshot } from "../../../shared/ranking-publication-snapshot";
 import { publishedIdentity, type PublicationRecord } from "../../../shared/matrix-publication-snapshot";
 import type { WorkSummary } from "../../../shared/work-library";
-import { downloadJson } from "../download-json";
 import motion from "../motion.module.css";
 import { hasUnsavedChanges, warnUntilSaved } from "../use-unsaved-warning";
 import { joinedHeaders } from "../work-session-headers";
 import styles from "./work-history-panel.module.css";
 import { publicationClient } from "./work-publication-client";
 import { PublicationReview } from "./work-publication-review";
-import { PublicationPackageActions } from "./work-publication-package-actions";
+import { PublicationPackageActions, usePublicationDownload } from "./work-publication-package-actions";
 import { PublicationFormats } from "./work-publication-formats";
 import { PublicationDifference } from "./publication-difference";
 import table from "./publication-difference.module.css";
@@ -50,7 +50,11 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
   const [versions, setVersions] = useState<number[]>();
   const visibleRecord = useRef<PublicationRecord | undefined>(undefined);
   const [record, setRecord] = useState<PublicationRecord>();
-  const [report, setReport] = useState<PublicationReport>();
+  // Keep both verified bodies for export checks, outside the downloadable report.
+  const [pair, setPair] = useState<{
+    previous: PublicationRecord; current: PublicationRecord; report: PublicationReport;
+  }>();
+  const report = pair?.report;
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
   const [pending, setPending] = useState<"" | "read" | "save">("");
@@ -84,7 +88,7 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     setAck(false);
     visibleRecord.current = undefined;
     setRecord(undefined);
-    setReport(undefined);
+    setPair(undefined);
     setIssue("");
     setIncludeSources(false);
     if (action === "index" || action === "save") {
@@ -103,7 +107,8 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
       } else if (action === "compare") {
         const previous = await client.read(from);
         const next = await client.read(to);
-        if (active()) setReport(publicationReport(previous, next, compareMatrixPublications(previous, next)));
+        if (active()) setPair({ previous, current: next,
+          report: publicationReport(previous, next, compareMatrixPublications(previous, next)) });
       } else {
         const result = action === "save" ? await client.save(review, includeSources) : await client.read(action);
         if (active()) {
@@ -133,7 +138,7 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     modal.current?.close();
     visibleRecord.current = undefined;
     setRecord(undefined);
-    setReport(undefined);
+    setPair(undefined);
     setVersions(undefined);
     setReview(undefined);
     setIncludeSources(false);
@@ -141,7 +146,7 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
   }
   function changePair(update: (value: number) => void, value: number) {
-    setReport(undefined);
+    setPair(undefined);
     visibleRecord.current = undefined;
     setRecord(undefined);
     setIssue("");
@@ -149,12 +154,9 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     setIncludeSources(false);
     update(value);
   }
-  function download() {
-    if (!record || !current() || request.current || joinedHeaders()["X-WildBench-Library"] !== library) {
-      return setIssue("请回原工作库重新读取快照。");
-    }
-    downloadJson(JSON.stringify(record.snapshot), "publication-v" + record.version + "-" + record.digest.slice(0, 12) + ".json");
-  }
+  const { busy, download } = usePublicationDownload(record, () =>
+    current() && !request.current && visibleRecord.current === record &&
+    joinedHeaders()["X-WildBench-Library"] === library, setIssue);
   return <>
     <button type="button" id="center-publications" ref={trigger} aria-haspopup="dialog" onClick={event => {
       if (event.detail > 1 || current() || request.current) return;
@@ -211,18 +213,24 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
             }} /> 已核对上述 {review.citations.length} 条出处可公开，一并冻结</label>
           </>}
         </section>}
-        {report && <PublicationDifference report={report} canDownload={() => {
-          if (current() && !request.current && joinedHeaders()["X-WildBench-Library"] === library) return true;
-          setIssue("请回原工作库重新读取快照。");
-          return false;
+        {pair && <PublicationDifference report={pair.report} onDownload={(mode, save) => {
+          if (!current() || request.current || joinedHeaders()["X-WildBench-Library"] !== library) {
+            return setIssue("请回原工作库重新读取快照。");
+          }
+          setIssue("");
+          try {
+            checkComparisonScope(pair.previous, pair.current, mode);
+            save();
+          } catch (error) {
+            setIssue(error instanceof PublicationScopeError ? error.message : "未生成对比文件，请重新读取两期快照后重试。");
+          }
         }} />}
         {record && <PublicationReview key={"reviews-" + record.version + "-" + record.digest} record={record}
           active={() => current() && !request.current && visibleRecord.current === record &&
             joinedHeaders()["X-WildBench-Library"] === library}
           lock={value => { writing.current = value; setReviewWriting(value); }} />}
-        {record && <PublicationPackageActions key={record.version + "-" + record.digest} record={record}
-          isCurrent={() => current() && !request.current && visibleRecord.current === record &&
-            joinedHeaders()["X-WildBench-Library"] === library} />}
+        {record && <PublicationPackageActions key={record.version + "-" + record.digest}
+          record={record} busy={busy} download={download} />}
         {record?.snapshot.kind === "matrix" && <PublicationFormats key={"formats-" + record.version + "-" + record.digest} record={record}
           isCurrent={() => current() && !request.current && visibleRecord.current === record &&
             joinedHeaders()["X-WildBench-Library"] === library} />}
@@ -235,7 +243,8 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
           "首次保存单榜快照会升级至库格式 8，旧版无法打开，请先备份。" + (includeSources ? "将包含已核对的出处。" : "本期不含外部出处。") :
           "本库首次保存快照会升级库格式；首次冻结公开测量出处会升级至格式 7，旧版程序将无法打开。请先备份。"}</p>}
         <div className={styles.controls}>
-          {record && <button type="button" id="publication-download" onClick={download}>下载 v{record.version} 快照 JSON</button>}
+          {record && <button type="button" id="publication-download" disabled={busy}
+            onClick={event => { if (event.detail < 2) void download("json"); }}>下载 v{record.version} 快照 JSON</button>}
           {canSave && !record && !report && <>
             <label><input type="checkbox" id="publication-ack" checked={ack}
               onChange={event => setAck(event.target.checked)} /> {target.kind === "ranking" ? "确认上述身份和成绩可公开，保留" : "确认保留已保存的"} v{head}</label>

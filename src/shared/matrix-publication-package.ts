@@ -1,4 +1,5 @@
 import { recomputePublication, type PublicationSnapshot, type PublicationRecord } from "./matrix-publication-snapshot";
+import { checkPublicationScope, type PublicationExport } from "./publication-scope";
 import { publicationArchive } from "./publication-archive";
 import { rankedPublicationRows } from "./ranking-publication-snapshot";
 
@@ -51,17 +52,23 @@ ${entry}SHA256SUMS 校验本包${count}个内容文件的字节；校验不是�
 }
 
 /** Export only the verified projection, not its work-library record or draft. */
-export async function preparePublicationFiles(record: PublicationRecord, mode: "standard" | "offline") {
+export async function verifiedPublicProjection(record: PublicationRecord, mode: PublicationExport) {
   const { snapshot, version, digest } = record;
   if (!Number.isSafeInteger(version) || version <= 0 || !/^[a-f0-9]{64}$/.test(digest)) {
     throw new TypeError("发布版本或摘要无效。");
   }
-  recomputePublication(snapshot);
   const body = JSON.stringify(snapshot);
   if (await sha(body) !== digest) throw new TypeError("发布原值与已存摘要不符。");
   // All artifact inputs come from the same immutable byte string, even if a
   // caller modifies its original object while Web Crypto is pending.
   const frozen = JSON.parse(body) as PublicationSnapshot;
+  recomputePublication(frozen);
+  checkPublicationScope(frozen, mode);
+  return { frozen, body, version, digest };
+}
+
+export async function preparePublicationFiles(record: PublicationRecord, mode: "standard" | "offline") {
+  const { frozen, body, version, digest } = await verifiedPublicProjection(record, mode);
   const { rows, columns, schema, citations } = frozen;
   const csv = (frozen.kind === "ranking" ? [
     ["position", "row_id", "name", "provider", "weighted_score", "measured", "possible", "score", "endpoint", "service_tier", "model_version", "reasoning_effort", "rank"],

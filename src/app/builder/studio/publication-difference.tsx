@@ -3,19 +3,18 @@ import { identityRule, labels, movement, publicationPoster, rankRule, type Publi
 import styles from "./work-history-panel.module.css";
 import table from "./publication-difference.module.css";
 
-export function PublicationDifference({ report, canDownload }: {
-  report: PublicationReport; canDownload: () => boolean;
+export function PublicationDifference({ report, onDownload }: {
+  report: PublicationReport;
+  onDownload: (mode: "poster" | "changes", save: () => void) => void;
 }) {
   const { from, to, rows, warnings } = report;
   const base = "changes-v" + from.version + "-to-v" + to.version + "-" + to.digest.slice(0, 12);
   function downloadPoster() {
-    if (!canDownload()) return;
     const url = URL.createObjectURL(new Blob([publicationPoster(report)], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = base + ".svg";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try { anchor.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
   return <div id="publication-diff" data-from={from.version} data-to={to.version}>
     <h3>升降榜 · v{from.version} → v{to.version}</h3>
@@ -23,10 +22,10 @@ export function PublicationDifference({ report, canDownload }: {
     {warnings.map(note => <p key={note}><strong>{note}</strong></p>)}
     <div className={styles.controls}>
       <button type="button" id="publication-poster" onClick={event => {
-        if (event.detail < 2) downloadPoster();
+        if (event.detail < 2) onDownload("poster", downloadPoster);
       }}>下载更新海报 SVG</button>
       <button type="button" id="publication-diff-data" onClick={event => {
-        if (event.detail < 2 && canDownload()) downloadJson(JSON.stringify(report), base + ".json");
+        if (event.detail < 2) onDownload("changes", () => downloadJson(JSON.stringify(report), base + ".json"));
       }}>下载升降表 JSON</button>
     </div>
     <div className={table.scroll} role="region" aria-label="升降表，可横向滚动" tabIndex={0}>
