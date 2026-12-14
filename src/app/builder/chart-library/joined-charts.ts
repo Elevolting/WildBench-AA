@@ -7,6 +7,7 @@ import { stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readE
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
 import { readChartDocument, serializeChartDocument } from "./chart-document";
+import { chartCopy, dismissCopy, pendingCopies, type CopyIntent } from "./chart-copy-intent";
 import type { LibraryCard } from "./chart-library-session";
 
 type Status = "template" | "loading" | "saving" | "saved" | "conflict" | "failed";
@@ -19,6 +20,9 @@ interface State {
   dirty: boolean;
   edits?: ReturnType<typeof readEdits>;
   review?: ChartEdit;
+  copies?: ReturnType<typeof pendingCopies>;
+  copying?: CopyIntent;
+  dirtyBeforeCopy?: boolean;
 }
 
 function cardOf(item: Item): LibraryCard {
@@ -48,7 +52,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     const card = cardOf(base);
     const rows = directory.filter(row => row.id !== base.id);
     rows.push({ id: base.id, title: card.spec.title, version: base.version });
-    state = { rows, base, undo, edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
+    state = { rows, base, undo, copies: pendingCopies(library), edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
     show(card);
   }
   function run(write: boolean, job: () => Promise<void>) {
@@ -83,7 +87,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       checkLibrary();
       const visible = (row: WorkSummary) => row.kind === "chart" && row.trashed === false;
       if (!id) {
-        change({ rows: items.filter(visible), status: state.base ? "saved" : "template" });
+        change({ rows: items.filter(visible), copies: pendingCopies(library), status: state.base ? "saved" : "template" });
         return;
       }
       // Detail reads can return a trashed revision. Keep the previous card and
@@ -129,7 +133,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     } catch (error) { fail(error); }
   }
   function discardEdit(file: ChartEdit) {
-    if (pending || (state.dirty && !state.review)) return false;
+    if (pending || state.copying || (state.dirty && !state.review)) return false;
     try {
       const { base } = checkFile(file);
       manualClear(file);
@@ -143,7 +147,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     }
   }
   function retryEdit(file: ChartEdit) {
-    if (pending || state.review !== file) return;
+    if (pending || state.copying || state.review !== file) return;
     run(true, async () => {
       const { base, card } = checkFile(file);
       verifyEdit(file);
@@ -157,7 +161,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function setTheme(current: LibraryCard, target: Theme) {
-    if (pending || current.appearance.theme === target) return;
+    if (pending || state.copying || current.appearance.theme === target) return;
     const draft = withTheme(current, target);
     if (!state.base?.version || state.dirty && !state.review) return save(draft);
     const prior = state.review;
@@ -181,7 +185,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   // Only an explicit Apply from the editor can create a pending title. Never
   // put row data, metadata, fresh templates or multi-field edits into this slot.
   function applyVisual(draft: LibraryCard) {
-    if (pending) return false;
+    if (pending || state.copying) return false;
     const base = state.base;
     const prior = state.review;
     if (base?.version && draft.id === base.id && (!state.dirty || prior)) {
@@ -206,11 +210,51 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     save(draft);
     return true;
   }
+  // A failed fork is not a new selection. Keep the source and any pending
+  // edit intact, with a downloadable preview, until its exact copy is proved.
+  function forkChart(card?: LibraryCard, file?: CopyIntent) {
+    if (pending || (!card && (!file || !state.copies?.files.includes(file) ||
+        (state.dirty && state.copying?.operationId !== file.operationId)))) return;
+    const prior = file ?? state.copying ?? state.copies?.files.find(f => f.source === card?.id);
+    const base = state.base;
+    run(!!card, async () => {
+      let view = state;
+      const verify = () => {
+        checkLibrary();
+        if (view !== state || (card && base && card.id !== base.id)) throw new WorkConflict("图表已切换，请核对副本。");
+      };
+      const input = card && { source: card.id, version: base?.version ?? 0, document: serializeChartDocument(card) };
+      const saved = await chartCopy(library, prior, input, verify, intent => {
+        change({ dirty: true, dirtyBeforeCopy: state.dirtyBeforeCopy ?? state.dirty, copying: intent, copies: pendingCopies(library) });
+        view = state;
+      });
+      verify();
+      loaded(saved);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    });
+  }
+  function abandonCopy(file: CopyIntent) {
+    if (pending || !state.copies?.files.includes(file) ||
+        (state.copying && state.copying.operationId !== file.operationId)) return;
+    run(false, async () => {
+      const view = state;
+      const verify = () => {
+        checkLibrary();
+        if (view !== state) throw new WorkConflict("图表已切换。");
+      };
+      await dismissCopy(library, file, verify);
+      verify();
+      change({ copying: undefined, dirty: state.dirtyBeforeCopy ?? state.dirty, dirtyBeforeCopy: undefined,
+        copies: pendingCopies(library), status: "failed", error: "仅移除本机核对记录。副本是否已写入请在作品中心核对。" });
+    });
+  }
   function save(card: LibraryCard, fork = false) {
     if (pending) return;
-    const copy = fork || !state.base || card.id !== state.base.id;
+    if (fork) return forkChart(card);
+    if (state.copying) return;
+    const copy = !state.base || card.id !== state.base.id;
     if (!copy && state.edits?.files.length) return fail("请先处理待核对的图表修改。此次修改未保存。");
-    const id = copy ? (fork || card.source === null ? "custom-" + crypto.randomUUID() : card.id) : card.id;
+    const id = copy ? (card.source === null ? "custom-" + crypto.randomUUID() : card.id) : card.id;
     const draft = { ...card, id, source: "工作库", needsDownload: false };
     const base: Item = copy ? { id, version: 0, body: { kind: "chart", id, document: "" } } : state.base!;
     const last = copy ? undefined : state.undo;
@@ -232,10 +276,10 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function reset() {
-    state = { rows: state.rows, status: "template", error: "", dirty: false };
+    state = { rows: state.rows, copies: state.copies, status: "template", error: "", dirty: false };
   }
   return {
-    read: () => state, refresh, save, reset, undo, setTheme, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
+    read: () => state, refresh, save, abandonCopy, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
     blocked: () => !!pending || state.dirty,
     pending: () => pending ? [pending] : [],
   };

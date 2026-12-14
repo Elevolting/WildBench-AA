@@ -3,7 +3,7 @@
 import { type ChangeEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
-import { onBoardAction } from "../board-action";
+import { onBoardAction, preventRepeatedBoardAction } from "../board-action";
 import { saveFeedback } from "../save-feedback";
 import builderStyles from "../builder.module.css";
 import { LogoWriteFeedback, useProviderLogoWrites } from "../use-provider-logo-writes";
@@ -94,6 +94,7 @@ export function ChartLibrary() {
   const { current, cards, save, select, issues, unsaved, shared } = useChartLibrarySession(allBuiltInCharts, joined);
   const work = shared?.read();
   const pendingEdit = !!work?.edits?.files.length;
+  const retryCopy = work?.copying ?? work?.copies?.files.find(item => item.source === current.id);
   const busy = work?.status === "saving" || work?.status === "loading";
   const customCards = [...cards.values()].filter(item => item.source !== null).sort((a, b) => a.id.localeCompare(b.id));
   const customLabels = projectMenuLabels(customCards.map(item => item.spec.title));
@@ -312,19 +313,46 @@ export function ChartLibrary() {
             }}>刷新</button>
           <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty || pendingEdit}
             onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
-          <button type="button" id="joined-chart-fork" disabled={busy || editorDirty}
-            onClick={() => { setEditor(null); setError(""); shared.save(current, true); }}>另存为副本</button>
+          <button type="button" id="joined-chart-fork" disabled={busy || editorDirty || logoWrites.pending}
+            onKeyDown={preventRepeatedBoardAction} onClick={event => {
+              if (event.detail > 1 || shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return;
+              latestImport.current++;
+              setEditor(null); setError(""); shared.save(current, true);
+            }}>{retryCopy ? "核对并重试副本" : "另存为副本"}</button>
           <span id="joined-chart-status" role="status" data-id={work.base?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status} {...feedback.attributes}>
             {feedback.caption}
             {work.error ? " · " + work.error : work.status === "saved" ? (feedback.phase === "saved" ? " · v" : " · 库中 v") + work.base?.version :
               work.status === "template" && (feedback.caption ? " · " : "") + "内置模板 · 修改后自动保存为新作品"}
-            {work.dirty && !busy ? work.review ? " 请核对原图或下载未保存稿。" : " 此修改未确认入库，请在关闭前下载图表 JSON 或另存副本。" : ""}
+            {work.dirty && !busy ? work.copying ? " 副本尚未确认。此浏览器只保留核对记录，关闭前请下载图表 JSON。" : work.review ? " 请核对原图或下载未保存稿。" : " 此修改未确认入库，请在关闭前下载图表 JSON 或另存副本。" : ""}
           </span>
         </div>}
+        {work?.copies?.issue && <p role="alert" className={builderStyles.error}>{work.copies.issue}</p>}
+        {shared && work?.copies?.files.map((file, index) =>
+          <div className={styles.joined} key={file.operationId}>
+            <span>副本待核对 · 原图 {file.source}（{file.version ? "v" + file.version : "新图"}） · 副本 {file.id}</span>
+            <button type="button" id={`joined-chart-copy-check-${index}`} data-copy-id={file.id} data-source-id={file.source}
+              disabled={busy || editorDirty || logoWrites.pending || (work.dirty && work.copying?.operationId !== file.operationId)}
+              onKeyDown={preventRepeatedBoardAction} onClick={event => {
+                if (event.detail > 1 || shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return;
+                latestImport.current++;
+                setEditor(null); setError(""); shared.checkCopy(file);
+              }}>只核对并打开副本</button>
+            <button type="button" id={`joined-chart-copy-dismiss-${index}`} data-copy-id={file.id}
+              disabled={busy || editorDirty || logoWrites.pending || (!!work.copying && work.copying.operationId !== file.operationId)}
+              onKeyDown={preventRepeatedBoardAction} onClick={event => {
+                const button = event.currentTarget;
+                const stale = () => !button.isConnected || button.disabled || shared.read() !== work ||
+                  hasPendingDraft.current || pendingSaves().length > 0;
+                if (event.detail > 1 || stale()) return;
+                const target = `原图 ${file.source} · v${file.version}\n副本 ${file.id}\n操作 ${file.operationId}`;
+                if (!window.confirm(`仅放弃这条本机核对记录？\n${target}\n不会删除库中副本或当前稿。再次另存可能产生重复副本。`)) return;
+                if (!stale()) shared.abandonCopy(file);
+              }}>放弃本条核对记录</button>
+          </div>)}
         {work?.edits?.issue && <p role="alert" className={builderStyles.error}>{work.edits.issue}</p>}
         {shared && work?.edits?.files.map((file, index) => {
           const { original, target, operation } = file.entry;
-          const disabled = busy || editorDirty || logoWrites.pending || (!!work.review && work.review !== file);
+          const disabled = busy || !!work.copying || editorDirty || logoWrites.pending || (!!work.review && work.review !== file);
           const names: Record<string, string> = { aa: "AA 经典白", dark: "极客暗黑", warm: "暖纸编辑", academic: "学术极简" };
           return <div className={styles.joined} key={operation.operationId} id={`joined-chart-pending-${index}`}
             data-work-id={operation.id} data-operation-id={operation.operationId} data-version={operation.baseVersion} data-field={file.entry.field ?? "theme"}>
@@ -362,7 +390,7 @@ export function ChartLibrary() {
           {current.needsDownload ? "已应用，尚未下载 JSON。" : "自定义图表。"}当前标签页会保留此图，跨浏览器使用请下载 JSON。
         </p>}
         {editorDirty && <p id="library-pending-edit" className={builderStyles.notice} role="status">修改尚未应用。预览与下载使用已应用的图表。</p>}
-        <div className={styles.dashboard} inert={busy}>
+        <div className={styles.dashboard} inert={busy || !!work?.copying}>
           <nav id="chart-navigation" className={styles.navigation} aria-label="图表类型">
             <div className={styles.groupPicker} role="group" aria-label="图型分类">
               {collections.map((collection, index) => (
