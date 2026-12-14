@@ -1,3 +1,5 @@
+import { evaluationBatchRoute } from "../shared/evaluation-batch";
+import { evaluationRoutes } from "./work-library/evaluation-routes";
 import { Hono, type Handler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { importRoutes } from "../shared/import-api";
@@ -65,6 +67,7 @@ export function createApi(build: BuildInfo, store?: WorkStore) {
       try { return context.json({ library: identity.id, usage: store.libraryUsage() }); }
       catch { return context.json({ error: "USAGE_UNAVAILABLE" }, 503); }
     });
+    api.route(evaluationBatchRoute, evaluationRoutes(store, identity.id));
     api.route("/packs", packRoutes(store));
     api.route(workRoute, workRoutes(store));
     api.route(itemsRoute, workRoutes(store, true));

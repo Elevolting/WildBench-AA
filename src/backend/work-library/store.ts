@@ -1,3 +1,4 @@
+import * as ledger from './evaluation-ledger'
 import * as images from './images'
 import { libraryUsage } from './maintenance'
 import * as publications from './publications'
@@ -79,11 +80,12 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 8) fail('INVALID')
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 9) fail('INVALID')
   if (version >= 3) expected.push(catalog.catalogSchema)
   if (version >= 4) expected.push(...images.imageSchema)
   if (version >= 5) expected.push(metadata.metadataSchema)
   if (version >= 6) expected.push(...publications.publicationSchema)
+  if (version >= 9) expected.push(...ledger.evaluationSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
@@ -98,6 +100,7 @@ function verify(db: DatabaseSync, deep = false) {
   if (version >= 3) catalog.validateCatalog(db)
   if (version >= 5) metadata.validateMetadata(db)
   checkHistory(db)
+  if (version >= 9) ledger.verifyLedger(db, row => snapshot(row, db), deep)
   if (!deep) return
   if (version >= 6) publications.verifyPublications(db, row => snapshot(row, db))
   if (version !== 1) migration.verifyMigrations(db)
@@ -500,6 +503,32 @@ export class WorkStore {
     return row ? snapshot(row, this.db) : null
   }
 
+  evaluationBatches() { return ledger.list(this.db) }
+  evaluationReceipt(batchId: string, digest?: string) { return ledger.lookup(this.db, batchId, digest) }
+  previewEvaluationUndo(batchId: string, id: string) {
+    return ledger.previewUndo(this.db, row => snapshot(row, this.db), batchId, id)
+  }
+  commitEvaluation(library: string, input: unknown, undo?: { batchId: string; id: string }) {
+    return ledger.commit(this.db, row => snapshot(row, this.db), request => {
+      this.append(request, bodyJSON(request))
+    }, library, input, undo)
+  }
+
+  // One immutable append. Only its caller owns the transaction boundary.
+  private append(request: SaveRequest, body: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const { id, operationId, baseVersion } = request
+    const head = this.db.prepare('SELECT version,trashed,kind FROM work_catalog WHERE id=?').get(id)
+    if (head && head.kind !== (request.body.kind ?? 'ranking')) fail('VERSION_CONFLICT')
+    if ((head?.version ?? 0) !== baseVersion || head?.trashed === 1) fail('VERSION_CONFLICT')
+    const version = baseVersion + 1
+    this.db.prepare('INSERT INTO revisions (id, version, operation_id, body) VALUES (?, ?, ?, ?)')
+      .run(id, version, operationId, images.pack(this.db, id, version, body))
+    catalog.indexSnapshot(this.db, { id, version, body: request.body })
+    if (request.body.kind !== 'asset') metadata.edited(this.db, id)
+    return version
+  }
+
   save(request: SaveRequest): { snapshot: Snapshot; replayed: boolean } {
     if (!request || typeof request !== 'object') fail('INVALID')
     const body = bodyJSON(request)
@@ -510,7 +539,7 @@ export class WorkStore {
       // Retired import IDs and damaged-only reservations cannot be recreated by ordinary saves.
       if (this.db.prepare('SELECT 1 FROM migration_retired WHERE work_id=?').get(id) ||
           (baseVersion === 0 && this.db.prepare('SELECT 1 FROM migration_keys WHERE work_id=?').get(id))) fail('VERSION_CONFLICT')
-      if (operationId.startsWith('import:') || operationId.startsWith('trash:')) fail('OPERATION_CONFLICT')
+      if (operationId.startsWith('eval:') || operationId.startsWith('import:') || operationId.startsWith('trash:')) fail('OPERATION_CONFLICT')
       const prior = this.db.prepare('SELECT * FROM revisions WHERE operation_id=?').get(operationId)
       if (prior) {
         const original = snapshot(prior, this.db)
@@ -519,14 +548,7 @@ export class WorkStore {
         this.db.exec('COMMIT')
         return { snapshot: original, replayed: true }
       }
-      const head = this.db.prepare('SELECT version,trashed,kind FROM work_catalog WHERE id=?').get(id)
-      if (head && head.kind !== (request.body.kind ?? 'ranking')) fail('VERSION_CONFLICT')
-      if ((head?.version ?? 0) !== baseVersion || head?.trashed === 1) fail('VERSION_CONFLICT')
-      const version = baseVersion + 1
-      this.db.prepare('INSERT INTO revisions (id, version, operation_id, body) VALUES (?, ?, ?, ?)')
-        .run(id, version, operationId, images.pack(this.db, id, version, body))
-      catalog.indexSnapshot(this.db, { id, version, body: request.body })
-      if (request.body.kind !== 'asset') metadata.edited(this.db, id)
+      const version = this.append(request, body)
       this.db.exec('COMMIT')
       return { snapshot: { id, version, body: JSON.parse(body) }, replayed: false }
     } catch (error) {

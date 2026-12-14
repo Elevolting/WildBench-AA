@@ -1,0 +1,31 @@
+.mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px 16px;
+  margin-block: 14px;
+}
+.mapping label { display: grid; gap: 4px; min-width: 0; }
+.mapping select, .file { width: 100%; min-height: 38px; }
+.sheet {
+  overflow: auto;
+  margin-block: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet table { min-width: 100%; border-collapse: collapse; text-align: left; }
+.sheet :is(td, th, caption) { padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: left; }
+.sheet td:last-child { min-width: 170px; max-width: 280px; white-space: normal; overflow-wrap: anywhere; }
+.sheet td:first-child { min-width: 120px; max-width: 200px; white-space: normal; }
+.sheet th { color: var(--ink-secondary); }
+.sheet tr:last-child td { border: none; }
+.choice { display: flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; color: var(--accent); }
+.choice input { width: 16px; height: 16px; accent-color: var(--accent); }
+.batch { min-width: 0; }
+.batch :is(select, button) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.batch select { min-height: 38px; }
+.batch details { margin-block: 8px; }
+.batch summary { cursor: pointer; min-height: 32px; }
+.batch details > p { margin: 4px 0; }
+.batch[aria-busy="true"] { cursor: progress; }
