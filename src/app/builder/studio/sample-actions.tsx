@@ -36,7 +36,15 @@ export function SampleActions({ library, blocked, onError, notify }: {
     }}>{library.identity.id ? "作品中心 / 迁移" : "工作库"}</button>
     {hub && <WorkHub {...hub} library={library} close={() => setHub(null)} />}
     <button type="button" id="sample-refresh" disabled={busy || blocked} onClick={() => run(async () => {
-      await library.refresh();
+      if (library.identity.id) {
+        // A refresh is not a selection. A draft may start while the directory is in flight.
+        const { id } = library.snapshot();
+        try { await library.refresh(id, "exact"); }
+        catch (issue) {
+          const reason = issue instanceof Error ? issue.message : String(issue);
+          throw new Error(`未刷新单榜（${id}）：${reason}仍显示原榜，请核对后重试。`);
+        }
+      } else await library.refresh();
       notify("已读取工作库最新版本。");
     })}>{library.identity.id ? "刷新单榜" : "刷新样例"}</button>
     <button type="button" id="sample-export" disabled={busy || blocked} onClick={() => run(async () => {

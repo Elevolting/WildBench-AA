@@ -260,35 +260,37 @@ export class SampleLibrary implements LeaderboardStorage {
     return result;
   }
 
+  // Called inside one existing queue slot. A picker change must use the same
+  // active-head checks as an explicit open, without enqueuing itself again.
+  private async openExact(id: string | undefined, mode: "exact" | { ifBehind: number }) {
+    if (!validId(id)) throw new Error("无效的目标单榜。");
+    const checkLibrary = () => {
+      if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== this.identity.id) throw new Error("工作库已切换。");
+    };
+    checkLibrary();
+    // A receipt can arrive while a user-selected board is still opening.
+    // Test ownership inside the queue, after preceding selections publish.
+    if (mode !== "exact" && (this.current.id !== id || this.current.version >= mode.ifBehind)) return this.state;
+    const before = await list(true);
+    checkLibrary();
+    const version = exactVersion(before, id);
+    if (mode !== "exact" && version < mode.ifBehind) throw new Error("目标单榜版本早于已核实的回执。");
+    const head = await required(id);
+    checkLibrary();
+    if ("kind" in head.body) throw new Error("无法核实目标单榜。");
+    // A detail GET can succeed even after trash. Recheck active membership;
+    // a later concurrent write is still subject to the server's save guards.
+    const after = await list(true);
+    checkLibrary();
+    if (exactVersion(after, id) !== version || head.version !== version) {
+      throw new Error("目标单榜版本已变化。");
+    }
+    return this.publish(head, after.filter(item => !item.trashed));
+  }
+
   refresh(id?: string, mode?: "exact" | { ifBehind: number }) {
     return this.enqueue(async () => {
-      // Only an explicit open pins a destination. No listener (including the
-      // tab selection) may see a fallback before the requested head is verified.
-      if (mode) {
-        if (!validId(id)) throw new Error("无效的目标单榜。");
-        const checkLibrary = () => {
-          if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== this.identity.id) throw new Error("工作库已切换。");
-        };
-        checkLibrary();
-        // A receipt can arrive while a user-selected board is still opening.
-        // Test ownership inside the queue, after preceding selections publish.
-        if (mode !== "exact" && (this.current.id !== id || this.current.version >= mode.ifBehind)) return this.state;
-        const before = await list(true);
-        checkLibrary();
-        const version = exactVersion(before, id);
-        if (mode !== "exact" && version < mode.ifBehind) throw new Error("目标单榜版本早于已核实的回执。");
-        const head = await required(id);
-        checkLibrary();
-        if ("kind" in head.body) throw new Error("无法核实目标单榜。");
-        // A detail GET can succeed even after trash. Recheck active membership;
-        // a later concurrent write is still subject to the server's save guards.
-        const after = await list(true);
-        checkLibrary();
-        if (exactVersion(after, id) !== version || head.version !== version) {
-          throw new Error("目标单榜版本已变化。");
-        }
-        return this.publish(head, after.filter(item => !item.trashed));
-      }
+      if (mode) return this.openExact(id, mode);
       const directory = await list();
       const selected = id ?? this.state.activeId;
       const target = directory.find(item => item.id === selected) ?? directory[0];
@@ -425,6 +427,7 @@ export class SampleLibrary implements LeaderboardStorage {
         if (!changed.length) {
           if (op && current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
           if (next.activeId === target) return this.publish(current);
+          if (this.identity.id) return this.openExact(next.activeId, "exact");
           return this.publish(await required(next.activeId));
         }
         if (changed.length !== 1) throw new Error("每次只能保存一份作品。");

@@ -1,3 +1,4 @@
+import { validId, type WorkSummary } from "../../../../shared/work-library";
 import { normalizeDocument, type Item } from "../../../../shared/work-items";
 import type { CellEdit } from "./matrix-cell-recovery";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../../joined-item";
@@ -31,9 +32,28 @@ function reserved() {
   return fresh("work-" + crypto.randomUUID(), createDraft(preset.spec, preset.id));
 }
 
-async function directory(): Promise<Menu> {
-  return (await joinedDirectory()).filter(item => item.kind === "matrix" && !item.trashed)
-    .map(({ id, title }) => ({ id, title }));
+async function directory(library: string) {
+  assertLibrary(library);
+  const rows = await joinedDirectory();
+  assertLibrary(library);
+  return rows;
+}
+
+function active(row: WorkSummary) {
+  return row.kind === "matrix" && row.trashed === false && validId(row.id) &&
+    Number.isSafeInteger(row.version) && row.version > 0;
+}
+
+function menuOf(rows: WorkSummary[]): Menu {
+  return rows.filter(active).map(({ id, title }) => ({ id, title }));
+}
+
+function exactVersion(rows: WorkSummary[], id: string) {
+  const found = rows.filter(row => row.id === id);
+  if (found.length !== 1 || !active(found[0])) {
+    throw new WorkConflict("目标矩阵 " + id + " 已回收或不可用，未切换。请还原后刷新，或手动选择其他矩阵。");
+  }
+  return found[0].version;
 }
 
 function assertLibrary(library: string) {
@@ -47,12 +67,12 @@ export class JoinedMatrices {
   private constructor(readonly library: string, private menu: Menu, private item: Item) {}
 
   static async open(library: string) {
-    assertLibrary(library);
-    const menu = await directory();
+    const rows = await directory(library);
+    const menu = menuOf(rows);
     const remembered = sessionStorage.getItem(matrixSelectionKey(library));
     const selected = menu.find(row => row.id === remembered) ?? menu[0];
     const shelf = new JoinedMatrices(library, menu, reserved());
-    if (selected) await shelf.select(selected.id);
+    if (selected) await shelf.load(selected.id, rows);
     return shelf;
   }
 
@@ -77,24 +97,37 @@ export class JoinedMatrices {
     return { draft, raw: item.body.document, issue: null };
   }
 
-  async select(id: string) {
-    assertLibrary(this.library);
-    if (!this.menu.some(row => row.id === id)) throw new Error("请先刷新矩阵目录。");
+  // GET by ID can return a recycled body. Check the active identity and head
+  // around the complete read (including asynchronous image decoding).
+  private async load(id: string, rows: WorkSummary[]) {
+    this.menu = menuOf(rows);
+    const version = exactVersion(rows, id);
     const item = await workClient.read(id);
-    if (item.id !== id || item.body.id !== id || item.body.kind !== "matrix") throw new WorkConflict("矩阵的 ID 或类型不符。");
+    assertLibrary(this.library);
+    if (item?.id !== id || item.body?.id !== id || item.body.kind !== "matrix" || item.version !== version) {
+      throw new WorkConflict("矩阵标识或版本已变化，未切换。请重新刷新。");
+    }
     const draft = await readMatrixDocument(item.body.document);
+    const latest = await directory(this.library);
+    this.menu = menuOf(latest);
+    if (exactVersion(latest, id) !== version || (this.id === id && this.version > version)) {
+      throw new WorkConflict("读取期间矩阵版本已变化，未切换。请重新刷新。");
+    }
     this.accept(item, draft, this.history?.after.id === id ? this.history : undefined);
   }
 
-  async refresh() {
+  async select(id: string) {
     assertLibrary(this.library);
-    this.menu = await directory();
-    const target = this.menu.find(row => row.id === this.id) ?? this.menu[0];
-    if (target) await this.select(target.id);
-    else if (this.version) {
-      this.item = reserved();
-      this.history = undefined;
-    }
+    if (!this.menu.some(row => row.id === id)) throw new Error("请先刷新矩阵目录。");
+    await this.load(id, await directory(this.library));
+  }
+
+  async refresh() {
+    const rows = await directory(this.library);
+    // Only a new, unsaved placeholder has no existing target to protect.
+    const target = this.version ? this.id : rows.find(active)?.id;
+    if (target) await this.load(target, rows);
+    else this.menu = [];
   }
 
   async create(id: string, draft: MatrixDraft) {
