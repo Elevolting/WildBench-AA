@@ -137,6 +137,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   const target = matches.length === 1 ? matches[0] : library ? undefined : filtered[0];
   const record = target && metadata(target);
   function choose(id: string) {
+    setHistory(undefined);
     select(id);
     setReceipt("");
   }
@@ -195,6 +196,58 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
         }
       };
     }));
+  }
+
+  function verifyLibrary() {
+    if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library) {
+      throw new WorkConflict("工作库已切换，请回原库重新选择作品。");
+    }
+  }
+
+  async function readHistory(work: WorkSummary) {
+    setHistory(undefined);
+    verifyLibrary();
+    const { versions } = await workClient.history(work);
+    if (library) {
+      // A held response may describe the old head, even when its first
+      // version matches the selection. Recheck the live directory, not a title.
+      verifyLibrary();
+      const { items } = await request<{ items: WorkSummary[] }>(itemsRoute);
+      verifyLibrary();
+      const matches = items.filter(row => row.id === work.id);
+      if (matches.length !== 1 || matches[0].trashed !== false || matches[0].kind !== work.kind ||
+          matches[0].version !== work.version || versions.length !== work.version ||
+          versions.some((row, index) => row.version !== work.version - index)) {
+        throw new WorkConflict("作品已变化，请刷新工作库后重新查看历史。");
+      }
+    }
+    setHistory({ id: work.id, version: work.version, values: versions });
+    return "选择一个历史版本，恢复会另建新版本。";
+  }
+
+  async function restoreHistory(work: WorkSummary, from: number) {
+    setHistory(undefined);
+    verifyLibrary();
+    if (!library) {
+      await workClient.recover(work, from);
+      await show(work.id);
+      return "已从 v" + from + " 恢复为新版本。";
+    }
+    restoreFocus.current = work.id;
+    const response = await workClient.recover(work, from) as { snapshot?: Item };
+    verifyLibrary();
+    const saved = response?.snapshot;
+    if (!saved || saved.id !== work.id || saved.body?.id !== work.id || saved.body.kind !== work.kind ||
+        saved.version !== work.version + 1 || !Number.isSafeInteger(saved.version)) {
+      throw new WorkConflict("未能核实恢复回执，请刷新原工作库核对。");
+    }
+    const message = "「" + work.id + "」已从 v" + from + " 恢复为 v" + saved.version + "。";
+    try {
+      await afterRecovery(work, { id: work.id, version: saved.version, head: saved.version, restoredFrom: from });
+    } catch {
+      return message + "作品已不在活动目录或未能核实，请刷新后重新选择。";
+    }
+    return message;
   }
 
   async function show(id: string) {
@@ -290,11 +343,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
                   return message;
                 });
               }} /> :
-          <button type="button" id="center-history" onClick={() => run(async () => {
-            const { versions } = await workClient.history(target);
-            setHistory({ id: target.id, version: target.version, values: versions });
-            return "选择一个历史版本，恢复会另建新版本。";
-          })}>历史</button>}
+          <button type="button" id="center-history" onClick={() => run(() => readHistory(target))}>历史</button>}
         </>}
         <button type="button" id="center-trash" disabled={target.id === "default-example"} onClick={() => run(async () => {
           await workClient.trash(target);
@@ -304,11 +353,8 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
       </div>
       {!trash && history?.id === target.id && history.version === target.version && <div className={styles.inline}>
         {history.values.map(v => <button key={v.version} type="button" id={"center-version-" + v.version}
-          disabled={target.version === v.version} onClick={() => run(async () => {
-            await workClient.recover(target, v.version);
-            await show(target.id);
-            return "已从 v" + v.version + " 恢复为新版本。";
-          })}>恢复 v{v.version} · {v.bytes} B</button>)}
+          disabled={target.version === v.version} onClick={() => run(() => restoreHistory(target, v.version))}>
+          恢复 v{v.version} · {v.bytes} B</button>)}
       </div>}
     </>}
   </fieldset>

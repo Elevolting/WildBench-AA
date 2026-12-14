@@ -169,7 +169,15 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
     await committed(await submitBatch(request), request.batchId);
   }
 
+  // A failed lookup must not leave the previous undo actionable. Keep
+  // pending write verification and staged imports separate from browsing.
+  function clearRead() {
+    setReceipt(undefined);
+    setUndo(undefined);
+  }
+
   function view(result?: EvaluationReceipt) {
+    setIssue("");
     setPending(undefined);
     setUndo(undefined);
     setReceipt(result);
@@ -231,6 +239,8 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
       <h3>历史批次</h3>
       <div className={panel.controls}>
         <button type="button" id="evaluation-history" disabled={busy || uncertain} onClick={() => void run(async () => {
+          clearRead();
+          setHistory(undefined);
           const result = await batchHistory(library);
           setHistory(result);
           view();
@@ -243,9 +253,17 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
           {history.map(r => <option key={r.batchId} value={r.batchId}>{r.batchId} · {r.createdAt}</option>)}
         </select>}
         <label>批次 ID <input type="text" value={query} disabled={busy || uncertain}
-          onChange={e => { setQuery(e.target.value); setUndo(undefined); }} /></label>
+          onChange={e => {
+            clearRead();
+            setIssue("");
+            setStatus("");
+            setQuery(e.target.value);
+          }} /></label>
         <button type="button" disabled={busy || uncertain || !query.trim()}
-          onClick={() => void run(async () => view(await readBatch(library, query.trim())))}>按 ID 查询</button>
+          onClick={() => void run(async () => {
+            clearRead();
+            view(await readBatch(library, query.trim()));
+          })}>按 ID 查询</button>
       </div>
       {receipt && <div id="evaluation-receipt" key={receipt.batchId} data-batch-id={receipt.batchId}>
         <h3>{receipt.kind === "import" ? "评测导入" : "撤去批次 " + receipt.undoOf} · {receipt.batchId}</h3>

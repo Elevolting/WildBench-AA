@@ -156,12 +156,21 @@ export function WorkHub({ library, close, parent, initial }: {
           id !== receipt.id || receipt.version !== target.version + 1) throw new WorkConflict("请回原工作库核对。");
     };
     verify();
-    if (kind === "matrix" && active?.id === id) {
+    if (kind !== "ranking" && active?.id === id) {
       setActive(null);
       setUnresolved(id);
     }
     const result = await workClient.directory(id, "exact");
     verify();
+    // Restoration is not an instruction to open another work. In particular,
+    // a peer may have recycled this item after the restore was committed.
+    if (kind === "chart" || kind === "asset") {
+      setItems(result.items);
+      if (kind === "asset") {
+        await refreshCatalog();
+        verify();
+      }
+    }
     const list = kind === "ranking" ? result.rankings : result.items;
     const found = list.filter(row => row.id === id);
     if (found.length !== 1 || found[0].kind !== kind || found[0].trashed !== false ||
@@ -174,13 +183,13 @@ export function WorkHub({ library, close, parent, initial }: {
       setRankings(result.rankings);
     } else {
       if (active?.id === id) {
-        if (!result.current || result.current.body.kind !== "matrix" || result.current.version !== found[0].version) {
-          throw new WorkConflict("矩阵已变化，请刷新。");
+        if (!result.current || result.current.body.kind !== kind || result.current.version !== found[0].version) {
+          throw new WorkConflict("作品已变化，请刷新。");
         }
         setActive(result.current);
         setUnresolved("");
       }
-      setItems(result.items);
+      if (kind === "matrix") setItems(result.items);
     }
   }
   async function openItem(target: WorkSummary, failed?: () => void) {
