@@ -1,4 +1,6 @@
-import { ArrowUpDown } from "lucide-react";
+import { useState } from "react";
+import { ArrowUpDown, ChevronRight } from "lucide-react";
+import { ModelAnalysisCard, type AnalysisSelection } from "./_overview/model-analysis-card";
 import { TaskQuote } from "./_overview/task-quote";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { formatScore, type RankingDataset } from "./model-ranking";
@@ -27,6 +29,7 @@ interface Props {
 }
 
 export function PublishedRankingTable({ rows, allRows, clear, openComparison, dataset, ranks, position, provider, left, right, order, sort, choose }: Props) {
+  const [analysis, setAnalysis] = useState<AnalysisSelection | null>(null);
   const readMeasures = taskReader(dataset);
   const picks = [left, right].map(key => ({
     key,
@@ -53,9 +56,25 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       const distinctOrigin = origin && (origin.source !== dataset.source || origin.sourceUrl !== dataset.sourceUrl);
       return <tr key={model.rowId ?? model.selectionKey} data-row-id={model.rowId} data-model={model.name} data-dimmed={provider !== null && provider !== model.provider}>
       <td className={styles.placement}>{String(ranks.get(model.score)).padStart(2, "0")}</td>
-      <th scope="row"><div className={table.identity}><ModelAttributionMark model={model} size={22} /><div className={styles.model}>
-        <strong>{serviceLabel(model)}</strong><span>{model.provider}{model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}</span>
-      </div></div></th>
+      <th scope="row"><button type="button" className={table.identity}
+        data-testid={`analysis-${model.selectionKey}`} data-analysis-key={model.selectionKey}
+        aria-label={`查看 ${serviceLabel(model)} · ${model.provider} 的模型分析`} aria-haspopup="dialog"
+        onKeyDown={event => {
+          if ((event.key === "Enter" || event.key === " ") &&
+              (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+        }}
+        onClick={event => {
+          if (event.detail > 1) return;
+          // Also give pointer-opened dialogs an exact native return target.
+          event.currentTarget.focus({ preventScroll: true });
+          setAnalysis({ model, dataset, trigger: event.currentTarget });
+        }}>
+        <ModelAttributionMark model={model} size={22} />
+        <span className={styles.model}>
+          <strong>{serviceLabel(model)}</strong><span>{model.provider}{model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}</span>
+        </span>
+        <ChevronRight size={14} aria-hidden="true" data-export-exclude="true" />
+      </button></th>
       <td><div className={styles.score}><span className={styles.track} aria-hidden="true"><span className={styles.bar} data-texture={model.publicApi === false}
         style={{ marginLeft: Math.min(position(0), position(model.score)) + "%", width: Math.abs(position(model.score) - position(0)) + "%", backgroundColor: model.color }} /></span>
         <strong>{formatScore(model.score)}{model.ci !== undefined && <span className={styles.ciMeta}>±{model.ci}</span>}</strong></div>
@@ -76,6 +95,8 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       </tr>;
     })}</tbody>
   </table></div>
+  {analysis && <ModelAnalysisCard selection={analysis} dataset={dataset} rows={rows} ranks={ranks}
+    dismiss={() => setAnalysis(null)} />}
   {(left || right) && <div id="builder-pk-selection" className={table.selection} data-export-exclude="true">
     <div className={table.pair} aria-live="polite">
       {picks.map(({ key, model, visible }, index) => (

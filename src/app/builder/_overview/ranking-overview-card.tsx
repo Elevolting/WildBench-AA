@@ -6,6 +6,7 @@ import { CompareView } from "../compare-view";
 import { CostChart } from "../cost-chart";
 import { formatScore, providerBrand } from "../model-ranking";
 import { PublishedRankingTable } from "../published-ranking-table";
+import { PublishedComparisonPanel } from "./published-comparison-panel";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { costPlotCount } from "../_leaderboards/ranking-chart-data";
 import { clearedFilters } from "../_leaderboards/ranking-filters-data";
@@ -66,6 +67,8 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
     provider={provider} left={left} right={right} order={activeTableSort} sort={toggleSort} choose={comparison.choose} />;
 
   return <>
+    <PublishedComparisonPanel boardId={activeBoard.id} shared={Boolean(shared)}
+      rows={sorted} dataset={dataset} busy={changingBoard} />
     <section id="builder-main-card" ref={cardRef} className={styles.aaCard}
       aria-labelledby={headingId}>
       <div className={styles.aaCardTabs} role="tablist" aria-label="榜单视图切换" onKeyDown={navigateChartTabs} data-export-exclude="true">

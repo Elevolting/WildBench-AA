@@ -5,6 +5,7 @@ import { isMatrixEvaluationMeasure, type MatrixAppearance, type MatrixPosterSett
 import { MatrixImageNotice } from "./matrix-image-notice";
 import { MatrixTablePreview, MatrixWeightedPreview } from "./studio-matrix-table-preview";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
+import { MatrixScorePanel } from "./matrix-score-panel";
 import { MetricView } from "../../chart-library/metric-views";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixRadarView, MatrixSlopeRankView } from "../../studio-matrix-extra-views";
 import { MatrixMultiPanelPosterView } from "./studio-matrix-poster";
@@ -90,13 +91,15 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
 
   return (
     <div className={styles.studioPreviewPane}>
-      <small id="studio-matrix-publication-count" className={styles.scoreCaption}>
-        CSV / Markdown · 发布 {publishedRows.length} 行 · 编辑稿 {spec.rows.length} 行
-        {hiddenCount > 0 && ` · 隐藏 ${hiddenCount} 行`}
-        {visibleIndices.length > publishedRows.length && ` · 未计分 ${visibleIndices.length - publishedRows.length} 行`}
-        {viewMode === "weighted-bar" && (publication.completeOnly ? " · 仅完整计分行，按综合分降序" : " · 计分行按综合分降序")}
-        {viewMode !== "table" && viewMode !== "weighted-bar" && ` · 全部可见行按${draft.sortByWeighted ? "综合分降序" : "录入顺序"}导出`}
-      </small>
+      <MatrixScorePanel visuals={visuals}>
+        <small id="studio-matrix-publication-count" className={styles.scoreCaption}>
+          CSV / Markdown · 发布 {publishedRows.length} 行 · 编辑稿 {spec.rows.length} 行
+          {hiddenCount > 0 && ` · 隐藏 ${hiddenCount} 行`}
+          {visibleIndices.length > publishedRows.length && ` · 未计分 ${visibleIndices.length - publishedRows.length} 行`}
+          {viewMode === "weighted-bar" && (publication.completeOnly ? " · 仅完整计分行，按综合分降序" : " · 计分行按综合分降序")}
+          {viewMode !== "table" && viewMode !== "weighted-bar" && ` · 全部可见行按${draft.sortByWeighted ? "综合分降序" : "录入顺序"}导出`}
+        </small>
+      </MatrixScorePanel>
       <MatrixArtworkContext.Provider value={artwork}>
         <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} className={styles.aaCard} data-theme={theme} aria-label="多基准对比表预览">
           <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>

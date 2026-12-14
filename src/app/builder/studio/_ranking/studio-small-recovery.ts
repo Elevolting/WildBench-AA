@@ -182,6 +182,12 @@ export function openRecovery(storage: LeaderboardStorage, id: string, item: Reco
       localStorage.getItem(key(item.operation)) !== item.raw) throw new Error("暂存已变化，请重新加载后核对。");
   const board = joined.current.body;
   const { changes, context: expected } = decode(item.raw, joined.library, joined.current);
+  // A first edit on an older board can carry a generated originalMeasurement.
+  // Do not let its "before" patch erase a peer's evaluation before context checks.
+  if (changes.some(change => change.field === "originalMeasurement" && change.row !== undefined &&
+      board.dataset.models.some(model => model.rowId === change.row && model.originalMeasurement?.evaluation))) {
+    throw new Error("原始评测记录已变更，不能直接恢复旧稿。未写入，请先核对原榜。");
+  }
   function patched(side: "before" | "after" | "attempted") {
     const next = { ...board.dataset, models: board.dataset.models.map(model => ({ ...model })) };
     for (const patch of changes) {

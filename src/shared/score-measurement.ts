@@ -1,6 +1,8 @@
+import type { EvaluationRecord } from "./evaluation-record";
 import type { RankedModel, RankingDataset } from "./ranking";
 
 export interface SourceMeasurement {
+  evaluation?: EvaluationRecord;
   score: number;
   cost: number | null;
   source: string;

@@ -2,6 +2,7 @@ import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from
 import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
 import { readModelArtwork, type ModelArtwork } from "./model-artwork";
 import { readRankingOptions, type RankingOptions } from "./ranking-presentation";
+import { readEvaluationRecord } from "./evaluation-record";
 import { applyMeasurement, type MeasurementIdentity, type SourceMeasurement } from "./score-measurement";
 import { readLegacyImageMeasurements } from "./image-arena";
 
@@ -268,6 +269,7 @@ function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
     throw new RangeError(`${field} 的区间须同时包含有序上下界。`);
   }
   if (origin.votes !== undefined && !Number.isInteger(origin.votes)) throw new TypeError(`${field}.votes 必须为整数。`);
+  if (raw.evaluation !== undefined) origin.evaluation = readEvaluationRecord(raw.evaluation, field + ".evaluation");
   return origin;
 }
 

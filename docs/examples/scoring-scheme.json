@@ -1,0 +1,27 @@
+{
+  "type": "wildbench-matrix-scheme",
+  "version": 1,
+  "method": "weighted-ranking-v1",
+  "name": "质量与耗时 · 仅完整记录",
+  "completeOnly": true,
+  "columns": [
+    {
+      "id": "quality",
+      "label": "质量",
+      "format": "number",
+      "unit": "points",
+      "role": "score",
+      "better": "higher",
+      "weight": 50
+    },
+    {
+      "id": "time",
+      "label": "耗时",
+      "format": "number",
+      "unit": "ms",
+      "role": "score",
+      "better": "lower",
+      "weight": 50
+    }
+  ]
+}

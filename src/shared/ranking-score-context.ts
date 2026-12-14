@@ -1,3 +1,4 @@
+import { evaluationBinding } from "./evaluation-record";
 import type { RankingDataset } from "./ranking";
 
 // A synchronous corruption check, not an authorization mechanism. Old records cannot
@@ -18,7 +19,9 @@ export function context(dataset: RankingDataset, changes: readonly { row?: strin
     (scores && row.score !== null) || (costs && row.cost !== null))
     .sort((a, b) => a.rowId! < b.rowId! ? -1 : a.rowId === b.rowId ? 0 : 1)
     .map(row => [row.rowId, cells.has(row.rowId) ? [row.name, row.provider, row.endpoint, row.serviceTier] : null,
-      scores ? row.score : null, costs ? row.cost : null]) : [];
+      scores ? row.score : null, costs ? row.cost : null,
+      // Older pending drafts must retain their exact pre-evaluation fingerprints.
+      ...(row.originalMeasurement?.evaluation ? [evaluationBinding(row)] : [])]) : [];
   return fingerprint(JSON.stringify(units ? [dataset.metric, dataset.costLabel, dataset.sourceUrl, rows] : []));
 }
 

@@ -1,0 +1,60 @@
+{
+  "title": "合成示例 · 推理档位",
+  "metric": "模拟质量分",
+  "source": "合成样例",
+  "sourceUrl": "#",
+  "costLabel": "每任务成本（USD）",
+  "sortDirection": "desc",
+  "models": [
+    {
+      "rowId": "sample-tier-low",
+      "name": "Quartz v2.1 (low)",
+      "provider": "Synthetic Lab",
+      "endpoint": "quartz-low",
+      "serviceTier": "standard",
+      "score": 80,
+      "cost": 0,
+      "publicApi": null,
+      "originalMeasurement": {
+        "score": 80,
+        "cost": 0,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Quality-R",
+          "datasetVersion": "v1",
+          "task": "模拟问答",
+          "date": "2026-03-14",
+          "sampleCount": 100,
+          "modelVersion": "2.1",
+          "reasoningEffort": "low"
+        }
+      }
+    },
+    {
+      "rowId": "sample-tier-max",
+      "name": "Quartz v2.1 (max)",
+      "provider": "Synthetic Lab",
+      "endpoint": "quartz-max",
+      "serviceTier": "standard",
+      "score": 90,
+      "cost": 0.375,
+      "publicApi": null,
+      "originalMeasurement": {
+        "score": 90,
+        "cost": 0.375,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Quality-R",
+          "datasetVersion": "v1",
+          "task": "模拟问答",
+          "date": "2026-03-14",
+          "sampleCount": 100,
+          "modelVersion": "2.1",
+          "reasoningEffort": "max"
+        }
+      }
+    }
+  ]
+}

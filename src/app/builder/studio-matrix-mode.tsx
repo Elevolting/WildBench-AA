@@ -16,6 +16,7 @@ import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
+import { MatrixSchemePanel } from "./studio/_matrix/matrix-scheme-panel";
 import { StudioMatrixPublish } from "./studio/_matrix/studio-matrix-publish";
 import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
 import { useMatrixEditing } from "./studio/_matrix/studio-matrix-editing";
@@ -196,6 +197,13 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         </div>
       </div>
 
+      {joined && <MatrixSchemePanel key={session.sessionKey} visuals={visuals}
+        source={{ library: joined.library, id: joined.id, version: joined.version, raw: saved.raw ?? "" }}
+        blocked={Boolean(!joined.version || joined.id !== draftId || !saved.raw || saved.issue || missing || removed ||
+          unpublished || partials.hasDraft || cells.unmatched.length ||
+          cells.issue || review || restoringDraft || directionReview || pasteText || saveStatus.state !== "saved")}
+        current={source => joined.library === source.library && joined.id === source.id && joined.version === source.version &&
+          currentDraft() === saved.draft} />}
       {!noticesInTable && partials.notices}
       {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
       {directory.issue && <p className={styles.error} role="alert">读取矩阵作品列表失败。{directory.issue}</p>}
