@@ -3,13 +3,13 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { publicationQuery } from "./ranking-publication-file";
 import type { RankingDataset, RankingFile, RankingProject } from "../../../shared/ranking";
 import type { LeaderboardPreset } from "../leaderboard-presets";
-import { createBlankDataset, createRankingCopy, type StoredLeaderboard } from "../leaderboard-store";
+import { createBlankDataset, type StoredLeaderboard } from "../leaderboard-store";
 import { updateLeaderboardStore } from "../leaderboard-storage";
 import { useJoinedLibrary } from "../work-session";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { applyRankingEdit } from "../ranking-edit";
 import { newBoardQuery } from "../_leaderboards/ranking-filters-data";
-import { selectedBoard, useBoardCommands, useRankingBoards, type StoreUpdate } from "../_leaderboards/use-ranking-boards";
+import { draftCopy, selectedBoard, useBoardCommands, useRankingBoards, type StoreUpdate } from "../_leaderboards/use-ranking-boards";
 
 export function useOverviewBoards(example: RankingDataset) {
   const library = useJoinedLibrary();
@@ -52,7 +52,7 @@ export function useOverviewBoards(example: RankingDataset) {
   async function handleCreateBlank() {
     const dataset = createBlankDataset(`自定义榜单 ${(store.directory ?? store.boards).length + 1}`, "综合指数");
     setPresetOpen(false);
-    const next = await commands.createRanking({ dataset, customColors: {} });
+    const next = await commands.createRanking({ dataset, customColors: {} }, undefined, "blank");
     if (!next) return;
     opener.current = document.querySelector<HTMLButtonElement>("#builder-new-board");
     setEditorBoard(selectedBoard(next));
@@ -78,15 +78,15 @@ export function useOverviewBoards(example: RankingDataset) {
   }
 
   async function saveEditorCopy(project: RankingProject) {
-    await update(example, latest =>
-      createRankingCopy(latest, project, crypto.randomUUID(), new Date().toISOString()));
+    if (!editorBoard) throw new Error("编辑器未关联榜单。");
+    await update(example, draftCopy(editorBoard.id, project));
     setProvider(null);
     changeRankingQuery(newBoardQuery);
     setError("");
   }
 
   async function importFile(project: RankingFile | undefined, candidate?: RankingImport) {
-    const saved = await commands.createRanking(project, candidate);
+    const saved = await commands.createRanking(project, candidate, "archive");
     if (saved && project?.publishedView) changeRankingQuery(publicationQuery(project, saved.activeId));
     return saved !== null;
   }

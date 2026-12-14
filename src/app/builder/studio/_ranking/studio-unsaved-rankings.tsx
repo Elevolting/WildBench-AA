@@ -75,7 +75,7 @@ function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedPro
 
   async function saveCopy() {
     try {
-      const result = await editor.copyProject(project());
+      const result = await editor.copyProject(project(), boardId);
       if (!result) return;
       if (style) appearance.discard(style);
       if (data) editor.discard(data.draft);

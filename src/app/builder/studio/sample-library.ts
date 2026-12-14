@@ -1,13 +1,14 @@
 import { joinedHeaders, type LibraryIdentity } from "../work-session-headers";
 import { mergeLeaderboardColors, mergeLeaderboardDataset } from "../ranking-merge";
+import { confirmRankingCreate, rankingCreatePending, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
 import { workClient } from "./work-client";
 import { confirmImport, matchesIntent, type RankingImport } from "./ranking-import";
 import { stagePayload } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
 import { readDocumentJson, sameDocumentValue } from "../../../shared/document-json";
 import { parseSnapshot, validId, workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
-import type { RankingDataset } from "../../../shared/ranking";
-import { defaultLeaderboardStore, type LeaderboardStoreState, type StoredLeaderboard } from "../leaderboard-store";
+import type { RankingDataset, RankingProject } from "../../../shared/ranking";
+import { assignLegacyRowIds, createRankingCopy, createRankingProject, defaultLeaderboardStore, duplicateBoard, type LeaderboardStoreState, type StoredLeaderboard } from "../leaderboard-store";
 import type { LeaderboardStorage } from "../leaderboard-storage";
 import { PROVIDER_CATALOG } from "../provider-catalog";
 
@@ -68,17 +69,18 @@ async function required(id: string) {
 type CheckReceipt = () => Promise<WorkSnapshot>;
 
 async function put(body: StoredLeaderboard, baseVersion: number, operationId: string = crypto.randomUUID(),
-    check?: CheckReceipt): Promise<WorkSnapshot | null> {
+    check?: CheckReceipt, verify?: () => void): Promise<WorkSnapshot | null> {
   const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
   const text = JSON.stringify({ body, baseVersion, operationId });
   const request = await stagePayload(text);
   return send(body.id, request, headers, async saved =>
-    saved.version === baseVersion + 1 && sameDocumentValue(saved.body, body), request === text ? check : undefined);
+    saved.version === baseVersion + 1 && sameDocumentValue(saved.body, body), request === text ? check : undefined, verify);
 }
 
 async function send(id: string, request: string, headers: Record<string, string>,
-    matches: (saved: WorkSnapshot) => Promise<boolean>, check?: CheckReceipt): Promise<WorkSnapshot | null> {
+    matches: (saved: WorkSnapshot) => Promise<boolean>, check?: CheckReceipt, verify?: () => void): Promise<WorkSnapshot | null> {
   for (let attempt = 0; ; attempt++) {
+    verify?.();
     let response: Response;
     let data;
     try {
@@ -124,6 +126,10 @@ export interface RankingUndo {
 
 type Update = ((state: LeaderboardStoreState, accepted?: boolean) => LeaderboardStoreState) & {
   rankingImport?: RankingImport;
+  rankingVerify?: RankingCreateIntent;
+  rankingUndoCopy?: boolean;
+  rankingCreate?: { action: "duplicate" } | { action: "draft-copy"; sourceId: string; project: RankingProject } |
+    { action: "blank" | "preset" | "archive"; project: RankingProject };
   rankingUndo?: RankingUndo;
   rankingOperation?: RankingOperation;
 };
@@ -210,6 +216,7 @@ function stateFor(current: WorkSnapshot, directory: readonly WorkSummary[]): Lea
 
 export class SampleLibrary implements LeaderboardStorage {
   private listeners = new Set<() => void>();
+  private activity = 0;
   private tail: Promise<void> = Promise.resolve();
   private state: LeaderboardStoreState;
 
@@ -230,7 +237,12 @@ export class SampleLibrary implements LeaderboardStorage {
       await put(exampleBoard(example), 0);
       directory = await list();
     }
-    const id = ranking?.id ?? directory.find(d => d.id === "default-example")?.id ?? directory[0]?.id;
+    // Never implicitly adopt an unconfirmed copy as "the first board" on
+    // cold join. Explicit opens and the known built-in retain precedence.
+    const preferred = ranking?.id ?? directory.find(d => d.id === "default-example")?.id;
+    const pending = !preferred && identity.id && typeof window !== "undefined"
+      ? new Set(rankingCreatePending(identity.id).map(item => item.id)) : undefined;
+    const id = preferred ?? directory.find(row => !pending?.has(row.id))?.id;
     if (!id) throw new Error("未找到可打开的单榜。");
     return new SampleLibrary(await required(id), directory, identity, startup);
   }
@@ -255,6 +267,7 @@ export class SampleLibrary implements LeaderboardStorage {
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.activity++;
     const result = this.tail.then(work);
     this.tail = result.then(() => {}, () => {});
     return result;
@@ -299,13 +312,46 @@ export class SampleLibrary implements LeaderboardStorage {
     });
   }
 
-  importSample(text: string) {
+  async importSnapshotFile(file: File, attached: () => boolean) {
+    // Invalidate even on A → B → A, and as soon as a selection is queued:
+    // waiting until B publishes lets a delayed import overtake that selection.
+    const initial = this.current;
+    const generation = this.activity;
+    const text = await file.text();
+    const current = () => attached() && initial === this.current &&
+      (joinedHeaders()["X-WildBench-Library"] ?? "") === this.identity.id;
+    if (!current() || generation !== this.activity) throw new Error("榜单已切换，未提交导入。");
+    return this.importSample(text, false, undefined, () => {
+      if (!current() || this.activity !== generation + 1) {
+        throw new Error("榜单已切换，未打开快照。请到原工作库核对导入结果。");
+      }
+    });
+  }
+
+  importSample(text: string, pack = false, apply?: (rows: WorkSummary[]) => void, verify?: () => void) {
     const { id, body } = parseSnapshot(readDocumentJson(text));
     return this.enqueue(async () => {
+      if (pack && this.identity.id) {
+        const source = { ...body, id: undefined, updatedAt: undefined };
+        await confirmRankingCreate(this.identity.id, "pack", source, (id, updatedAt) => ({ ...body, id, updatedAt }),
+          (saved, rows) => {
+            apply?.(rows);
+            this.publish(saved, rows.filter(row => !row.trashed));
+          });
+        return "已用资料包创建单榜。";
+      }
+      verify?.();
       const current = await read(id);
+      verify?.();
       if (current && !sameDocumentValue(current.body, body)) throw new Error("同 ID 的作品已有其他修改，未覆盖。");
-      if (!current && !await put(body, 0)) throw new Error("工作库已变化，请核对后重试。");
-      this.publish(await required(id), await list());
+      if (!current && !await put(body, 0, undefined, undefined, verify)) throw new Error("工作库已变化，请核对后重试。");
+      verify?.();
+      const head = await required(id);
+      const directory = await list(true);
+      verify?.();
+      if (exactVersion(directory, id) !== head.version || head.version !== (current?.version ?? 1) ||
+          !sameDocumentValue(head.body, body)) throw new Error("目标单榜已变化，未打开其他版本。");
+      this.publish(head, directory.filter(row => !row.trashed));
       return current ? "已打开相同快照，未创建副本。" : "已导入工作库快照。";
     });
   }
@@ -400,6 +446,43 @@ export class SampleLibrary implements LeaderboardStorage {
     return this.enqueue(async () => {
       if (this.state.activeId !== target) throw new Error("已切换作品，原稿未写入新榜。");
       if (updater.rankingImport) return this.importFile(updater.rankingImport);
+      if (updater.rankingVerify) {
+        if (this.identity.id !== updater.rankingVerify.library) throw new Error("请回到原库核对。");
+        await verifyRankingCreate(updater.rankingVerify, (saved, rows) => {
+          this.publish(saved, rows.filter(row => !row.trashed));
+        });
+        return this.state;
+      }
+      if (updater.rankingCreate && this.identity.id) {
+        const command = updater.rankingCreate;
+        const library = this.identity.id;
+        const current = await required(target);
+        const finish = (saved: WorkSnapshot, rows: WorkSummary[]) => {
+          this.publish(saved, rows.filter(row => !row.trashed));
+        };
+        if (command.action === "duplicate") {
+          if (current.version !== this.current.version || !sameDocumentValue(current.body, this.current.body)) {
+            throw new Error("原榜已变化，请刷新后核对再复制。");
+          }
+          await confirmRankingCreate(library, command.action, current, (id, updatedAt) =>
+            duplicateBoard(stateFor(current, this.directory), target, id, updatedAt).boards[1], finish);
+        } else if (command.action === "draft-copy") {
+          // Preserve the draft's identity even if the visible board has
+          // changed. Do not rebase its contents onto the latest head.
+          const project = { ...command.project, dataset: assignLegacyRowIds(command.project.dataset) };
+          const source = { id: command.sourceId, version: this.directory.find(row => row.id === command.sourceId)?.version, project };
+          await confirmRankingCreate(library, command.action, source, (id, updatedAt) =>
+            createRankingCopy(stateFor(current, this.directory), project, id, updatedAt).boards[1], finish);
+        } else {
+          const project = { ...command.project, dataset: assignLegacyRowIds(command.project.dataset) };
+          // The suggested ordinal changes after a committed but unacknowledged
+          // create. It is not an input; the stored full-body digest still pins it.
+          const source = command.action === "blank" ? { ...project, dataset: { ...project.dataset, title: "" } } : project;
+          await confirmRankingCreate(library, command.action, source, (id, updatedAt) =>
+            createRankingProject({ activeId: "", boards: [] }, project, id, updatedAt).boards[0], finish);
+        }
+        return this.state;
+      }
       if (updater.rankingUndo && this.identity.id) return this.undo(target, updater, updater.rankingUndo);
       const op = updater.rankingOperation;
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -433,6 +516,15 @@ export class SampleLibrary implements LeaderboardStorage {
         if (changed.length !== 1) throw new Error("每次只能保存一份作品。");
         const [body] = changed;
         const creating = body.id !== target;
+        if (updater.rankingUndoCopy && this.identity.id) {
+          if (!creating) throw new Error("未能核对撤销副本。");
+          const proposal = { ...body, id: undefined, updatedAt: undefined };
+          await confirmRankingCreate(this.identity.id, "undo-copy", { id: target, version: current.version, proposal },
+            (id, updatedAt) => ({ ...body, id, updatedAt }), (saved, rows) => {
+              this.publish(saved, rows.filter(row => !row.trashed));
+            });
+          return this.state;
+        }
         if (op && sameDocumentValue(current.body, { ...body, updatedAt: current.body.updatedAt })) {
           if (current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
           return this.publish(current);

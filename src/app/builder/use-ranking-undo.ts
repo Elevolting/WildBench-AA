@@ -89,14 +89,15 @@ export function useRankingUndo(boardId: string, updateStore: UpdateStore) {
     if (!history.conflict) return;
     const conflict = { boardId, edits: history.conflict };
     return run(async () => {
-      const saved = await updateStore(state => {
+      const fork = (state: LeaderboardStoreState) => {
         const board = state.boards.find(item => item.id === conflict.boardId);
         if (!board) throw new Error("无法另存撤销版本，原榜单已被删除。");
         const proposal = previewBoardUndo(conflict.edits, board).value;
         const title = proposal.dataset.title.slice(0, 94).replace(/[\uD800-\uDBFF]$/u, "") + "（撤销副本）";
         const copy = { ...proposal, dataset: { ...proposal.dataset, title } };
         return createRankingProject(state, copy, crypto.randomUUID(), new Date().toISOString());
-      });
+      };
+      const saved = await updateStore(Object.assign(fork, { rankingUndoCopy: true }));
       if (saved) consume(conflict);
       return saved !== null;
     });

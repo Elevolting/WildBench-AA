@@ -122,19 +122,19 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   }
 
   async function handleCreateBlank() {
-    const nextDataset = createBlankDataset(`自定义榜单 ${(store.directory ?? store.boards).length + 1}`, "综合指数");
-    if (!await editor.createRanking({ dataset: nextDataset, customColors: {} })) return;
-    setStudioMode("ranking");
     setPresetOpen(false);
+    const nextDataset = createBlankDataset(`自定义榜单 ${(store.directory ?? store.boards).length + 1}`, "综合指数");
+    if (!await editor.createRanking({ dataset: nextDataset, customColors: {} }, undefined, "blank")) return;
+    setStudioMode("ranking");
     setError("");
   }
 
   async function handleApplyPreset(preset: LeaderboardPreset) {
+    setPresetOpen(false);
     const trajectory = preset.id === "aa-index-vs-tokens-202611";
     const nextDataset: RankingDataset = trajectory ? { ...preset.dataset, studioPreview: { view: "cost" } } : preset.dataset;
     if (!await editor.createRanking({ dataset: nextDataset, customColors: preset.customColors, studioPresentation: presetPresentation(preset.id) })) return;
     setStudioMode("ranking");
-    setPresetOpen(false);
     setError("");
   }
 
@@ -177,7 +177,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
             {studioMode === "ranking" && <RankingFileInput buttonId="studio-ranking-import" inputId="studio-ranking-file"
               boardId={activeBoard.id} disabled={boardBusy} saveError={editor.error} onError={setError}
               onImport={async (project, candidate) => {
-                const saved = await editor.createRanking(project, candidate);
+                const saved = await editor.createRanking(project, candidate, "archive");
                 if (saved) notifyBoard(saved.activeId, "已将榜单导入为独立副本。");
                 return saved !== null;
               }} />}

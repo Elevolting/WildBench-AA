@@ -79,7 +79,9 @@ export function SampleActions({ library, blocked, onError, notify }: {
       if (!file || blocked || busy) return;
       void run(async () => {
         if (file.size > 32 * 1024 * 1024) throw new Error("样例快照超过 32 MiB。");
-        notify(await library.importSample(await file.text()));
+        const field = input.current;
+        const result = await library.importSnapshotFile(file, () => !!field?.isConnected && input.current === field);
+        notify(result);
       });
     }} />
   </>;

@@ -115,6 +115,12 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     setBusy(true);
     try {
       const text = await loadSnapshot();
+      if (library.identity.id) {
+        // Receipt verification supplies the exact ranking directory. A second
+        // general refresh can fail after success or select an unrelated item.
+        await library.importSample(text, true, setRankings);
+        return;
+      }
       try { await library.importSample(text); }
       catch (error) {
         throw new Error("未能确认导入结果。请先刷新工作库核对，勿重复新建。" + String(error));
@@ -463,7 +469,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
           </p> : <WorkCenter acceptCenterChart={acceptCenterChart} key={JSON.stringify([library.identity.id, copy?.id])}
-            acceptMatrix={acceptMatrix}
+            acceptMatrix={acceptMatrix} acceptRankings={setRankings}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
             changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}

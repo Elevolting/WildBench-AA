@@ -4,6 +4,8 @@ import { legacyFixtures } from "../../../shared/work-fixtures";
 import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../../shared/work-items";
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { downloadJson } from "../download-json";
+import { RankingCreationNotice } from "../_leaderboards/ranking-board-controls";
+import { confirmRankingCreate, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
 import { workClient, WorkConflict, request } from "./work-client";
 import {
   copyCenterChart, dismissCenterChart, pendingCenterChart, type CenterChartInput,
@@ -24,6 +26,7 @@ import styles from "./work-hub.module.css";
 const kindNames = { ranking: "单榜", matrix: "矩阵", chart: "图表", asset: "素材" };
 type Kind = keyof typeof kindNames;
 type Entry = WorkSnapshot | Item;
+type NewRanking = { action: "center-create" | "center-copy" | "center-import"; entry: Entry; title?: string };
 type History = Awaited<ReturnType<typeof workClient.history>>["versions"];
 
 async function fetchVersion(work: WorkSummary): Promise<Entry> {
@@ -122,7 +125,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+  acceptRankings: (rows: WorkSummary[]) => void;
   acceptCenterChart: (saved: Item, items: WorkSummary[]) => void;
   acceptAsset: (saved: Item) => Promise<void>;
   acceptMatrix: (saved: Item, check: () => void) => Promise<void>;
@@ -247,6 +251,40 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
     if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library) {
       throw new WorkConflict("工作库已切换，请回原库重新选择作品。");
     }
+  }
+
+  async function saveRanking(input: NewRanking | RankingCreateIntent) {
+    function check() {
+      verifyLibrary();
+      if (!library || !directory.current?.closest("dialog:modal")) throw new WorkConflict("请回作品中心核对单榜。");
+    }
+    function apply(_saved: WorkSnapshot, rows: WorkSummary[]) {
+      check();
+      // Creating a ranking selects its directory row, not the first chart or
+      // the underlying Studio editor. Opening it is a separate user action.
+      acceptRankings(rows);
+    }
+    check();
+    let saved: WorkSnapshot;
+    if ("operationId" in input) {
+      saved = await verifyRankingCreate(input, apply, check);
+    } else {
+      const { action, entry: { id, version, body }, title } = input;
+      if (!("dataset" in body)) throw new WorkConflict("请重新选择单榜。");
+      // Template IDs are provisional. Bind the title and derive its only row
+      // from the retained creation ID so a cold retry is byte-for-byte stable.
+      const template = action === "center-create";
+      const source = template ? { title } : { id, version, title, body };
+      saved = await confirmRankingCreate(library, action, source, (id, updatedAt) => {
+        const dataset = { ...body.dataset, title: title ?? body.dataset.title };
+        if (template) dataset.models = [{ ...dataset.models[0], rowId: "seed-" + id }];
+        return { ...body, id, updatedAt, dataset };
+      }, apply, check);
+    }
+    check();
+    setFavoritesOnly(false);
+    selectResult(saved.id);
+    return "已核实单榜 " + saved.id + " · v" + saved.version + "。选择「打开」继续编辑。";
   }
 
   function verifyMatrix() {
@@ -388,6 +426,8 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
     <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
+    {library && <RankingCreationNotice center blocked={disabled || metadataLocked}
+      verify={intent => run(() => saveRanking(intent))} />}
     {library && matrix.issue && <p role="alert">{matrix.issue}</p>}
     {library && matrix.intent && <div className={styles.inline} id="center-matrix-status"
       key={matrix.intent.operationId} data-id={matrix.intent.id}>
@@ -450,6 +490,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
       <input id="center-title" aria-label="作品名称" maxLength={120} placeholder="新建、复制或重命名" value={name} onChange={e => setName(e.target.value)} />
       <button id="center-create" type="button" disabled={!name.trim()} onClick={() => run(async () => {
         const entry = create(kind);
+        if (library && kind === "ranking") return saveRanking({ action: "center-create", entry, title: name.trim() });
         if (library && kind === "chart") return createChart(chartInput(entry, name.trim()));
         if (library && kind === "matrix") return saveMatrix(matrixInput("create", entry, name.trim()));
         if (library && kind === "asset") return saveAsset(newAsset("create", entry, name.trim()));
@@ -463,6 +504,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
         if (file) void run(async () => {
           if (file.size > 32 * 1024 * 1024) throw new Error("请使用 32 MiB 以内的便携作品。");
           const input = readPortable(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+          if (library && "dataset" in input.body) return saveRanking({ action: "center-import", entry: input });
           if (library && "kind" in input.body && input.body.kind === "chart") return createChart(chartInput(input));
           if (library && "kind" in input.body && input.body.kind === "matrix") return saveMatrix(matrixInput("import", input));
           if (library && "kind" in input.body && input.body.kind === "asset") return saveAsset(newAsset("import", input));
@@ -517,6 +559,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
             }
             const source = await fetchVersion(target);
             const title = name.trim() || target.title + " 副本";
+            if (library && target.kind === "ranking") return saveRanking({ action: "center-copy", entry: source, title });
             if (library && target.kind === "chart") {
               if (!("kind" in source.body) || source.body.kind !== "chart") throw new WorkConflict("原图标识不一致。");
               return saveChart({ item: { ...source, body: source.body }, title });
