@@ -2,7 +2,7 @@ import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from
 import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
 import { readModelArtwork, type ModelArtwork } from "./model-artwork";
 import { readRankingOptions, type RankingOptions } from "./ranking-presentation";
-import { readEvaluationRecord } from "./evaluation-record";
+import { readEvaluationRecord, type HistoryEvaluationChecks } from "./evaluation-record";
 import { applyMeasurement, type MeasurementIdentity, type SourceMeasurement } from "./score-measurement";
 import { readLegacyImageMeasurements } from "./image-arena";
 
@@ -252,7 +252,7 @@ function readIdentity(row: JsonObject, field: string): MeasurementIdentity {
   };
 }
 
-function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
+function readMeasurement(value: JsonValue, field: string, checks?: HistoryEvaluationChecks): SourceMeasurement {
   const raw = requireObject(value, field);
   const sourceUrl = requireText(raw.sourceUrl, `${field}.sourceUrl`, 2048);
   if (sourceUrl !== "#" && !/^https?:\/\//i.test(sourceUrl)) throw new TypeError(`${field}.sourceUrl 必须是 HTTP(S) 地址或 #。`);
@@ -269,11 +269,14 @@ function readMeasurement(value: JsonValue, field: string): SourceMeasurement {
     throw new RangeError(`${field} 的区间须同时包含有序上下界。`);
   }
   if (origin.votes !== undefined && !Number.isInteger(origin.votes)) throw new TypeError(`${field}.votes 必须为整数。`);
-  if (raw.evaluation !== undefined) origin.evaluation = readEvaluationRecord(raw.evaluation, field + ".evaluation");
+  if (raw.evaluation !== undefined) {
+    const path = field + ".evaluation";
+    origin.evaluation = checks ? checks.read(raw.evaluation, path) : readEvaluationRecord(raw.evaluation, path);
+  }
   return origin;
 }
 
-export function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, studioPreview, models }: JsonObject): RankingDataset {
+export function readDatasetFields({ title, metric, source, sourceUrl, costLabel, sortDirection, displayOrder, studioSubtitle, studioPreview, models }: JsonObject, checks?: HistoryEvaluationChecks): RankingDataset {
   if (!Array.isArray(models) || models.length > RANKING_MODEL_LIMIT) {
     throw new RangeError(`models 必须是最多包含 ${RANKING_MODEL_LIMIT} 条模型的数组。`);
   }
@@ -352,7 +355,7 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
         if (row.originalMeasurement === undefined) throw new TypeError(`${key} 缺少对应的原始测量记录。`);
       }
       return row.originalMeasurement === undefined ? model :
-        applyMeasurement(model, readMeasurement(row.originalMeasurement, `${field}.originalMeasurement`));
+        applyMeasurement(model, readMeasurement(row.originalMeasurement, `${field}.originalMeasurement`, checks));
     }),
   });
 }

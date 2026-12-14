@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { evaluationRequestText, type EvaluationBatch, type EvaluationCell, type EvaluationReceipt,
   type EvaluationTargetReceipt, type EvaluationUndo, type EvaluationUndoPreview } from "../../shared/evaluation-batch";
+import { HistoryEvaluationChecks } from "../../shared/evaluation-record";
 import type { JsonObject } from "../../shared/document-json";
 import { parseSnapshot, validId, validateBoard, type WorkSnapshot } from "../../shared/work-library";
 import { binding, checkBatch, fail, fieldKey, keys, planImport, type ChangePlan } from "./evaluation-changes";
@@ -69,12 +70,12 @@ export function lookup(db: DatabaseSync, batchId: string, digest?: string) {
   return receipt;
 }
 
-function load(db: DatabaseSync, read: Read, id: string, version: number) {
+function load(db: DatabaseSync, read: Read, id: string, version: number, checks?: HistoryEvaluationChecks) {
   const row = db.prepare("SELECT * FROM revisions WHERE id=? AND version=?").get(id, version);
   if (!row) fail();
   const snapshot = read(row);
   if ("kind" in snapshot.body) fail();
-  return parseSnapshot(snapshot as unknown as JsonObject);
+  return parseSnapshot(snapshot as unknown as JsonObject, checks);
 }
 
 function active(db: DatabaseSync, id: string) {
@@ -126,8 +127,11 @@ function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt,
   const relevant = origin.cells.filter(c => c.accepted);
   const later = previous(db, id, head, acceptedVersion);
   const blocked = new Set(later.keys());
+  // Still load, unpack, validate and compare every intermediate revision.
+  // Only repeated evaluation metadata can be shared within this scan.
+  const checks = new HistoryEvaluationChecks();
   for (let version = acceptedVersion + 1; version <= head; version++) {
-    const work: WorkSnapshot = version === head ? current : load(db, read, id, version);
+    const work: WorkSnapshot = version === head ? current : load(db, read, id, version, checks);
     const models = new Map(work.body.dataset.models.map(row => [row.rowId, row]));
     for (const { rowId, field } of relevant) {
       if (!isDeepStrictEqual(binding(after, afterRows.get(rowId), field), binding(work, models.get(rowId), field))) {

@@ -9,6 +9,7 @@ import { libraryIdentity } from "../src/backend/work-library/identity";
 import { restore, WorkStore, type DatabaseSync } from "../src/backend/work-library/store";
 import { evaluationBatchRoute, evaluationRequestText, type EvaluationBatch,
   type EvaluationReceipt, type EvaluationTarget } from "../src/shared/evaluation-batch";
+import { HistoryEvaluationChecks, readEvaluationRecord } from "../src/shared/evaluation-record";
 import { prepareEvaluationImport } from "../src/shared/evaluation-import";
 import { reviewEvaluationQuantities } from "../src/shared/evaluation-quantities";
 import { defaultMatrixAppearance, serializeMatrixDraft } from "../src/shared/matrix-document";
@@ -205,6 +206,93 @@ test("undo appends v10 without rolling back a v9 cost edit, keeps v8/v9 and surv
   assert.equal(b.dataset.models.find(r => r.rowId === "manual")!.score, 85);
   assert.equal(store.get("A")!.version, 10);
   assert.equal(store.get("B")!.version, 11);
+});
+
+test("history checks keep exact flat inputs, original errors, independent results and a bounded lifetime", () => {
+  const checks = new HistoryEvaluationChecks();
+  const key = "models[0].originalMeasurement.evaluation";
+  const record = { dataset: " OCR ", datasetVersion: "3", task: "合成", date: "2024-02-29",
+    sampleCount: 10, modelVersion: "v2", reasoningEffort: "low", seed: 0 };
+  const source = { ...record };
+  const first = checks.read(source, key);
+  first.task = "changed";
+  source.dataset = "changed";
+  assert.deepEqual(checks.read({ ...record }, key), readEvaluationRecord(record, key));
+  for (const change of [{ seed: -0 }, { task: "同名" }, { datasetVersion: "4" }, { reasoningEffort: "max" },
+    { sampleRef: "image-01" }, { sampleCount: 99 }, { tools: [{ id: "tool", version: "v1", mode: "single" }] }]) {
+    const value = { ...record, ...change };
+    assert.deepEqual(checks.read(value, key), readEvaluationRecord(value, key));
+  }
+  for (const change of [{ date: "2026-02-29" }, { task: " " }, { sampleCount: 0 }, { unknown: "x" },
+    { tools: null }, { tools: [{ id: "tool", version: "v1", mode: "???" }] }]) {
+    const value = { ...record, ...change };
+    assert.throws(() => checks.read(value, key), /models\[0\]\.originalMeasurement\.evaluation/);
+  }
+  const nested = { ...record, tools: [{ id: "tool", version: "v1", mode: "single" }] };
+  checks.read(nested, "nested");
+  nested.tools[0].version = "";
+  assert.throws(() => checks.read(nested, "nested"), /nested\.tools\[0\]\.version/);
+  assert.equal(checks.size, 1);
+  for (let i = 0; i < 600; i++) checks.read(record, "models[" + i + "].originalMeasurement.evaluation");
+  assert.equal(checks.size, 500);
+  assert.equal(new HistoryEvaluationChecks().size, 0);
+});
+
+test("undo scans every intermediate version, even a reverted edit or invalid non-target row", async t => {
+  const { store, post, command, db, edit, bytes } = scope(t);
+  assert.equal((await post(command)).status, 200);
+  const change = (score: number) => edit("A", body => {
+    body.dataset.models.find(m => m.rowId === "manual")!.score = score;
+  });
+  change(85); // v9: populate the scan's metadata checks.
+  change(88); // v10: intermediate edit that must not be missed.
+  change(85); // v11: return to the imported value.
+  edit("A", body => { body.dataset.models.reverse(); });
+  const preview = () => store.previewEvaluationUndo("abc", "A");
+  const before = bytes();
+  const result = preview();
+  assert.equal(result.baseVersion, 12);
+  assert.equal(result.cells.find(c => c.rowId === "manual" && c.field === "score")!.reason, "conflict");
+  assert.equal(result.cells.find(c => c.rowId === "zero" && c.field === "score")!.reason, "reverted");
+  assert.deepEqual(bytes(), before);
+  const original = String(db.prepare("SELECT body FROM revisions WHERE id='A' AND version=10").get()!.body);
+  const replace = db.prepare("UPDATE revisions SET body=? WHERE id='A' AND version=10");
+  const invalid: WorkBoard = JSON.parse(original);
+  invalid.dataset.models[0].originalMeasurement!.evaluation!.date = "2026-02-29";
+  replace.run(JSON.stringify(invalid));
+  assert.throws(preview, /models\[0\]\.originalMeasurement\.evaluation\.date/);
+  const duplicate: WorkBoard = JSON.parse(original);
+  duplicate.dataset.models[1].rowId = duplicate.dataset.models[0].rowId;
+  replace.run(JSON.stringify(duplicate));
+  assert.throws(preview, /rowId/);
+  replace.run(original);
+  assert.deepEqual(preview(), result);
+  const undo = { library: command.library, operationId: "undo-guard", baseVersion: 12 };
+  assert.equal((await post(undo, "/abc/undo/A")).status, 200);
+  const final = bytes();
+  assert.equal((await post(undo, "/abc/undo/A")).status, 200);
+  assert.deepEqual(bytes(), final);
+  const work = store.get("A")!;
+  const rows = (work.body as unknown as WorkBoard).dataset.models;
+  assert.equal(work.version, 13);
+  assert.equal(rows.find(m => m.rowId === "manual")!.score, 85);
+  assert.equal(rows.find(m => m.rowId === "zero")!.score, 82);
+  assert.equal(store.get("B")!.version, 8);
+});
+
+test("undo still unpacks and verifies a historical image after a successful preview", async t => {
+  const { store, post, command, db, edit, bytes } = scope(t);
+  assert.equal((await post(command)).status, 200);
+  edit("A", body => { body.dataset.title = "v9"; });
+  edit("A", body => { Object.assign(body, { logo: "data:image/png;base64,YWJj" }); });
+  edit("A", body => { Reflect.deleteProperty(body, "logo"); });
+  const preview = () => store.previewEvaluationUndo("abc", "A");
+  assert.equal(preview().baseVersion, 11);
+  assert.equal(db.prepare("SELECT count(*) n FROM work_image_refs WHERE version=10 AND id='A'").get()!.n, 1);
+  db.exec("UPDATE work_images SET data='ZGVm'");
+  const damaged = bytes();
+  assert.throws(preview, /INVALID/);
+  assert.deepEqual(bytes(), damaged);
 });
 
 test("v5→6→7→8→9 retains publication schemas 1/2/3, deep restore and new library identity; reject damaged receipt copies", async t => {

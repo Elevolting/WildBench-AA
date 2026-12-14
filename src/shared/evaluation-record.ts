@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "./document-json";
+import { RANKING_MODEL_LIMIT } from "./ranking-limits";
 import type { RankedModel } from "./ranking";
 
 // One record belongs to one original measurement. The original source, score and
@@ -74,6 +75,38 @@ export function readEvaluationRecord(value: JsonValue, path: string): Evaluation
   if (raw.seed !== undefined) result.seed = integer(raw.seed, path + ".seed", 0);
   if (raw.sampleRef !== undefined) result.sampleRef = text(raw.sampleRef, path + ".sampleRef", 96, /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/);
   return result;
+}
+
+// One undo scan, not a database or a cross-request cache. The path includes
+// the row index. Reuse only complete, successful flat JSON reads; tools and
+// any differing input still go through the full parser at their own path.
+export class HistoryEvaluationChecks {
+  readonly #checked = new Map<string, { keys: string[]; raw: JsonObject; result: EvaluationRecord }>();
+
+  get size() { return this.#checked.size; }
+
+  read(value: JsonValue, path: string): EvaluationRecord {
+    if (path.length > 80 || !value || typeof value !== "object" || Array.isArray(value) || "tools" in value) {
+      return readEvaluationRecord(value, path);
+    }
+    const prior = this.#checked.get(path);
+    if (prior) {
+      const { keys, raw } = prior;
+      let same = keys.length === Object.keys(value).length;
+      for (let i = 0; same && i < keys.length; i++) {
+        const key = keys[i];
+        same = Object.hasOwn(value, key) && Object.is(value[key], raw[key]);
+      }
+      if (same) return { ...prior.result };
+    }
+    const result = readEvaluationRecord(value, path);
+    // The parser bounds every accepted string. Do not retain row objects,
+    // images, raw documents, or a result mutable by the caller.
+    if (prior || this.size < RANKING_MODEL_LIMIT) {
+      this.#checked.set(path, { keys: Object.keys(value), raw: { ...value }, result: { ...result } });
+    }
+    return result;
+  }
 }
 
 // Stable field order for both work-library history and local pending edit checks.
