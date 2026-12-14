@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
-import { ModelReceiptUnknown, saveModelDescription, saveModelPurpose } from "./joined-model-description";
+import { ModelReceiptUnknown, saveModelDescription, saveModelPair, saveModelPurpose } from "./joined-model-description";
+import { forgetPair, verifyPair, type PairFile } from "./_catalog/pair-recovery";
 import { forgetPurpose, verifyPurpose, type PurposeFile } from "./_catalog/purpose-recovery";
 import { purposeDraft, type PurposeIntent } from "./_catalog/purpose-intent";
 import { descriptionDraft, descriptionHash, forgetDescription, verifyDescription, type DescriptionFile } from "./_catalog/description-recovery";
@@ -203,6 +204,27 @@ function show(result: Result, undo?: Change) {
 function remember(result: Result) {
   const { before, after } = result;
   show(result, before === after ? active?.undo : { id: after.id, before, after });
+}
+// Never generate a full-library fallback for a two-field delta: after
+// recreation that would splice an old submission into an unrelated card.
+export async function commitPair(cardId: string, file: PairFile) {
+  const { operation, original, target } = file.entry;
+  if (!active || active.batch || active.modelId !== modelsId || active.library !== operation.library ||
+      !active.version || !cardId.startsWith("custom:")) {
+    throw new WorkConflict("模型卡来源已切换，未写入。请返回原工作库的默认资料。");
+  }
+  return run(async token => {
+    const hash = await descriptionHash(cardId);
+    const verify = () => {
+      assertLive(token);
+      verifyPair(file, operation.library, hash);
+    };
+    verify();
+    const result = await saveModelPair(operation, cardId, original, target, verify);
+    assertLive(token);
+    remember(result);
+    try { forgetPair(file); } catch { /* Never remove a replacement. */ }
+  });
 }
 export async function commitPurpose(intent: PurposeIntent, file?: PurposeFile) {
   const { operation, cardId, original, target, attempted } = intent;

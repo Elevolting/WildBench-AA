@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { forgetPair, readPairs } from "./pair-recovery";
 import { forgetPurpose, readPurposes } from "./purpose-recovery";
 import { downloadJson } from "../download-json";
 import { forgetDescription, readDescriptions } from "./description-recovery";
@@ -8,7 +9,26 @@ import { forgetDescription, readDescriptions } from "./description-recovery";
 export function DescriptionFallback({ library }: { library: string }) {
   const [records, setRecords] = useState(() => readDescriptions(library));
   const [purposes, setPurposes] = useState(() => readPurposes(library));
+  const [pairs, setPairs] = useState(() => readPairs(library));
   return <>
+    {(pairs.files.length > 0 || pairs.issue) && <details id="joined-pair-backups">
+      <summary>待核对的模型简介与用途（{pairs.files.length}）</summary>
+      <p>在原自建卡中核对。若原卡已改名或移除，可下载这两项修改。</p>
+      {pairs.issue && <p role="alert">{pairs.issue}</p>}
+      {pairs.files.map(file => <div key={file.entry.operation.operationId}>
+        简介与用途 · v{file.entry.operation.baseVersion} · {file.entry.cardHash.slice(0, 10)}{" "}
+        <button type="button" onClick={() => downloadJson(JSON.stringify(file.entry), "pair-delta.json")}>下载简介与用途差量</button>{" "}
+        <button type="button" onKeyDown={event => {
+          if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+        }} onClick={event => {
+          if (event.detail > 1 || !window.confirm("只清除本浏览器的这一条双项待稿，不改工作库。确认清除？")) return;
+          try {
+            forgetPair(file);
+            setPairs(readPairs(library));
+          } catch (error) { setPairs({ ...pairs, issue: String(error) }); }
+        }}>清除此条双项待稿</button>
+      </div>)}
+    </details>}
     {(purposes.files.length > 0 || purposes.issue) && <details id="joined-purpose-backups">
       <summary>待核对的模型用途（{purposes.files.length}）</summary>
       <p>在原自建卡中恢复。若原卡已改名或移除，可下载单条差量。</p>

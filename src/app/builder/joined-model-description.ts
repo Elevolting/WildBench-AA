@@ -36,12 +36,23 @@ export function saveModelPurpose(operation: ModelOperation, cardId: string, orig
   return saveCardText("purpose", operation, cardId, original, target, attempted);
 }
 
+export type CardPair = { description: string | null; purpose: string | null };
+
+// One immutable edit, not a sequence of two scalar saves. A retry can
+// verify the exact operation but cannot chain through a newer generation.
+export function saveModelPair(operation: ModelOperation, cardId: string, original: CardPair,
+    target: CardPair, verify?: () => void): Promise<JoinedChange> {
+  return saveCardText("description", operation, cardId, original.description, target.description,
+    undefined, { original: original.purpose, target: target.purpose, verify });
+}
+
 // Custom IDs derive from [provider,name], not a permanent card UUID. A delete
 // followed by a same-name creation would reuse one. Do not rebase a pending
 // edit across even an apparently unrelated, unattributed revision.
 async function saveCardText(field: "description" | "purpose", operation: ModelOperation, cardId: string,
-    original: string | null, target: string | null, attempted?: string | null): Promise<JoinedChange> {
-  const label = field === "description" ? "简介" : "用途";
+    original: string | null, target: string | null, attempted?: string | null,
+    pair?: { original: string | null; target: string | null; verify?: () => void }): Promise<JoinedChange> {
+  const label = pair ? "简介与用途" : field === "description" ? "简介" : "用途";
   const changed = `模型库版本或自建卡已变化，无法确认仍是原卡。本次${label}未覆盖工作库，请保留待稿核对。`;
   const { library, id, operationId, baseVersion, previous } = operation;
   const firstVersion = previous?.baseVersion ?? baseVersion;
@@ -49,11 +60,14 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
       !Number.isSafeInteger(firstVersion) || firstVersion < 1 ||
       !Number.isSafeInteger(baseVersion) || baseVersion < firstVersion || baseVersion > firstVersion + 1 ||
       typeof cardId !== "string" || !cardId.startsWith("custom:") || !validText(original) || !validText(target) ||
+      (pair && (previous !== undefined || !validText(pair.original) || !validText(pair.target) ||
+        original === target || pair.original === pair.target)) ||
       (previous ? !validId(previous.operationId) || previous.operationId === operationId ||
         attempted === undefined || !validText(attempted) || attempted === original : attempted !== undefined)) {
     throw new WorkConflict(`待核对的${label}与原模型卡或操作不符。`);
   }
   const check = () => {
+    pair?.verify?.();
     if (joinedHeaders()["X-WildBench-Library"] !== library) throw new WorkConflict("工作库已切换，未写入新库。");
   };
 
@@ -71,7 +85,7 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
     const data = parseCustomData(asset.modelLibrary);
     const model = data.models.find(m => m.id === cardId);
     if (!model || Object.hasOwn(data.descriptions, cardId)) throw new WorkConflict(changed);
-    return { item, asset, data, value: model.details?.[field] ?? null };
+    return { item, asset, data, value: model.details?.[field] ?? null, purpose: model.details?.purpose ?? null };
   }
 
   async function receipt(token: string): Promise<{ version: number; acceptedVersion: number | null }> {
@@ -98,21 +112,24 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
     return proof.acceptedVersion;
   }
 
-  const { item, asset, data, value } = await current();
+  const { item, asset, data, value, purpose } = await current();
   const first = previous ? await accepted(item, previous.operationId) : null;
   if (first !== null && first !== firstVersion + 1) throw new WorkConflict(changed);
   const expected = first ?? firstVersion;
   const acceptedHere = await accepted(item, operationId);
   if (baseVersion > expected) throw new WorkConflict(changed);
   if (acceptedHere !== null) {
-    if (acceptedHere !== expected + 1 || item.version !== acceptedHere || value !== target) throw new WorkConflict(changed);
+    if (acceptedHere !== expected + 1 || item.version !== acceptedHere || value !== target ||
+        (pair && purpose !== pair.target)) throw new WorkConflict(changed);
     return { before: item, after: item };
   }
-  if (item.version !== expected || value !== (first === null ? original : attempted)) throw new WorkConflict(changed);
+  if (item.version !== expected || value !== (first === null ? original : attempted) ||
+      (pair && purpose !== pair.original)) throw new WorkConflict(changed);
   if (value === target) return { before: item, after: item };
 
+  const fields = pair ? { description: target ?? undefined, purpose: pair.target ?? undefined } : { [field]: target ?? undefined };
   const next = JSON.stringify({ ...asset, modelLibrary: serializeCustomData({ ...data, models: data.models.map(card =>
-    card.id === cardId ? { ...card, details: readDetails({ ...card.details, [field]: target ?? undefined }) } : card) }) });
+    card.id === cardId ? { ...card, details: readDetails({ ...card.details, ...fields }) } : card) }) });
   check();
   let uncertain = false, after: Item | undefined;
   try {
