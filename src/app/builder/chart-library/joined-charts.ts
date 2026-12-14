@@ -44,9 +44,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { ...state, ...next };
     notify();
   };
-  function loaded(base: Item, undo?: JoinedChange) {
+  function loaded(base: Item, undo?: JoinedChange, directory = state.rows) {
     const card = cardOf(base);
-    const rows = state.rows.filter(row => row.id !== base.id);
+    const rows = directory.filter(row => row.id !== base.id);
     rows.push({ id: base.id, title: card.spec.title, version: base.version });
     state = { rows, base, undo, edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
     show(card);
@@ -61,19 +61,43 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     }).finally(() => { pending = undefined; release(); });
     change({ status: write ? "saving" : "loading", error: "" });
   }
+  function checkLibrary() {
+    if (!library || joinedHeaders()["X-WildBench-Library"] !== library) {
+      throw new WorkConflict("工作库已切换，请重新选择图表。");
+    }
+  }
+  function activeVersion(items: WorkSummary[], id: string) {
+    const matches = items.filter(item => item.id === id);
+    const row = matches[0];
+    if (!row || row.trashed) throw new WorkConflict("图表已移除，请在工作库核对后再读取。");
+    if (matches.length !== 1 || row.kind !== "chart" || row.trashed !== false ||
+        !Number.isSafeInteger(row.version) || row.version < 1) {
+      throw new WorkConflict("图表身份或版本不一致，请刷新后重新选择。");
+    }
+    return row.version;
+  }
   function refresh(id?: string) {
     run(false, async () => {
-      const rows = (await joinedDirectory()).filter(row => row.kind === "chart" && !row.trashed);
+      checkLibrary();
+      const items = await joinedDirectory();
+      checkLibrary();
+      const visible = (row: WorkSummary) => row.kind === "chart" && row.trashed === false;
       if (!id) {
-        change({ rows, status: state.base ? "saved" : "template" });
+        change({ rows: items.filter(visible), status: state.base ? "saved" : "template" });
         return;
       }
-      const row = rows.find(item => item.id === id);
-      if (!row) throw new WorkConflict("图表已移除，请在工作库核对后再读取。");
+      // Detail reads can return a trashed revision. Keep the previous card and
+      // pending edits intact until both active listings agree with the body.
+      const version = activeVersion(items, id);
       const base = await workClient.read(id);
-      if (base.id !== id || base.version < row.version) throw new WorkConflict("图表 ID 或版本不一致。");
-      state = { ...state, rows };
-      loaded(base, state.undo?.after.id === id ? state.undo : undefined);
+      checkLibrary();
+      const latest = await joinedDirectory();
+      checkLibrary();
+      if (activeVersion(latest, id) !== version || base?.id !== id || base.body?.id !== id ||
+          base.body.kind !== "chart" || base.version !== version) {
+        throw new WorkConflict("图表已变化，请刷新后重新选择。");
+      }
+      loaded(base, state.undo?.after.id === id ? state.undo : undefined, latest.filter(visible));
     });
   }
   function checkFile(file: ChartEdit) {
