@@ -116,7 +116,9 @@ for (const mode of ["missing", "committed", "readable"] as const) {
       ...first, operationId: second.operationId, baseVersion: 3,
     }, primary.id, B, A) : back;
     const { after } = await correction();
-    assert.deepEqual(receipts, mode === "readable" ? [second.operationId] : [first.operationId, second.operationId]);
+    const expected = mode === "readable" ? [second.operationId] : [first.operationId, second.operationId];
+    if (mode !== "missing") expected.push(second.operationId); // final active-head proof after the PUT
+    assert.deepEqual(receipts, expected);
     assert.equal(after.version, mode === "missing" ? 2 : 4);
     assert.equal(after.body.document, collection(A));
     assert.deepEqual((await correction()).after, after);
@@ -128,6 +130,38 @@ for (const mode of ["missing", "committed", "readable"] as const) {
       assert.equal(wire.body.document, collection(A));
     }
     assert.deepEqual(db.get(id), after);
+  });
+}
+
+for (const mode of ["control", "same", "other", "recreated", "trash", "unknown"] as const) {
+  test("model purpose: no stale first-success adoption across catalog generations: " + mode, async t => {
+    const { api, db, first, put, wires, receipts } = fixture(t);
+    globalThis.fetch = async (url, init) => {
+      const response = await api(url, init);
+      if (init?.method === "PUT") {
+        assert.equal(response.status, 200);
+        if (mode === "same") put(3, collection("他端用途"));
+        if (mode === "other") put(3, collection(B, "更改简介"));
+        if (mode === "recreated") {
+          put(3, collection(null, "", false));
+          put(4, collection(B));
+        }
+        if (mode === "trash") db.trash(id, 3, true);
+      } else if (wires.length && mode === "unknown") return new Response(null, { status: 503 });
+      return response;
+    };
+    const submit = () => saveModelPurpose(first, primary.id, A, B);
+    if (mode === "control") assert.equal((await submit()).after.version, 3);
+    else if (mode === "unknown" || mode === "trash") await assert.rejects(submit(), ModelReceiptUnknown);
+    else await assert.rejects(submit(), (e: unknown) => e instanceof WorkConflict && !(e instanceof ModelReceiptUnknown));
+    assert.deepEqual(receipts, [first.operationId, first.operationId]);
+    const head = db.get(id)!;
+    assert.equal(head.version, mode === "recreated" ? 5 : mode === "control" || mode === "unknown" ? 3 : 4);
+    globalThis.fetch = api;
+    if (mode === "control" || mode === "unknown") assert.deepEqual((await submit()).after, head);
+    else await assert.rejects(submit());
+    assert.equal(wires.length, 1);
+    assert.deepEqual(db.get(id), head);
   });
 }
 

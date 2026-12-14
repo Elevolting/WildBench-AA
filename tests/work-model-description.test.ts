@@ -83,6 +83,56 @@ test("model: a missing description is distinct from the string 'null'; clearing 
   assert.equal(back.after.version, 4);
 });
 
+for (const mode of ["control", "same", "other", "recreated", "trash", "unknown", "unproven", "switched"] as const) {
+  test("model: late first success must identify the original active catalog: " + mode, async t => {
+    const { api, db, put, submit, op } = fixture(t);
+    let writes = 0, checks = 0;
+    globalThis.fetch = async (url, init) => {
+      const response = await api(url, init);
+      if (init?.method === "PUT") {
+        assert.equal(response.status, 200);
+        assert.equal(++writes, 1);
+        if (mode === "same") put(3, document("丙"));
+        if (mode === "other") put(3, document("乙", "elsewhere"));
+        if (mode === "recreated") {
+          put(3, document(null, "remove"));
+          put(4, document("乙")); // Even the same ID and same text do not prove continuity.
+        }
+        if (mode === "trash") db.trash(id, 3, true);
+      } else if (writes) {
+        assert.equal(String(url), apiPrefix + itemsRoute + "/" + id + "/receipt");
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("X-WildBench-Operation"), op.operationId);
+        assert.equal(headers.get("X-WildBench-Receipt-Kind"), "model");
+        assert.equal(headers.get("X-WildBench-Library"), op.library);
+        checks++;
+        if (mode === "switched") bindLibrary("elsewhere");
+        if (mode === "unknown") return new Response(null, { status: 503 });
+        if (mode === "unproven") return Response.json({ version: 3, acceptedVersion: null });
+      }
+      return response;
+    };
+    if (mode === "control") assert.deepEqual((await submit()).after, db.get(id));
+    else if (mode === "same" || mode === "other" || mode === "recreated") {
+      await assert.rejects(submit(), mode === "recreated" ? /简介已写入 v3，模型库已到 v5/ : /简介已写入 v3，模型库已到 v4/);
+    } else await assert.rejects(submit(), /核对|切换/);
+    assert.equal(writes, 1);
+    assert.equal(checks, 1);
+    const current = db.get(id)!;
+    assert.equal(current.version, mode === "recreated" ? 5 : ["same", "other", "trash"].includes(mode) ? 4 : 3);
+    assert.ok(typeof current.body.document === "string");
+    const saved = parseCustomData(readAsset(current.body.document).modelLibrary!);
+    assert.deepEqual(saved.models.map(m => m.details?.description), ["对照", mode === "same" ? "丙" : "乙"]);
+    globalThis.fetch = async (url, init) => {
+      assert.notEqual(init?.method, "PUT");
+      return api(url, init);
+    };
+    if (["control", "unknown", "unproven"].includes(mode)) assert.deepEqual((await submit()).after, current);
+    else await assert.rejects(submit());
+    assert.deepEqual(db.get(id), current);
+  });
+}
+
 for (const mode of ["lost", "stale", "trash", "cas"] as const) {
   test("model: old ACK cannot confirm another head: " + mode, async t => {
     const { api, db, put, submit } = fixture(t);

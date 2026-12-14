@@ -234,7 +234,9 @@ export async function commitDescription(cardId: string, file: DescriptionFile) {
       active.library !== operation.library || !active.version || !cardId.startsWith("custom:")) {
     throw new WorkConflict("模型卡来源已切换，未写入。请返回原工作库的默认资料。");
   }
-  const draft = descriptionDraft(active.models, cardId, target);
+  // An older delta must not be spliced into a newer (possibly recreated) card.
+  const base = operation.previous?.baseVersion ?? operation.baseVersion;
+  const draft = active.version === base ? descriptionDraft(active.models, cardId, target) : "";
   return run(async token => {
     if (await descriptionHash(cardId) !== cardHash) throw new WorkConflict("模型卡身份不匹配，未写入。");
     assertLive(token);

@@ -37,7 +37,8 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
     }}>刷新模型和厂商</button>{" "}
     <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
       onClick={() => void undoCatalog().catch(() => {})}>撤销上次修改</button>{" "}
-    <button type="button" id="joined-catalog-export" disabled={state.pending || !state.modelId}
+    <button type="button" id="joined-catalog-export" disabled={state.pending || !state.modelId || !!state.error}
+      title={state.error ? "请先核对待稿或刷新模型卡库后再导出。" : undefined}
       onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
     {state.recovery && <button type="button" id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}

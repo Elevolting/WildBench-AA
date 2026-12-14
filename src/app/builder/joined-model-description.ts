@@ -74,7 +74,7 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
     return { item, asset, data, value: model.details?.[field] ?? null };
   }
 
-  async function accepted(item: Item, token: string): Promise<number | null> {
+  async function receipt(token: string): Promise<{ version: number; acceptedVersion: number | null }> {
     check();
     try {
       const response = await fetch(apiPrefix + itemsRoute + "/" + models + "/receipt", {
@@ -84,10 +84,18 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
       if (!response.ok) throw new Error(unknown);
       const { version, acceptedVersion } = await response.json();
       check();
-      if (version !== item.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
-          acceptedVersion <= firstVersion || acceptedVersion > version))) throw new Error(unknown);
-      return acceptedVersion;
+      if (!Number.isSafeInteger(version) || version < baseVersion ||
+          (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
+            acceptedVersion <= firstVersion || acceptedVersion > version))) throw new Error(unknown);
+      return { version, acceptedVersion };
     } catch (cause) { throw new ModelReceiptUnknown(unknown, { cause }); }
+  }
+
+  async function accepted(item: Item, token: string) {
+    const proof = await receipt(token);
+    check();
+    if (proof.version !== item.version) throw new ModelReceiptUnknown(unknown);
+    return proof.acceptedVersion;
   }
 
   const { item, asset, data, value } = await current();
@@ -115,7 +123,17 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
   check();
   if (after && (after.id !== id || after.version !== expected + 1 || after.body.id !== id ||
       after.body.kind !== "asset" || after.body.document !== next)) throw new ModelReceiptUnknown(unknown);
-  if (!uncertain && after) return { before: item, after };
+  if (!uncertain && after) {
+    // A delayed first 200 proves a revision, not that the custom card still
+    // exists. A newer catalog may even contain a replacement with the same ID.
+    const proof = await receipt(operationId);
+    check();
+    if (proof.acceptedVersion !== after.version) throw new ModelReceiptUnknown(unknown);
+    if (proof.version !== after.version) {
+      throw new WorkConflict(`本次${label}已写入 v${after.version}，模型库已到 v${proof.version}。原卡可能已变化，请保留待稿核对。`);
+    }
+    return { before: item, after };
+  }
   const head = await current();
   if (await accepted(head.item, operationId) !== expected + 1) throw new ModelReceiptUnknown(unknown);
   if (head.item.version !== expected + 1 || head.value !== target || head.item.body.document !== next) throw new WorkConflict(changed);

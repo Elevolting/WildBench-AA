@@ -159,11 +159,11 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   });
   useUnsavedWarning(dirty || pending || !!editing?.purpose);
 
-  function closeEditor() {
+  function closeEditor(restoreFocus = true) {
     setEditing(null);
     setDirty(false);
     setError("");
-    editButton.current?.focus({ preventScroll: true });
+    if (restoreFocus) editButton.current?.focus({ preventScroll: true });
   }
 
   async function saveDescription(description: ModelDescriptionOverride | null) {
@@ -210,7 +210,9 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
       } else {
         await setModelDescriptionOverride(editing.model.id, description, editing.override);
       }
-      closeEditor();
+      // A late acknowledgement must not pull focus back from another control.
+      const focused = document.activeElement;
+      closeEditor(!focused || focused === document.body || !!formRef.current?.contains(focused));
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
     } finally {
@@ -288,8 +290,13 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         <div className={styles.controls}>
           <button type="button" className={styles.customToggle} disabled={blocked} id={`joined-model-export-unsaved-${index}`}
             onClick={() => {
-              try { downloadJson(descriptionDraft(catalog.models, model.id, target), "catalog-unsaved.json"); }
-              catch { downloadJson(JSON.stringify(file.entry), "description-delta.json"); }
+              try { verifyDescription(file); }
+              catch (issue) { setError(String(issue)); return; }
+              if (catalog.version === (operation.previous?.baseVersion ?? operation.baseVersion)) {
+                try { return downloadJson(descriptionDraft(catalog.models, model.id, target), "catalog-unsaved.json"); }
+                catch { /* The original card is unavailable. Keep the delta portable. */ }
+              }
+              downloadJson(JSON.stringify(file.entry), "description-delta.json");
             }}>下载待核对稿</button>
           {selected ?
             <button type="button" className={styles.customToggle} disabled={blocked || !!storageError}
