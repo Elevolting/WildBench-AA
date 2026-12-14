@@ -115,7 +115,7 @@ for (const stage of ["write", "upgrade"] as const) {
     const { live, file } = fixture(t);
     if (stage === "upgrade") {
       const old = new sqlite.DatabaseSync(file);
-      old.exec("DROP TABLE work_image_refs; DROP TABLE work_images; DROP TABLE work_catalog; PRAGMA user_version=2");
+      old.exec("DROP TABLE work_metadata; DROP TABLE work_image_refs; DROP TABLE work_images; DROP TABLE work_catalog; PRAGMA user_version=2");
       old.close();
     }
     const child = spawnSync(process.execPath, ["-e", `
@@ -132,7 +132,7 @@ for (const stage of ["write", "upgrade"] as const) {
     assert.equal(child.status, 79, child.stderr);
     const check = new sqlite.DatabaseSync(file);
     try {
-      assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, stage === "upgrade" ? 2 : 4);
+      assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, stage === "upgrade" ? 2 : 5);
       assert.equal(check.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
     } finally { check.close(); }
     const db = new WorkStore(live, { create: false });

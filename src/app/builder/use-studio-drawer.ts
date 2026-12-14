@@ -22,9 +22,11 @@ interface MatrixPasteScope {
   active: boolean;
 }
 
+const scoreId = /^studio-matrix-score-(\d+)-(\d+)$/;
+
 function scoreKey(matrix: MatrixPasteScope | undefined, id: string) {
   if (!matrix?.batchActive) return null;
-  const parts = /^studio-matrix-score-(\d+)-(\d+)$/.exec(id);
+  const parts = scoreId.exec(id);
   if (!parts) return null;
   const row = matrix.draft.rowIds?.[Number(parts[1])];
   const column = matrix.draft.columnIds?.[Number(parts[2])];
@@ -81,7 +83,7 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
     matrix?.draft, matrix?.paste, matrix?.review, matrix?.active]);
   function remember(event: FocusEvent<HTMLDivElement>) {
     paste.current = null;
-    const key = !narrow && event.target instanceof HTMLInputElement ? scoreKey(matrix, event.target.id) : null;
+    const key = event.target instanceof HTMLInputElement ? scoreKey(matrix, event.target.id) : null;
     score.current = key ? { key } : null;
     if (event.target instanceof HTMLElement && event.target.id) lastField.current = event.target.id;
   }
@@ -90,34 +92,41 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
     cancelPasteFrame();
     setChoice(!collapsed);
     const id = lastField.current;
-    // Capture only an observed desktop score on its original, stable axes.
-    const owner = score.current;
-    if (!narrow && owner && owner.key === scoreKey(matrix, id)) {
-      if (!collapsed) {
-        const target = scoreTarget(id);
-        if (!target) score.current = null;
-        else if (!awaitingFrame || !owner.snapshot) {
-          const { field, table } = target;
-          owner.snapshot = {
+    // Restore joined scores only by the original work, session, revision and axes.
+    const owner = score.current?.key === scoreKey(matrix, id) ? score.current : null;
+    if (owner && !collapsed) {
+      const target = scoreTarget(id);
+      if (!target) score.current = null;
+      else if (!awaitingFrame || !owner.snapshot) {
+        const { field, table } = target;
+        score.current = {
+          key: owner.key,
+          snapshot: {
             text: field.value, left: table.scrollLeft, top: table.scrollTop,
             start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
-          };
-        }
-        return;
+          },
+        };
       }
+      if (!narrow) return;
+      // A narrow close still moves focus to the preview below.
+    } else if (collapsed && matrix && scoreId.test(id)) {
+      if (!owner) return; // Never fall back to an index after a scope change.
       const saved = owner.snapshot;
       const trigger = document.activeElement;
       if (!saved || trigger?.id !== "studio-matrix-toggle-drawer") return;
       pasteFrame.current = requestAnimationFrame(() => {
         pasteFrame.current = null;
         if (score.current !== owner || owner.snapshot !== saved || owner.key !== scoreKey(matrix, id) ||
-            document.activeElement !== trigger || !document.hasFocus() || isNarrow()) return;
+            document.activeElement !== trigger || !document.hasFocus() || isNarrow() !== narrow) return;
         const target = scoreTarget(id);
         if (!target || target.field.value !== saved.text) return;
         const { field, table } = target;
         table.scrollLeft = saved.left;
         table.scrollTop = saved.top;
-        if (!visible(field)) field.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+        // Avoid aligning to the top edge while the narrow drawer is animating in.
+        if (narrow || !visible(field)) {
+          field.scrollIntoView({ behavior: "instant", block: narrow ? "center" : "nearest", inline: "nearest" });
+        }
         field.focus({ preventScroll: true });
         if (saved.start !== null && saved.end !== null) {
           field.setSelectionRange(saved.start, saved.end, saved.direction ?? undefined);
@@ -171,10 +180,10 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
     } else paste.current = null;
     // Keep desktop focus on the toggle when closing; do not scroll the canvas.
     if (!narrow) return;
-    const closingPaste = paste.current !== null;
+    const closingSelection = paste.current !== null || (!collapsed && owner !== null);
     const trigger = document.activeElement;
     const frame = requestAnimationFrame(() => {
-      if (closingPaste) {
+      if (closingSelection) {
         pasteFrame.current = null;
         if (document.activeElement !== trigger || !document.hasFocus()) return;
       }
@@ -183,7 +192,7 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
       field.scrollIntoView({ behavior: "instant", block: "start" });
       field.focus({ preventScroll: true });
     });
-    if (closingPaste) pasteFrame.current = frame;
+    if (closingSelection) pasteFrame.current = frame;
   }
   return { collapsed, remember, toggle, expand: () => setChoice(false) };
 }

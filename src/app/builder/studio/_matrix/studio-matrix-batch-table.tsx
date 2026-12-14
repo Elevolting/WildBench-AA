@@ -137,8 +137,10 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
   }
 
   const notices = [];
+  let hasDraft = false;
   for (const [key, item] of items) {
     if (item.work !== work || item.phase === "saving") continue;
+    hasDraft = true;
     const r = draft.rowIds?.indexOf(item.row) ?? -1, c = draft.columnIds?.indexOf(item.column) ?? -1;
     if (identity(draft, r, c) === key) {
       if (item.issue) notices.push(
@@ -154,7 +156,7 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
       })(event)}>放弃此条输入</button>
     </div>);
   }
-  return { cell, notices };
+  return { cell, notices, hasDraft };
 }
 
 export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {

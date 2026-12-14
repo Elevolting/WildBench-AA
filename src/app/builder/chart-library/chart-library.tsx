@@ -4,6 +4,7 @@ import { type ChangeEvent, type MouseEvent, useCallback, useEffect, useRef, useS
 import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
 import { onBoardAction } from "../board-action";
+import { saveFeedback } from "../save-feedback";
 import builderStyles from "../builder.module.css";
 import { LogoWriteFeedback, useProviderLogoWrites } from "../use-provider-logo-writes";
 import { useCustomProviders } from "../custom-logos";
@@ -103,6 +104,9 @@ export function ChartLibrary() {
   const { card, exporting, copiedPng, savePng, handleCopyPng } = useChartImage(current, setError);
   const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
+  const feedback = saveFeedback(!work || work.status === "template" ? "idle" : work.status, {
+    draft: editorDirty || Boolean(work?.dirty), review: pendingEdit || Boolean(work?.review),
+  });
   const hasPendingDraft = useRef(false);
   const editorToggle = useRef<HTMLButtonElement>(null);
   const editorOpen = editor === "open";
@@ -305,9 +309,10 @@ export function ChartLibrary() {
             onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
           <button type="button" id="joined-chart-fork" disabled={busy || editorDirty}
             onClick={() => { setEditor(null); setError(""); shared.save(current, true); }}>另存为副本</button>
-          <span id="joined-chart-status" role="status" data-id={work.base?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status}>
-            {work.error || (work.status === "loading" ? "正在读取…" : work.status === "saving" ? "正在保存…" :
-              work.status === "saved" ? "已入库 · v" + work.base?.version : "内置模板 · 修改后自动保存为新作品")}
+          <span id="joined-chart-status" role="status" data-id={work.base?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status} {...feedback.attributes}>
+            {feedback.caption}
+            {work.error ? " · " + work.error : work.status === "saved" ? (feedback.phase === "saved" ? " · v" : " · 库中 v") + work.base?.version :
+              work.status === "template" && (feedback.caption ? " · " : "") + "内置模板 · 修改后自动保存为新作品"}
             {work.dirty && !busy ? work.review ? " 请核对原图或下载未保存稿。" : " 此修改未确认入库，请在关闭前下载图表 JSON 或另存副本。" : ""}
           </span>
         </div>}

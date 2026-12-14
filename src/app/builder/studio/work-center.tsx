@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { joinedHeaders } from "../work-session-headers";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../../shared/work-items";
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
+import { readMetadata, type WorkMetadata } from "./work-metadata";
+import { WorkMetadataPanel } from "./work-metadata-panel";
 import styles from "./work-hub.module.css";
 
 const kindNames = { ranking: "单榜", matrix: "矩阵", chart: "图表", asset: "素材" };
@@ -76,7 +78,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openItem }: {
+export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, openItem }: {
+  library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
   openItem: (target: WorkSummary, failed?: () => void) => Promise<string>;
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
@@ -88,10 +91,54 @@ export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openIte
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("ranking");
   const [history, setHistory] = useState<{ id: string; version: number; values: History }>();
-  const filtered = list.filter(row => row.trashed === trash &&
-    (row.title + " " + kindNames[row.kind] + " " + row.id).toLowerCase().includes(search.trim().toLowerCase()))
-    .sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? "") || b.updatedAt.localeCompare(a.updatedAt));
-  const target = filtered.find(row => row.id === selected) ?? filtered[0];
+  const [order, setOrder] = useState("opened");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
+  const [receipt, setReceipt] = useState("");
+  const directory = useRef<HTMLSelectElement>(null);
+  const returnToList = useRef(false);
+  useEffect(() => {
+    if (!library) return;
+    const controller = new AbortController();
+    readMetadata(library, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setIndex({ list, rows });
+    }, () => {
+      if (!controller.signal.aborted) setIndex({ list });
+    });
+    return () => controller.abort();
+  }, [library, list]);
+
+  const rows = index?.list === list ? index.rows : undefined;
+  function metadata(row: WorkSummary) {
+    const record = rows?.get(row.id);
+    return !row.trashed && record?.kind === row.kind && record.version === row.version ? record : undefined;
+  }
+  const edited = !trash && order === "edited";
+  const query = search.trim().normalize("NFC").toLowerCase();
+  const filtered = list.filter(row => {
+    if (row.trashed !== trash) return false;
+    const record = metadata(row);
+    if (!trash && favoritesOnly && !record?.favorite) return false;
+    return [row.title, kindNames[row.kind], row.id, ...(record?.tags ?? [])].join(" ").normalize("NFC").toLowerCase().includes(query);
+  }).sort((a, b) => edited ?
+    (metadata(b)?.editOrder ?? 0) - (metadata(a)?.editOrder ?? 0) || a.id.localeCompare(b.id) :
+    (b.lastOpened ?? "").localeCompare(a.lastOpened ?? "") || b.updatedAt.localeCompare(a.updatedAt));
+  // Never turn a filtered, recycled or stale selection into the next work.
+  const matches = filtered.filter(row => row.id === selected);
+  const target = matches.length === 1 ? matches[0] : library ? undefined : filtered[0];
+  const record = target && metadata(target);
+  function choose(id: string) {
+    select(id);
+    setReceipt("");
+  }
+
+  function saved(next: WorkMetadata) {
+    if (!record || record.id !== next.id || !rows) return;
+    setIndex({ list, rows: new Map(rows).set(next.id, next) });
+    setReceipt("已保存收藏和标签：" + next.id);
+    changeMetadata(false);
+    returnToList.current = document.activeElement === document.body;
+  }
   const disabled = busy || dirty;
   const searchInput = useRef<HTMLInputElement>(null);
   const resumeSearch = useRef<(() => void) | null>(null);
@@ -100,12 +147,17 @@ export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openIte
   // Consume this failure once, after the fieldset has been enabled again.
   useLayoutEffect(() => {
     if (busy) return;
+    if (returnToList.current) {
+      returnToList.current = false;
+      if (document.hasFocus() && document.activeElement === document.body) directory.current?.focus();
+    }
     const resume = resumeSearch.current;
     resumeSearch.current = null;
     if (!dirty && !trash) resume?.();
   });
 
   function open(event: MouseEvent<HTMLButtonElement>) {
+    if (!target) return;
     resumeSearch.current = null;
     const field = searchInput.current;
     const dialog = event.currentTarget.closest("dialog:modal");
@@ -130,12 +182,12 @@ export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openIte
   async function show(id: string) {
     await refresh(id);
     setTrash(false);
-    select(id);
+    choose(id);
     setSearch("");
     setName("");
   }
-  return <fieldset className={styles.fields} disabled={disabled}>
-    <h3>作品中心 · 最近打开优先</h3>
+  return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
+    <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
     <div className={styles.inline}>
       <select aria-label="新建类型" id="center-kind" value={kind} onChange={e => setKind(e.target.value as Kind)}>
         {Object.entries(kindNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -161,15 +213,30 @@ export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openIte
       }} /></label>
     </div>
     <div className={styles.inline}>
-      <input ref={searchInput} id="center-search" type="search" aria-label="搜索作品" value={search} placeholder="搜索标题、类型或 ID"
-        onChange={e => { setSearch(e.target.value); select(""); }} />
-      <label><input type="checkbox" id="center-trash-view" checked={trash} onChange={e => { setTrash(e.target.checked); select(""); }} /> 回收站</label>
+      <input ref={searchInput} id="center-search" type="search" aria-label="搜索作品" value={search} placeholder={library ? "搜索标题、类型、ID 或标签" : "搜索标题、类型或 ID"}
+        onChange={e => { setSearch(e.target.value); choose(""); }} />
+      <label><input type="checkbox" id="center-trash-view" checked={trash} onChange={e => { setTrash(e.target.checked); choose(""); }} /> 回收站</label>
+      {library && !trash && <>
+        <select id="center-order" aria-label="作品排序" value={order} onChange={event => setOrder(event.target.value)}>
+          <option value="opened">最近打开</option>
+          <option value="edited">最近编辑</option>
+        </select>
+        <label><input id="center-favorites-only" type="checkbox" checked={favoritesOnly}
+          onChange={event => { setFavoritesOnly(event.target.checked); choose(""); }} /> 仅收藏</label>
+      </>}
       <span>{filtered.length} 项</span>
     </div>
+    <select id="center-list" ref={directory} aria-label="全部作品" value={target?.id ?? ""} onChange={e => choose(e.target.value)}>
+      {(library || !target) && <option value="">{filtered.length ? "请选择作品" : "没有匹配的作品"}</option>}
+      {filtered.map(row => <option key={row.id} value={row.id}>
+        {metadata(row)?.favorite ? "★ " : ""}{kindNames[row.kind]} · {row.title} · v{row.version} · {row.id.slice(-6)}
+      </option>)}
+    </select>
+    {library && !trash && <p role="status">{index?.list !== list ? "正在读取收藏与标签…" :
+      !rows ? "未读取到标记和编辑时间，请刷新工作库。" :
+      target && target.kind !== "asset" && !record ? "作品已变化，请刷新工作库后重新选择。" :
+      receipt || (target ? "当前选择：" + target.id : "请选择作品，搜索和排序不会自动打开。")}</p>}
     {target && <>
-      <select id="center-list" aria-label="全部作品" value={target.id} onChange={e => select(e.target.value)}>
-        {filtered.map(row => <option key={row.id} value={row.id}>{kindNames[row.kind]} · {row.title} · v{row.version} · {row.id.slice(-6)}</option>)}
-      </select>
       <div className={styles.inline}>
         {!trash && <>
           <button type="button" id="center-open" onClick={open}>打开</button>
@@ -209,5 +276,9 @@ export function WorkCenter({ initialId, list, busy, dirty, run, refresh, openIte
           })}>恢复 v{v.version} · {v.bytes} B</button>)}
       </div>}
     </>}
-  </fieldset>;
+  </fieldset>
+  {library && record && <fieldset className={styles.fields} disabled={disabled}>
+    <WorkMetadataPanel key={JSON.stringify([library, record.kind, record.id, record.version, record.metadataVersion])}
+      library={library} row={record} change={changeMetadata} saved={saved} />
+  </fieldset>}</>;
 }

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
-import { saveModelDescription, saveModelPurpose } from "./joined-model-description";
+import { ModelReceiptUnknown, saveModelDescription, saveModelPurpose } from "./joined-model-description";
+import { forgetPurpose, verifyPurpose, type PurposeFile } from "./_catalog/purpose-recovery";
 import { purposeDraft, type PurposeIntent } from "./_catalog/purpose-intent";
 import { descriptionDraft, descriptionHash, forgetDescription, verifyDescription, type DescriptionFile } from "./_catalog/description-recovery";
 import { joinedDirectory, mergeFields } from "./joined-item";
@@ -20,7 +21,7 @@ type Source = { id: string; title: string };
 type State = {
   batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>;
   library: string; models: string; providers: string; version: number;
-  pending: boolean; error: string; conflict: boolean; recovery: string; undo?: Change;
+  pending: boolean; error: string; conflict: boolean; receiptUnknown: boolean; recovery: string; undo?: Change;
 };
 let active: State | null = null;
 let generation = 0;
@@ -122,7 +123,7 @@ export async function openCatalog(library: string) {
     return load(token);
   });
   assertLive(token);
-  active = { ...values, library, pending: false, error, recovery: "", conflict: !!error };
+  active = { ...values, library, pending: false, error, recovery: "", conflict: !!error, receiptUnknown: false };
   emit();
 }
 type Update = (current: Item) => { document: string; remove?: boolean };
@@ -131,16 +132,17 @@ async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
   if (!active || active.pending) throw new WorkConflict("资料库正在切换或保存，请稍后再试。");
   const token = generation;
   const stop = warnUntilSaved();
-  active = { ...active, pending: true, error: "", conflict: false };
+  active = { ...active, pending: true, error: "", conflict: false, receiptUnknown: false };
   emit();
   try {
     const result = await execute(token);
     assertLive(token);
-    if (active) active = { ...active, pending: false, error: "", recovery: "", conflict: false };
+    if (active) active = { ...active, pending: false, error: "", recovery: "", conflict: false, receiptUnknown: false };
     return result;
   } catch (issue) {
     if (token === generation && active) active = { ...active, pending: false,
       error: issue instanceof Error ? issue.message : String(issue), recovery: recovery || active.recovery,
+      receiptUnknown: issue instanceof ModelReceiptUnknown,
       conflict: issue instanceof StorageRevisionConflict || issue instanceof WorkConflict };
     throw issue;
   } finally { stop(); emit(); }
@@ -202,18 +204,29 @@ function remember(result: Result) {
   const { before, after } = result;
   show(result, before === after ? active?.undo : { id: after.id, before, after });
 }
-export async function commitPurpose(intent: PurposeIntent) {
+export async function commitPurpose(intent: PurposeIntent, file?: PurposeFile) {
   const { operation, cardId, original, target, attempted } = intent;
   if (!active || active.batch || active.modelId !== modelsId || active.library !== operation.library ||
-      active.version !== operation.baseVersion) throw new WorkConflict("模型卡库已变化，未写入用途。请核对原稿。");
-  const draft = purposeDraft(active.models, intent);
+      !active.version || (!file && active.version !== operation.baseVersion)) {
+    throw new WorkConflict("模型卡库已变化，未写入用途。请核对原稿。");
+  }
+  // Do not synthesize a "prior" catalog by editing a different head.
+  const draft = active.version === operation.baseVersion ? purposeDraft(active.models, intent) : "";
   return run(async token => {
+    // A recovered operation may itself have advanced this catalog. Keep the
+    // original base: only the exact receipt chain can account for a new head.
+    if (file) {
+      const hash = await descriptionHash(cardId);
+      assertLive(token);
+      verifyPurpose(file, hash, intent);
+    }
     const result = await saveModelPurpose(operation, cardId, original, target, attempted);
     assertLive(token);
     remember(result);
+    if (file) try { forgetPurpose(file); } catch { /* Preserve a concurrent replacement. */ }
   }, draft);
 }
-// The ordinary custom-card description editor is the only persistence opt-in. Retain the
+// The ordinary custom-card editor is the only persistence opt-in. Retain the
 // original full JSON fallback in memory; only a scalar delta can be persisted.
 export async function commitDescription(cardId: string, file: DescriptionFile) {
   const { operation, original, target, attempted, cardHash } = file.entry;

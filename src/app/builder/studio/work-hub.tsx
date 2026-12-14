@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, X } from "lucide-react";
 import { readDocumentJson } from "../../../shared/document-json";
@@ -57,7 +57,10 @@ export function WorkHub({ library, close, parent, initial }: {
     library.identity.id ? { name: "未选择迁移包", entries: [] } : { name: "内置混合样例", entries: legacyFixtures() });
   const [preview, setPreview] = useState<LegacyPlan | null>(null);
   const [feedback, setFeedback] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const [editorDirty, setDirty] = useState(false);
+  const [metadataLocked, setMetadataLocked] = useState(false);
+  const dirty = editorDirty || metadataLocked;
+  const directory = useMemo(() => [...rankings, ...items], [rankings, items]);
   const [busy, setBusy] = useState(false);
   const batch = batches.find(b => b.batchId === batchId) ?? batches[0];
 
@@ -352,8 +355,10 @@ export function WorkHub({ library, close, parent, initial }: {
             {copy.status === "unverified" ? "副本回执待核对，请下载未保存稿。" :
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
-          </p> : <WorkCenter key={copy?.id} initialId={copy?.id ?? initial.current?.id}
-            list={[...rankings, ...items]} busy={busy} dirty={dirty} run={run} refresh={refresh} openItem={openItem} />}
+          </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
+            library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
+            list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} openItem={openItem} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
@@ -374,7 +379,7 @@ export function WorkHub({ library, close, parent, initial }: {
                 {item.kind === "ranking" ? "单榜" : kinds[item.kind]} · {item.title} · v{item.version} · {item.id.slice(-6)}
               </option>)}
             </select>
-            <WorkEditor key={active.id + ":" + active.version} item={active} run={run} busy={busy} dirty={dirty} change={setDirty}
+            <WorkEditor key={active.id + ":" + active.version} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
               locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
               save={text => run(async () => {
                 if (locked) throw new WorkConflict("请先核对副本。");
@@ -399,7 +404,7 @@ export function WorkHub({ library, close, parent, initial }: {
       </div>
       <footer id="work-feedback" role="status">{busy ? progress ?
         <span>{progress} <button type="button" id="legacy-pause" onClick={() => abort.current?.abort()}>暂停</button></span>
-        : "处理中…" : feedback || (dirty ? "本次输入尚未保存。" : library.identity.id ? "当前工作库：" + library.identity.name : "仅用于隔离样例。")}</footer>
+        : "处理中…" : metadataLocked ? "请先保存或取消收藏与标签编辑。" : feedback || (dirty ? "本次输入尚未保存。" : library.identity.id ? "当前工作库：" + library.identity.name : "仅用于隔离样例。")}</footer>
     </dialog>, parent,
   );
 }

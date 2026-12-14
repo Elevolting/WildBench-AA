@@ -31,7 +31,7 @@ import { useStudioDrawer } from "./use-studio-drawer";
 import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { WorkspaceHeader, WorkspaceMain } from "./workspace-header";
 import { RankingNumberInput } from "./studio-number-drafts";
-import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
+import { MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
 import { useStudioPublication } from "./studio/_ranking/use-studio-publication";
@@ -157,6 +157,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
       <RowDraftWarning store={rows.labels.drafts} />
       <RowDraftWarning store={numericDrafts} />
       <WorkspaceHeader
+        commandBusyAction={() => boardBusy || editor.hasPendingWrites() || matrixWrites.current.size > 0}
         pendingWritesAction={() => {
           appearance.flushAllText();
           const matrix = Array.from(matrixWrites.current.values(), ({ result }) => result.then(saved => !saved.issue));
@@ -252,7 +253,8 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
               aria-label="拖动调整左右分区宽度（双击恢复默认）"
               aria-valuenow={split.width}
               aria-valuemin={MIN_SPLIT_WIDTH}
-              aria-valuemax={MAX_SPLIT_WIDTH}
+              aria-valuemax={split.maximum}
+              ref={split.separatorRef}
               tabIndex={0}
               className={styles.studioResizer}
               data-dragging={split.isDragging}

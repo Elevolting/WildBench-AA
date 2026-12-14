@@ -85,6 +85,11 @@
   background: #fff;
 }
 
+:global(#studio-model-library-page) .grid .mark,
+:global(#provider-lib-dialog) .grid .mark {
+  --catalog-monogram-ink: #334155;
+}
+
 .words strong,
 .words small {
   display: block;

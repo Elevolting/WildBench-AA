@@ -7,7 +7,7 @@ export type PurposeIntent = {
   operation: ModelOperation; cardId: string; original: Value; target: Value; attempted?: Value;
 };
 
-// Lives in this editor only. The original command can have committed even
+// The original command can have committed before a lost reply, even
 // when the next input is identical to the value the form opened with.
 export function stagePurpose(source: PurposeSource, target: Value, prior?: PurposeIntent): PurposeIntent {
   const { library, baseVersion, cardId, original } = source;

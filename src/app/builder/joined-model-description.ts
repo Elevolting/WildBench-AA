@@ -7,6 +7,10 @@ import type { JoinedChange } from "./joined-item";
 import { workClient, WorkConflict } from "./studio/work-client";
 import { joinedHeaders } from "./work-session-headers";
 
+// Still a WorkConflict for callers guarding retries. The receipt itself
+// could not be verified; this is not proof of a competing edit.
+export class ModelReceiptUnknown extends WorkConflict {}
+
 export interface ModelOperation {
   library: string;
   id: string;
@@ -83,7 +87,7 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
       if (version !== item.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
           acceptedVersion <= firstVersion || acceptedVersion > version))) throw new Error(unknown);
       return acceptedVersion;
-    } catch (cause) { throw new WorkConflict(unknown, { cause }); }
+    } catch (cause) { throw new ModelReceiptUnknown(unknown, { cause }); }
   }
 
   const { item, asset, data, value } = await current();
@@ -110,10 +114,10 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
   }
   check();
   if (after && (after.id !== id || after.version !== expected + 1 || after.body.id !== id ||
-      after.body.kind !== "asset" || after.body.document !== next)) throw new WorkConflict(unknown);
+      after.body.kind !== "asset" || after.body.document !== next)) throw new ModelReceiptUnknown(unknown);
   if (!uncertain && after) return { before: item, after };
   const head = await current();
-  if (await accepted(head.item, operationId) !== expected + 1) throw new WorkConflict(unknown);
+  if (await accepted(head.item, operationId) !== expected + 1) throw new ModelReceiptUnknown(unknown);
   if (head.item.version !== expected + 1 || head.value !== target || head.item.body.document !== next) throw new WorkConflict(changed);
   return { before: item, after: head.item };
 }

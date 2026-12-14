@@ -1,6 +1,8 @@
 import { commitDescription, commitPurpose, useCatalogState } from "../joined-catalog";
+import { forgetPurpose, persistPurpose, readPurposes, restorePurpose, type PurposeFile } from "./purpose-recovery";
 import { stagePurpose, type PurposeIntent, type PurposeSource } from "./purpose-intent";
 import { downloadJson } from "../download-json";
+import { saveFeedback } from "../save-feedback";
 import { descriptionDraft, descriptionHash, forgetDescription, readDescriptions, stageDescription,
   verifyDescription, type DescriptionFile } from "./description-recovery";
 import { useUnsavedWarning } from "../use-unsaved-warning";
@@ -122,25 +124,27 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
 }) {
   const [editing, setEditing] = useState<{
     model: ModelPreset; override: ModelDescriptionOverride | undefined; file?: DescriptionFile;
-    source?: PurposeSource; purpose?: PurposeIntent;
+    source?: PurposeSource; purpose?: PurposeIntent; purposeFile?: PurposeFile; purposeIssue?: string;
   } | null>(null);
   const catalog = useCatalogState();
   const library = page && isCustom && !override && catalog && !catalog.batch &&
     catalog.modelId === "workspace-models" && catalog.version > 0 ? catalog.library : "";
   const [records, setRecords] = useState<{
-    library: string; hash: string; files: DescriptionFile[]; issue: string;
+    library: string; cardId: string; hash: string; files: DescriptionFile[]; issue: string;
+    purposes: ReturnType<typeof readPurposes>;
   }>();
   useEffect(() => {
     if (!library) return;
     let live = true;
     void descriptionHash(model.id).then(hash => {
-      if (live) setRecords({ library, hash, ...readDescriptions(library, hash) });
+      if (live) setRecords({ library, cardId: model.id, hash, ...readDescriptions(library, hash),
+        purposes: readPurposes(library, hash) });
     }, () => {
-      if (live) setRecords({ library, hash: "", files: [], issue: "不能校验本机暂存，关闭前请下载未保存稿。" });
+      if (live) setRecords({ library, cardId: model.id, purposes: { files: [], issue: "" }, hash: "", files: [], issue: "不能校验本机暂存，关闭前请下载未保存稿。" });
     });
     return () => { live = false; };
   }, [library, model.id]);
-  const scope = library && records?.library === library ? records : undefined;
+  const scope = library && records?.library === library && records.cardId === model.id ? records : undefined;
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -149,6 +153,10 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   const { summary, useCase } = modelDescription(model, override);
 
   const initial = editing && modelDescription(editing.model, editing.override);
+  const feedback = saveFeedback(pending ? "saving" : !scope ? "loading" :
+    error || storageError || scope.issue || scope.purposes.issue ? "failed" : "saved", {
+    draft: dirty, review: Boolean(editing?.purpose || editing?.file || scope?.files.length || scope?.purposes.files.length),
+  });
   useUnsavedWarning(dirty || pending || !!editing?.purpose);
 
   function closeEditor() {
@@ -176,8 +184,21 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
             throw new Error("请先在原工作库核对这张卡的用途，勿同时修改简介。");
           }
           const purpose = stagePurpose(editing.source, description.useCase?.trim() || null, editing.purpose);
-          setEditing({ ...editing, purpose });
-          await commitPurpose(purpose);
+          let saved: ReturnType<typeof persistPurpose>;
+          try {
+            saved = persistPurpose(scope?.hash ?? "", purpose, editing.purposeFile);
+          } catch (cause) {
+            setEditing({ ...editing, purpose, purposeIssue: "本次用途未能替换旧暂存，关闭前请下载本次差量。" });
+            throw cause;
+          }
+          const { file, issue } = saved;
+          setEditing({ ...editing, purpose, purposeFile: file ?? editing.purposeFile, purposeIssue: issue });
+          if (scope && file) {
+            const others = scope.purposes.files.filter(item => item !== editing.purposeFile);
+            setRecords({ ...scope, purposes: { ...scope.purposes, files: [file, ...others] } });
+          }
+          await commitPurpose(purpose, file);
+          if (scope?.hash) setRecords({ ...scope, purposes: readPurposes(library, scope.hash) });
         } else if (scope?.hash && catalog && samePurpose && (editing.file || original !== target)) {
           const file = stageDescription(library, scope.hash, catalog.version, original, target, editing.file);
           const files = scope.files.filter(item => item !== editing.file);
@@ -218,6 +239,44 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
     if (!pending) leave(closeEditor);
   }}>
     {scope?.issue && <p role="alert" className={styles.error}>{scope.issue}</p>}
+    {scope?.purposes.issue && <p role="alert" className={styles.error}>{scope.purposes.issue}</p>}
+    {scope && catalog && scope.purposes.files.map((file, index) => {
+      const { operation } = file.entry;
+      const selected = editing?.purposeFile === file;
+      const blocked = pending || catalog.pending || (!!editing && !selected);
+      return <div key={operation.operationId} id={`joined-purpose-pending-${index}`}
+        data-work-id={operation.id} data-version={operation.baseVersion} data-card-hash={scope.hash}
+        data-operation={operation.operationId}>
+        <p>待核对用途 · v{operation.baseVersion} · {scope.hash.slice(0, 10)}。仅保留在当前浏览器和地址。</p>
+        <div className={styles.controls}>
+          <button type="button" className={styles.customToggle} disabled={blocked}
+            id={`joined-purpose-export-unsaved-${index}`}
+            onClick={() => downloadJson(JSON.stringify(file.entry), "purpose-delta.json")}>{selected && editing?.purposeIssue ? "下载此前暂存的用途差量" : "下载用途差量"}</button>
+          <button type="button" className={styles.customToggle} disabled={blocked || selected}
+            id={`joined-purpose-open-unsaved-${index}`} onClick={() => {
+              try {
+                const purpose = restorePurpose(file, library, scope.hash, model.id);
+                setDirty(true);
+                setError("");
+                setEditing({ model, override, purposeFile: file, purpose, source: {
+                  library, baseVersion: operation.baseVersion, cardId: model.id, original: purpose.original,
+                } });
+              } catch (issue) { setError(String(issue)); }
+            }}>恢复用途到编辑区</button>
+          <button type="button" className={styles.customToggle} disabled={blocked || selected}
+            id={`joined-purpose-discard-unsaved-${index}`} onKeyDown={event => {
+              if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+            }} onClick={event => {
+              if (event.detail > 1) return;
+              if (!window.confirm("只清除本浏览器的这一条用途待稿，不改工作库。确认清除？")) return;
+              try {
+                forgetPurpose(file);
+                setRecords({ ...scope, purposes: readPurposes(library, scope.hash) });
+              } catch (issue) { setError(String(issue)); }
+            }}>清除此条用途</button>
+        </div>
+      </div>;
+    })}
     {scope && catalog && scope.files.map((file, index) => {
       const { operation, target } = file.entry;
       const selected = editing?.file === file;
@@ -264,18 +323,21 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
     <div className={styles.controls}>
       <button ref={editButton} id={`${prefix}-description-edit`} type="button" className={styles.customToggle}
         aria-expanded={Boolean(editing)} aria-controls={editing ? `${prefix}-description-form` : undefined}
-        disabled={!!library && !editing && (!scope || !!scope.files.length)} aria-disabled={pending} onClick={() => {
+        disabled={!!library && !editing && (!scope || !!scope.files.length || !!scope.purposes.files.length)} aria-disabled={pending} onClick={() => {
           if (pending) return;
           if (editing) leave(closeEditor);
           else setEditing({ model, override, source: library && catalog ? {
             library, baseVersion: catalog.version, cardId: model.id, original: model.details?.purpose ?? null,
           } : undefined });
         }}><Pencil size={15} aria-hidden="true" /> 编辑简介</button>
+      {library && <small id="joined-model-save-status" role="status" data-card-hash={scope?.hash} {...feedback.attributes}>
+        用途与简介 · {feedback.caption}
+      </small>}
     </div>
     {editing && <form ref={formRef} id={`${prefix}-description-form`} className={`${styles.customForm} ${motion.detailReveal}`} aria-busy={pending}
       onChange={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} onSubmit={handleSubmit}>
       <label htmlFor={`${prefix}-description-use-case`}>用途</label>
-      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus
+      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={editing.purpose ? editing.purpose.target ?? "" : initial?.useCase} readOnly={!!editing.file} disabled={pending} autoFocus
         data-purpose-pending={editing.purpose ? "true" : undefined}
         onCompositionStart={event => enter.current.start(event.currentTarget)}
         onCompositionEnd={() => enter.current.end()}
@@ -285,7 +347,15 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         onKeyUp={event => enter.current.up(event.nativeEvent)}
         onBlur={() => enter.current.blur()} />
       {editing.purpose && !pending && <p id="joined-model-purpose-pending" role="status">
-        用途待核对，仅此编辑页保留。请先单独保存用途再改简介。下载未保存稿只含上次提交的内容。
+        用途待核对。{editing.purposeIssue ?? "本浏览器已保留上次提交的用途，核对保存后移除。"}
+        请先单独保存用途再改简介。
+        {editing.purposeIssue && <button type="button" className={styles.customToggle}
+          id="joined-purpose-download-submitted" onClick={() => {
+            if (!editing.purpose) return;
+            const { operation, original, target, attempted } = editing.purpose;
+            downloadJson(JSON.stringify({ kind: "purpose", cardHash: scope?.hash || undefined,
+              operation, original, target, attempted }), "purpose-submitted.json");
+          }}>下载本次提交的用途差量</button>}
       </p>}
       <label htmlFor={`${prefix}-description-summary`}>简介</label>
       <textarea id={`${prefix}-description-summary`} name="summary" rows={3} readOnly={!!editing.purpose} defaultValue={editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />
@@ -295,7 +365,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
           onClick={event => {
             if (event.detail > 0) enter.current.pointer();
             else if (enter.current.blocksSave(document.activeElement)) event.preventDefault();
-          }}>保存简介</button>
+          }}>{editing.purpose ? "核对并保存用途" : "保存简介"}</button>
         {editing.override && <button type="button" id={`${prefix}-description-reset`} className={styles.customToggle}
           disabled={pending || Boolean(storageError)} onClick={() => leave(() => void saveDescription(null))}>恢复默认</button>}
         <button type="button" id={`${prefix}-description-cancel`} className={styles.customToggle} disabled={pending} onClick={() => leave(closeEditor)}>取消</button>

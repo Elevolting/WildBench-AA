@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { onBoardAction } from "./board-action";
+import { saveFeedback } from "./save-feedback";
 import { useJoinedLibrary } from "./work-session";
 import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
@@ -26,7 +27,7 @@ import { useStudioDrawer } from "./use-studio-drawer";
 import { useModelColors } from "./model-colors";
 import { ModelLibraryPicker } from "./model-library-picker";
 import { StudioHiddenRows } from "./studio-table-controls";
-import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
+import { MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
 import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
@@ -76,6 +77,7 @@ function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: 
 }
 
 function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joined }: MatrixModeProps & { joined?: JoinedMatrices }) {
+  const { separatorRef } = split;
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
   const { colors: savedModelColors, error: modelColorsError } = useModelColors();
   const session = useMatrixSession(writes, initialView, joined);
@@ -119,6 +121,14 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   // Keep a stable space for notices so both the toolbar and preview stay put.
   const noticesInTable = !collapsed && inspectorTab === "data" && batchTableOpen && !missing && !removed && !(joined && creating);
   const unpublished = Boolean(joined && (switching || recovery.files.length || cellFiles.length || saveStatus.state === "failed" || pasteText.trim()));
+  // The session-wide file list may belong to another document. Cell records
+  // are scoped to this library and matrix, including unmatched original axes.
+  const feedback = saveFeedback(removed || saved.issue ? "failed" : saveStatus.state === "saving" ? "saving" :
+    creating || pastePending ? "busy" : conflict ? "conflict" : saveStatus.state === "failed" ? "failed" :
+    (joined ? joined.version : saved.raw) ? "saved" : "idle", {
+    draft: partials.hasDraft || Boolean(pasteText.trim()),
+    review: Boolean(joined && joined.id === draftId && (cellFiles.length || cells.unmatched.length)),
+  });
 
   return (
     <>
@@ -139,9 +149,10 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             {modeSwitch}
             <small id="studio-matrix-save-status" role="status" className={toolbar.status}
               data-id={joined?.id} data-version={joined?.version}
-              data-state={removed || saved.issue ? "failed" : saveStatus.state}>
+              data-state={removed || saved.issue ? "failed" : saveStatus.state} {...feedback.attributes}>
               {joined && (joined.version ? "v" + joined.version + " " : "未入库 · ")}
-              {removed ? "原稿已删除" : saveStatus.label || (joined && (joined.version ? "工作库" : "编辑后保存"))}
+              {removed ? "原稿已删除" : feedback.phase === "saved" ? saveStatus.label || feedback.caption :
+                feedback.caption || (joined && "编辑后保存")}
             </small>
           </div>
           <select id="studio-matrix-document" aria-label="打开矩阵作品" className={styles.boardSelect}
@@ -372,7 +383,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             aria-label="拖动调整左右分区宽度（双击恢复默认）"
             aria-valuenow={split.width}
             aria-valuemin={MIN_SPLIT_WIDTH}
-            aria-valuemax={MAX_SPLIT_WIDTH}
+            aria-valuemax={split.maximum}
+            ref={separatorRef}
             tabIndex={0}
             className={styles.studioResizer}
             data-dragging={split.isDragging}

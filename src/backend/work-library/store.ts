@@ -1,4 +1,5 @@
 import * as images from './images'
+import * as metadata from './metadata'
 import * as catalog from './catalog'
 import * as migration from './migration'
 import { randomUUID } from 'node:crypto'
@@ -76,10 +77,11 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (version === 3 || version === 4) expected.push(catalog.catalogSchema)
-  if (version === 4) expected.push(...images.imageSchema)
+  if (version === 3 || version === 4 || version === 5) expected.push(catalog.catalogSchema)
+  if (version === 4 || version === 5) expected.push(...images.imageSchema)
+  if (version === 5) expected.push(metadata.metadataSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
-      (version !== 1 && version !== 2 && version !== 3 && version !== 4) ||
+      (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
 }
@@ -90,13 +92,14 @@ function checkHistory(db: DatabaseSync) {
 
 function verify(db: DatabaseSync, deep = false) {
   const version = verifySchema(db)
-  if (version === 3 || version === 4) catalog.validateCatalog(db)
+  if (version >= 3) catalog.validateCatalog(db)
+  if (version === 5) metadata.validateMetadata(db)
   checkHistory(db)
   if (!deep) return
   if (version !== 1) migration.verifyMigrations(db)
   if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') fail('INVALID')
   for (const row of db.prepare('SELECT * FROM revisions').iterate()) {
-    const record = snapshot(row, version === 4 ? db : undefined)
+    const record = snapshot(row, version >= 4 ? db : undefined)
     checkToken(row.operation_id)
     checkToken(record.id)
   }
@@ -130,7 +133,7 @@ function trashState(db: DatabaseSync, id: string) {
 // Rebuild only demonstrably missing or stale catalog rows on a private copy.
 // Never discard an orphan catalog entry or infer missing history from a surviving head.
 function recoverCatalog(db: DatabaseSync) {
-  if (verifySchema(db) !== 4 || db.prepare('PRAGMA foreign_key_check').get()) fail('INVALID')
+  if (verifySchema(db) < 4 || db.prepare('PRAGMA foreign_key_check').get()) fail('INVALID')
   checkHistory(db)
   const rows = db.prepare(`SELECT r.id, r.version, c.trashed FROM revisions r
     JOIN (SELECT id,max(version) AS version FROM revisions GROUP BY id) h USING(id,version)
@@ -318,8 +321,8 @@ export class WorkStore {
         throw Object.assign(new Error('INVALID: library schema, catalog or history mismatch. Keep the source; restore a backup into a fresh directory. For a missing index see recover-index.'), { code: 'INVALID' })
       }
       this.db.exec('END')
-      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 4) {
-        // Upgrade only a recognized v1 database, atomically; old backup files stay read-only.
+      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 5) {
+        // Upgrade recognized v1–v4 databases atomically; old backup files stay read-only.
         this.db.exec('BEGIN IMMEDIATE')
         if (this.db.prepare('PRAGMA user_version').get()?.user_version === 1) {
           for (const sql of migration.migrationSchema) this.db.exec(sql)
@@ -342,6 +345,10 @@ export class WorkStore {
           }
           this.db.exec('PRAGMA user_version=4')
         }
+        if (this.db.prepare('PRAGMA user_version').get()?.user_version === 4) {
+          this.db.exec(metadata.metadataSchema)
+          this.db.exec('PRAGMA user_version=5')
+        }
         verify(this.db, true)
         this.db.exec('COMMIT')
       }
@@ -354,6 +361,16 @@ export class WorkStore {
   assetStats() { return images.stats(this.db) }
 
   directory(): catalog.Summary[] { return catalog.directory(this.db) }
+
+  recentEdits(items: boolean) { return metadata.recentEdits(this.db, items) }
+  workMetadata(id: string, items: boolean) {
+    checkToken(id)
+    return metadata.read(this.db, items, id)
+  }
+  changeMetadata(id: string, items: boolean, data: Record<string, unknown>) {
+    checkToken(id)
+    return metadata.change(this.db, items, id, data)
+  }
 
   // A revision and its operation are the same immutable row. Read that exact pair
   // and the active catalog head in one snapshot, without hydrating any work body.
@@ -460,12 +477,14 @@ export class WorkStore {
         this.db.exec('COMMIT')
         return { snapshot: original, replayed: true }
       }
-      const head = this.db.prepare('SELECT version,trashed FROM work_catalog WHERE id=?').get(id)
+      const head = this.db.prepare('SELECT version,trashed,kind FROM work_catalog WHERE id=?').get(id)
+      if (head && head.kind !== (request.body.kind ?? 'ranking')) fail('VERSION_CONFLICT')
       if ((head?.version ?? 0) !== baseVersion || head?.trashed === 1) fail('VERSION_CONFLICT')
       const version = baseVersion + 1
       this.db.prepare('INSERT INTO revisions (id, version, operation_id, body) VALUES (?, ?, ?, ?)')
         .run(id, version, operationId, images.pack(this.db, id, version, body))
       catalog.indexSnapshot(this.db, { id, version, body: request.body })
+      if (request.body.kind !== 'asset') metadata.edited(this.db, id)
       this.db.exec('COMMIT')
       return { snapshot: { id, version, body: JSON.parse(body) }, replayed: false }
     } catch (error) {

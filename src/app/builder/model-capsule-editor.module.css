@@ -232,4 +232,42 @@
   .capsules {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
   }
+
+  /* Keep the matrix actions in flow, outside the scrolling score fields. */
+  .dialog[id="studio-matrix-capsules-dialog"] .body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog[id="studio-matrix-capsules-dialog"] .list {
+    flex-shrink: 0;
+    max-height: min(28dvh, 240px);
+    overflow: auto;
+  }
+
+  .dialog[id="studio-matrix-capsules-dialog"] .form {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] {
+    min-height: 200px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] > fieldset {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] > fieldset > :first-child {
+    overflow: auto;
+    margin: -4px;
+    padding: 4px;
+    scroll-padding: 4px;
+  }
 }

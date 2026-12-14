@@ -1565,7 +1565,8 @@
 
 .studioGrid {
   display: grid;
-  grid-template-columns: var(--studio-left-width, 460px) 10px minmax(0, 1fr);
+  /* Reserve 420px for preview plus the 10px separator, even before resize delivery. */
+  grid-template-columns: clamp(320px, var(--studio-left-width, 460px), 100% - 430px) 10px minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
 }

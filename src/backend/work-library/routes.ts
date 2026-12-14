@@ -39,7 +39,20 @@ function failure(c: Context, issue: unknown, current?: () => unknown) {
 export function workRoutes(store: WorkStore, items = false) {
   const routes = new Hono();
   routes.use("*", protect);
-  routes.get("/", c => c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) }));
+  routes.get("/", c => {
+    if (c.req.query("order") === "edited") {
+      if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      return c.json({ items: store.recentEdits(items) });
+    }
+    return c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) });
+  });
+  routes.get("/:id/metadata", c => {
+    if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const id = c.req.param("id");
+    if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    const record = store.workMetadata(id, items);
+    return record ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
+  });
   routes.get("/:id/receipt", c => {
     // The API's library guard verifies the identity. Unlike the old sample endpoints,
     // absence of an explicit selection is not allowed for operation lookups.
@@ -94,6 +107,15 @@ export function workRoutes(store: WorkStore, items = false) {
   routes.post("/:id/:action", async c => {
     const { id, action } = c.req.param();
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    if (action === "metadata") {
+      if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      try {
+        const data = readDocumentJson(await c.req.text());
+        if (!object(data)) throw new TypeError();
+        const record = store.changeMetadata(id, items, data);
+        return record ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue, () => store.workMetadata(id, items)); }
+    }
     const head = store.get(id);
     if (!head || ("kind" in head.body) !== items) return c.json({ error: "NOT_FOUND" }, 404);
     try {

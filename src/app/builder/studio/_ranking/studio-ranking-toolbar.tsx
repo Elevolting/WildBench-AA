@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useState, useSyncExternalStore } from "react";
 import { Copy, PanelLeftClose, PanelLeftOpen, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { onBoardAction } from "../../board-action";
+import { saveFeedback } from "../../save-feedback";
 import { RankingBoardOptions } from "../../_leaderboards/ranking-board-controls";
 import { hasNewRowInput } from "../../new-ranking-row";
 import type { useRankingPasteDraft } from "../../ranking-paste";
@@ -37,8 +38,10 @@ function DuplicateButton({ busy, blocked, duplicate }: {
   </button>;
 }
 
-function SaveIndicator({ rows, board, state, hasInput, stored, readOnly, verify }: {
+function SaveIndicator({ rows, board, state, hasInput, stored, readOnly, verify, conflict, changing }: {
   verify: boolean;
+  conflict: boolean;
+  changing: boolean;
   rows: StudioRankingRows;
   board: string;
   state: SaveState;
@@ -52,12 +55,13 @@ function SaveIndicator({ rows, board, state, hasInput, stored, readOnly, verify 
   const text = useSyncExternalStore(labels.drafts.subscribe, hasText, hasText);
   const number = useSyncExternalStore(numericDrafts.subscribe, hasNumber, hasNumber);
   const status = readOnly ? "readonly" : state === "saved" && (hasInput || text || number) ? "draft" : state;
-  const captions = {
-    saving: "保存中", draft: "待提交", saved: stored ? "已保存" : "自动保存",
-    failed: "未保存", readonly: "只读",
-  };
-  return <small id="studio-ranking-save-status" role="status" className={toolbar.status} data-state={verify && status === "saved" ? "draft" : status}>
-    {verify && (status === "saved" || status === "failed") ? "待核对" : captions[status]}
+  const feedback = saveFeedback(readOnly ? "readonly" : changing ? "busy" : state === "saving" ? "saving" :
+    conflict ? "conflict" : state === "saved" && !stored ? "idle" : state, {
+    draft: hasInput || text || number, review: verify,
+  });
+  return <small id="studio-ranking-save-status" role="status" className={toolbar.status}
+    data-state={verify && status === "saved" ? "draft" : status} {...feedback.attributes}>
+    {feedback.caption || "自动保存"}
   </small>;
 }
 
@@ -106,8 +110,9 @@ export function StudioRankingToolbar({
           </button>
           {modeSwitch}
           <SaveIndicator rows={rows} board={activeBoard.id} state={state} hasInput={hasInput}
-            verify={Boolean(undo.verify || editor.recoveries?.found.length || (activeSave?.status === "failed" &&
-              activeSave.draft.recovery && /回执|核对/.test(activeSave.message)))}
+            conflict={undo.conflict} changing={editor.changingBoard}
+            verify={Boolean(undo.verify || editor.recoveries?.found.length ||
+              (activeSave?.status === "failed" && activeSave.draft.recovery))}
             stored={Boolean(activeBoard.updatedAt)} readOnly={Boolean(store.recovery || store.readError)} />
         </div>
         <select

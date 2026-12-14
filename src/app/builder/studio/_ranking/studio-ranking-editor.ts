@@ -74,6 +74,8 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   return {
     ...commands, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
+    hasPendingWrites: () => writes.current.size > 0 || logoWrites.pendingSaves().length > 0 ||
+      commands.changingBoard || undo.pendingChange().length > 0,
     latestStore: () => storage.load(example, ""),
     write,
   };

@@ -79,7 +79,7 @@ test("images: upgrade a schema-v3 embedded picture without changing JSON or the 
   before.close();
   const old = new sqlite.DatabaseSync(join(dir, "workspace.sqlite"));
   const input = create("old", image());
-  old.exec("DROP TABLE work_image_refs; DROP TABLE work_images; PRAGMA user_version=3");
+  old.exec("DROP TABLE work_metadata; DROP TABLE work_image_refs; DROP TABLE work_images; PRAGMA user_version=3");
   old.prepare("UPDATE revisions SET body=? WHERE id=?").run(JSON.stringify(input.body), input.id);
   old.close();
   const upgraded = new WorkStore(dir, { create: false });

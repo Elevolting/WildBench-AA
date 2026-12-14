@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { alignCatalogTarget, catalogTop } from "./_catalog/use-model-library-position";
 import styles from "./model-library.module.css";
 
@@ -24,6 +24,31 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
   const rail = useRef<HTMLElement>(null);
 
   useEffect(() => () => scrubController.current?.abort(), []);
+
+  // The page header can wrap after joining a library. Picker rails use their own scroll container.
+  useLayoutEffect(() => {
+    const nav = rail.current;
+    if (!nav || scrollRoot) return;
+    const page = nav.closest("#studio-model-library-page");
+    if (!page) return;
+    const header = page.previousElementSibling;
+    const breakpoint = window.matchMedia("(max-width: 680px)");
+    const fit = () => {
+      const bottom = header && getComputedStyle(header).visibility === "visible" ? catalogTop(null) : 0;
+      const top = `${bottom > 0 ? Math.max(88, Math.ceil(bottom) + 8) : 8}px`;
+      if (nav.style.getPropertyValue("--catalog-rail-top") !== top) nav.style.setProperty("--catalog-rail-top", top);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (header) observer.observe(header, { box: "border-box" });
+    // Crossing this breakpoint can unpin the header without changing its size.
+    breakpoint.addEventListener("change", fit);
+    return () => {
+      observer.disconnect();
+      breakpoint.removeEventListener("change", fit);
+      nav.style.removeProperty("--catalog-rail-top");
+    };
+  }, [scrollRoot]);
 
   useEffect(() => {
     const root = scrollRoot?.current ?? null;

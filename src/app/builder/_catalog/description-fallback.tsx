@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { forgetPurpose, readPurposes } from "./purpose-recovery";
 import { downloadJson } from "../download-json";
 import { forgetDescription, readDescriptions } from "./description-recovery";
 
@@ -6,8 +7,28 @@ import { forgetDescription, readDescriptions } from "./description-recovery";
 // another card's text on a list page, or offer to apply a delta by name.
 export function DescriptionFallback({ library }: { library: string }) {
   const [records, setRecords] = useState(() => readDescriptions(library));
-  if (!records.files.length && !records.issue) return null;
-  return <details id="joined-description-backups">
+  const [purposes, setPurposes] = useState(() => readPurposes(library));
+  return <>
+    {(purposes.files.length > 0 || purposes.issue) && <details id="joined-purpose-backups">
+      <summary>待核对的模型用途（{purposes.files.length}）</summary>
+      <p>在原自建卡中恢复。若原卡已改名或移除，可下载单条差量。</p>
+      {purposes.issue && <p role="alert">{purposes.issue}</p>}
+      {purposes.files.map(file => <div key={file.entry.operation.operationId}>
+        用途 · v{file.entry.operation.baseVersion} · {file.entry.cardHash.slice(0, 10)}{" "}
+        <button type="button" onClick={() => downloadJson(JSON.stringify(file.entry), "purpose-delta.json")}>下载用途差量</button>{" "}
+        <button type="button" onKeyDown={event => {
+          if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+        }} onClick={event => {
+          if (event.detail > 1) return;
+          if (!window.confirm("只清除本浏览器的这一条用途待稿，不改工作库。确认清除？")) return;
+          try {
+            forgetPurpose(file);
+            setPurposes(readPurposes(library));
+          } catch (error) { setPurposes({ ...purposes, issue: String(error) }); }
+        }}>清除此条用途</button>
+      </div>)}
+    </details>}
+    {(records.files.length > 0 || records.issue) && <details id="joined-description-backups">
     <summary>本工作库有待核对的模型简介（{records.files.length}）</summary>
     <p>请打开原自建卡核对。原卡已改名或移除时，可单独下载简介差量。仅此浏览器配置及地址保留，核对保存成功或手动清除后移除；清理浏览器数据也会删除。</p>
     {records.issue && <p role="alert">{records.issue}</p>}
@@ -22,5 +43,6 @@ export function DescriptionFallback({ library }: { library: string }) {
         } catch (error) { setRecords({ ...records, issue: String(error) }); }
       }}>清除此条暂存</button>
     </div>)}
-  </details>;
+    </details>}
+  </>;
 }

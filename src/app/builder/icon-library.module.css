@@ -214,6 +214,7 @@
 }
 
 .settingsPreview {
+  --catalog-monogram-ink: #334155;
   flex: none;
   display: grid;
   place-items: center;

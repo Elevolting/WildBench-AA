@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 
 import { preventRepeatedBoardAction } from "./board-action";
-import { confirmWorkspaceExit } from "./use-unsaved-warning";
+import { confirmWorkspaceExit, hasUnsavedChanges } from "./use-unsaved-warning";
+import { commandBlocked, type Destination } from "./workspace-commands";
+import { WorkspaceCommandPanel } from "./workspace-command-panel";
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
 import { PngQualitySelect } from "./png-quality-select";
@@ -43,6 +45,7 @@ export function WorkspaceHeader({
   actions,
   hasUnsavedChangesAction,
   pendingWritesAction,
+  commandBusyAction,
 }: {
   current: "builder" | "charts" | "studio" | "models";
   actions: ReactNode;
@@ -51,10 +54,12 @@ export function WorkspaceHeader({
   showWorkVersion?: boolean;
   hasUnsavedChangesAction?: () => boolean;
   pendingWritesAction?: () => readonly Promise<boolean>[];
+  commandBusyAction?: () => boolean;
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const router = useRouter();
   const waiting = useRef(false);
+  const command = useRef<WorkspaceTarget | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [navigationError, setNavigationError] = useState("");
   const [navigating, startNavigation] = useTransition();
@@ -87,13 +92,32 @@ export function WorkspaceHeader({
     }
   }
 
+  function checkCommand() {
+    return commandBlocked(waiting.current || submitting || navigating || !!commandBusyAction?.(),
+      hasUnsavedChanges() || !!hasUnsavedChangesAction?.(), false, false);
+  }
+
+  function runCommand(destination: Destination, link: HTMLAnchorElement) {
+    const reason = checkCommand();
+    if (reason) { setNavigationError(reason); return; }
+    command.current = destination.href;
+    try { link.click(); } finally { command.current = null; }
+  }
+
   function navigate(event: NavigationEvent, target: WorkspaceTarget) {
     if (waiting.current || navigating) {
       event.preventDefault();
       return;
     }
     setNavigationError("");
-    const writes = pendingWritesAction?.();
+    // Studio's ordinary navigation flushes text. A command may only leave a
+    // clean editor and must not turn a pending draft into a save operation.
+    const fromPanel = command.current === target;
+    if (fromPanel) {
+      const reason = checkCommand();
+      if (reason) { event.preventDefault(); setNavigationError(reason); return; }
+    }
+    const writes = fromPanel && current === "studio" ? undefined : pendingWritesAction?.();
     if (writes?.length) {
       event.preventDefault();
       void finishNavigation(target, writes);
@@ -135,6 +159,7 @@ export function WorkspaceHeader({
             onNavigate={current === "studio" && !guardStudioExit ? undefined : event => navigate(event, "/builder/studio")}>自定义工作台</WorkspaceLink>
           <WorkspaceLink href="/builder/models" id="builder-model-library-nav" aria-current={current === "models" ? "page" : undefined}
             onNavigate={current === "models" ? undefined : event => navigate(event, "/builder/models")}>模型卡库</WorkspaceLink>
+          <WorkspaceCommandPanel current={current} check={checkCommand} execute={runCommand} />
         </nav>
         <div className={sessionStyles.controls}>
         {!legacyLibrary && <WorkSelector showVersion={showWorkVersion && (current === "builder" || current === "studio")} />}

@@ -1,6 +1,7 @@
 import { DescriptionFallback } from "./_catalog/description-fallback";
 import { useCatalogState, refreshCatalog, undoCatalog } from "./joined-catalog";
 import { downloadJson } from "./download-json";
+import { saveFeedback } from "./save-feedback";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import styles from "./builder.module.css";
 
@@ -9,6 +10,12 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
   useUnsavedWarning(!!state?.pending || !!state?.recovery);
   if (!state) return null;
   const status = state.pending ? "saving" : state.conflict ? "conflict" : state.error ? "failed" : "saved";
+  // Directory refresh and writes share the same pending flag. An editor's
+  // own input or recovery belongs to its card, not every card in the catalog.
+  const feedback = saveFeedback(status === "saving" ? "busy" : state.receiptUnknown ? "failed" :
+    status === "saved" && (!state.modelId || !state.version) ? "idle" : status, {
+    review: state.receiptUnknown || Boolean(state.recovery),
+  });
   return <div className={styles.notice}>
     {(state.sources.length > 0 || state.batch) && <label>资料来源{" "}
       <select id="joined-catalog-select" value={state.batch} className={styles.toolSelect}
@@ -21,8 +28,9 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
         {state.sources.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select>{" "}
     </label>}
-    <span id="joined-catalog-status" data-id={state.modelId} data-version={state.version} data-state={status} role="status">
-      {state.pending ? "正在保存或读取…" : state.error || (state.modelId ? "模型卡库 · v" + state.version : "仅厂商资料")}
+    <span id="joined-catalog-status" data-id={state.modelId} data-version={state.version} data-state={status} role="status" {...feedback.attributes}>
+      {state.pending ? feedback.caption + "（保存或读取）" : state.error ? feedback.caption + " · " + state.error :
+        (state.modelId ? "模型卡库 · v" + state.version : "仅厂商资料") + (feedback.caption ? " · " + feedback.caption : "")}
     </span>{" "}
     <button type="button" id="joined-catalog-refresh" disabled={disabled || state.pending} onClick={() => {
       if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) void refreshCatalog().catch(() => {});

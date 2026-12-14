@@ -7,7 +7,8 @@ import { createServerApp } from "../src/backend/server";
 import { WorkStore } from "../src/backend/work-library/store";
 import { libraryIdentity } from "../src/backend/work-library/identity";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
-import { saveModelPurpose, type ModelOperation } from "../src/app/builder/joined-model-description";
+import { ModelReceiptUnknown, saveModelPurpose, type ModelOperation } from "../src/app/builder/joined-model-description";
+import { WorkConflict } from "../src/app/builder/studio/work-client";
 import { customModel, serializeCustomData } from "../src/shared/model-card-records";
 import { normalizeDocument } from "../src/shared/work-items";
 
@@ -60,6 +61,24 @@ function fixture(t: TestContext, purpose: string | null = A) {
   const back = () => saveModelPurpose(second, primary.id, purpose, purpose, B);
   return { api, db, put, first, second, wires, receipts, back };
 }
+
+test("model purpose: unknown receipt is not proof of a competing edit", async t => {
+  const { api, db, first, put } = fixture(t);
+  let attempts = 0;
+  globalThis.fetch = async (url, init) => {
+    if (init?.method !== "PUT") return api(url, init);
+    attempts++;
+    throw new TypeError("not sent");
+  };
+  const submit = () => saveModelPurpose(first, primary.id, A, B);
+  await assert.rejects(submit(), (issue: unknown) => issue instanceof WorkConflict && issue instanceof ModelReceiptUnknown);
+  assert.equal(attempts, 2);
+  assert.equal(db.get(id)!.version, 2);
+  put(2, collection("他端用途"));
+  await assert.rejects(submit(), (issue: unknown) => issue instanceof WorkConflict && !(issue instanceof ModelReceiptUnknown));
+  assert.equal(attempts, 2);
+  assert.equal(db.get(id)!.version, 3);
+});
 
 for (const mode of ["missing", "committed", "readable"] as const) {
   test("model purpose: A to B to A with two lost responses: " + mode, async t => {

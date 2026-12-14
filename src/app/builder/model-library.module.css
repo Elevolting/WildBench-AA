@@ -170,8 +170,8 @@
 
 .libraryPage .sectionRail {
   position: sticky;
-  top: 88px;
-  max-height: calc(100dvh - 108px);
+  top: var(--catalog-rail-top, 88px);
+  max-height: max(0px, calc(100dvh - var(--catalog-rail-top, 88px) - 20px));
 }
 
 .pickerBrowser .sectionRail {
@@ -292,6 +292,10 @@
   cursor: pointer;
 }
 
+:global(#studio-model-library-dialog) .pickerCapsule:not([data-university]) [data-model-capsule-color] [data-mark-fallback] {
+  --catalog-monogram-ink: #334155;
+}
+
 .pickerCapsule:hover,
 .pickerCapsule:focus-visible {
   border-color: var(--accent, #8842fd);
@@ -385,6 +389,17 @@
   padding: 0 6px;
   background: #fff;
   border-radius: 12px;
+}
+
+/* The plate stays white in both themes. Preserve the real chart colour in the swatch. */
+.libraryPage .model:not([data-university]) .cardMark,
+.libraryPage .detailIdentity [data-mark-fallback] {
+  --catalog-monogram-ink: #334155;
+}
+
+.libraryPage .detailIdentity [data-mark-fallback] {
+  background: #fff;
+  border-radius: 50%;
 }
 
 .model[data-university] .cardMark {
@@ -634,6 +649,9 @@
   flex-wrap: nowrap;
   margin-block: 22px;
 }
+
+.libraryPage .detailIdentity > div { min-width: 0; }
+.libraryPage .detailIdentity p { overflow-wrap: anywhere; }
 
 .detailIdentity h2 {
   font-size: 24px;
