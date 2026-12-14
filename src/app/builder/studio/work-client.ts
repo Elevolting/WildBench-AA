@@ -47,8 +47,8 @@ function activeTarget(items: WorkSummary[], id: string) {
 type ImportSource = { source: string; entries: LegacyEntry[] };
 export const workClient = {
   read: (id: string) => request<Item>(itemsRoute + "/" + id),
-  async directory(id?: string, mode?: "exact") {
-    const library = mode === "exact" ? joinedHeaders()["X-WildBench-Library"] : undefined;
+  async directory(id?: string, mode?: "exact" | "list") {
+    const library = mode ? joinedHeaders()["X-WildBench-Library"] : undefined;
     function verifyLibrary() {
       if (joinedHeaders()["X-WildBench-Library"] !== library) {
         throw new WorkConflict("工作库已切换，请重新选择作品。");
@@ -58,6 +58,10 @@ export const workClient = {
       request<{ items: WorkSummary[] }>(itemsRoute), request<{ batches: Batch[] }>(migrationRoute),
       request<{ items: WorkSummary[] }>(workRoute),
     ]);
+    if (mode === "list") {
+      verifyLibrary();
+      return { items: works.items, rankings: singles.items, current: null, batches: history.batches };
+    }
     if (mode === "exact") {
       verifyLibrary();
       if (!validId(id)) throw new WorkConflict("作品标识无效，请重新选择。");

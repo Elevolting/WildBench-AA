@@ -5,7 +5,10 @@ import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../..
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
-import { copyCenterChart, dismissCenterChart, pendingCenterChart, type CenterChartInput } from "./center-chart-copy";
+import {
+  copyCenterChart, dismissCenterChart, pendingCenterChart, type CenterChartInput,
+  commitChartCreate, dismissChartCreate, pendingChartCreate, type ChartCreateInput,
+} from "./center-chart-copy";
 import { commitAsset, dismissAsset, pendingAsset, type AssetInput } from "./asset-intent";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { commitMatrix, dismissMatrix, pendingMatrix, type MatrixInput } from "./matrix-create-intent";
@@ -37,6 +40,17 @@ function newAsset(action: AssetInput["action"], { id, version, body }: Entry, al
   if (alias) data.alias = alias;
   const document = normalizeDocument("asset", JSON.stringify(data));
   return { action, source: action === "create" ? "" : id, version, body: { ...body, document } };
+}
+
+function chartInput({ body, id, version }: Entry, title?: string): ChartCreateInput {
+  if (!("kind" in body) || body.kind !== "chart" || body.id !== id) {
+    throw new WorkConflict("图表标识不一致，请重新选择。");
+  }
+  // Portable data retains its own title, original identity and envelope.
+  if (title === undefined) return { action: "import", source: id, version, body };
+  // A sample's temporary ID must not make the same template retry look new.
+  const document = JSON.stringify({ ...JSON.parse(body.document), title });
+  return { action: "create", source: "", version: 0, body: { ...body, id: "", document } };
 }
 
 function matrixInput(action: MatrixInput["action"], entry: Entry, title?: string): MatrixInput {
@@ -130,6 +144,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
   const [order, setOrder] = useState("opened");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
+  const [chartCreate, setChartCreate] = useState(() => pendingChartCreate(library));
   const [chart, setChart] = useState(() => pendingCenterChart(library));
   const [asset, setAsset] = useState(() => pendingAsset(library));
   const [receipt, setReceipt] = useState("");
@@ -318,7 +333,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
   function verifyChart() {
     verifyLibrary();
     if (!library || !directory.current?.closest("dialog:modal")) {
-      throw new WorkConflict("请回原工作库的作品中心核对图表副本。");
+      throw new WorkConflict("请回原工作库的作品中心核对图表。");
     }
   }
   async function saveChart(input?: CenterChartInput) {
@@ -329,6 +344,25 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
       selectResult(saved.id);
       return "已核实并打开图表副本 " + saved.id + " · v" + saved.version + "。";
     } finally { setChart(pendingCenterChart(library)); }
+  }
+  async function createChart(input?: ChartCreateInput) {
+    try {
+      const saved = await commitChartCreate(library, chartCreate.intent, input, verifyChart, acceptCenterChart);
+      verifyChart();
+      setFavoritesOnly(false);
+      selectResult(saved.id);
+      return "已核实并打开图表 " + saved.id + " · v" + saved.version + "。";
+    } finally { setChartCreate(pendingChartCreate(library)); }
+  }
+  async function forgetChartCreate() {
+    const prior = chartCreate.intent;
+    if (!prior || !window.confirm("只放弃本机对图表 " + prior.id + " 的核对，不撤销已写入的作品。再次新建或导入可能重复，继续？")) {
+      return "已保留图表核对记录。";
+    }
+    try {
+      await dismissChartCreate(library, prior, verifyChart);
+      return "已放弃这条核对记录，工作库未改动。";
+    } finally { setChartCreate(pendingChartCreate(library)); }
   }
   function verifyAsset() {
     verifyLibrary();
@@ -361,6 +395,18 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
         先核对结果；若未写入，请用相同来源和名称重试。</p>
       <button type="button" id="center-matrix-recheck" onClick={() => run(() => saveMatrix())}>核对并打开矩阵</button>
       <button type="button" id="center-matrix-dismiss" onClick={() => run(forgetMatrix)}>放弃本条核对</button>
+    </div>}
+    {chartCreate.issue && <p role="alert">{chartCreate.issue}</p>}
+    {chartCreate.intent && <div key={chartCreate.intent.operationId} id="center-chart-create-status"
+      role="status" data-id={chartCreate.intent.id}>
+      图表{chartCreate.intent.action === "create" ? "新建" : "导入"}待核对 · {chartCreate.intent.id}
+      {chartCreate.intent.action === "import" && <>（来源 {chartCreate.intent.source} · v{chartCreate.intent.version}）</>}
+      <p>请先只读核对。若未写入，{chartCreate.intent.action === "create" ?
+        "选择图表，用原名称从模板重试。" : "重新选择原便携文件导入。"}</p>
+      <div className={styles.inline}>
+        <button type="button" id="center-chart-create-recheck" onClick={() => run(() => createChart())}>只读核对并打开图表</button>
+        <button type="button" id="center-chart-create-dismiss" onClick={() => run(forgetChartCreate)}>放弃本条核对</button>
+      </div>
     </div>}
     {chart.issue && <p role="alert">{chart.issue}</p>}
     {chart.intent && <div key={chart.intent.operationId} id="center-chart-status" role="status">
@@ -404,6 +450,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
       <input id="center-title" aria-label="作品名称" maxLength={120} placeholder="新建、复制或重命名" value={name} onChange={e => setName(e.target.value)} />
       <button id="center-create" type="button" disabled={!name.trim()} onClick={() => run(async () => {
         const entry = create(kind);
+        if (library && kind === "chart") return createChart(chartInput(entry, name.trim()));
         if (library && kind === "matrix") return saveMatrix(matrixInput("create", entry, name.trim()));
         if (library && kind === "asset") return saveAsset(newAsset("create", entry, name.trim()));
         await write(entry, name.trim());
@@ -416,6 +463,7 @@ export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId
         if (file) void run(async () => {
           if (file.size > 32 * 1024 * 1024) throw new Error("请使用 32 MiB 以内的便携作品。");
           const input = readPortable(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+          if (library && "kind" in input.body && input.body.kind === "chart") return createChart(chartInput(input));
           if (library && "kind" in input.body && input.body.kind === "matrix") return saveMatrix(matrixInput("import", input));
           if (library && "kind" in input.body && input.body.kind === "asset") return saveAsset(newAsset("import", input));
           const id = crypto.randomUUID();

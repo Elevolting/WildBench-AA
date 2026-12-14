@@ -15,6 +15,7 @@ import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
 import { prepareCopyVersion, verifyCopyDirectory, verifyCopyLibrary } from "./work-draft-copy";
 import { PackPanel } from "./pack-panel";
 import { WorkCenter } from "./work-center";
+import { pendingChartCreate } from "./center-chart-copy";
 import type { HistoryReceipt } from "./work-history-client";
 import { WorkEditor, workTitle } from "./work-editor";
 import type { SampleLibrary } from "./sample-library";
@@ -35,7 +36,8 @@ async function readLegacyText(file: File) {
   }
 }
 
-export function WorkHub({ library, close, parent, initial }: {
+export function WorkHub({ library, close, parent, initial, explicit }: {
+  explicit?: boolean;
   library: SampleLibrary; close: () => void; parent: HTMLElement;
   initial: Awaited<ReturnType<typeof workClient.directory>>;
 }) {
@@ -46,8 +48,15 @@ export function WorkHub({ library, close, parent, initial }: {
   const [progress, report] = useState("");
   const [items, setItems] = useState(initial.items);
   const [batches, setBatches] = useState(initial.batches);
-  const [active, setActive] = useState(initial.current);
-  const [unresolved, setUnresolved] = useState("");
+  // A general directory read selects its first active row. That is not proof
+  // of an outstanding creation, and it must not open a lookalike on restart.
+  // null keeps refresh list-only; a specific unresolved ID still uses exact.
+  const [unresolved, setUnresolved] = useState<string | null>(() => {
+    if (explicit || !library.identity.id) return "";
+    const pending = pendingChartCreate(library.identity.id);
+    return pending.intent || pending.issue ? null : "";
+  });
+  const [active, setActive] = useState(unresolved === "" ? initial.current : null);
   const [copy, setCopy] = useState<{ id: string; status: "unverified" | "offline" | "blocked" | "ready" }>();
   const pendingCopy = !!copy && copy.status !== "ready";
   const locked = copy?.status === "unverified" || copy?.status === "blocked";
@@ -120,9 +129,10 @@ export function WorkHub({ library, close, parent, initial }: {
     }
   }
   async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
-    if (!id && unresolved) {
+    if (!id && unresolved !== "") {
       // Refreshing a failed open must not select the first unrelated editor.
-      const result = await workClient.directory(unresolved, "exact");
+      const result = unresolved ? await workClient.directory(unresolved, "exact") :
+        await workClient.directory(undefined, "list");
       await applyDirectory({ ...result, current: null }, ranking, removedBatch);
     } else await applyDirectory(await workClient.directory(id), ranking, removedBatch);
   }
@@ -494,7 +504,7 @@ export function WorkHub({ library, close, parent, initial }: {
                 } else saved = await workClient.save(active, text);
                 return acceptEdit(saved);
               })} />
-          </> : unresolved ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
+          </> : unresolved !== "" ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
             : <p>选择左侧的迁移包，预览并确认迁入后，即可编辑作品。</p>}
         </section>
       </div>

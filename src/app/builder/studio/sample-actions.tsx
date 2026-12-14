@@ -1,5 +1,7 @@
 import dynamic from "next/dynamic";
 import { workClient } from "./work-client";
+import { verifyCopyLibrary } from "./work-draft-copy";
+import { pendingChartCreate } from "./center-chart-copy";
 import { useCallback, useRef, useState } from "react";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
@@ -10,13 +12,13 @@ const WorkHub = dynamic(() => import("./work-hub").then(mod => mod.WorkHub), { s
 export function SampleActions({ library, blocked, onError, notify }: {
   library: SampleLibrary; blocked: boolean; onError: (message: string) => void; notify: (message: string) => void;
 }) {
-  const [hub, setHub] = useState<{ parent: HTMLElement; initial: Awaited<ReturnType<typeof workClient.directory>> } | null>(null);
+  const [hub, setHub] = useState<{ parent: HTMLElement; explicit?: boolean; initial: Awaited<ReturnType<typeof workClient.directory>> } | null>(null);
   // During render the join screen's main can still be in the document. Anchor
   // the startup portal only after the Studio button itself has been attached.
   const onMount = useCallback((button: HTMLButtonElement | null) => {
     const parent = button?.closest("main");
     if (parent && library.startup && (!library.identity.id || library.startup.current?.body.kind !== "matrix")) {
-      setHub({ parent, initial: library.startup });
+      setHub({ parent, initial: library.startup, explicit: true });
     }
   }, [library]);
   const input = useRef<HTMLInputElement>(null);
@@ -32,7 +34,14 @@ export function SampleActions({ library, blocked, onError, notify }: {
   return <>
     <button type="button" id="sample-library" ref={onMount} disabled={busy || blocked} onClick={event => {
       const parent = event.currentTarget.closest("main");
-      if (parent) void run(async () => setHub({ parent, initial: await workClient.directory() }));
+      if (parent) void run(async () => {
+        const id = library.identity.id;
+        if (id) verifyCopyLibrary(id);
+        const pending = pendingChartCreate(id);
+        const initial = await workClient.directory(undefined, pending.intent || pending.issue ? "list" : undefined);
+        if (id) verifyCopyLibrary(id);
+        if (parent.isConnected) setHub({ parent, initial });
+      });
     }}>{library.identity.id ? "作品中心 / 迁移" : "工作库"}</button>
     {hub && <WorkHub {...hub} library={library} close={() => setHub(null)} />}
     <button type="button" id="sample-refresh" disabled={busy || blocked} onClick={() => run(async () => {
