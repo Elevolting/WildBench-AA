@@ -192,6 +192,20 @@ export function WorkHub({ library, close, parent, initial }: {
       if (kind === "matrix") setItems(result.items);
     }
   }
+  async function acceptMatrix(saved: Item, check: () => void) {
+    const libraryId = library.identity.id;
+    verifyCopyLibrary(libraryId);
+    const result = await workClient.directory(saved.id, "exact");
+    check();
+    verifyCopyDirectory(libraryId, saved, result);
+    const { current } = result;
+    if (!current || current.body.kind !== "matrix" || current.version !== 1 || saved.version !== 1 ||
+        !modal.current?.open) throw new WorkConflict("矩阵已变化，请回原工作库核对。");
+    setItems(result.items);
+    setActive(current);
+    setUnresolved("");
+  }
+
   async function openItem(target: WorkSummary, failed?: () => void) {
     if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
     const { id, title } = target;
@@ -433,6 +447,7 @@ export function WorkHub({ library, close, parent, initial }: {
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
           </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
+            acceptMatrix={acceptMatrix}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
             changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}

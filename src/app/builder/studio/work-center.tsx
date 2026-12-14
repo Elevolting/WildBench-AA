@@ -7,6 +7,7 @@ import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
 import { commitAsset, dismissAsset, pendingAsset, type AssetInput } from "./asset-intent";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
+import { commitMatrix, dismissMatrix, pendingMatrix, type MatrixInput } from "./matrix-create-intent";
 import { WorkMetadataPanel } from "./work-metadata-panel";
 import { WorkPublicationPanel } from "./work-publication-panel";
 import { WorkMaintenance } from "./work-maintenance";
@@ -35,6 +36,18 @@ function newAsset(action: AssetInput["action"], { id, version, body }: Entry, al
   if (alias) data.alias = alias;
   const document = normalizeDocument("asset", JSON.stringify(data));
   return { action, source: action === "create" ? "" : id, version, body: { ...body, document } };
+}
+
+function matrixInput(action: MatrixInput["action"], entry: Entry, title?: string): MatrixInput {
+  const { body, id, version } = entry;
+  if (!("kind" in body) || body.kind !== "matrix" || body.id !== id) {
+    throw new WorkConflict("矩阵标识不一致，请重新选择作品。");
+  }
+  const data = JSON.parse(body.document);
+  if (title) data.spec.title = title;
+  const source = action === "create" ? "" : id;
+  return { action, source, version,
+    body: { ...body, id: source, document: JSON.stringify(data) } };
 }
 
 async function write({ body, id, version }: Entry, title?: string) {
@@ -94,8 +107,9 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
   acceptAsset: (saved: Item) => Promise<void>;
+  acceptMatrix: (saved: Item, check: () => void) => Promise<void>;
   afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   afterBatch: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
@@ -104,6 +118,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
 }) {
+  const [matrix, setMatrix] = useState(() => pendingMatrix(library));
   const [search, setSearch] = useState("");
   const [trash, setTrash] = useState(false);
   const [selected, select] = useState(initialId ?? "");
@@ -216,6 +231,41 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
     }
   }
 
+  function verifyMatrix() {
+    verifyLibrary();
+    if (!library || !directory.current?.closest("dialog:modal")) {
+      throw new WorkConflict("请回原工作库的作品中心核对矩阵。");
+    }
+  }
+
+  async function saveMatrix(input?: MatrixInput) {
+    try {
+      const saved = await commitMatrix(library, matrix.intent, input, verifyMatrix, acceptMatrix);
+      verifyMatrix();
+      setTrash(false);
+      setFavoritesOnly(false);
+      choose(saved.id);
+      setSearch("");
+      setName("");
+      return "已核实并打开新建矩阵 " + saved.id + " · v" + saved.version + "。";
+    } finally {
+      setMatrix(pendingMatrix(library));
+    }
+  }
+
+  async function forgetMatrix() {
+    const prior = matrix.intent;
+    if (!prior || !window.confirm("只放弃本机对矩阵 " + prior.id + " 的核对，不撤销已写入的作品。再次新建可能产生重复项。继续？")) {
+      return "已保留矩阵核对记录。";
+    }
+    try {
+      await dismissMatrix(library, prior, verifyMatrix);
+      return "已放弃这条核对记录，工作库未改动。";
+    } finally {
+      setMatrix(pendingMatrix(library));
+    }
+  }
+
   async function readHistory(work: WorkSummary) {
     setHistory(undefined);
     verifyLibrary();
@@ -286,6 +336,14 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
     <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
+    {library && matrix.issue && <p role="alert">{matrix.issue}</p>}
+    {library && matrix.intent && <div className={styles.inline} id="center-matrix-status"
+      key={matrix.intent.operationId} data-id={matrix.intent.id}>
+      <p role="status">矩阵{{ create: "新建", copy: "复制", import: "导入" }[matrix.intent.action]}待核对：{matrix.intent.id}。
+        先核对结果；若未写入，请用相同来源和名称重试。</p>
+      <button type="button" id="center-matrix-recheck" onClick={() => run(() => saveMatrix())}>核对并打开矩阵</button>
+      <button type="button" id="center-matrix-dismiss" onClick={() => run(forgetMatrix)}>放弃本条核对</button>
+    </div>}
     {asset.issue && <p role="alert">{asset.issue}</p>}
     {asset.intent && <div key={asset.intent.operationId} id="center-asset-status" role="status">
       素材{({ create: "新建", import: "导入", copy: "复制" })[asset.intent.action]}待核对 · {asset.intent.id}
@@ -311,6 +369,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
       <input id="center-title" aria-label="作品名称" maxLength={120} placeholder="新建、复制或重命名" value={name} onChange={e => setName(e.target.value)} />
       <button id="center-create" type="button" disabled={!name.trim()} onClick={() => run(async () => {
         const entry = create(kind);
+        if (library && kind === "matrix") return saveMatrix(matrixInput("create", entry, name.trim()));
         if (library && kind === "asset") return saveAsset(newAsset("create", entry, name.trim()));
         await write(entry, name.trim());
         await show(entry.id);
@@ -322,6 +381,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
         if (file) void run(async () => {
           if (file.size > 32 * 1024 * 1024) throw new Error("请使用 32 MiB 以内的便携作品。");
           const input = readPortable(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+          if (library && "kind" in input.body && input.body.kind === "matrix") return saveMatrix(matrixInput("import", input));
           if (library && "kind" in input.body && input.body.kind === "asset") return saveAsset(newAsset("import", input));
           const id = crypto.randomUUID();
           await write({ ...input, id, version: 0 });
@@ -363,6 +423,15 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
         {!trash && <>
           <button type="button" id="center-open" onClick={open}>打开</button>
           <button type="button" id="center-copy" onClick={() => run(async () => {
+            if (library && target.kind === "matrix") {
+              verifyMatrix();
+              const { current } = await workClient.directory(target.id, "exact");
+              verifyMatrix();
+              if (!current || current.id !== target.id || current.version !== target.version) {
+                throw new WorkConflict("原矩阵已变化，请刷新后重新选择，或核对之前的副本。");
+              }
+              return saveMatrix(matrixInput("copy", current, name.trim() || target.title + " 副本"));
+            }
             const source = await fetchVersion(target);
             const title = name.trim() || target.title + " 副本";
             if (library && target.kind === "asset") return saveAsset(newAsset("copy", source, title));
