@@ -59,42 +59,62 @@ export function PartialNumberShelf({ scope, active, target, warning, currentScop
       joinedHeaders()["X-WildBench-Library"] === library;
   }
 
+  // A → B → A must not revive a request started before the switch.
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    generation.current++;
+  }, [library, kind, id, version]);
+
   async function handle(item: NumberPartial, discard: boolean) {
     if (checking.current || !sameScope(currentScope())) return;
     if (discard && !window.confirm("仅放弃此条本地数字片段？不会修改工作库或删除保存回执。")) return;
+    const started = generation.current;
+    const { token } = item;
+    let moved = false;
+    const interrupt = () => { moved = true; };
+    const current = () => {
+      const live = latest.current;
+      return !moved && generation.current === started && !!live && sameScope(live.currentScope()) &&
+        !live.active.has(token) && (discard || !!live.match(item));
+    };
+    // The first response may already be stale when it arrives. Repeat under
+    // the previous owner's lock before taking the fragment; never save here.
+    async function check() {
+      const response = await fetch(apiPrefix + (kind === "ranking" ? workRoute : itemsRoute), {
+        headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(7000),
+      });
+      if (!response.ok) return "无法核对工作库，未恢复。请先复制片段再重试。";
+      const { items }: { items: WorkSummary[] } = await response.json();
+      const matches = items.filter(row => row.id === id);
+      if (matches.length !== 1 || matches[0].trashed !== false || matches[0].kind !== kind ||
+          matches[0].version !== version) {
+        return "原作品已回收或版本已变化，未恢复。请先复制片段，刷新后再核对。";
+      }
+    }
+    if (!current()) return;
     checking.current = true;
+    window.addEventListener("input", interrupt, true);
+    window.addEventListener("focusin", interrupt, true);
     try {
       if (!discard) {
-        // A still-open editor can hold v40 while a peer has advanced or trashed it.
-        // Recovery may only read the active directory; discard stays entirely local.
-        const response = await fetch(apiPrefix + (kind === "ranking" ? workRoute : itemsRoute), {
-          headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(7000),
-        });
-        if (!response.ok) throw new Error("directory unavailable");
-        const { items }: { items: WorkSummary[] } = await response.json();
-        const current = latest.current;
-        if (!current || !sameScope(current.currentScope()) || current.active.has(item.token)) return;
-        const matches = items.filter(row => row.id === id);
-        if (matches.length !== 1 || matches[0].trashed !== false || matches[0].kind !== kind ||
-            matches[0].version !== version) {
-          setError("原作品已回收或版本已变化，未恢复。请先复制片段，刷新后再核对。");
-          return;
-        }
-        if (!current.match(item)) { setError("当前格已有输入或不可用。"); return; }
+        const issue = await check();
+        if (!current()) return;
+        if (issue) { setError(issue); return; }
       }
-      const claim = await preparePartial(item);
+      const claim = await preparePartial(item, { current, check: discard ? undefined : check });
       const live = latest.current;
-      if (!live || !sameScope(live.currentScope()) || live.active.has(item.token)) return;
-      if (!claim.item) { setError(claim.issue ?? "本地片段已变更。"); return; }
-      item = claim.item;
-      if (discard) { setError(dropPartial(scope, item) ?? ""); return; }
-      const slot = live.match(item);
-      const problem = slot ? verifyPartial(slot.cell, item) : "单元格已变化或有待稿，请先核对。";
+      if (!live || !current()) return;
+      if (!claim.item || claim.item.token !== token) { setError(claim.issue ?? "本地片段已变更。"); return; }
+      if (discard) { setError(dropPartial(scope, claim.item) ?? ""); return; }
+      const slot = live.match(claim.item);
+      const problem = slot ? verifyPartial(slot.cell, claim.item) : "单元格已变化或有待稿，请先核对。";
       setError(problem ?? "");
       if (!problem && slot) slot.fill();
     } catch {
-      setError("未能核对工作库或本地片段，未恢复或删除。请先复制原文。");
+      if (current()) setError("未能核对工作库或本地片段，未恢复或删除。请先复制原文。");
     } finally {
+      window.removeEventListener("input", interrupt, true);
+      window.removeEventListener("focusin", interrupt, true);
       checking.current = false;
       refreshPartials();
     }

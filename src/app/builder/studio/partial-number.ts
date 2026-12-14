@@ -9,6 +9,7 @@ export type PartialCellRef = PartialScope & { row: string; field: string; initia
 type Entry = PartialCellRef & { text: string; token: string; owner: string; at: number; rev: number };
 export type NumberPartial = Entry & { raw: string; expired: boolean };
 type Result = { item?: NumberPartial; issue?: string };
+type ClaimGuard = { current: () => boolean; check?: () => Promise<string | undefined> };
 
 const prefix = "wildbench.partial-number.v1.";
 const maxEntries = 64;
@@ -102,17 +103,29 @@ export function readPartials(scope: PartialScope) {
 
 // Explicit action only. A second claimant either misses the exclusive lock
 // or sees a different raw owner under it. Never implicitly adopt by cell ID.
-export async function preparePartial(item: NumberPartial): Promise<Result> {
+export async function preparePartial(item: NumberPartial, guard: ClaimGuard): Promise<Result> {
   try {
     if (!bound(item)) return { issue: changed };
     if (!await startPartialOwner() || !owner) return { issue: readOnly };
-    if (!stored(item)) return { issue: changed };
-    if (item.owner === owner) return { item };
-    return await navigator.locks.request(lockName(item.owner), { ifAvailable: true }, lock => {
-      if (!lock) return { issue: busy };
-      if (!stored(item)) return { issue: changed };
-      return { item: write({ ...item, owner }) };
-    });
+    const current = () => stored(item) && guard.current();
+    if (!current()) return { issue: changed };
+    const claim = async (): Promise<Result> => {
+      if (!current()) return { issue: changed };
+      // A recovery rechecks the active head while this owner is reserved.
+      // Explicit discard stays local, even for expired or old-version text.
+      if (guard.check) {
+        if (expired(item.at)) return { issue: changed };
+        let issue: string | undefined;
+        try { issue = await guard.check(); }
+        catch { return { issue: "无法核对工作库，未恢复。请先复制片段再重试。" }; }
+        if (issue) return { issue };
+        if (!current() || expired(item.at)) return { issue: changed };
+      }
+      return { item: item.owner === owner ? item : write({ ...item, owner }) };
+    };
+    if (item.owner === owner) return await claim();
+    return await navigator.locks.request(lockName(item.owner), { ifAvailable: true }, lock =>
+      lock ? claim() : { issue: busy });
   } catch { return { issue: offline }; }
 }
 
