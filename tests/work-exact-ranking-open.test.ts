@@ -163,3 +163,86 @@ test("ranking exact: trash after the final snapshot still blocks a stale save at
   assert.equal(db.get(a)?.version, 2);
   assert.equal(db.get(b)?.version, 1);
 });
+
+test("ranking receipt: a read queued during an explicit open cannot reselect the previous board", async t => {
+  const { db, library, observe, calls, published } = await setup(t);
+  await library.refresh(a, "exact");
+  db.recover(a, 1, 1, "receipt-a");
+  published.length = 0;
+  let refresh: ReturnType<SampleLibrary["refresh"]> | undefined;
+  observe((path, response) => {
+    if (path === list + "/" + b) {
+      assert.equal(library.snapshot().id, a);
+      refresh = library.refresh(a, { ifBehind: 2 });
+    }
+    return response;
+  });
+  const opened = await library.refresh(b, "exact");
+  assert.ok(refresh);
+  assert.equal(await refresh, opened);
+  assert.deepEqual(calls, [list, list + "/" + b, list]);
+  assert.deepEqual(published, [b]);
+  assert.deepEqual(library.snapshot(), db.get(b));
+  assert.equal(opened.directory?.find(row => row.id === a)?.version, 2);
+});
+
+test("ranking receipt: still-current board reads the recovered version and verifies membership twice", async t => {
+  const { db, library, observe, calls, published } = await setup(t);
+  await library.refresh(a, "exact");
+  db.recover(a, 1, 1, "receipt-current");
+  published.length = 0;
+  observe();
+  await library.refresh(a, { ifBehind: 2 });
+  assert.deepEqual(calls, [list, detail, list]);
+  assert.deepEqual(published, [a]);
+  assert.deepEqual(library.snapshot(), db.get(a));
+  assert.equal(library.snapshot().version, 2);
+});
+
+test("ranking receipt: a changed library or trashed target never falls back to another board", async t => {
+  const { db, library, observe, calls, published } = await setup(t);
+  await library.refresh(a, "exact");
+  const prior = library.snapshot();
+  published.length = 0;
+  db.trash(a, 1, true);
+  observe();
+  await assert.rejects(library.refresh(a, { ifBehind: 2 }), /回收站/);
+  bindLibrary("different-library");
+  await assert.rejects(library.refresh(a, { ifBehind: 2 }), /工作库已切换/);
+  assert.deepEqual(calls, [list]);
+  assert.deepEqual(published, []);
+  assert.equal(library.snapshot(), prior);
+});
+
+test("ranking receipt: reopening with a current directory reads the active board only while behind", async t => {
+  const { db, library, observe, calls, published } = await setup(t);
+  await library.refresh(a, "exact");
+  db.recover(a, 1, 1, "receipt-reopen");
+  db.recover(a, 2, 1, "later-change");
+  assert.equal(db.directory().find(row => row.id === a)?.version, 3);
+  assert.equal(library.snapshot().version, 1);
+  published.length = 0;
+  observe();
+  const head = await library.refresh(a, { ifBehind: 2 });
+  assert.equal(library.snapshot().version, 3);
+  assert.deepEqual(calls, [list, detail, list]);
+  assert.deepEqual(published, [a]);
+  observe();
+  for (const version of [2, 3]) assert.equal(await library.refresh(a, { ifBehind: version }), head);
+  assert.equal(await library.refresh(b, { ifBehind: 4 }), head);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(published, [a]);
+  assert.deepEqual(library.snapshot(), db.get(a));
+});
+
+test("ranking receipt: never publish a head older than the confirmed operation", async t => {
+  const { library, observe, calls, published } = await setup(t);
+  await library.refresh(a, "exact");
+  const original = library.snapshot();
+  published.length = 0;
+  observe();
+  await assert.rejects(library.refresh(a, { ifBehind: 2 }), /早于/);
+  assert.deepEqual(calls, [list]);
+  assert.deepEqual(published, []);
+  assert.equal(library.snapshot(), original);
+});

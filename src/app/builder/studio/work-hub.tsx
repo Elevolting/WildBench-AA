@@ -137,6 +137,16 @@ export function WorkHub({ library, close, parent, initial }: {
     await library.refresh(ranking);
     if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
   }
+  async function afterBatch(target: WorkSummary, receipt: HistoryReceipt) {
+    if (target.version === receipt.restoredFrom) return afterRecovery(target, receipt);
+    // Reopening the center rereads its list, not the underlying editor. An
+    // already-listed receipt can still need a fresh head for this board only.
+    if (target.kind !== "ranking" || target.id !== receipt.id || target.version < receipt.version ||
+        !library.identity.id || joinedHeaders()["X-WildBench-Library"] !== library.identity.id) {
+      throw new WorkConflict("请回原工作库核对。");
+    }
+    if (library.snapshot().id === target.id) await library.refresh(target.id, { ifBehind: receipt.version });
+  }
   // Do not route a ranking ID through the matrix directory's normal fallback,
   // or switch the current editor to a different work just to refresh its listing.
   async function afterRecovery(target: WorkSummary, receipt: HistoryReceipt) {
@@ -159,7 +169,7 @@ export function WorkHub({ library, close, parent, initial }: {
       throw new WorkConflict("作品已变化，请刷新。");
     }
     if (kind === "ranking") {
-      if (library.snapshot().id === id) await library.refresh(id, "exact");
+      if (library.snapshot().id === id) await library.refresh(id, { ifBehind: receipt.head });
       verify();
       setRankings(result.rankings);
     } else {
@@ -395,7 +405,7 @@ export function WorkHub({ library, close, parent, initial }: {
           </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} openItem={openItem} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}

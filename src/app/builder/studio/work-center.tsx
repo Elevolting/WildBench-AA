@@ -84,8 +84,9 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, openItem }: {
+export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem }: {
   afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
+  afterBatch: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
   openItem: (target: WorkSummary, failed?: () => void) => Promise<string>;
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
@@ -254,7 +255,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
       target && target.kind !== "asset" && !record ? "作品已变化，请刷新工作库后重新选择。" :
       receipt || (target ? "当前选择：" + target.id : "请选择作品，搜索和排序不会自动打开。")}</p>}
     {library && <EvaluationImportPanel key={"evaluation-" + library} library={library} list={list}
-      locked={busy || dirty || metadataLocked} afterRecovery={afterRecovery} />}
+      locked={busy || dirty || metadataLocked} afterRecovery={afterBatch} />}
     {library && <WorkMaintenance key={"usage-" + library} library={library} />}
     {library && <WorkPublicationBatch key={library} library={library} works={list} />}
     {target && <>

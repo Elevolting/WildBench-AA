@@ -260,19 +260,23 @@ export class SampleLibrary implements LeaderboardStorage {
     return result;
   }
 
-  refresh(id?: string, mode?: "exact") {
+  refresh(id?: string, mode?: "exact" | { ifBehind: number }) {
     return this.enqueue(async () => {
       // Only an explicit open pins a destination. No listener (including the
       // tab selection) may see a fallback before the requested head is verified.
-      if (mode === "exact") {
+      if (mode) {
         if (!validId(id)) throw new Error("无效的目标单榜。");
         const checkLibrary = () => {
           if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== this.identity.id) throw new Error("工作库已切换。");
         };
         checkLibrary();
+        // A receipt can arrive while a user-selected board is still opening.
+        // Test ownership inside the queue, after preceding selections publish.
+        if (mode !== "exact" && (this.current.id !== id || this.current.version >= mode.ifBehind)) return this.state;
         const before = await list(true);
         checkLibrary();
         const version = exactVersion(before, id);
+        if (mode !== "exact" && version < mode.ifBehind) throw new Error("目标单榜版本早于已核实的回执。");
         const head = await required(id);
         checkLibrary();
         if ("kind" in head.body) throw new Error("无法核实目标单榜。");

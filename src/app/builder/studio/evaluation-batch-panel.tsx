@@ -149,11 +149,10 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
       for (const target of result.targets) {
         if (target.acceptedVersion === null || !current()) continue;
         const work = list.find(w => w.id === target.id);
-        if (!work || work.version < target.baseVersion || locked) throw new Error();
-        if (work.version === target.baseVersion) {
-          await afterRecovery(work, { id: work.id, version: target.acceptedVersion,
-            head: target.acceptedVersion, restoredFrom: target.baseVersion });
-        }
+        if (!work || work.kind !== "ranking" || work.version < target.baseVersion || locked) throw new Error();
+        // The center can have a fresh listing while the editor still shows the old revision.
+        await afterRecovery(work, { id: work.id, version: target.acceptedVersion,
+          head: target.acceptedVersion, restoredFrom: target.baseVersion });
       }
     } catch { setIssue("回执已核实，但未能更新目录。请先刷新工作库，不必重新导入。"); }
   }
