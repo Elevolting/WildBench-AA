@@ -1,14 +1,13 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEventHandler } from "react";
 import { Download, Upload } from "lucide-react";
 import { readMatrixDocument } from "./studio/_matrix/matrix-documents";
-import { serializeMatrixFile, type MatrixDraft } from "./matrix-store";
-import { downloadJson } from "./download-json";
+import type { MatrixDraft } from "./matrix-store";
 import styles from "./builder.module.css";
 
-export function MatrixFileControls({ blocked, creating, draftForExport, createCopy, onError }: {
+export function MatrixFileControls({ blocked, creating, onExport, createCopy, onError }: {
   creating: boolean;
   blocked?: boolean;
-  draftForExport: () => MatrixDraft;
+  onExport: MouseEventHandler<HTMLButtonElement>;
   createCopy: (draft: MatrixDraft) => Promise<boolean>;
   onError: (message: string) => void;
 }) {
@@ -41,14 +40,8 @@ export function MatrixFileControls({ blocked, creating, draftForExport, createCo
     } finally { setBusy(false); }
   }
   return <>
-    <button id="studio-matrix-export-project" disabled={blocked} type="button" className={styles.iconBtn} onClick={event => {
-      if (event.detail > 1) return;
-      try {
-        downloadJson(serializeMatrixFile(draftForExport()), "wildbench-matrix.json");
-      } catch (error) {
-        onError(error instanceof Error ? error.message : String(error));
-      }
-    }}><Download size={14} /> 导出可编辑矩阵</button>
+    <button id="studio-matrix-export-project" disabled={blocked} type="button" className={styles.iconBtn}
+      onClick={onExport}><Download size={14} /> 导出可编辑矩阵</button>
     <button id="studio-matrix-import-project" type="button" className={styles.iconBtn} disabled={busy || creating}
       onClick={() => fileRef.current?.click()}><Upload size={14} /> 导入矩阵</button>
     <input id="studio-matrix-project-file" ref={fileRef} hidden type="file" accept=".json,application/json" onChange={event => {

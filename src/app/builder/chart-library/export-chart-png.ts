@@ -280,10 +280,12 @@ export async function exportChartPng(
   card: HTMLElement,
   fileName: string,
   backgroundColor?: string,
+  verify?: () => Promise<void>,
 ): Promise<void> {
   try {
     const resolvedBg = backgroundColor ?? cardBackground(card);
     const blob = await renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    if (verify) await verify();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -299,13 +301,15 @@ export async function exportChartPng(
 export async function copyChartPng(
   card: HTMLElement,
   backgroundColor?: string,
+  verify?: () => Promise<void>,
 ): Promise<void> {
   if (typeof navigator === "undefined" || !navigator.clipboard || typeof ClipboardItem === "undefined") {
     throw new Error("当前浏览器不支持直接复制图片到剪贴板，请改用「导出 PNG」。");
   }
   try {
     const resolvedBg = backgroundColor ?? cardBackground(card);
-    const blob = renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    const rendered = renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    const blob = verify ? rendered.then(async data => { await verify(); return data; }) : rendered;
     const write = navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     await Promise.all([blob, write]);
   } catch (error) {

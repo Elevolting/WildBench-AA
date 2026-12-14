@@ -12,6 +12,7 @@ import type { RankingAppearance } from "./use-ranking-appearance";
 import { sameRankingValue } from "../../ranking-merge";
 import { StudioCopyButton } from "../../studio-copy-button";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
+import { copyExportText, verifyExportHead } from "../live-export-head";
 import styles from "../../builder.module.css";
 
 interface ExportView {
@@ -52,8 +53,10 @@ function chartCard(view: ExportView): HTMLElement {
   return view.previewCardRef.current;
 }
 
-function savePng(view: ExportView) {
-  return exportChartPng(chartCard(view), `studio-${view.theme}-${view.previewTab}.png`, view.themeBg);
+type Verify = () => Promise<void>;
+
+function savePng(view: ExportView, verify?: Verify) {
+  return exportChartPng(chartCard(view), `studio-${view.theme}-${view.previewTab}.png`, view.themeBg, verify);
 }
 
 function requestedPublication({ editor, appearance, displayModels, comparison }: ExportView) {
@@ -113,18 +116,20 @@ export function StudioRankingExport(view: ExportView) {
     setCopied({ boardId: activeBoard.id, updatedAt: activeBoard.updatedAt, view: source.previewTab, kind });
   }
 
-  async function copyMarkdown(source: ExportView) {
+  async function copyMarkdown(source: ExportView, verify?: Verify) {
     if (!source.displayModels.length) throw new Error("当前范围没有可复制的模型。");
-    await navigator.clipboard.writeText(rankingToMarkdown(source.editor.dataset, source.displayModels));
+    const text = rankingToMarkdown(source.editor.dataset, source.displayModels);
+    if (verify) await copyExportText(text, verify);
+    else await navigator.clipboard.writeText(text);
     showCopy("markdown", source);
   }
 
-  async function copyPng(source: ExportView) {
-    await copyChartPng(chartCard(source), source.themeBg);
+  async function copyPng(source: ExportView, verify?: Verify) {
+    await copyChartPng(chartCard(source), source.themeBg, verify);
     showCopy("png", source);
   }
 
-  async function publish(event: MouseEvent<HTMLButtonElement>, action: (source: ExportView) => void | Promise<void>) {
+  async function publish(event: MouseEvent<HTMLButtonElement>, action: (source: ExportView, verify?: Verify) => void | Promise<void>) {
     if (event.detail > 1 || busy.current || view.blocked) return;
     busy.current = true;
     setPending(event.currentTarget.id);
@@ -144,8 +149,30 @@ export function StudioRankingExport(view: ExportView) {
       if (requested && !sameRankingValue(requested, requestedPublication(ready))) {
         throw new Error("等待保存期间，图表、名单或数据已变化。请确认当前预览后重新操作。");
       }
-      await action(ready);
+      const head = ready.editor.numberScope();
+      if (!head) return await action(ready);
+
+      // A delayed successful save proves that revision was written, not that it is still the head.
+      // Never refresh over an edit or replace the chosen rows while verifying a live export.
+      const store = ready.editor.latestStore();
+      const selection = requestedPublication(ready);
+      const checkSelection = () => {
+        const live = checkPublication(current.current, boardId);
+        if (live.editor.latestStore() !== store || !sameRankingValue(selection, requestedPublication(live))) {
+          throw new Error("核对期间榜单或预览已变化，请确认后重新操作。");
+        }
+        return live;
+      };
+      const verify = async () => {
+        await verifyExportHead(head);
+        checkSelection();
+      };
+      // ClipboardItem must be created during the user gesture. Its payload waits for verification.
+      if (action === copyPng || action === copyMarkdown) return await action(ready, verify);
+      await verifyExportHead(head);
+      await action(checkSelection(), verify);
     } catch (issue) {
+      if (current.current?.editor.activeBoard.id !== boardId) return;
       editor.setError(`导出失败。${issue instanceof Error ? issue.message : String(issue)}`);
     } finally {
       busy.current = false;

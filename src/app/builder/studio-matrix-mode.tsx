@@ -193,6 +193,9 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         </div>
         <div className={styles.toolRow}>
           <StudioMatrixPublish key={session.sessionKey} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
+            source={joined && { library: joined.library, kind: "matrix", id: joined.id, version: joined.version }}
+            current={source => joined?.library === source.library && joined.id === source.id && draftId === source.id &&
+              joined.version === source.version && currentDraft() === saved.draft}
             issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument} />
         </div>
       </div>
