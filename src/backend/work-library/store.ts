@@ -404,13 +404,24 @@ export class WorkStore {
 
   // A revision and its operation are the same immutable row. Read that exact pair
   // and the active catalog head in one snapshot, without hydrating any work body.
-  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix' | 'chart' | 'model') {
-    if (kind === 'model' && id !== 'workspace-models') return null
+  workReceipt(id: string, operationId: string, kind: 'ranking' | 'matrix' | 'chart' | 'model' | 'studio-asset' | 'studio-asset-edit') {
     checkToken(id)
     checkToken(operationId)
+    if (kind === 'model' && id !== 'workspace-models') return null
+    // A Studio edit is neither an independent creation nor a model-card
+    // operation, even for an asset which also appears in the shared catalog.
+    const edit = 'studio-asset-edit-'
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    if (kind === 'studio-asset-edit') {
+      if (!operationId.startsWith(edit) || !uuid.test(operationId.slice(edit.length))) return null
+    } else if ((kind === 'studio-asset' || kind === 'model') && operationId.startsWith(edit)) return null
+    // Only Studio's independent new asset IDs. This does not broaden the
+    // workspace-models receipt to named providers or migrated assets.
+    if (kind === 'studio-asset' && !uuid.test(id)) return null
+    const storedKind = kind === 'model' || kind === 'studio-asset' || kind === 'studio-asset-edit' ? 'asset' : kind
     const row = this.db.prepare(`SELECT c.version, r.version AS accepted
       FROM work_catalog c LEFT JOIN revisions r ON r.id=c.id AND r.operation_id=?
-      WHERE c.id=? AND c.kind=? AND c.trashed=0`).get(operationId, id, kind === 'model' ? 'asset' : kind)
+      WHERE c.id=? AND c.kind=? AND c.trashed=0`).get(operationId, id, storedKind)
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
   }
 

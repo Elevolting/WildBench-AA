@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { commitEdit, dismissEdit, pendingEdit } from "./asset-edit";
+import { WorkConflict } from "./work-client";
 import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
 import { readAsset, type Item } from "../../../shared/work-items";
 import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
@@ -171,12 +173,17 @@ function ChartFields({ data, update }: { data: ChartDocument; update: (draft: Ch
   </>;
 }
 
-export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy }: {
+export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, acceptEdit }: {
+  assetLibrary: string;
+  acceptEdit: (saved: Item) => string;
   run: (action: () => Promise<string>) => Promise<void>;
   locked?: boolean; pendingCopy?: boolean;
   item: Item; busy: boolean; dirty: boolean; change: (value: boolean) => void; save: (text: string) => void; copy: (text: string) => void;
 }) {
   const [draft, setDraft] = useState(() => openItem(item));
+  const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  const generation = useRef(0);
   const [undo, setUndo] = useState<Draft[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [reset, setReset] = useState(0);
@@ -197,7 +204,33 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
     }
     action(serialize(draft));
   }
+  // Never let an old response retire a later input, including a replacement
+  // in the same editor. Rechecks must also match a local draft if present.
+  function editorGuard() {
+    const revision = generation.current;
+    return () => {
+      if (!fieldset.current?.isConnected || generation.current !== revision) {
+        throw new WorkConflict("素材编辑已变化，请保留当前输入并重新核对。");
+      }
+    };
+  }
+  function submitAsset(text: string | undefined, readOnly: boolean) {
+    if (busy || locked || pendingCopy) return;
+    const verify = editorGuard();
+    void run(async () => {
+      try {
+        const saved = await commitEdit(assetLibrary, edit.intent, item, text, verify, readOnly);
+        verify();
+        const message = acceptEdit(saved);
+        return readOnly ? "已核实素材 " + saved.id + " · v" + saved.version + "。" : message;
+      } finally { setEdit(pendingEdit(assetLibrary, item.id)); }
+    });
+  }
+  function submit() {
+    withDraft(text => assetLibrary ? submitAsset(text, false) : save(text));
+  }
   function update(next: Draft) {
+    generation.current++;
     setUndo(previous => [...previous, draft]);
     change(true);
     setDraft(next);
@@ -208,7 +241,26 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
     else update({ ...draft, data: { ...draft.data, spec: { ...draft.data.spec, title: value } } });
   }
   const fields = <>
-    <p>{dirty ? "试做中 · 尚未写入" : "已保存 · v" + item.version}</p>
+    {edit.issue && <p role="alert">{edit.issue}</p>}
+    {edit.intent ? <div role="status" key={edit.intent.operationId} id="work-edit-status">
+      素材保存待核对 · {edit.intent.id} · 原 v{edit.intent.version}
+      <p>{dirty ? "请先核对；若未写入，用原输入重试保存。更改过的待稿可下载或另存。" :
+        "核对只读取原库，不自动提交。"}</p>
+      <div className={styles.inline}>
+        <button type="button" id="work-edit-recheck" disabled={pendingCopy}
+          onClick={() => submitAsset(dirty ? serialize(draft) : undefined, true)}>只读核对保存</button>
+        <button type="button" id="work-edit-dismiss" disabled={pendingCopy} onClick={() => {
+          const prior = edit.intent;
+          if (!prior || !window.confirm("仅放弃这条本机保存记录，不撤销工作库修改，也不清空当前输入。继续？")) return;
+          const verify = editorGuard();
+          void run(async () => {
+            try { await dismissEdit(assetLibrary, prior, verify); }
+            finally { setEdit(pendingEdit(assetLibrary, item.id)); }
+            return "已放弃本机保存记录。请核对原库版本。";
+          });
+        }}>放弃本机保存记录</button>
+      </div>
+    </div> : <p>{dirty ? (assetLibrary ? "当前输入待确认" : "试做中 · 尚未写入") : "已保存 · v" + item.version}</p>}
     <label>{draft.kind === "asset" ? draft.data.name + " · 素材别名" : "标题"}
       <input id="work-title" value={draft.kind === "asset" ? draft.data.alias : draft.data.spec.title}
         onChange={e => rename(e.target.value)} />
@@ -250,15 +302,15 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
       <span>{draft.data.color}</span>
     </div>}
   </>;
-  return <fieldset disabled={busy} className={styles.fields} onKeyDown={event => {
+  return <fieldset ref={fieldset} disabled={busy} className={styles.fields} onKeyDown={event => {
     if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) ||
         event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
-    if (!event.repeat && !busy && !locked && dirty) withDraft(save);
+    if (!event.repeat && !busy && !locked && dirty) submit();
   }}>
     {locked && !dirty ? <fieldset disabled className={styles.fields}>{fields}</fieldset> : fields}
     <div className={styles.inline}>
-      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty || locked} onClick={() => withDraft(save)}>保存修改</button>
+      <button type="button" id="work-save" title="输入时按 Ctrl / ⌘ + Enter 保存" disabled={!dirty || locked} onClick={submit}>保存修改</button>
       {dirty && <>
         <button type="button" id="work-undo" disabled={!undo.length && !invalid.length} onClick={() => {
           if (invalid.length) {
@@ -266,13 +318,14 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
             change(undo.length > 0);
             return;
           }
+          generation.current++;
           setDraft(undo[undo.length - 1]);
           setUndo(undo.slice(0, -1));
           change(undo.length > 1);
         }}>{invalid.length ? "撤销无效输入" : "撤销操作"}</button>
         <button type="button" id="work-copy-draft" disabled={pendingCopy} onClick={() => withDraft(copy)}>另存副本</button>
         <button type="button" id="work-draft" onClick={() => withDraft(text => downloadJson(text, "unsaved-" + item.id + ".json"))}>下载未保存稿</button>
-        <button type="button" id="work-discard" onClick={() => { resetInvalid(); setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
+        <button type="button" id="work-discard" onClick={() => { generation.current++; resetInvalid(); setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
       </>}
       {!dirty && <>
         <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>

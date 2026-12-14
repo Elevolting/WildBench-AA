@@ -246,6 +246,27 @@ export function WorkHub({ library, close, parent, initial }: {
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // A newly created asset is not a request to open the first catalog row.
+  // Verify the exact active target before changing either editor or selection.
+  async function acceptAsset(saved: Item) {
+    const libraryId = library.identity.id;
+    verifyCopyLibrary(libraryId);
+    const result = await workClient.directory(saved.id, "exact");
+    verifyCopyLibrary(libraryId);
+    if (result.current?.version !== saved.version || result.current.body.kind !== "asset" ||
+        result.current.body.document !== saved.body.document || !modal.current?.isConnected) {
+      throw new WorkConflict("素材已变化或不在活动目录中。请回原工作库核对。");
+    }
+    setItems(result.items);
+    setActive(result.current);
+    setUnresolved("");
+  }
+  function acceptEdit(saved: Item) {
+    setActive(saved);
+    setItems(items.map(item => item.id === saved.id ? { ...item, version: saved.version, title: workTitle(saved) } : item));
+    setDirty(false);
+    return "已保存至 v" + saved.version + "。";
+  }
   async function refreshCopy(saved: Item, allowOffline: boolean) {
     const { id } = saved;
     setCopy({ id, status: "blocked" });
@@ -414,7 +435,7 @@ export function WorkHub({ library, close, parent, initial }: {
           </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
@@ -436,6 +457,7 @@ export function WorkHub({ library, close, parent, initial }: {
               </option>)}
             </select>
             <WorkEditor key={active.id + ":" + active.version} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
+              assetLibrary={active.body.kind === "asset" && copy?.id !== active.id ? library.identity.id : ""} acceptEdit={acceptEdit}
               locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
               save={text => run(async () => {
                 if (locked) throw new WorkConflict("请先核对副本。");
@@ -449,10 +471,7 @@ export function WorkHub({ library, close, parent, initial }: {
                     throw new WorkConflict(`未能确认副本修改，请先下载待稿，核对工作库。${String(error)}`);
                   }
                 } else saved = await workClient.save(active, text);
-                setActive(saved);
-                setItems(items.map(item => item.id === saved.id ? { ...item, version: saved.version, title: workTitle(saved) } : item));
-                setDirty(false);
-                return "已保存至 v" + saved.version + "。";
+                return acceptEdit(saved);
               })} />
           </> : unresolved ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
             : <p>选择左侧的迁移包，预览并确认迁入后，即可编辑作品。</p>}

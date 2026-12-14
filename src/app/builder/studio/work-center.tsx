@@ -5,6 +5,7 @@ import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../..
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
+import { commitAsset, dismissAsset, pendingAsset, type AssetInput } from "./asset-intent";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { WorkMetadataPanel } from "./work-metadata-panel";
 import { WorkPublicationPanel } from "./work-publication-panel";
@@ -23,8 +24,17 @@ type History = Awaited<ReturnType<typeof workClient.history>>["versions"];
 async function fetchVersion(work: WorkSummary): Promise<Entry> {
   const path = work.kind === "ranking" ? workRoute : itemsRoute;
   const value = await request<Entry>(path + "/" + work.id);
-  if (value.version !== work.version) throw new WorkConflict("原作品已经变化，请刷新后再操作。");
+  if (value.id !== work.id || value.body.id !== work.id ||
+      ("dataset" in value.body ? "ranking" : value.body.kind) !== work.kind || value.version !== work.version) throw new WorkConflict("原作品已经变化，请刷新后再操作。");
   return value;
+}
+
+function newAsset(action: AssetInput["action"], { id, version, body }: Entry, alias?: string): AssetInput {
+  if (!("kind" in body) || body.kind !== "asset" || body.id !== id) throw new WorkConflict("素材来源不一致。");
+  const data = JSON.parse(body.document);
+  if (alias) data.alias = alias;
+  const document = normalizeDocument("asset", JSON.stringify(data));
+  return { action, source: action === "create" ? "" : id, version, body: { ...body, document } };
 }
 
 async function write({ body, id, version }: Entry, title?: string) {
@@ -84,7 +94,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem }: {
+export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+  acceptAsset: (saved: Item) => Promise<void>;
   afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   afterBatch: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
@@ -102,6 +113,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   const [order, setOrder] = useState("opened");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
+  const [asset, setAsset] = useState(() => pendingAsset(library));
   const [receipt, setReceipt] = useState("");
   const directory = useRef<HTMLSelectElement>(null);
   const returnToList = useRef(false);
@@ -250,8 +262,23 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
     return message;
   }
 
+  function verifyAsset() {
+    verifyLibrary();
+    if (!directory.current?.isConnected) throw new WorkConflict("请在原工作库重新核对素材。");
+  }
+  async function saveAsset(input?: AssetInput) {
+    try {
+      const saved = await commitAsset(library, asset.intent, input, verifyAsset, acceptAsset);
+      setFavoritesOnly(false);
+      selectResult(saved.id);
+      return "已核实并打开素材 " + saved.id + " · v" + saved.version + "。";
+    } finally { setAsset(pendingAsset(library)); }
+  }
   async function show(id: string) {
     await refresh(id);
+    selectResult(id);
+  }
+  function selectResult(id: string) {
     setTrash(false);
     choose(id);
     setSearch("");
@@ -259,6 +286,24 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
     <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
+    {asset.issue && <p role="alert">{asset.issue}</p>}
+    {asset.intent && <div key={asset.intent.operationId} id="center-asset-status" role="status">
+      素材{({ create: "新建", import: "导入", copy: "复制" })[asset.intent.action]}待核对 · {asset.intent.id}
+      {asset.intent.source && <>（来源 {asset.intent.source} · v{asset.intent.version}）</>}
+      <p>先只读核对。若未写入，请用相同来源、名称或文件重试原操作；不要另建。</p>
+      <div className={styles.inline}>
+        <button type="button" id="center-asset-recheck" onClick={() => run(() => saveAsset())}>只读核对并打开</button>
+        <button type="button" id="center-asset-dismiss" onClick={() => {
+          const prior = asset.intent;
+          if (!prior || !window.confirm("仅放弃本机这条待核对记录，不撤销已写入的素材。之后另建可能产生重复项。继续？")) return;
+          void run(async () => {
+            try { await dismissAsset(library, prior, verifyAsset); }
+            finally { setAsset(pendingAsset(library)); }
+            return "已放弃本机待核对记录，未修改工作库。";
+          });
+        }}>放弃本机记录</button>
+      </div>
+    </div>}
     <div className={styles.inline}>
       <select aria-label="新建类型" id="center-kind" value={kind} onChange={e => setKind(e.target.value as Kind)}>
         {Object.entries(kindNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -266,6 +311,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
       <input id="center-title" aria-label="作品名称" maxLength={120} placeholder="新建、复制或重命名" value={name} onChange={e => setName(e.target.value)} />
       <button id="center-create" type="button" disabled={!name.trim()} onClick={() => run(async () => {
         const entry = create(kind);
+        if (library && kind === "asset") return saveAsset(newAsset("create", entry, name.trim()));
         await write(entry, name.trim());
         await show(entry.id);
         return "已从示例模板新建，打开后可以继续编辑。";
@@ -276,6 +322,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
         if (file) void run(async () => {
           if (file.size > 32 * 1024 * 1024) throw new Error("请使用 32 MiB 以内的便携作品。");
           const input = readPortable(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+          if (library && "kind" in input.body && input.body.kind === "asset") return saveAsset(newAsset("import", input));
           const id = crypto.randomUUID();
           await write({ ...input, id, version: 0 });
           await show(id);
@@ -316,8 +363,11 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
         {!trash && <>
           <button type="button" id="center-open" onClick={open}>打开</button>
           <button type="button" id="center-copy" onClick={() => run(async () => {
+            const source = await fetchVersion(target);
+            const title = name.trim() || target.title + " 副本";
+            if (library && target.kind === "asset") return saveAsset(newAsset("copy", source, title));
             const id = crypto.randomUUID();
-            await write({ ...await fetchVersion(target), id, version: 0 }, name.trim() || target.title + " 副本");
+            await write({ ...source, id, version: 0 }, title);
             await show(id);
             return "已另存为独立作品。";
           })}>复制</button>
