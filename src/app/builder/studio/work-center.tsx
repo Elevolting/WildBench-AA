@@ -5,6 +5,7 @@ import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../..
 import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
+import { copyCenterChart, dismissCenterChart, pendingCenterChart, type CenterChartInput } from "./center-chart-copy";
 import { commitAsset, dismissAsset, pendingAsset, type AssetInput } from "./asset-intent";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { commitMatrix, dismissMatrix, pendingMatrix, type MatrixInput } from "./matrix-create-intent";
@@ -107,7 +108,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+export function WorkCenter({ acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, acceptAsset }: {
+  acceptCenterChart: (saved: Item, items: WorkSummary[]) => void;
   acceptAsset: (saved: Item) => Promise<void>;
   acceptMatrix: (saved: Item, check: () => void) => Promise<void>;
   afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
@@ -128,6 +130,7 @@ export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty
   const [order, setOrder] = useState("opened");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
+  const [chart, setChart] = useState(() => pendingCenterChart(library));
   const [asset, setAsset] = useState(() => pendingAsset(library));
   const [receipt, setReceipt] = useState("");
   const directory = useRef<HTMLSelectElement>(null);
@@ -312,6 +315,21 @@ export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty
     return message;
   }
 
+  function verifyChart() {
+    verifyLibrary();
+    if (!library || !directory.current?.closest("dialog:modal")) {
+      throw new WorkConflict("请回原工作库的作品中心核对图表副本。");
+    }
+  }
+  async function saveChart(input?: CenterChartInput) {
+    try {
+      const saved = await copyCenterChart(library, chart.intent, input, verifyChart, acceptCenterChart);
+      verifyChart();
+      setFavoritesOnly(false);
+      selectResult(saved.id);
+      return "已核实并打开图表副本 " + saved.id + " · v" + saved.version + "。";
+    } finally { setChart(pendingCenterChart(library)); }
+  }
   function verifyAsset() {
     verifyLibrary();
     if (!directory.current?.isConnected) throw new WorkConflict("请在原工作库重新核对素材。");
@@ -343,6 +361,23 @@ export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty
         先核对结果；若未写入，请用相同来源和名称重试。</p>
       <button type="button" id="center-matrix-recheck" onClick={() => run(() => saveMatrix())}>核对并打开矩阵</button>
       <button type="button" id="center-matrix-dismiss" onClick={() => run(forgetMatrix)}>放弃本条核对</button>
+    </div>}
+    {chart.issue && <p role="alert">{chart.issue}</p>}
+    {chart.intent && <div key={chart.intent.operationId} id="center-chart-status" role="status">
+      图表副本待核对 · {chart.intent.id}（来源 {chart.intent.source} · v{chart.intent.version}）
+      <p>先只读核对。若未写入，请选中原图和版本，用相同名称重试复制。</p>
+      <div className={styles.inline}>
+        <button type="button" id="center-chart-recheck" onClick={() => run(() => saveChart())}>只读核对并打开</button>
+        <button type="button" id="center-chart-dismiss" onClick={() => {
+          const prior = chart.intent;
+          if (!prior || !window.confirm("仅放弃本机对图表副本 " + prior.id + " 的核对，不撤销已写入的作品。再次复制可能重复，继续？")) return;
+          void run(async () => {
+            try { await dismissCenterChart(library, prior, verifyChart); }
+            finally { setChart(pendingCenterChart(library)); }
+            return "已放弃本机核对记录，未修改工作库。";
+          });
+        }}>放弃核对记录</button>
+      </div>
     </div>}
     {asset.issue && <p role="alert">{asset.issue}</p>}
     {asset.intent && <div key={asset.intent.operationId} id="center-asset-status" role="status">
@@ -434,6 +469,10 @@ export function WorkCenter({ library, acceptMatrix, initialId, list, busy, dirty
             }
             const source = await fetchVersion(target);
             const title = name.trim() || target.title + " 副本";
+            if (library && target.kind === "chart") {
+              if (!("kind" in source.body) || source.body.kind !== "chart") throw new WorkConflict("原图标识不一致。");
+              return saveChart({ item: { ...source, body: source.body }, title });
+            }
             if (library && target.kind === "asset") return saveAsset(newAsset("copy", source, title));
             const id = crypto.randomUUID();
             await write({ ...source, id, version: 0 }, title);

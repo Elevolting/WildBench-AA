@@ -260,6 +260,12 @@ export function WorkHub({ library, close, parent, initial }: {
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  function acceptCenterChart(saved: Item, rows: WorkSummary[]) {
+    verifyCopyLibrary(library.identity.id);
+    setItems(rows);
+    setActive(saved);
+    setUnresolved("");
+  }
   // A newly created asset is not a request to open the first catalog row.
   // Verify the exact active target before changing either editor or selection.
   async function acceptAsset(saved: Item) {
@@ -446,7 +452,7 @@ export function WorkHub({ library, close, parent, initial }: {
             {copy.status === "unverified" ? "副本回执待核对，请下载未保存稿。" :
               copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
             {" "}{copy.id}
-          </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
+          </p> : <WorkCenter acceptCenterChart={acceptCenterChart} key={JSON.stringify([library.identity.id, copy?.id])}
             acceptMatrix={acceptMatrix}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
