@@ -157,10 +157,12 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
   }
   async function accepted(head: Item, intent: Pick<MatrixOperation, "operationId" | "baseVersion">) {
     check();
-    const version = await workClient.matrixReceipt(head, intent.operationId);
+    const { version, acceptedVersion } = await workClient.matrixReceipt(head, intent.operationId);
     check();
-    if (version !== null && version <= intent.baseVersion) throw new WorkConflict("矩阵操作凭据与原版本不符。");
-    return version;
+    if (version !== head.version || (acceptedVersion !== null && acceptedVersion <= intent.baseVersion)) {
+      throw new WorkConflict("矩阵操作凭据与原版本不符。请保留待稿核对。");
+    }
+    return acceptedVersion;
   }
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -191,9 +193,18 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
         saved.version !== item.version + 1 || saved.body.document !== next)) {
       throw new Error("回执与矩阵提交不一致，请保留待稿。");
     }
-    if (!uncertain && saved) return { before: item, after: saved };
+    // Even the first 200 may have been delayed after commit. Check the small
+    // active receipt before dropping the recovery entry or enabling undo.
+    let minimum = item.version;
+    if (!uncertain && saved) {
+      const receipt = await workClient.matrixReceipt(saved, op.operationId);
+      check();
+      if (receipt.acceptedVersion !== saved.version) throw new WorkConflict("未确认矩阵保存凭据，请保留待稿核对。");
+      if (receipt.version === saved.version) return { before: item, after: saved };
+      minimum = receipt.version;
+    }
     const head = await latest();
-    if (await accepted(head.item, op) !== item.version + 1) {
+    if (head.item.version < minimum || await accepted(head.item, op) !== item.version + 1) {
       throw new Error("未确认矩阵保存凭据，当前活动版本 v" + head.item.version + "。请保留待稿并核对。");
     }
     if (value(head.draft) !== goal) changed("已保存的矩阵单元格");

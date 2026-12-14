@@ -146,10 +146,14 @@ export class JoinedMatrices {
     if (this.id !== id) throw new MatrixDraftConflict("已切换矩阵，原稿未写入新表。");
     // A queued input is a delta against the last displayed optimistic draft.
     // Rebase that delta only, not the entire pre-merge sheet, on the next version.
-    const base = { ...this.item, body: { ...this.item.body, document: serializeMatrixDraft(localBase) } };
+    const selected = this.item;
+    const base = { ...selected, body: { ...selected.body, document: serializeMatrixDraft(localBase) } };
     try {
       const change = await saveJoinedChange(base, next.raw, edit?.entry.operation,
         edit?.attempted && serializeMatrixDraft(edit.attempted));
+      // Selection (including A → B → A) can finish during the save. Never
+      // replace the newly opened body, undo or bookmark with a late receipt.
+      if (this.item !== selected) throw new MatrixDraftConflict("已切换或重读矩阵，请在原表核对待稿。");
       const { before, after } = change;
       const history = before === after ? this.history : before.version ? change : undefined;
       const draft = after.body.document === normalizeDocument("matrix", next.raw)

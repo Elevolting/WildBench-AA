@@ -11,6 +11,8 @@ import { saveJoinedChange, type MatrixOperation } from "../src/app/builder/joine
 import { apiPrefix } from "../src/shared/import-api";
 import { normalizeDocument, itemsRoute, type Item } from "../src/shared/work-items";
 import { readMatrixFile } from "../src/shared/matrix-document";
+import { JoinedMatrices } from "../src/app/builder/studio/_matrix/joined-matrices";
+import { stageCell } from "../src/app/builder/studio/_matrix/matrix-cell-recovery";
 
 const id = "work-receipt";
 const path = apiPrefix + itemsRoute + "/" + id;
@@ -54,11 +56,11 @@ function setup(t: TestContext) {
   return { db, dir, app, api, base, operation, second, save, submit };
 }
 
-test("matrix: interrupted before commit; same token + bytes, ordinary success has no extra queries", async t => {
+test("matrix: interrupted before commit; same token + bytes, ordinary success reads only the active receipt after PUT", async t => {
   const { db, api, submit, operation } = setup(t);
   const puts: string[] = [], calls: string[] = [];
   globalThis.fetch = async (url, init) => {
-    calls.push(init!.method!);
+    calls.push(init?.method ?? "GET");
     if (init?.method === "PUT") {
       puts.push(String(init.body));
       if (puts.length <= 2) throw new Error("not delivered");
@@ -69,12 +71,96 @@ test("matrix: interrupted before commit; same token + bytes, ordinary success ha
   assert.equal(db.get(id)?.version, 1);
   calls.length = 0;
   const { after } = await submit();
-  assert.deepEqual(calls, ["GET", "PUT"]);
+  assert.deepEqual(calls, ["GET", "PUT", "GET"]);
   assert.equal(puts.length, 3);
   assert.equal(new Set(puts).size, 1);
   assert.equal(JSON.parse(puts[0]).operationId, operation.operationId);
   assert.deepEqual(values(after), [[target, 0], [0, null]]);
   assert.equal(db.get(id)?.version, 2);
+});
+
+for (const mode of ["normal", "peer-same", "peer-other", "trash", "503", "unproven", "head-race", "switch"] as const) {
+  test("matrix: the first 200 proves a commit, not an active head: " + mode, async t => {
+    const { db, api, save, base, operation } = setup(t);
+    const submit = () => saveJoinedChange(base, document(0), operation);
+    let puts = 0, receipts = 0;
+    globalThis.fetch = async (url, init) => {
+      const response = await api(url, init);
+      if (init?.method === "PUT") {
+        assert.equal(++puts, 1);
+        assert.equal(response.status, 200);
+        if (mode === "peer-same") save(2, document(91));
+        if (mode === "peer-other" || mode === "head-race") save(2, document(0, 72.25));
+        if (mode === "trash") db.trash(id, 2, true);
+      }
+      if (String(url) === path + "/receipt") {
+        assert.equal(new Headers(init?.headers).get("X-WildBench-Operation"), operation.operationId);
+        receipts++;
+        if (mode === "503") return new Response(null, { status: 503 });
+        if (mode === "unproven") return Response.json({ version: 2, acceptedVersion: null });
+        if (mode === "switch") bindLibrary("another");
+      }
+      if (mode === "head-race" && String(url) === path && init?.method === "GET" && receipts === 1) {
+        save(3, document(91, 72.25));
+      }
+      return response;
+    };
+    if (mode === "normal" || mode === "peer-other") {
+      const { before, after } = await submit();
+      assert.deepEqual(after, db.get(id));
+      assert.equal(receipts, mode === "normal" ? 1 : 2);
+      const other = mode === "normal" ? 0 : 72.25;
+      assert.deepEqual(values(after), [[0, 0], [other, null]]);
+      assert.deepEqual(values(before), [[initial, 0], [other, null]]);
+      if (mode === "peer-other") {
+        globalThis.fetch = async (url, init) => api(url, init);
+        const undo = await saveJoinedChange(after, before.body.document);
+        assert.equal(undo.after.version, 4);
+        assert.deepEqual(values(undo.after), [[initial, 0], [72.25, null]]);
+      }
+    } else {
+      await assert.rejects(submit(), /凭据|单元格|核对|切换/);
+      assert.equal(db.get(id)?.version, mode === "head-race" ? 4 : mode === "peer-same" || mode === "trash" ? 3 : 2);
+      if (mode === "503") {
+        globalThis.fetch = async (url, init) => {
+          assert.notEqual(init?.method, "PUT");
+          return api(url, init);
+        };
+        assert.equal((await submit()).after.version, 2);
+      }
+    }
+    assert.equal(puts, 1);
+  });
+}
+
+test("matrix: switching same-name sheets before an accepted reply cannot change selection or undo", async t => {
+  const { db, api, base, operation } = setup(t);
+  const old = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  let selected = id;
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    getItem: () => selected, setItem: (_: string, value: string) => { selected = value; },
+  } });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, "sessionStorage", old);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  });
+  const other = "work-B";
+  db.save({ id: other, baseVersion: 0, operationId: "seed-B", body: { ...base.body, id: other, document: document(44) } });
+  const shelf = await JoinedMatrices.open(operation.library);
+  const start = shelf.saved.draft;
+  const next = shelf.prepare(readMatrixFile(document(0)));
+  const cell = stageCell(shelf, start, next.draft);
+  assert.ok(cell);
+  globalThis.fetch = async (url, init) => {
+    const response = await api(url, init);
+    if (init?.method === "PUT") await shelf.select(other);
+    return response;
+  };
+  await assert.rejects(shelf.save(id, start, next, cell), /切换/);
+  assert.equal(shelf.id, other);
+  assert.equal(selected, other);
+  assert.equal(shelf.canUndo, false);
+  assert.deepEqual([db.get(id)?.version, db.get(other)?.version], [2, 1]);
 });
 
 for (const mode of ["lost", "peer-other", "peer-same", "trash"] as const) {

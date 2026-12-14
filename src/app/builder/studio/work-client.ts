@@ -100,7 +100,7 @@ export const workClient = {
   recover: (item: WorkSummary, targetVersion: number) => request(route(item) + "/recover",
     { baseVersion: item.version, targetVersion, operationId: crypto.randomUUID() }),
   trash: (item: WorkSummary) => request(route(item) + "/trash", { baseVersion: item.version, trashed: !item.trashed }),
-  async matrixReceipt(head: Item, token: string): Promise<number | null> {
+  async matrixReceipt(head: Item, token: string): Promise<{ version: number; acceptedVersion: number | null }> {
     const message = "无法核对矩阵操作与活动版本，请保留待稿并检查工作库和回收站。";
     try {
       const response = await fetch(apiPrefix + itemsRoute + "/" + encodeURIComponent(head.id) + "/receipt", {
@@ -109,9 +109,9 @@ export const workClient = {
       });
       if (!response.ok) throw new Error(message);
       const { version, acceptedVersion } = await response.json();
-      if (version !== head.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
+      if (!Number.isSafeInteger(version) || version < head.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
           acceptedVersion < 2 || acceptedVersion > version))) throw new Error(message);
-      return acceptedVersion;
+      return { version, acceptedVersion };
     } catch (issue) { throw new WorkConflict(message, { cause: issue }); }
   },
   async save(item: Item, document: string, intent?: { operationId: string; verify: () => void }) {
