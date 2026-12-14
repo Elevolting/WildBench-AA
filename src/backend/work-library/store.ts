@@ -1,3 +1,5 @@
+import * as reviews from './reviews'
+import type { JsonValue } from '../../shared/document-json'
 import * as ledger from './evaluation-ledger'
 import * as images from './images'
 import { libraryUsage } from './maintenance'
@@ -80,12 +82,13 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 9) fail('INVALID')
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 10) fail('INVALID')
   if (version >= 3) expected.push(catalog.catalogSchema)
   if (version >= 4) expected.push(...images.imageSchema)
   if (version >= 5) expected.push(metadata.metadataSchema)
   if (version >= 6) expected.push(...publications.publicationSchema)
   if (version >= 9) expected.push(...ledger.evaluationSchema)
+  if (version >= 10) expected.push(...reviews.reviewSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
@@ -101,6 +104,7 @@ function verify(db: DatabaseSync, deep = false) {
   if (version >= 5) metadata.validateMetadata(db)
   checkHistory(db)
   if (version >= 9) ledger.verifyLedger(db, row => snapshot(row, db), deep)
+  if (version >= 10) reviews.verifyReviews(db, row => snapshot(row, db), deep)
   if (!deep) return
   if (version >= 6) publications.verifyPublications(db, row => snapshot(row, db))
   if (version !== 1) migration.verifyMigrations(db)
@@ -374,6 +378,10 @@ export class WorkStore {
   publication(id: string, version: number, kind: 'matrix' | 'ranking' = 'matrix') {
     return publications.read(this.db, id, version, kind)
   }
+  publicationReviews(library: string, id: string, version: number, kind: 'matrix' | 'ranking', input?: JsonValue) {
+    return reviews.review(this.db, row => snapshot(row, this.db), { library, id, version, kind },
+      input === undefined ? undefined : { input, append: request => this.append(request, bodyJSON(request)) })
+  }
   previewRankingPublication(id: string, version: number) {
     return publications.previewRanking(this.db, id, version, () => this.get(id))
   }
@@ -539,7 +547,7 @@ export class WorkStore {
       // Retired import IDs and damaged-only reservations cannot be recreated by ordinary saves.
       if (this.db.prepare('SELECT 1 FROM migration_retired WHERE work_id=?').get(id) ||
           (baseVersion === 0 && this.db.prepare('SELECT 1 FROM migration_keys WHERE work_id=?').get(id))) fail('VERSION_CONFLICT')
-      if (operationId.startsWith('eval:') || operationId.startsWith('import:') || operationId.startsWith('trash:')) fail('OPERATION_CONFLICT')
+      if (operationId.startsWith('review:') || operationId.startsWith('eval:') || operationId.startsWith('import:') || operationId.startsWith('trash:')) fail('OPERATION_CONFLICT')
       const prior = this.db.prepare('SELECT * FROM revisions WHERE operation_id=?').get(operationId)
       if (prior) {
         const original = snapshot(prior, this.db)

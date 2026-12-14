@@ -9,6 +9,7 @@ import { hasUnsavedChanges, warnUntilSaved } from "../use-unsaved-warning";
 import { joinedHeaders } from "../work-session-headers";
 import styles from "./work-history-panel.module.css";
 import { publicationClient } from "./work-publication-client";
+import { PublicationReview } from "./work-publication-review";
 import { PublicationPackageActions } from "./work-publication-package-actions";
 import { PublicationFormats } from "./work-publication-formats";
 import { PublicationDifference } from "./publication-difference";
@@ -59,6 +60,7 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
   const [includeSources, setIncludeSources] = useState(false);
   const { version: head } = target;
   const current = () => !!modal.current?.open;
+  const [reviewWriting, setReviewWriting] = useState(false);
   const canSave = !pending && !!versions && !versions.includes(head) && (target.kind === "matrix" || !!review);
 
   function resetPair(list: number[] = []) {
@@ -66,7 +68,7 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     setTo(list[0] ?? 0);
   }
   async function run(action: "index" | "save" | "compare" | number) {
-    if (!current() || request.current) return;
+    if (!current() || request.current || writing.current) return;
     if (action === "save" && (!canSave || !ack || hasUnsavedChanges())) {
       return setIssue("请先处理待稿，再确认保存当前版的发布快照。");
     }
@@ -167,28 +169,28 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
           (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
       }}>
       <div className={styles.top}>
-        <h2 id="publication-title">发布快照 · 当前 v{head}</h2>
-        <button type="button" id="publication-close" onClick={close} disabled={pending === "save"}>关闭</button>
+        <h2 id="publication-title">发布快照 · 打开时 v{head}</h2>
+        <button type="button" id="publication-close" onClick={close} disabled={pending === "save" || reviewWriting}>关闭</button>
       </div>
       <div className={styles.content}>
         <strong>{target.title} · {target.id}</strong>
         <p>保存{target.kind === "ranking" ? "单榜可见主指标" : "综合排名"}的有序名单与计分数据，仅存本库，不上传。后续编辑不会修改快照。</p>
         <div className={styles.controls}>
-          <button type="button" id="publication-reload" disabled={!!pending} onClick={() => void run("index")}>刷新发布目录</button>
+          <button type="button" id="publication-reload" disabled={!!pending || reviewWriting} onClick={() => void run("index")}>刷新发布目录</button>
           {versions?.map(v => <button key={v} type="button" id={"publication-read-" + v}
-            disabled={!!pending} onClick={() => void run(v)}>复算 v{v}</button>)}
+            disabled={!!pending || reviewWriting} onClick={() => void run(v)}>复算 v{v}</button>)}
         </div>
         {versions?.length === 0 && <p>尚无发布快照。</p>}
         {versions && versions.length > 1 && <div className={styles.controls}>
-          <label>基准版 <select id="publication-diff-from" className={table.version} value={from} disabled={!!pending}
+          <label>基准版 <select id="publication-diff-from" className={table.version} value={from} disabled={!!pending || reviewWriting}
             onChange={e => changePair(setFrom, Number(e.target.value))}>
             {versions.map(v => <option key={v} value={v}>v{v}</option>)}
           </select></label>
-          <label>目标版 <select id="publication-diff-to" className={table.version} value={to} disabled={!!pending}
+          <label>目标版 <select id="publication-diff-to" className={table.version} value={to} disabled={!!pending || reviewWriting}
             onChange={e => changePair(setTo, Number(e.target.value))}>
             {versions.map(v => <option key={v} value={v}>v{v}</option>)}
           </select></label>
-          <button type="button" id="publication-compare" disabled={!!pending || from === to}
+          <button type="button" id="publication-compare" disabled={!!pending || reviewWriting || from === to}
             onClick={() => void run("compare")}>生成升降榜</button>
         </div>}
         {canSave && review && !record && !report && <section id="ranking-publication-preview">
@@ -214,6 +216,10 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
           setIssue("请回原工作库重新读取快照。");
           return false;
         }} />}
+        {record && <PublicationReview key={"reviews-" + record.version + "-" + record.digest} record={record}
+          active={() => current() && !request.current && visibleRecord.current === record &&
+            joinedHeaders()["X-WildBench-Library"] === library}
+          lock={value => { writing.current = value; setReviewWriting(value); }} />}
         {record && <PublicationPackageActions key={record.version + "-" + record.digest} record={record}
           isCurrent={() => current() && !request.current && visibleRecord.current === record &&
             joinedHeaders()["X-WildBench-Library"] === library} />}

@@ -31,7 +31,7 @@ function invalid(code: "INVALID" | "VERSION_CONFLICT" = "INVALID"): never {
 
 function installed(db: DatabaseSync) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9) invalid();
+  if (version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10) invalid();
   return version >= 6;
 }
 
@@ -55,7 +55,7 @@ function decode(row: Record<string, unknown>) {
 
 type Kind = PublicationSnapshot["kind"];
 
-function projection(source: Snapshot, kind: Kind, includePublicSources: boolean) {
+export function projection(source: Snapshot, kind: Kind, includePublicSources: boolean) {
   if (source.body.id !== source.id) invalid();
   if (kind === "ranking") {
     const snapshot = publishRankingBoard(source.body as JsonObject, includePublicSources);
@@ -111,7 +111,7 @@ export function index(db: DatabaseSync, id: string, kind: Kind = "matrix") {
   return { id, versions };
 }
 
-function record(db: DatabaseSync, id: string, version: number, kind: Kind) {
+export function record(db: DatabaseSync, id: string, version: number, kind: Kind) {
   const row = db.prepare("SELECT * FROM work_publications WHERE id=? AND version=?").get(id, version);
   if (!row) return null;
   const value = decode(row);

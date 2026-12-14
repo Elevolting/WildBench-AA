@@ -1,21 +1,8 @@
 import { recomputePublication, type PublicationSnapshot, type PublicationRecord } from "./matrix-publication-snapshot";
-
+import { publicationArchive } from "./publication-archive";
 import { rankedPublicationRows } from "./ranking-publication-snapshot";
 
 const encoder = new TextEncoder();
-const date = 33; // DOS 1980-01-01: deterministic, not a publication timestamp.
-const maxBytes = 4 * 1024 * 1024;
-const crcTable = Uint32Array.from({ length: 256 }, (_, initial) => {
-  let value = initial;
-  for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
-  return value >>> 0;
-});
-
-function crc32(bytes: Uint8Array) {
-  let c = 0xffffffff;
-  for (const byte of bytes) c = (c >>> 8) ^ crcTable[(c ^ byte) & 255];
-  return (c ^ 0xffffffff) >>> 0;
-}
 
 async function sha(text: string) {
   const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(text));
@@ -29,43 +16,9 @@ function csvCell(cell: string | number | null): string {
   return '"' + protectedCell.replaceAll('"', '""') + '"';
 }
 
-/** Fixed-path stored ZIP, no dependency, compression, file metadata, or filesystem access. */
-function zip(files: ReadonlyArray<readonly [string, string]>) {
-  const entries = files.map(([name, text]) => ({ name: encoder.encode(name), data: encoder.encode(text) }));
-  const size = entries.reduce((n, e) => n + 76 + e.name.length * 2 + e.data.length, 22);
-  if (size > maxBytes) throw new RangeError("发布包超出大小限制。");
-  const bytes = new Uint8Array(size);
-  const view = new DataView(bytes.buffer);
-  const u16 = (i: number, n: number) => view.setUint16(i, n, true);
-  const u32 = (i: number, n: number) => view.setUint32(i, n, true);
-  const offsets: { offset: number; crc: number }[] = [];
-  let pos = 0;
-  for (const { name, data } of entries) {
-    const crc = crc32(data);
-    offsets.push({ offset: pos, crc });
-    u32(pos, 0x04034b50);
-    u16(pos + 4, 20); u16(pos + 6, 0x800); u16(pos + 12, date);
-    u32(pos + 14, crc); u32(pos + 18, data.length); u32(pos + 22, data.length); u16(pos + 26, name.length);
-    bytes.set(name, pos + 30);
-    bytes.set(data, pos + 30 + name.length);
-    pos += 30 + name.length + data.length;
-  }
-  const central = pos;
-  entries.forEach(({ name, data }, i) => {
-    u32(pos, 0x02014b50); u16(pos + 4, 20); u16(pos + 6, 20);
-    u16(pos + 8, 0x800); u16(pos + 14, date); u32(pos + 16, offsets[i].crc);
-    u32(pos + 20, data.length); u32(pos + 24, data.length); u16(pos + 28, name.length);
-    u32(pos + 42, offsets[i].offset);
-    bytes.set(name, pos + 46);
-    pos += 46 + name.length;
-  });
-  u32(pos, 0x06054b50);
-  u16(pos + 8, entries.length); u16(pos + 10, entries.length);
-  u32(pos + 12, pos - central); u32(pos + 16, central);
-  return bytes;
-}
-
-function methodology(schema: 1 | 2 | 3) {
+function methodology(schema: 1 | 2 | 3, offline: boolean) {
+  const count = offline ? "五" : "四";
+  const entry = offline ? "解压后打开 index.html 查看本期只读榜单。网页与数据来自同一份已发布快照。\n" : "";
   if (schema === 3) return `# 复算方法 / Ranking publication schema 3
 
 publication.json 冻结单榜已保存的可见主指标名单：先移除隐藏行，按计分顺序或手动顺序取 Top N，topN=0 表示全部可见行。
@@ -75,7 +28,7 @@ displayOrder=manual 时保留手动显示顺序，否则按方向排序；展示
 用行 ID 匹配，端点与档位不代填。CSV 有公式风险的文本前缀单引号；以 JSON 为准。
 仅 includePublicSources 为真时附作者明确允许公开的出处。sources.json 的 rowId 对应主指标列 score；
 datasetVersion 为数据集版本，handEdited 表示当前主指标与记录的原值不同。未列出的成绩不从现稿补全。网址未联网核验。
-SHA256SUMS 核对本包四份内容文件；校验不是签名。
+${entry}SHA256SUMS 核对本包${count}份内容文件；校验不是签名。
 `;
   return `# 复算方法 / Matrix publication schema ${schema}
 
@@ -93,12 +46,12 @@ CSV 有公式风险的文本单元格会前缀单引号；JSON 是原值及文�
 
 sources.json 只描述本包冻结来源。${schema === 1 ? "快照格式没有冻结外部评测出处，不能据此证明外部数据来源。" :
     "citations 按公开行与计分列顺序列出测量出处。用 rowId 和 columnId 匹配原值，datasetVersion 为数据集版本，handEdited 为作者声明的手改状态。未列出的格子无公开出处，不从现稿补齐。网址是引用，不代表已联网核实。"}
-SHA256SUMS 校验本包四个内容文件的字节；校验不是签名，不证明发布者身份。
+${entry}SHA256SUMS 校验本包${count}个内容文件的字节；校验不是签名，不证明发布者身份。
 `;
 }
 
 /** Export only the verified projection, not its work-library record or draft. */
-export async function buildMatrixPublicationPackage(record: PublicationRecord) {
+export async function preparePublicationFiles(record: PublicationRecord, mode: "standard" | "offline") {
   const { snapshot, version, digest } = record;
   if (!Number.isSafeInteger(version) || version <= 0 || !/^[a-f0-9]{64}$/.test(digest)) {
     throw new TypeError("发布版本或摘要无效。");
@@ -126,8 +79,17 @@ export async function buildMatrixPublicationPackage(record: PublicationRecord) {
   const sources = JSON.stringify({ schema, sourceKind, version, snapshotSha256: digest,
     citations: citations ?? [], citationStatus }, null, 2) + "\n";
   const files: ReadonlyArray<readonly [string, string]> = [
-    ["publication.json", body], ["rankings.csv", csv], ["methodology.md", methodology(schema)], ["sources.json", sources],
+    ["publication.json", body], ["rankings.csv", csv], ["methodology.md", methodology(schema, mode === "offline")], ["sources.json", sources],
   ];
+  return { frozen, version, digest, files };
+}
+
+export async function checksummedPublication(files: ReadonlyArray<readonly [string, string]>, maxBytes: number) {
   const checks = await Promise.all(files.map(async ([name, text]) => (await sha(text)) + "  " + name));
-  return zip([...files, ["SHA256SUMS", checks.join("\n") + "\n"]]);
+  return publicationArchive([...files, ["SHA256SUMS", checks.join("\n") + "\n"]], maxBytes);
+}
+
+export async function buildMatrixPublicationPackage(record: PublicationRecord) {
+  const { files } = await preparePublicationFiles(record, "standard");
+  return checksummedPublication(files, 4 * 1024 * 1024);
 }

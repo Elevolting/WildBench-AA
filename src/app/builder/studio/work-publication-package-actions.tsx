@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { rankPublishedRows } from "../../../shared/matrix-publication-diff";
 import { buildMatrixPublicationPackage } from "../../../shared/matrix-publication-package";
+import { buildOfflinePublicationPackage } from "../../../shared/offline-publication-package";
 import { publishedIdentity, type PublicationRecord } from "../../../shared/matrix-publication-snapshot";
 
 export function PublicationPackageActions({ record, isCurrent }: { record: PublicationRecord; isCurrent: () => boolean }) {
@@ -12,17 +13,17 @@ export function PublicationPackageActions({ record, isCurrent }: { record: Publi
   const { rows, columns } = record.snapshot;
   const selected = rankPublishedRows(record.snapshot).filter(({ row }) => row.id === left || row.id === right);
 
-  async function exportPackage() {
+  async function exportPackage(offline: boolean) {
     if (downloading.current || !isCurrent()) return;
     downloading.current = true;
     setBusy(true);
     setIssue("");
     try {
-      const bytes = await buildMatrixPublicationPackage(record);
+      const bytes = await (offline ? buildOfflinePublicationPackage : buildMatrixPublicationPackage)(record);
       if (!isCurrent()) return;
       const link = document.createElement("a");
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-      link.download = "publication-v" + record.version + "-" + record.digest.slice(0, 12) + ".zip";
+      link.download = (offline ? "offline-v" : "publication-v") + record.version + "-" + record.digest.slice(0, 12) + ".zip";
       link.href = url;
       document.body.append(link);
       try { link.click(); } finally {
@@ -39,8 +40,12 @@ export function PublicationPackageActions({ record, isCurrent }: { record: Publi
 
   return <section aria-label="单期快照复算与 PK">
     <button type="button" id="publication-download-pack" disabled={busy} onClick={event => {
-      if (event.detail < 2) void exportPackage();
+      if (event.detail < 2) void exportPackage(false);
     }}>下载可复算发布包</button>
+    <p id="publication-offline-scope">离线包只含 v{record.version} 的 {rows.length} 项公开名单、原值、复算资料及
+      {record.snapshot.citations?.length ?? 0} 条公开出处。分享前请核对文字与来源，解压后打开 index.html。</p>
+    <button type="button" id="publication-download-offline" aria-describedby="publication-offline-scope" disabled={busy}
+      onClick={event => { if (event.detail < 2) void exportPackage(true); }}>下载离线只读包</button>
     {issue && <p role="alert">{issue}</p>}
     <div id="publication-public-sources">
       {record.snapshot.schema === 1 ? <p>快照未冻结外部评测来源。未记录的出处不会从现稿补齐。</p> :

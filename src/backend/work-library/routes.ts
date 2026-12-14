@@ -83,6 +83,18 @@ export function workRoutes(store: WorkStore, items = false) {
         return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
       } catch (issue) { return failure(c, issue); }
     });
+    routes.on(["GET", "POST"], "/:id/publications/:version/reviews", async c => {
+      const library = c.req.header("X-WildBench-Library");
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      const { id, version } = c.req.param();
+      if (!["GET", "POST"].includes(c.req.method) || !validId(id) || new URL(c.req.url).search ||
+          !/^[1-9]\d{0,15}$/.test(version) || !Number.isSafeInteger(Number(version))) return c.json({ error: "INVALID" }, 400);
+      try {
+        const input = c.req.method === "POST" ? readDocumentJson(await c.req.text()) : undefined;
+        const result = store.publicationReviews(library, id, Number(version), kind, input);
+        return result ? c.json(result) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue); }
+    });
     routes.post("/:id/publications", async c => {
       const library = c.req.header("X-WildBench-Library");
       if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);

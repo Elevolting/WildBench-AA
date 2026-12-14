@@ -41,7 +41,7 @@ type Row = Record<string, unknown>;
 type Read = (row: Row) => Snapshot;
 type Append = (request: SaveRequest) => void;
 const hash = (input: string) => createHash("sha256").update(input).digest("hex");
-const installed = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version === 9;
+const installed = (db: DatabaseSync) => Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 9;
 const operation = (batchId: string, id: string) => "eval:" + batchId + ":" + id;
 
 function decode(row: Row): EvaluationReceipt {
