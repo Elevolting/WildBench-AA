@@ -204,6 +204,13 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           cells.issue || review || restoringDraft || directionReview || pasteText || saveStatus.state !== "saved")}
         current={source => joined.library === source.library && joined.id === source.id && joined.version === source.version &&
           currentDraft() === saved.draft} />}
+      {partials.shelf(Boolean(switching || review || cellFiles.length || saveStatus.state !== "saved" || missing || removed || saved.issue),
+        (r, c) => {
+          drawer.expand();
+          setInspectorTab("data");
+          setBatchTableOpen(true);
+          requestAnimationFrame(() => document.getElementById(`studio-matrix-score-${r}-${c}`)?.focus());
+        })}
       {!noticesInTable && partials.notices}
       {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
       {directory.issue && <p className={styles.error} role="alert">读取矩阵作品列表失败。{directory.issue}</p>}

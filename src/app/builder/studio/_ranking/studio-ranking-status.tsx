@@ -1,7 +1,7 @@
 import { LogoWriteFeedback } from "../../use-provider-logo-writes";
 import type { RowTextField } from "../../_leaderboards/model-label-drafts";
 import { useRowDrafts } from "../../_leaderboards/row-draft-store";
-import { invalidNumberFor } from "../../studio-number-drafts";
+import { invalidNumberFor, RankingNumberPartials } from "../../studio-number-drafts";
 import { StudioUnsavedRankings } from "./studio-unsaved-rankings";
 import { StudioRankingOrphans } from "./studio-ranking-orphans";
 import { useRankingPasteDraft } from "../../ranking-paste";
@@ -17,7 +17,7 @@ interface StatusProps {
   paste: ReturnType<typeof useRankingPasteDraft>;
   boardBusy: boolean;
   onReveal: () => void;
-  onEditField: (index: number, field: RowTextField) => void;
+  onEditField: (index: number, field: RowTextField | "score" | "cost") => void;
   error: string;
   modelColorsError: string;
   notice: string;
@@ -50,6 +50,7 @@ export function StudioRankingStatus({
     {invalidNumber && <p id="studio-invalid-number" className={styles.error} role="alert">
       {invalidNumber.label}尚未通过校验，请修正或取消输入后再导出。
     </p>}
+    <RankingNumberPartials {...rows.numberInputProps} blocked={boardBusy} onReveal={onEditField} />
     <StudioUnsavedRankings editor={editor} appearance={appearance} notifyBoard={notifyBoard} />
     {[...appearance.reference.drafts].filter(([id]) => !store.boards.some(board => board.id === id)).map(([id, draft]) =>
       <div key={id} data-testid="studio-removed-reference" className={styles.notice} role="status">

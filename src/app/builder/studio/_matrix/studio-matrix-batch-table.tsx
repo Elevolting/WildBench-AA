@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+import { dropPartial, keepPartial, type NumberPartial } from "../partial-number";
+import { refreshPartials, PartialNumberShelf } from "../partial-number-shelf";
+import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import type { MatrixSession } from "./studio-matrix-session";
 import { Trash2 } from "lucide-react";
@@ -28,6 +31,8 @@ interface PartialCell {
   label: string;
   text: string;
   issue: string;
+  fragment?: NumberPartial;
+  warning?: string;
   phase: "editing" | "invalid" | "saving" | "held";
 }
 
@@ -41,6 +46,15 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
   const work = joined && joined.id === draftId ? JSON.stringify([joined.library, draftId]) : null;
   const version = joined?.version ?? 0;
   const draft = saved.draft;
+  const scope = joined && work && version > 0 ?
+    { library: joined.library, kind: "matrix" as const, id: joined.id, version } : undefined;
+  const [warning, warn] = useState("");
+
+  function clear(fragment?: NumberPartial) {
+    if (!fragment) return;
+    warn(dropPartial(fragment, fragment) ?? "");
+    refreshPartials();
+  }
 
   function identity(data: typeof draft, r: number, c: number) {
     const row = data.spec.rows[r], measure = data.spec.measures[c];
@@ -54,7 +68,10 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
     const map = live.current;
     if (map.get(key) !== before) return false;
     if (next) map.set(key, next);
-    else map.delete(key);
+    else {
+      map.delete(key);
+      clear(before?.fragment);
+    }
     setItems(new Map(map));
     return true;
   }
@@ -73,9 +90,14 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
       edit(text: string) {
         const prior = live.current.get(key);
         if (prior?.text === text) return;
+        const priorFile = prior?.phase === "saving" ? undefined : prior?.fragment;
+        const local = scope && keepPartial({ ...scope, row, field: column, initial: draft.spec.rows[r].values[c] ?? null },
+          text, priorFile);
         replace(key, prior, { work, version, row, column, text, generation: slotGeneration.current,
+          fragment: local?.item ?? priorFile, warning: local?.issue,
           label: draft.spec.rows[r].name + " / " + draft.spec.measures[c].label,
           phase: "editing", issue: "" });
+        if (priorFile && local?.item && priorFile.token !== local.item.token) refreshPartials();
       },
       cancel(text: string) {
         const entry = live.current.get(key);
@@ -123,7 +145,7 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
         try {
           const accepted = await commit(c, r, parsed);
           if (accepted === true && sameSession(sending)) {
-            replace(key, sending);
+            if (!replace(key, sending)) clear(sending.fragment);
             return;
           }
         } catch (error) {
@@ -144,7 +166,7 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
     const r = draft.rowIds?.indexOf(item.row) ?? -1, c = draft.columnIds?.indexOf(item.column) ?? -1;
     if (identity(draft, r, c) === key) {
       if (item.issue) notices.push(
-        <small key={key} role="status">{item.label}：{item.issue} 原文仅在本页保留，不替代原表的保存和核对记录。请展开数据表修正，或在该格按 Esc 放弃本页输入。</small>
+        <small key={key} role="status">{item.label}：{item.issue} {item.fragment && !item.warning ? "数字片段已暂存于本浏览器。" : "本次输入仅在本页保留。"}不替代原表的保存和核对记录。请展开数据表修正，或在该格按 Esc 放弃本页输入。</small>
       );
       continue;
     }
@@ -156,7 +178,42 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
       })(event)}>放弃此条输入</button>
     </div>);
   }
-  return { cell, notices, hasDraft };
+  function shelf(blocked: boolean, reveal: (r: number, c: number) => void) {
+    if (!scope || !joined) return null;
+    const local = [...items.values()].filter(entry => entry.work === work);
+    return <PartialNumberShelf key={JSON.stringify(scope)} scope={scope}
+      currentScope={() => ({ library: joined.library, kind: "matrix", id: joined.id, version: joined.version })}
+      active={new Set(local.flatMap(entry => entry.fragment ? [entry.fragment.token] : []))}
+      warning={local.find(entry => entry.warning)?.warning ?? warning}
+      matchesHead={item => {
+        if (saveStatus.state !== "saved" || review || joined.id !== draftId ||
+            joined.version !== version || currentDraft() !== draft || saved.issue) return false;
+        const r = draft.rowIds?.indexOf(item.row) ?? -1, c = draft.columnIds?.indexOf(item.field) ?? -1;
+        if (r < 0 || c < 0) return false;
+        try {
+          return parseMatrixCellEdit(item.text, draft.spec.measures[c].format) === (draft.spec.rows[r].values[c] ?? null);
+        } catch { return false; }
+      }}
+      target={item => {
+        if (blocked || joined.id !== draftId || joined.version !== version || currentDraft() !== draft) return;
+        const row = item.row, column = item.field;
+        const r = draft.rowIds?.indexOf(row) ?? -1, c = draft.columnIds?.indexOf(column) ?? -1;
+        const key = identity(draft, r, c);
+        if (!work || !key || live.current.has(key)) return;
+        const model = draft.spec.rows[r], measure = draft.spec.measures[c];
+        return { cell: { ...scope, row, field: column, initial: model.values[c] ?? null }, fill() {
+          let issue = "";
+          try { parseMatrixCellEdit(item.text, measure.format); }
+          catch { issue = "数值尚未输入完整。"; }
+          // A recovery click and subsequent focus changes can never initiate a write.
+          replace(key, undefined, { work, version, row, column, text: item.text, generation: slotGeneration.current,
+            fragment: item, label: model.name + " / " + measure.label, phase: "held",
+            issue: "已取回，尚未提交。" + issue + "请修改后再保存。" });
+          reveal(r, c);
+        } };
+      }} />;
+  }
+  return { cell, notices, hasDraft, shelf };
 }
 
 export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {

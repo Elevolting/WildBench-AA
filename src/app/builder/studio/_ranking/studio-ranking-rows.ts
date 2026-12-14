@@ -19,7 +19,7 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
     const draft = saves.get(board.id)?.draft;
     return draft ? { ...board, dataset: draft.dataset } : board;
   });
-  const numericDrafts = useRankingNumberDrafts();
+  const numericDrafts = useRankingNumberDrafts(editor.numberScope);
   const labels = useModelLabelDrafts(activeBoard.id);
   const hasNameError = () => Boolean(labels.invalidFor(editor.dataset.models));
   const hasNumberError = () => Boolean(invalidNumberFor(numericDrafts.snapshot(), activeBoard.id));
@@ -34,15 +34,16 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
   function updateRow(rowId: string | undefined, patch: Partial<Omit<RankedModel, "rowId">>) {
     try {
       if (!rowId) throw new Error("模型行缺少行 ID，无法保存。");
-      void patchDataset({ models: editRankingRow(currentDataset(), rowId, patch) });
+      return patchDataset({ models: editRankingRow(currentDataset(), rowId, patch) });
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
+      return Promise.resolve(false);
     }
   }
 
   function commitNumber(rowId: string, field: RankingNumberField, value: number | null) {
-    if (field === "cost") updateRow(rowId, { cost: value });
-    else if (value !== null) updateRow(rowId, { score: value });
+    if (field === "cost") return updateRow(rowId, { cost: value });
+    return value !== null ? updateRow(rowId, { score: value }) : Promise.resolve(false);
   }
 
   function showAllModels() {

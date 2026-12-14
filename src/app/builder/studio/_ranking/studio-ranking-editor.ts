@@ -1,3 +1,4 @@
+import { joinedBoard } from "./studio-small-recovery";
 import { useProviderLogoWrites } from "../../use-provider-logo-writes";
 import { useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
@@ -19,6 +20,11 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   const activeSave = saves.get(boardId);
   const activeBoard = activeSave?.draft.colors ? { ...storedBoard, customColors: activeSave.draft.colors.draft } : storedBoard;
   const dataset = activeSave?.draft.dataset ?? activeBoard.dataset;
+
+  function numberScope() {
+    const session = joinedBoard(storage, boardId);
+    if (session) return { library: session.library, kind: "ranking" as const, id: boardId, version: session.current.version };
+  }
 
   function write(id: string, update: StoreUpdate, onFailure: (message: string) => void): StoreWrite {
     const waiting = writes.current.get(id) ?? new Set<StoreWrite>();
@@ -72,7 +78,7 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   }
 
   return {
-    ...commands, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
+    ...commands, numberScope, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
     hasPendingWrites: () => writes.current.size > 0 || logoWrites.pendingSaves().length > 0 ||
       commands.changingBoard || undo.pendingChange().length > 0,
