@@ -2,9 +2,13 @@ import { useRef, useState } from "react";
 import { publicationNativeSvg, publicationSvgText, type PublicationStyle, type PublicationSvgFont } from "../../../shared/publication-native-svg";
 import { publicationPngToRasterPdf } from "../../../shared/publication-raster-pdf";
 import type { PublicationRecord } from "../../../shared/matrix-publication-snapshot";
+import { checkImageScope, PublicationScopeError } from "../../../shared/publication-scope";
 import { loadPublicationSvgFonts } from "./publication-svg-fonts";
 
 type Format = "svg" | "png" | "pdf" | "preview";
+class RasterLimitError extends RangeError {
+  constructor() { super("PNG／图像版 PDF 尺寸过大，请下载 SVG。"); }
+}
 interface Render {
   key: string;
   record: PublicationRecord;
@@ -30,7 +34,7 @@ async function rasterize(svg: Blob, fonts: readonly PublicationSvgFont[]) {
   const width = size(root, "width");
   const height = size(root, "height");
   if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 8192) || width * height > 8_000_000) {
-    throw new RangeError("PNG／图像版 PDF 尺寸过大，仅可导出 SVG。");
+    throw new RasterLimitError();
   }
   if (!fonts.length) throw new Error("没有已核对的发布字体。");
   const family = "WildBenchRaster" + crypto.randomUUID().replaceAll("-", "");
@@ -97,10 +101,11 @@ function save(blob: Blob, name: string) {
   try { a.click(); } finally { a.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 2000); }
 }
 
-export function PublicationFormats({ record, isCurrent }: { record: PublicationRecord; isCurrent: () => boolean }) {
+export function PublicationFormats({ record, isCurrent, onIssue }: {
+  record: PublicationRecord; isCurrent: () => boolean; onIssue: (message: string) => void;
+}) {
   const pending = useRef<Format | null>(null);
   const [busy, setBusy] = useState<Format | null>(null);
-  const [issue, setIssue] = useState("");
   const verified = useRef<Render | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [style, setStyle] = useState<PublicationStyle>({ theme: "light", template: "standard" });
@@ -112,7 +117,7 @@ export function PublicationFormats({ record, isCurrent }: { record: PublicationR
   function change(next: PublicationStyle) {
     if (pending.current || !isCurrent()) return;
     setPreview("");
-    setIssue("");
+    onIssue("");
     setStyle(next);
     // Release the previous preview backing store even if the user does not
     // request a new one. The original published record is never re-written.
@@ -123,8 +128,11 @@ export function PublicationFormats({ record, isCurrent }: { record: PublicationR
     if (!isCurrent() || pending.current) return;
     pending.current = format;
     setBusy(format);
-    setIssue("");
+    onIssue("");
     try {
+      // A local preview can be rendered without sharing it. Its cached SVG
+      // and PNG are not clearance for a subsequent download.
+      if (format !== "preview") checkImageScope(record, format);
       let batch = verified.current;
       if (batch?.key !== key || batch.record !== record) {
         // Neither layout nor palette adds text, so the verified font subsets
@@ -158,7 +166,8 @@ export function PublicationFormats({ record, isCurrent }: { record: PublicationR
       }
       if (isCurrent()) save(blob, "publication-v" + record.version + "-" + record.digest.slice(0, 12) + suffix + "." + format);
     } catch (error) {
-      if (isCurrent()) setIssue(error instanceof Error ? error.message : "图像下载失败。");
+      if (isCurrent()) onIssue(error instanceof PublicationScopeError || error instanceof RasterLimitError ? error.message :
+        (format === "preview" ? "样式预览失败" : "图像导出失败") + "。请检查发布字体和图片尺寸后重试。");
     } finally {
       pending.current = null;
       setBusy(null);
@@ -190,6 +199,5 @@ export function PublicationFormats({ record, isCurrent }: { record: PublicationR
       {format === "pdf" ? "下载图像版 PDF" : "下载 " + format.toUpperCase()}
     </button>)}
     {busy && <p role="status">正在生成 {busy === "preview" ? "样式预览" : busy.toUpperCase()}…</p>}
-    {issue && <p role="alert">{issue}</p>}
   </section>;
 }

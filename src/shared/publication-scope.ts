@@ -14,9 +14,10 @@ const credential = /(?:bearer\s+|(?:key|token|password|secret|signature)\s*[=:]|
 
 export const publicationExportLabels = { standard: "复算包", offline: "离线包", json: "快照 JSON" } as const;
 export type PublicationExport = keyof typeof publicationExportLabels;
-const scopeLabels = { ...publicationExportLabels, changes: "升降表 JSON", poster: "更新海报 SVG" } as const;
+const imageLabels = { svg: "SVG", png: "PNG", pdf: "图像版 PDF", batch: "批量图片" } as const;
+const scopeLabels = { ...publicationExportLabels, ...imageLabels, changes: "升降表 JSON", poster: "更新海报 SVG" } as const;
 export type PublicationComparisonExport = "changes" | "poster";
-type ScopeMode = PublicationExport | PublicationComparisonExport;
+type ScopeMode = keyof typeof scopeLabels;
 
 // Every label is constructed here from static captions and numeric positions.
 // No snapshot text or exception supplied by the host enters a user-facing alert.
@@ -66,6 +67,12 @@ function inspectProjection(snapshot: PublicationSnapshot, mode: ScopeMode, prefi
     checkText(source.datasetVersion, at + "版本");
     checkText(source.sourceUrl, at + "网址", true);
   });
+}
+
+// The local preview is not an export. Run this again on every download,
+// including cached rasters, and per job before rendering any batch image.
+export function checkImageScope(record: PublicationRecord, format: keyof typeof imageLabels) {
+  inspectProjection(record.snapshot, format, "");
 }
 
 // Both records come from publicationClient.read, which checks the exact ID,

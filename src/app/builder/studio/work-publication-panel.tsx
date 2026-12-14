@@ -231,8 +231,8 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
           lock={value => { writing.current = value; setReviewWriting(value); }} />}
         {record && <PublicationPackageActions key={record.version + "-" + record.digest}
           record={record} busy={busy} download={download} />}
-        {record?.snapshot.kind === "matrix" && <PublicationFormats key={"formats-" + record.version + "-" + record.digest} record={record}
-          isCurrent={() => current() && !request.current && visibleRecord.current === record &&
+        {record && <PublicationFormats key={"formats-" + record.version + "-" + record.digest}
+          record={record} onIssue={setIssue} isCurrent={() => current() && !request.current && visibleRecord.current === record &&
             joinedHeaders()["X-WildBench-Library"] === library} />}
         {record && <PublishedRows record={record} />}
       </div>

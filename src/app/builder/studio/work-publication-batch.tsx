@@ -4,7 +4,7 @@ import { batchTemplates, enqueuePublication, exportPublicationBatch, runPublicat
 import type { WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { publicationClient } from "./work-publication-client";
-import { renderBatchPng } from "./publication-batch-render";
+import { batchTemplateLabel, renderBatchPng } from "./publication-batch-render";
 import styles from "./work-history-panel.module.css";
 
 const templates = Object.keys(batchTemplates) as BatchTemplate[];
@@ -24,7 +24,7 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
   const [jobs, setJobs] = useState<BatchJob[]>([]);
   const [stopping, setStopping] = useState(false);
   const stop = useRef(false);
-  const choices = works.filter(w => !w.trashed && w.kind === "matrix");
+  const choices = works.filter(w => !w.trashed && (w.kind === "matrix" || w.kind === "ranking"));
   const target = choices.find(work => work.id === selected);
   const finished = jobs.length > 0 && jobs.every(job => job.status !== "queued" && job.status !== "running");
   const successes = jobs.filter(job => job.status === "success").length;
@@ -76,8 +76,13 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
           window.setTimeout(() => URL.revokeObjectURL(url), 2000);
         }
       }
-    } catch (error) {
-      if (active()) setIssue(error instanceof Error ? error.message : "无法完成本次导图操作。");
+    } catch {
+      if (active()) {
+        if (command === "list") setSelected("");
+        setIssue(command === "add" ? "未加入队列。请核对快照、重复模板及每批 16 张的上限。" :
+          command === "list" ? "无法读取发布目录，请重新选择作品。" :
+          command === "zip" ? "本批打包失败，请核对已生成图片后重试。" : "本次导图失败，请核对队列后重试。");
+      }
     } finally {
       if (operation.current === token) {
         operation.current = null;
@@ -95,6 +100,10 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
   function close() {
     if (busy === "run") return cancel();
     operation.current = null;
+    // The interrupted list never supplied versions. Selecting the same work
+    // again must trigger a fresh read, without clearing completed jobs.
+    if (busy === "list") setSelected("");
+    setIssue("");
     setBusy("");
     modal.current?.close();
     trigger.current?.focus({ preventScroll: true });
@@ -112,7 +121,7 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
         }
       }}>
       <div className={styles.top}>
-        <h2 id="batch-title">批量导图 · 矩阵</h2>
+        <h2 id="batch-title">批量导图 · 发布快照</h2>
         <button id="batch-close" type="button" onClick={close} disabled={busy === "run"}>关闭</button>
       </div>
       <div className={styles.content}>
@@ -120,8 +129,8 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
         <p>关闭作品中心前请下载结果。本批序号对应原件，下载清单不含工作库或作品 ID。</p>
         <div className={styles.controls}>
           <label>作品<select id="batch-work" value={selected} disabled={!!busy} onChange={e => void execute("list", e.target.value)}>
-            <option value="">选择矩阵</option>
-            {choices.map(work => <option value={work.id} key={work.id}>{work.title} · {work.id}</option>)}
+            <option value="">选择单榜或矩阵</option>
+            {choices.map(work => <option value={work.id} key={work.id}>{work.kind === "ranking" ? "单榜" : "矩阵"} · {work.title} · {work.id}</option>)}
           </select></label>
           <label>发布版本<select id="batch-version" value={version} disabled={!!busy || !versions.length}
             onChange={e => setVersion(Number(e.target.value))}>
@@ -133,14 +142,14 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
           {templates.map(t => <label key={t}><input type="checkbox" id={"batch-" + t} disabled={!!busy}
             checked={included.includes(t)} onChange={e => setIncluded(e.target.checked
               ? templates.filter(v => v === t || included.includes(v)) : included.filter(v => v !== t))} />
-            {batchTemplates[t]}</label>)}
+            {batchTemplateLabel(target?.kind, t)}</label>)}
           <button type="button" id="batch-add" disabled={!!busy || !target || !included.length || !versions.includes(version)}
             onClick={event => { if (event.detail < 2) void execute("add"); }}>加入队列</button>
         </div>
         {jobs.map(job => <section key={job.ordinal} data-batch-ordinal={job.ordinal} data-batch-work={job.work.id}
           data-batch-template={job.template} data-batch-status={job.status} data-batch-attempts={job.attempts}
           data-batch-digest={job.digest} data-batch-sha256={job.result?.sha256}>
-          <strong>#{job.ordinal} · 原件 {job.sourceSlot} · v{job.version} · {batchTemplates[job.template]} · {labels[job.status]}</strong>
+          <strong>#{job.ordinal} · 原件 {job.sourceSlot} · v{job.version} · {batchTemplateLabel(job.work.kind, job.template)} · {labels[job.status]}</strong>
           <p>{job.work.title} · {job.work.id} · 快照 {job.digest.slice(0, 12)}</p>
           {job.error && <p>{job.error}</p>}
           {job.result && <p>{job.result.file} · {job.result.png.length} B</p>}

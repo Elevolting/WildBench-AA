@@ -1,5 +1,6 @@
 import type { PublicationRecord } from "./matrix-publication-snapshot";
 import type { WorkSummary } from "./work-library";
+import { checkImageScope, PublicationScopeError } from "./publication-scope";
 import { publicationArchive } from "./publication-archive";
 
 export const batchTemplates = { bars: "综合得分", table: "评测覆盖" } as const;
@@ -28,7 +29,8 @@ export interface BatchJob {
 }
 
 export function enqueuePublication(jobs: BatchJob[], work: WorkSummary, record: PublicationRecord, templates: BatchTemplate[]) {
-  if (work.id !== record.id || work.kind !== "matrix" || work.trashed || !Number.isSafeInteger(record.version) ||
+  if (work.id !== record.id || (work.kind !== "matrix" && work.kind !== "ranking") || work.kind !== record.snapshot.kind ||
+      work.trashed || !Number.isSafeInteger(record.version) ||
     record.version < 1 || record.version > work.version || !/^[0-9a-f]{64}$/.test(record.digest)) {
     throw new TypeError("发布身份无效。");
   }
@@ -76,7 +78,15 @@ export async function runPublicationBatch(input: BatchJob[], options: {
       const record = await read(job);
       if (!active()) break;
       if (record.library !== library || record.id !== job.work.id || record.version !== job.version ||
-          record.digest !== job.digest) throw new Error();
+          record.snapshot.kind !== job.work.kind || record.digest !== job.digest) throw new Error();
+      // Only our own field-position message is safe in the downloaded manifest;
+      // never forward errors thrown by the reader, rasterizer or host.
+      try {
+        checkImageScope(record, "batch");
+      } catch (error) {
+        if (error instanceof PublicationScopeError) reason = error.message;
+        throw error;
+      }
       reason = "图片生成失败，请检查尺寸或稍后重试";
       const blob = await render(record, job.template);
       if (!active()) break;

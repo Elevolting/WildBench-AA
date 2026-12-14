@@ -1,6 +1,7 @@
 import { publicationFontLicense } from "./publication-font-license";
 import { rankPublishedRows } from "./matrix-publication-diff";
-import type { PublicationRecord } from "./matrix-publication-snapshot";
+import { publishedIdentity, type PublicationRecord } from "./matrix-publication-snapshot";
+import type { RankingPublicationSnapshot } from "./ranking-publication-snapshot";
 
 export type PublicationTheme = "light" | "night";
 export type PublicationTemplate = "standard" | "compact";
@@ -48,9 +49,17 @@ function fontCss(fonts: readonly PublicationSvgFont[]) {
 const heading = "WILDBENCH · 发布快照";
 const caption = "— 为缺测；0 为有效原值。按已发布名单顺序展示。";
 
+export function rankingImageCaption(snapshot: RankingPublicationSnapshot) {
+  const order = snapshot.displayOrder === "manual" ? "手动顺序 · 名次按成绩另算" : "按成绩排序";
+  const direction = snapshot.columns[0].better === "lower" ? "越低越好" : "越高越好";
+  return order + " · " + direction + " · 同分同名次 · 0 为有效原值";
+}
+
 export function publicationSvgText(record: PublicationRecord) {
   const { snapshot, digest, version } = record;
-  return [heading, caption, "v" + version, snapshot.title, digest, "综合分", "覆盖",
+  const labels = snapshot.kind === "ranking" ? [rankingImageCaption(snapshot), "显示位置", "主指标原值",
+    ...snapshot.rows.map(publishedIdentity)] : ["综合分", "覆盖"];
+  return [heading, snapshot.kind === "ranking" ? "" : caption, "v" + version, snapshot.title, digest, ...labels,
     ...snapshot.columns.map(c => c.label + (c.unit ?? "")),
     ...snapshot.rows.flatMap(row => [row.name, row.provider, row.id,
       String(row.weightedScore), String(row.possible), String(row.measured), ...row.values.map(v => v === null ? "—" : String(v))]),
@@ -81,10 +90,12 @@ export function publicationNativeSvg(record: PublicationRecord, fonts: readonly 
     '<path d="M50 37 l5 14 6 -8 6 8 5 -14" fill="none" stroke="white" stroke-width="3"/></g>',
     line(96, 52, heading + " v" + version, 22, ink.accent));
   markup.push(...start(snapshot.title, 25, title => line(42, y += 51, title, 42)));
-  markup.push(line(42, y += 39, caption, 19, ink.muted));
+  markup.push(line(42, y += 39, snapshot.kind === "ranking" ? rankingImageCaption(snapshot) : caption, 19, ink.muted));
   y += 26;
   for (const { row, rank, position } of rankPublishedRows(snapshot)) {
-    const labels = [...lines(row.name, 17), ...lines(row.provider + " · " + row.id, 23)];
+    const labels = snapshot.kind === "ranking"
+      ? [...lines(publishedIdentity(row), 17), ...lines(row.id, 23)]
+      : [...lines(row.name, 17), ...lines(row.provider + " · " + row.id, 23)];
     const values = snapshot.columns.flatMap((col, j) => lines(
       col.label + ": " + (row.values[j] === null ? "—" : String(row.values[j]) + (col.unit ? " " + col.unit : "")), 19));
     const h = leading * Math.max(labels.length, values.length, 2) + (compact ? 17 : 36);
@@ -95,8 +106,10 @@ export function publicationNativeSvg(record: PublicationRecord, fonts: readonly 
       line(46, baseline, "#" + rank, 24, ink.accent));
     labels.forEach((value, i) => markup.push(line(136, baseline + i * leading, value, i === 0 ? 23 : 17)));
     values.forEach((value, i) => markup.push(line(536, baseline + i * leading, value, 19)));
-    markup.push(line(934, baseline, "综合分 " + +row.weightedScore.toPrecision(7), 15),
-      line(934, baseline + (compact ? 25 : 27), "覆盖 " + row.measured + "/" + row.possible, 17, ink.muted), "</g>");
+    const primary = snapshot.kind === "ranking" ? "主指标原值" : "综合分 " + +row.weightedScore.toPrecision(7);
+    const secondary = snapshot.kind === "ranking" ? "显示位置 " + position : "覆盖 " + row.measured + "/" + row.possible;
+    markup.push(line(934, baseline, primary, 15),
+      line(934, baseline + (compact ? 25 : 27), secondary, 17, ink.muted), "</g>");
     y += h + (compact ? 0 : 8);
   }
   markup.push(line(42, y + 26, "SHA-256 · " + digest, 16, ink.muted));
