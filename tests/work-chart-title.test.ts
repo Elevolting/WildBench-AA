@@ -151,3 +151,46 @@ test("title: closed projection rejects mixed changes, invalid bounds, unrelated 
   assert.equal(db.get(id)?.version, 1);
   assert.equal(requests, 0);
 });
+
+for (const mode of ["control", "peer-data", "peer-title", "trash", "swap-kind", "advanced-again", "malformed"] as const) {
+  test("title: verify the active head even for the first successful response: " + mode, async t => {
+    const { db, api, write, submit } = fixture(t);
+    let puts = 0, receipts = 0, reads = 0;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/receipt")) {
+        receipts++;
+        if (mode === "malformed") return Response.json({ version: 2.5, acceptedVersion: 2 });
+      } else if (init?.method === "GET") reads++;
+      const response = await api(url, init);
+      if (init?.method === "PUT" && ++puts === 1) {
+        assert.equal(response.status, 200);
+        if (mode === "peer-data" || mode === "advanced-again") write(2, doc(b, true));
+        if (mode === "peer-title") write(2, doc(c));
+        if (mode === "swap-kind") write(2, doc(b, false, "category"));
+        if (mode === "trash") db.trash(id, 2, true);
+      } else if (mode === "advanced-again" && reads === 2 && receipts === 1) {
+        // An editor changed the title during the refresh of the newer revision.
+        write(3, doc(c, true));
+      }
+      return response;
+    };
+    if (mode === "control" || mode === "peer-data") {
+      const { before, after } = await submit();
+      assert.deepEqual(after, db.get(id));
+      assert.equal(after.version, mode === "control" ? 2 : 3);
+      assert.equal(reads, mode === "control" ? 1 : 2);
+      assert.equal(receipts, mode === "control" ? 1 : 2);
+      globalThis.fetch = api;
+      const undo = await saveJoinedChange(after, before.body.document);
+      assert.equal(undo.after.version, after.version + 1);
+      assert.equal(undo.after.body.document, doc(a, mode === "peer-data"));
+    } else {
+      await assert.rejects(submit(), /其他页面|核对|图型|待稿/);
+      assert.equal(db.get(id)?.version, mode === "malformed" ? 2 : mode === "advanced-again" ? 4 : 3);
+      if (mode === "advanced-again") assert.equal(db.get(id)?.body.document, doc(c, true));
+    }
+    assert.equal(puts, 1);
+    assert.equal(db.get(other)?.version, 1);
+    assert.equal(db.get(other)?.body.document, doc());
+  });
+}

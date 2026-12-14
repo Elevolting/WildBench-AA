@@ -82,7 +82,8 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
     return { item, chart };
   }
 
-  async function accepted(head: Item, intent: Pick<ChartOperation, "operationId" | "baseVersion">): Promise<number | null> {
+  async function receipt(head: Item, intent: Pick<ChartOperation, "operationId" | "baseVersion">,
+      allowAdvance = false): Promise<{ version: number; acceptedVersion: number | null }> {
     check();
     const message = "无法核对图表操作与活动版本，请保留待稿并检查工作库和回收站。";
     try {
@@ -93,10 +94,15 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
       if (!response.ok) throw new Error(message);
       const { version, acceptedVersion } = await response.json();
       check();
-      if (version !== head.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
+      if (!Number.isSafeInteger(version) || version < head.version || (!allowAdvance && version !== head.version) ||
+          (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
           acceptedVersion <= intent.baseVersion || acceptedVersion > version))) throw new Error(message);
-      return acceptedVersion;
+      return { version, acceptedVersion };
     } catch (cause) { throw new WorkConflict(message, { cause }); }
+  }
+
+  async function accepted(head: Item, intent: Pick<ChartOperation, "operationId" | "baseVersion">) {
+    return (await receipt(head, intent)).acceptedVersion;
   }
 
   const conflict = field.label + "已在其他页面修改。本次输入已保留，未覆盖工作库。";
@@ -129,9 +135,18 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
         saved.version !== item.version + 1 || saved.body.document !== next)) {
       throw new Error("回执与图表提交不一致，请保留待稿。");
     }
-    if (!uncertain && saved) return { before: item, after: saved };
+    // A first 200 proves a revision, not the current active head. Only fetch the
+    // entire chart again if another edit overtook us or delivery was uncertain.
+    let minimum = item.version;
+    if (!uncertain && saved) {
+      const found = await receipt(saved, operation, true);
+      check();
+      if (found.acceptedVersion !== saved.version) throw new WorkConflict("未确认图表保存凭据，请保留待稿并核对。");
+      if (found.version === saved.version) return { before: item, after: saved };
+      minimum = found.version;
+    }
     const head = await latest();
-    if (await accepted(head.item, operation) !== item.version + 1) {
+    if (head.item.version < minimum || await accepted(head.item, operation) !== item.version + 1) {
       throw new Error("未确认图表保存凭据，当前活动版本 v" + head.item.version + "。请保留待稿并核对。");
     }
     if (field.value(head.chart) !== goal) throw new WorkConflict(conflict);

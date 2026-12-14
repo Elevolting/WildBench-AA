@@ -65,7 +65,7 @@ test("theme: interrupted before delivery, explicit retry keeps the exact request
   assert.equal(db.get(id)?.version, 1);
   paths.length = 0;
   const { after } = await submit();
-  assert.deepEqual(paths, [path, path]);
+  assert.deepEqual(paths, [path, path, path + "/receipt"]);
   assert.equal(wires.length, 3);
   assert.equal(new Set(wires).size, 1);
   assert.equal(JSON.parse(wires[0]).operationId, op.operationId);
@@ -184,3 +184,51 @@ test("theme: opt-in, exact active kind and id, only the chosen enum, no receipt 
   assert.deepEqual(readFileSync(file), before);
   assert.equal(readChartDocument(document()).appearance.theme, "aa");
 });
+
+for (const mode of ["peer-data", "peer-theme", "trash", "unavailable", "wrong-operation", "switch"] as const) {
+  test("theme: first PUT succeeded but its response arrived late: " + mode, async t => {
+    const { api, submit, save, db, op } = fixture(t);
+    let puts = 0, receipts = 0;
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === path + "/receipt") {
+        receipts++;
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("X-WildBench-Operation"), op.operationId);
+        assert.equal(headers.get("X-WildBench-Receipt-Kind"), "chart");
+        assert.equal(headers.get("X-WildBench-Library"), op.library);
+        if (mode === "unavailable" && receipts === 1) return new Response(null, { status: 503 });
+        if (mode === "wrong-operation") return Response.json({ version: 2, acceptedVersion: null });
+        if (mode === "switch") bindLibrary("elsewhere");
+      }
+      const response = await api(url, init);
+      if (init?.method === "PUT" && ++puts === 1) {
+        assert.equal(response.status, 200);
+        if (mode === "peer-data") save(2, document("dark", true));
+        if (mode === "peer-theme") save(2, document("warm"));
+        if (mode === "trash") db.trash(id, 2, true);
+      }
+      return response;
+    };
+    if (mode === "peer-data") {
+      const { before, after } = await submit();
+      assert.equal(after.version, 3);
+      assert.deepEqual(after, db.get(id));
+      assert.equal(before.body.document, document("aa", true));
+      assert.equal(receipts, 2);
+      globalThis.fetch = api;
+      const undo = await saveJoinedChange(after, before.body.document);
+      assert.equal(undo.after.version, 4);
+      assert.equal(undo.after.body.document, document("aa", true));
+    } else {
+      await assert.rejects(submit(), /其他页面|核对|待稿/);
+      assert.equal(db.get(id)?.version, mode === "peer-theme" || mode === "trash" ? 3 : 2);
+      assert.equal(receipts, mode === "peer-theme" ? 2 : 1);
+      if (mode === "unavailable") {
+        const verified = await submit();
+        assert.equal(verified.after.version, 2);
+        assert.equal(verified.before, verified.after);
+      }
+    }
+    assert.equal(puts, 1);
+  });
+}
