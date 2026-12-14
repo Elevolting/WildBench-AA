@@ -1,3 +1,4 @@
+import { readPublicMeasurements, type PublicMeasurement } from "./matrix-public-sources";
 import { readDocumentJson } from "./document-json";
 import { readModelArtwork as readMatrixArtwork, type ModelArtwork as MatrixArtwork } from "./model-artwork";
 import { readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
@@ -18,6 +19,7 @@ function repairSavedGroup(row: unknown): unknown {
 export interface MatrixDraft {
   rowIds?: string[];
   columnIds?: string[];
+  publicMeasurements?: PublicMeasurement[];
   presetId: string;
   spec: MetricChartSpec;
   weights: number[];
@@ -211,7 +213,7 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
 }
 
 function readVersionedMatrixDraft(stored: object): MatrixDraft {
-  if (!("version" in stored) || stored.version !== 1 || !("spec" in stored) ||
+  if (!("version" in stored) || (stored.version !== 1 && stored.version !== 2) || !("spec" in stored) ||
       !("presetId" in stored) || typeof stored.presetId !== "string" || !stored.presetId.trim()) {
     throw new TypeError("草稿版本或模板 ID 无效。");
   }
@@ -229,8 +231,12 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
         value.some(id => typeof id !== "string" || !/^[a-z0-9_-]{1,128}$/i.test(id))) throw new TypeError("矩阵行列标识无效。");
     return value;
   }
-  return { spec, ...("rowIds" in stored ? { rowIds: ids(stored.rowIds, spec.rows.length) } : {}),
-    ...("columnIds" in stored ? { columnIds: ids(stored.columnIds, spec.measures.length) } : {}),
+  const rowIds = "rowIds" in stored ? ids(stored.rowIds, spec.rows.length) : undefined;
+  const columnIds = "columnIds" in stored ? ids(stored.columnIds, spec.measures.length) : undefined;
+  // A legacy file must never opt into public disclosure via unknown metadata.
+  if ((stored.version === 2) !== ("publicMeasurements" in stored)) throw new TypeError("矩阵公开出处与文件版本不符。");
+  return { spec, ...(rowIds && { rowIds }), ...(columnIds && { columnIds }),
+    ...("publicMeasurements" in stored ? { publicMeasurements: readPublicMeasurements(stored.publicMeasurements, rowIds, columnIds) } : {}),
     presetId: stored.presetId, weights, sortByWeighted, completeOnly, appearance,
     ...(presentation ? { presentation } : {}), ...(artwork ? { artwork } : {}) };
 }
@@ -259,11 +265,11 @@ export function readMatrixFile(text: string): MatrixDraft {
 }
 
 export function serializeMatrixFile(draft: MatrixDraft): string {
-  return JSON.stringify({ type: matrixFileType, version: 1, ...draft, completeOnly: draft.completeOnly ?? false }, null, 2);
+  return JSON.stringify({ type: matrixFileType, version: draft.publicMeasurements ? 2 : 1, ...draft, completeOnly: draft.completeOnly ?? false }, null, 2);
 }
 
 export function serializeMatrixDraft(draft: MatrixDraft): string {
-  return JSON.stringify({ version: 1, ...draft });
+  return JSON.stringify({ version: draft.publicMeasurements ? 2 : 1, ...draft });
 }
 
 export interface MatrixWriteSnapshot {
@@ -278,5 +284,6 @@ export function prepareMatrixWrite(draft: MatrixDraft): MatrixWriteSnapshot {
   readAppearance(draft.appearance, draft.spec);
   if (draft.presentation) readMatrixPresentation(draft.presentation);
   if (draft.artwork) readMatrixArtwork(draft.artwork);
+  if (draft.publicMeasurements) readPublicMeasurements(draft.publicMeasurements, draft.rowIds, draft.columnIds);
   return { draft, raw: serializeMatrixDraft(draft) };
 }

@@ -59,6 +59,12 @@ export function createApi(build: BuildInfo, store?: WorkStore) {
       return next();
     });
     api.get(workRoute + "/internal/identity", protect, context => context.json(identity));
+    api.get(workRoute + "/internal/usage", protect, context => {
+      if (context.req.method !== "GET" || new URL(context.req.url).search) return context.json({ error: "INVALID" }, 400);
+      if (!context.req.header("X-WildBench-Library")) return context.json({ error: "LIBRARY_REQUIRED" }, 403);
+      try { return context.json({ library: identity.id, usage: store.libraryUsage() }); }
+      catch { return context.json({ error: "USAGE_UNAVAILABLE" }, 503); }
+    });
     api.route("/packs", packRoutes(store));
     api.route(workRoute, workRoutes(store));
     api.route(itemsRoute, workRoutes(store, true));

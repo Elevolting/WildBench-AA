@@ -1,4 +1,6 @@
 import * as images from './images'
+import { libraryUsage } from './maintenance'
+import * as publications from './publications'
 import * as metadata from './metadata'
 import * as catalog from './catalog'
 import * as migration from './migration'
@@ -77,11 +79,12 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (version === 3 || version === 4 || version === 5) expected.push(catalog.catalogSchema)
-  if (version === 4 || version === 5) expected.push(...images.imageSchema)
-  if (version === 5) expected.push(metadata.metadataSchema)
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 8) fail('INVALID')
+  if (version >= 3) expected.push(catalog.catalogSchema)
+  if (version >= 4) expected.push(...images.imageSchema)
+  if (version >= 5) expected.push(metadata.metadataSchema)
+  if (version >= 6) expected.push(...publications.publicationSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
-      (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
 }
@@ -93,9 +96,10 @@ function checkHistory(db: DatabaseSync) {
 function verify(db: DatabaseSync, deep = false) {
   const version = verifySchema(db)
   if (version >= 3) catalog.validateCatalog(db)
-  if (version === 5) metadata.validateMetadata(db)
+  if (version >= 5) metadata.validateMetadata(db)
   checkHistory(db)
   if (!deep) return
+  if (version >= 6) publications.verifyPublications(db, row => snapshot(row, db))
   if (version !== 1) migration.verifyMigrations(db)
   if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') fail('INVALID')
   for (const row of db.prepare('SELECT * FROM revisions').iterate()) {
@@ -321,7 +325,7 @@ export class WorkStore {
         throw Object.assign(new Error('INVALID: library schema, catalog or history mismatch. Keep the source; restore a backup into a fresh directory. For a missing index see recover-index.'), { code: 'INVALID' })
       }
       this.db.exec('END')
-      if (this.db.prepare('PRAGMA user_version').get()?.user_version !== 5) {
+      if (Number(this.db.prepare('PRAGMA user_version').get()?.user_version) < 5) {
         // Upgrade recognized v1–v4 databases atomically; old backup files stay read-only.
         this.db.exec('BEGIN IMMEDIATE')
         if (this.db.prepare('PRAGMA user_version').get()?.user_version === 1) {
@@ -359,8 +363,23 @@ export class WorkStore {
   }
 
   assetStats() { return images.stats(this.db) }
+  libraryUsage() { return libraryUsage(this.db, join(this.rootDirectory, filename)) }
 
   directory(): catalog.Summary[] { return catalog.directory(this.db) }
+
+  publications(id: string, kind: 'matrix' | 'ranking' = 'matrix') { return publications.index(this.db, id, kind) }
+  publication(id: string, version: number, kind: 'matrix' | 'ranking' = 'matrix') {
+    return publications.read(this.db, id, version, kind)
+  }
+  previewRankingPublication(id: string, version: number) {
+    return publications.previewRanking(this.db, id, version, () => this.get(id))
+  }
+  publishRanking(id: string, version: number, includePublicSources: boolean) {
+    return publications.save(this.db, id, version, () => this.get(id), 'ranking', includePublicSources)
+  }
+  publishMatrix(id: string, version: number) {
+    return publications.save(this.db, id, version, () => this.get(id))
+  }
 
   recentEdits(items: boolean) { return metadata.recentEdits(this.db, items) }
   workMetadata(id: string, items: boolean) {
@@ -394,6 +413,29 @@ export class WorkStore {
       WHERE c.id=? AND c.kind='ranking' AND c.trashed=0 AND c.version>=r.version
       AND c.version=(SELECT MAX(version) FROM revisions WHERE id=c.id)`).get(baseVersion, id)
     return row ? { revision: snapshot(row, this.db), head: Number(row.head) } : null
+  }
+
+  // The catalog and both immutable revisions are selected by exact IDs in one
+  // read. Never reuse body.updatedAt as the time of a restore. The edit clock
+  // records only the last content save, not historical events or trash toggles.
+  revisionPair(id: string, kind: 'matrix' | 'ranking', head: number, from: number, to: number) {
+    checkToken(id)
+    if (![head, from, to].every(v => Number.isSafeInteger(v) && v > 0 && v <= head)) fail('INVALID')
+    const rows = this.db.prepare(`SELECT c.version AS head, r.id, r.version, r.body,
+        CASE WHEN r.version=c.version AND substr(r.operation_id,1,6)<>'trash:'
+          AND substr(r.operation_id,1,7)<>'import:' THEN m.lastEditedAt END AS eventAt
+      FROM work_catalog c LEFT JOIN work_metadata m ON m.id=c.id
+      LEFT JOIN revisions r ON c.id=r.id AND c.version=? AND r.version IN (?,?)
+      WHERE c.id=? AND c.kind=? AND c.trashed=0
+        AND c.version=(SELECT MAX(version) FROM revisions WHERE id=c.id)`).all(head, from, to, id, kind)
+    if (!rows.length) return null
+    if (rows[0].head !== head) fail('VERSION_CONFLICT')
+    const read = (version: number) => {
+      const row = rows.find(r => r.version === version) ?? fail('INVALID')
+      return { ...snapshot(row, this.db), eventAt: typeof row.eventAt === 'string' ? row.eventAt : null }
+    }
+    const first = read(from)
+    return { from: first, to: from === to ? first : read(to) }
   }
 
   history(id: string): Snapshot[] {

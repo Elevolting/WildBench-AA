@@ -1,4 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { compareWorkRevisions } from "../../shared/work-comparison";
 import { context, validHistoricalMetric, validScoreRow } from "../../shared/ranking-score-context";
 import { readDocumentJson, type JsonObject } from "../../shared/document-json";
 import { object, validId, validateBoard, type WorkBoard } from "../../shared/work-library";
@@ -46,6 +47,57 @@ export function workRoutes(store: WorkStore, items = false) {
     }
     return c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) });
   });
+  if (!items) routes.get("/:id/publication-preview/:version", c => {
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const { id, version } = c.req.param();
+    if (c.req.method !== "GET" || !validId(id) || new URL(c.req.url).search ||
+        !/^[1-9]\d{0,15}$/.test(version) || !Number.isSafeInteger(Number(version))) return c.json({ error: "INVALID" }, 400);
+    try {
+      const result = store.previewRankingPublication(id, Number(version));
+      return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
+    } catch (issue) { return failure(c, issue); }
+  });
+  {
+    // Each route binds its own kind. No work body, roster, URL or score
+    // comes from the client; ranking publication adds one disclosure choice.
+    const kind = items ? "matrix" : "ranking";
+    routes.get("/:id/publications", c => {
+      const library = c.req.header("X-WildBench-Library");
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      const id = c.req.param("id");
+      if (c.req.method !== "GET" || !validId(id) || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
+      try {
+        const result = store.publications(id, kind);
+        return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue); }
+    });
+    routes.get("/:id/publications/:version", c => {
+      const library = c.req.header("X-WildBench-Library");
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      const { id, version } = c.req.param();
+      if (c.req.method !== "GET" || !validId(id) || new URL(c.req.url).search ||
+          !/^[1-9]\d{0,15}$/.test(version) || !Number.isSafeInteger(Number(version))) return c.json({ error: "INVALID" }, 400);
+      try {
+        const result = store.publication(id, Number(version), kind);
+        return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue); }
+    });
+    routes.post("/:id/publications", async c => {
+      const library = c.req.header("X-WildBench-Library");
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      const id = c.req.param("id");
+      if (!validId(id) || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
+      try {
+        const data = readDocumentJson(await c.req.text());
+        if (!object(data) || Object.keys(data).length !== (items ? 1 : 2) || typeof data.baseVersion !== "number" ||
+            (!items && typeof data.includePublicSources !== "boolean")) throw new TypeError();
+        const result = items ? store.publishMatrix(id, data.baseVersion) :
+          store.publishRanking(id, data.baseVersion, data.includePublicSources === true);
+        return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue); }
+    });
+  }
   routes.get("/:id/metadata", c => {
     if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
     const id = c.req.param("id");
@@ -94,6 +146,24 @@ export function workRoutes(store: WorkStore, items = false) {
       c.header("X-WildBench-Library", library);
       return c.json({ id, baseVersion, row, score: model.score, metric: dataset.metric });
     } catch { return unavailable(); }
+  });
+  routes.get("/:id/history/:from/compare/:to", c => {
+    // createApi checks a supplied library identity against the live store.
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const { id, from, to } = c.req.param();
+    const head = c.req.header("X-WildBench-Head-Version") ?? "";
+    if (c.req.method !== "GET" || new URL(c.req.url).search || !validId(id) ||
+        ![head, from, to].every(v => /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v))) ||
+        Number(from) > Number(head) || Number(to) > Number(head)) {
+      return c.json({ error: "INVALID" }, 400);
+    }
+    const kind = items ? "matrix" : "ranking";
+    try {
+      const pair = store.revisionPair(id, kind, Number(head), Number(from), Number(to));
+      if (!pair) return c.json({ error: "NOT_FOUND" }, 404);
+      return c.json(compareWorkRevisions({ library, id, kind, head: Number(head) }, pair));
+    } catch (issue) { return failure(c, issue); }
   });
   routes.get("/:id/history", c => {
     const id = c.req.param("id");

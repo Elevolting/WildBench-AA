@@ -15,6 +15,7 @@ import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
 import { prepareCopyVersion, verifyCopyDirectory, verifyCopyLibrary } from "./work-draft-copy";
 import { PackPanel } from "./pack-panel";
 import { WorkCenter } from "./work-center";
+import type { HistoryReceipt } from "./work-history-client";
 import { WorkEditor, workTitle } from "./work-editor";
 import type { SampleLibrary } from "./sample-library";
 import styles from "./work-hub.module.css";
@@ -135,6 +136,42 @@ export function WorkHub({ library, close, parent, initial }: {
     setPreview(null);
     await library.refresh(ranking);
     if (library.identity.id) await refreshCatalog(removedBatch && catalogState()?.batch === removedBatch ? "" : undefined);
+  }
+  // Do not route a ranking ID through the matrix directory's normal fallback,
+  // or switch the current editor to a different work just to refresh its listing.
+  async function afterRecovery(target: WorkSummary, receipt: HistoryReceipt) {
+    const { id, kind } = target;
+    const verify = () => {
+      if (!library.identity.id || joinedHeaders()["X-WildBench-Library"] !== library.identity.id ||
+          id !== receipt.id || receipt.version !== target.version + 1) throw new WorkConflict("请回原工作库核对。");
+    };
+    verify();
+    if (kind === "matrix" && active?.id === id) {
+      setActive(null);
+      setUnresolved(id);
+    }
+    const result = await workClient.directory(id, "exact");
+    verify();
+    const list = kind === "ranking" ? result.rankings : result.items;
+    const found = list.filter(row => row.id === id);
+    if (found.length !== 1 || found[0].kind !== kind || found[0].trashed !== false ||
+        !Number.isSafeInteger(found[0].version) || found[0].version < receipt.head) {
+      throw new WorkConflict("作品已变化，请刷新。");
+    }
+    if (kind === "ranking") {
+      if (library.snapshot().id === id) await library.refresh(id, "exact");
+      verify();
+      setRankings(result.rankings);
+    } else {
+      if (active?.id === id) {
+        if (!result.current || result.current.body.kind !== "matrix" || result.current.version !== found[0].version) {
+          throw new WorkConflict("矩阵已变化，请刷新。");
+        }
+        setActive(result.current);
+        setUnresolved("");
+      }
+      setItems(result.items);
+    }
   }
   async function openItem(target: WorkSummary, failed?: () => void) {
     if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
@@ -358,7 +395,7 @@ export function WorkHub({ library, close, parent, initial }: {
           </p> : <WorkCenter key={JSON.stringify([library.identity.id, copy?.id])}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} openItem={openItem} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} openItem={openItem} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}

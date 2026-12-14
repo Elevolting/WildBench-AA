@@ -17,6 +17,7 @@ export function withoutMeasure(current: MatrixDraft, index: number): MatrixDraft
       measures: current.spec.measures.filter((_, idx) => idx !== index),
       rows: current.spec.rows.map((row) => ({ ...row, values: row.values.filter((_, idx) => idx !== index) })),
     },
+    ...(current.publicMeasurements && { publicMeasurements: current.publicMeasurements.filter(c => c.columnId !== current.columnIds?.[index]) }),
     ...(current.columnIds && { columnIds: current.columnIds.filter((_, idx) => idx !== index) }),
     weights: current.weights.filter((_, idx) => idx !== index),
     appearance: {
@@ -44,6 +45,7 @@ export function withoutRow(current: MatrixDraft, index: number): MatrixDraft {
   );
   return {
     ...current,
+    ...(current.publicMeasurements && { publicMeasurements: current.publicMeasurements.filter(c => c.rowId !== current.rowIds?.[index]) }),
     ...(current.rowIds && { rowIds: current.rowIds.filter((_, idx) => idx !== index) }),
     spec: { ...current.spec, rows: current.spec.rows.filter((_, idx) => idx !== index) },
     appearance: {

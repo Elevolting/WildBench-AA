@@ -7,6 +7,11 @@ import { downloadJson } from "../download-json";
 import { workClient, WorkConflict, request } from "./work-client";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { WorkMetadataPanel } from "./work-metadata-panel";
+import { WorkPublicationPanel } from "./work-publication-panel";
+import { WorkMaintenance } from "./work-maintenance";
+import { WorkPublicationBatch } from "./work-publication-batch";
+import { WorkHistoryPanel } from "./work-history-panel";
+import type { HistoryReceipt } from "./work-history-client";
 import styles from "./work-hub.module.css";
 
 const kindNames = { ranking: "单榜", matrix: "矩阵", chart: "图表", asset: "素材" };
@@ -78,7 +83,8 @@ async function portable(entry: Entry) {
   downloadJson(text, entry.id + "-portable.json");
 }
 
-export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, openItem }: {
+export function WorkCenter({ library, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, openItem }: {
+  afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
   openItem: (target: WorkSummary, failed?: () => void) => Promise<string>;
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
@@ -97,6 +103,7 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   const [receipt, setReceipt] = useState("");
   const directory = useRef<HTMLSelectElement>(null);
   const returnToList = useRef(false);
+  const restoreFocus = useRef<string | null>(null);
   useEffect(() => {
     if (!library) return;
     const controller = new AbortController();
@@ -147,6 +154,15 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
   // Consume this failure once, after the fieldset has been enabled again.
   useLayoutEffect(() => {
     if (busy) return;
+    if (restoreFocus.current) {
+      const original = restoreFocus.current;
+      restoreFocus.current = null;
+      if (document.hasFocus() && document.activeElement === document.body) {
+        const field = directory.current;
+        const trigger = target?.id === original && field?.closest("dialog:modal")?.querySelector<HTMLButtonElement>("#center-history:enabled");
+        (trigger || field)?.focus();
+      }
+    }
     if (returnToList.current) {
       returnToList.current = false;
       if (document.hasFocus() && document.activeElement === document.body) directory.current?.focus();
@@ -236,6 +252,8 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
       !rows ? "未读取到标记和编辑时间，请刷新工作库。" :
       target && target.kind !== "asset" && !record ? "作品已变化，请刷新工作库后重新选择。" :
       receipt || (target ? "当前选择：" + target.id : "请选择作品，搜索和排序不会自动打开。")}</p>}
+    {library && <WorkMaintenance key={"usage-" + library} library={library} />}
+    {library && <WorkPublicationBatch key={library} library={library} works={list} />}
     {target && <>
       <div className={styles.inline}>
         {!trash && <>
@@ -255,11 +273,24 @@ export function WorkCenter({ library, initialId, list, busy, dirty, metadataLock
             await portable(await fetchVersion(target));
             return "已生成便携 JSON，包含当前版本及内嵌素材，不含历史。";
           })}>便携 JSON</button>
+          {library && (target.kind === "matrix" || target.kind === "ranking") && <WorkPublicationPanel
+            key={JSON.stringify([library, target.id, target.version])} library={library} target={target} />}
+          {library && (target.kind === "matrix" || target.kind === "ranking") ?
+            <WorkHistoryPanel key={JSON.stringify([library, target.kind, target.id, target.version])}
+              library={library} target={target} restored={receipt => {
+                restoreFocus.current = target.id;
+                void run(async () => {
+                  const message = "已从 v" + receipt.restoredFrom + " 恢复为 v" + receipt.version + "，保留原版本。";
+                  try { await afterRecovery(target, receipt); }
+                  catch { return message + "目录未同步，请回原工作库刷新核对。"; }
+                  return message;
+                });
+              }} /> :
           <button type="button" id="center-history" onClick={() => run(async () => {
             const { versions } = await workClient.history(target);
             setHistory({ id: target.id, version: target.version, values: versions });
             return "选择一个历史版本，恢复会另建新版本。";
-          })}>历史</button>
+          })}>历史</button>}
         </>}
         <button type="button" id="center-trash" disabled={target.id === "default-example"} onClick={() => run(async () => {
           await workClient.trash(target);

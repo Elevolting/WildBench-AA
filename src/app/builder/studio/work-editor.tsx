@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
 import { readAsset, type Item } from "../../../shared/work-items";
 import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
@@ -50,12 +51,24 @@ function MatrixFields({ data, update, invalid, mark }: {
   invalid: string[]; mark: (id: string, bad: boolean) => void;
 }) {
   const { rows, measures } = data.spec;
+  const nameCounts = new Map<string, number>();
+  for (const { name } of rows) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  function rowLabel(row: typeof rows[number], index: number) {
+    if ((nameCounts.get(row.name) ?? 0) < 2) return row.name;
+    return [row.name, row.provider, data.rowIds?.[index] ?? "本稿第 " + (index + 1) + " 行"].filter(Boolean).join(" · ");
+  }
   const [weightText, setWeightText] = useState<Record<string, string>>({});
   const weightErrors = invalid.filter(id => id.startsWith("work-weight-")).length;
-  const cellErrors = invalid.length - weightErrors;
+  const cellErrors = invalid.filter(id => id.startsWith("work-cell-")).length;
   const result = matrixPublication(data, defaultMatrixPresentation("weighted-bar"));
   function changeRow(index: number, change: Partial<typeof rows[number]>) {
-    update({ ...data, spec: { ...data.spec, rows: rows.map((row, i) => i === index ? { ...row, ...change } : row) } });
+    const publicMeasurements = change.values && data.publicMeasurements?.map(c => {
+      if (c.rowId !== data.rowIds?.[index]) return c;
+      const j = data.columnIds?.indexOf(c.columnId) ?? -1;
+      return j >= 0 && change.values?.[j] !== rows[index].values[j] ? { ...c, handEdited: true } : c;
+    });
+    update({ ...data, ...(publicMeasurements && { publicMeasurements }),
+      spec: { ...data.spec, rows: rows.map((row, i) => i === index ? { ...row, ...change } : row) } });
   }
   return <>
     <div className={styles.inline}>
@@ -87,13 +100,13 @@ function MatrixFields({ data, update, invalid, mark }: {
                 }} />
             </td>;
           })}</tr>
-          {rows.map((row, i) => <tr key={i}>
-            <th>{row.name}</th><td><input type="checkbox" aria-label={"隐藏 " + row.name} checked={Boolean(row.hidden)}
+          {rows.map((row, i) => <tr key={data.rowIds?.[i] ?? i} data-work-row-id={data.rowIds?.[i]}>
+            <th scope="row">{rowLabel(row, i)}</th><td><input type="checkbox" aria-label={"隐藏 " + rowLabel(row, i)} checked={Boolean(row.hidden)}
               onChange={e => changeRow(i, { hidden: e.target.checked })} /></td>
             {row.values.map((value, j) => {
               const id = `work-cell-${i}-${j}`;
               const bad = invalid.includes(id);
-              return <td key={j}><input id={id} type="number" step="any" aria-label={row.name + " " + measures[j].label}
+              return <td key={j}><input id={id} disabled={invalid.includes(sourceApply)} type="number" step="any" aria-label={rowLabel(row, i) + " " + measures[j].label}
                 aria-invalid={bad || undefined} aria-describedby={bad ? "work-number-error" : undefined}
                 value={bad ? "" : value ?? ""} placeholder="缺测"
                 onInput={event => {
@@ -111,13 +124,14 @@ function MatrixFields({ data, update, invalid, mark }: {
         </tbody>
       </table>
     </div>
-    {invalid.length > 0 && <p id="work-number-error" role="alert">
+    {(cellErrors > 0 || weightErrors > 0) && <p id="work-number-error" role="alert">
       {weightErrors > 0 && <>有 {weightErrors} 个权重无效，请输入 0–100 的数字。若不计分，请明确输入 0。</>}
       {cellErrors > 0 && <>有 {cellErrors} 个数值未输入完整，请补全数字或删除全部内容表示缺测。</>}
       尚未写入。排名暂用上次有效值。
     </p>}
     <p>综合排名：{result.publishedRows.map(r => r.row.name + " · " + r.weightedScore?.toFixed(3) +
       "（" + r.measured + "/" + r.possible + "）").join("、") || "暂无可参与计分的记录"}</p>
+    <PublicSourceEditor data={data} update={update} mark={mark} />
   </>;
 }
 

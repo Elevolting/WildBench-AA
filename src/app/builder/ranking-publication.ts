@@ -3,7 +3,7 @@ import { taskUnit } from "../../shared/ranking-measures";
 import { hasIdentityChange, hasMeasurementEdit, manualSource, mixedSource } from "../../shared/score-measurement";
 import { rankingPresets } from "./_leaderboards/ranking-snapshot";
 
-export type PublicationScope = "visible" | "all";
+export { selectRankingPublication, type PublicationScope } from "../../shared/ranking-roster";
 
 export type RankingSort = "score-desc" | "score-asc" | "cost-asc" | "cost-desc";
 
@@ -23,20 +23,6 @@ export function meanScore(rows: readonly RankedModel[]): number {
     sum = next;
   }
   return (sum + remainder) / rows.length;
-}
-
-/** Scope and metric priority determine membership. A table sort only reorders that selection. */
-export function selectRankingPublication<T extends RankedModel>(
-  rows: readonly T[], dataset: Pick<RankingDataset, "sortDirection" | "displayOrder">, scope: PublicationScope, selection: string,
-): { orderedRows: T[]; displayModels: T[] } {
-  const orderedRows = rows.filter(row => scope === "all" || !row.hidden);
-  if (dataset.displayOrder !== "manual") {
-    orderedRows.sort((a, b) => compareMetric(a.score, b.score, dataset.sortDirection ?? "desc"));
-  }
-  const count = Number(selection);
-  const displayModels = selection === "featured" ? orderedRows.filter(row => row.featured) :
-    Number.isSafeInteger(count) && count > 0 ? orderedRows.slice(0, count) : orderedRows;
-  return { orderedRows, displayModels };
 }
 
 export function orderPublishedRows<T extends RankedModel>(

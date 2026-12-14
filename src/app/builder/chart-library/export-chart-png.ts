@@ -270,6 +270,11 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio:
   }
 }
 
+/** Queue callers own the blob, download policy and cancellation checks. */
+export function publicationPngBlob(card: HTMLElement) {
+  return renderCardBlob(card, "#ffffff", 2, null);
+}
+
 /** Export a chart card after expanding scroll regions and embedding its images. */
 export async function exportChartPng(
   card: HTMLElement,
