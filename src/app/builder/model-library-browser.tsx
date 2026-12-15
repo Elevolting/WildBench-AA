@@ -11,7 +11,9 @@ import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 
 import { browseGroups, catalogBlocks, catalogPublishers, dateLabels, type DateKind } from "./catalog-browse-groups";
 import { Plus, Search } from "lucide-react";
 import { useCustomProviders } from "./custom-logos";
-import { addCustomModel, deleteCustomModel, updateCustomModel, useCustomModelLibrary } from "./custom-models";
+import { ActionDownload } from "./_catalog/action-backups";
+import type { ActionFile, ActionSource } from "./_catalog/action-recovery";
+import { actionSource, prepareAction, addCustomModel, deleteCustomModel, updateCustomModel, useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, modelIdentityKey } from "./_catalog/model-card-records";
 import { ModelLibraryNavigator, modelLibrarySectionId } from "./model-library-navigator";
 import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "./model-preset-catalog";
@@ -55,10 +57,10 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   const variants = useRef(new Map<string, string>());
   const [variantId, setVariantId] = useState("");
   const [detail, setDetail] = useState<{ original: ModelPreset; category: string } | null>(null);
-  const [editing, setEditing] = useState<{ model: ModelPreset | null; color: string | undefined } | null>(null);
+  const [editing, setEditing] = useState<{ model: ModelPreset | null; color: string | undefined; source: ActionSource | null; file?: ActionFile } | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [editingProvider, setEditingProvider] = useState("");
-  const [deleting, setDeleting] = useState<ModelPreset | null>(null);
+  const [deleting, setDeleting] = useState<{ model: ModelPreset; source: ActionSource | null; file?: ActionFile } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [customPending, setCustomPending] = useState(false);
@@ -143,13 +145,13 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     setVariantId(id);
   }
 
-  function showEditor(model: ModelPreset | null) {
+  function showEditor(model: ModelPreset | null, source: ActionSource | null = null) {
     setError("");
     setNotice("");
     setDetail(null);
     setFormDirty(false);
     setDeleting(null);
-    setEditing({ model, color: model ? modelColorOverride(model, custom.colors) : undefined });
+    setEditing({ model, source, color: model ? modelColorOverride(model, custom.colors) : undefined });
     setEditingProvider(model?.provider ?? "");
   }
 
@@ -181,8 +183,11 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
       const color = value("colorMode") === "custom" ? value("color") : previous ? null : undefined;
       const input = { name, provider, color, details: { version: value("version"), purpose: value("purpose"),
         description: value("description"), sourceUrl: value("sourceUrl") } };
-      if (previous) await updateCustomModel(previous, editing.color, input);
-      else await addCustomModel(input);
+      if (previous) {
+        const file = prepareAction(editing.source, { kind: "edit", input }, editing.file);
+        setEditing({ ...editing, file });
+        await updateCustomModel(previous, editing.color, input, file);
+      } else await addCustomModel(input);
       forgetDetail();
       resultsRef.current?.scrollTo({ top: 0, behavior: "instant" });
       setSearch({ ...initialCatalogSearch, category: "custom" });
@@ -196,11 +201,14 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     }
   }
 
-  async function removeModel(model: ModelPreset) {
-    if (customPending) return;
+  async function removeModel() {
+    if (customPending || !deleting) return;
+    const { model, source } = deleting;
     setCustomPending(true);
     try {
-      await deleteCustomModel(model);
+      const file = prepareAction(source, { kind: "remove" }, deleting.file);
+      setDeleting({ ...deleting, file });
+      await deleteCustomModel(model, file);
       setDeleting(null);
       setError("");
       setNotice(`已从自建模型卡移除「${model.name}」。`);
@@ -214,7 +222,10 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   if (detailModel && detailSection) return <>
     {!modal && <JoinedCatalogControls disabled />}
     <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
-    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => history.returnToList(() => showEditor(model))} />
+    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => {
+      const source = actionSource(model);
+      history.returnToList(() => showEditor(model, source));
+    }} />
   </>;
 
   const viewNavigation = <nav className={styles.catalogViews} aria-label="资料视图">
@@ -235,7 +246,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   if (!modal && view === "providers") return <>
     {viewNavigation}
-    {!modal && <JoinedCatalogControls disabled={customPending || !!editing} />}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing || !!deleting} />}
     <div className={`${styles.providerPanel} ${motion.panelSwitch}`}>
       <ProviderLibraryPanel ref={providerPanel}
         onBrowseModels={(providerName) => {
@@ -255,7 +266,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   return <>
     {viewNavigation}
-    {!modal && <JoinedCatalogControls disabled={customPending || !!editing} />}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing || !!deleting} />}
     <div className={styles.filters} onChangeCapture={rememberFilters} inert={!interactive} aria-busy={!interactive}>
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
@@ -327,9 +338,10 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {deleting && <div className={styles.confirmDelete} role="group" aria-label="确认删除自建模型卡">
-        <p>从自建模型卡移除「{deleting.name}」？</p>
+        <p>从自建模型卡移除「{deleting.model.name}」？</p>
         <button type="button" id={`${prefix}-delete-cancel`} disabled={customPending} className={styles.customToggle} onClick={() => setDeleting(null)}>取消</button>
-        <button type="button" id={`${prefix}-delete-confirm`} disabled={customPending} className={styles.customToggle} onClick={() => removeModel(deleting)}>移除</button>
+        <button type="button" id={`${prefix}-delete-confirm`} disabled={customPending} className={styles.customToggle} onClick={() => void removeModel()}>{deleting.file ? "核对并重试移除" : "移除"}</button>
+        {deleting.file?.issue && <ActionDownload file={deleting.file} />}
       </div>}
       {editing && <form ref={formRef} aria-busy={customPending}
         onChange={event => setFormDirty(Boolean(changedCatalogField(event.currentTarget)))} key={editing.model?.id ?? "new"} id={`${prefix}-custom-form`} className={`${styles.customForm} ${motion.detailReveal}`} onSubmit={saveModel}>
@@ -352,7 +364,8 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           baseColor={editingBrand.color} baseColorLabel={editingBrand.colorSource === "provider" ? "厂商色" : "通用色"} />
         <div className={styles.controls}>
           <button type="button" id={`${prefix}-custom-cancel`} className={styles.customToggle} disabled={customPending} onClick={() => leave(() => setEditing(null))}>取消</button>
-          <button type="submit" id={`${prefix}-custom-save`} className={styles.customToggle} disabled={customPending || Boolean(custom.error)}>保存模型卡</button>
+          <button type="submit" id={`${prefix}-custom-save`} className={styles.customToggle} disabled={customPending || Boolean(custom.error)}>{editing.file ? "核对并保存模型卡" : "保存模型卡"}</button>
+          {editing.file?.issue && <ActionDownload file={editing.file} />}
         </div>
       </form>}
       {!editing && <div key={filterKey + searching} data-catalog-grid="" className={motion.gridSwitch} data-restoring={returnModelId ? "" : undefined}>
@@ -367,7 +380,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
             groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
             descriptions={custom.descriptions} onSelect={onSelect} onDetail={showDetail}
-            onDelete={model => { setDeleting(model); setNotice(""); setError(""); }} />)}
+            onDelete={model => { setDeleting({ model, source: actionSource(model) }); setNotice(""); setError(""); }} />)}
         </section>)}
       </div>}
     </div>

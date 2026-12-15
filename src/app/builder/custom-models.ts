@@ -1,4 +1,5 @@
-import { catalogState, changeJoinedModels, subscribeCatalog } from "./joined-catalog";
+import { stageAction, type ActionSource, type CardAction, type ActionFile } from "./_catalog/action-recovery";
+import { catalogState, changeJoinedModels, commitCardAction, subscribeCatalog } from "./joined-catalog";
 import { useSyncExternalStore } from "react";
 import { sameDocumentValue } from "../../shared/document-json";
 import { createLibraryEvents } from "./library-events";
@@ -36,7 +37,38 @@ function changeColor(colors: ModelColorOverrides, identity: ModelIdentity, color
   return Object.fromEntries(Object.entries(colors).filter(([existing]) => existing !== key));
 }
 
-async function updateCustomData(update: (state: CustomModelData) => CustomModelData): Promise<ModelPreset[]> {
+// Capture at the user gesture, not after an asynchronous list traversal or
+// a later catalog refresh. A null anchor belongs to browser-only storage.
+export function actionSource(model: ModelPreset): ActionSource | null {
+  const catalog = catalogState();
+  return catalog && model.id.startsWith("custom:") ? {
+    library: catalog.library, id: catalog.modelId, baseVersion: catalog.version, cardId: model.id,
+  } : null;
+}
+
+export function prepareAction(source: ActionSource | null, change: CardAction, prior?: ActionFile) {
+  const live = catalogState();
+  if (!source && !live) return;
+  if (!source || !live || source.library !== live.library || source.id !== live.modelId) {
+    throw new StorageRevisionConflict("模型卡来源已切换，未写入。请返回原库核对。");
+  }
+  if (live.batch || live.modelId !== "workspace-models") return;
+  return stageAction(source, change, prior);
+}
+
+function requireTarget(file: ActionFile | undefined, model: ModelPreset, change: CardAction) {
+  if (file && (file.entry.cardId !== model.id || file.entry.change.kind !== change.kind ||
+      !sameDocumentValue(file.entry.change, change) ||
+      customModel({ name: model.name, provider: model.provider }).id !== model.id)) {
+    throw new StorageRevisionConflict("操作与目标卡或待稿不符，未写入工作库。");
+  }
+}
+
+async function updateCustomData(update: (state: CustomModelData) => CustomModelData, file?: ActionFile): Promise<ModelPreset[]> {
+  if (file) {
+    await commitCardAction(file, update);
+    return loadCustomModels();
+  }
   if (catalogState()) return changeJoinedModels(update);
   const result = await withStorageLock(customModelsKey, async (original, write) => {
     const current = parseCustomData(original);
@@ -65,7 +97,8 @@ function storedModel(state: CustomModelData, model: ModelPreset): ModelPreset {
   return stored;
 }
 
-export async function updateCustomModel(original: ModelPreset, originalColor: string | undefined, input: CustomModelInput): Promise<ModelPreset[]> {
+export async function updateCustomModel(original: ModelPreset, originalColor: string | undefined, input: CustomModelInput, file?: ActionFile): Promise<ModelPreset[]> {
+  requireTarget(file, original, { kind: "edit", input });
   const draft = customModel({ ...input, details: readDetails(input.details) });
   return updateCustomData(state => {
     const current = storedModel(state, original);
@@ -83,7 +116,7 @@ export async function updateCustomModel(original: ModelPreset, originalColor: st
     }
     const colors = !renamed && color === storedColor ? state.colors : changeColor(state.colors, draft, color ?? null);
     return { ...state, models: state.models.map(entry => entry.id === original.id ? { ...draft, details } : entry), colors };
-  });
+  }, file);
 }
 
 export async function updateCustomModelDescription(original: ModelPreset, description: ModelDescriptionOverride): Promise<void> {
@@ -113,16 +146,18 @@ export async function setModelDescriptionOverride(
   });
 }
 
-export function deleteCustomModel(original: ModelPreset): Promise<ModelPreset[]> {
+export async function deleteCustomModel(original: ModelPreset, file?: ActionFile): Promise<ModelPreset[]> {
+  requireTarget(file, original, { kind: "remove" });
   return updateCustomData(state => {
     if (!sameDocumentValue(original, storedModel(state, original))) {
       throw new StorageRevisionConflict("其他标签页已修改这张自建卡，未移除。请取消并重新核对。");
     }
     return { ...state, models: state.models.filter(entry => entry.id !== original.id) };
-  });
+  }, file);
 }
 
-export async function saveModelColor(identity: ModelPreset, color: string | null, original: string | undefined): Promise<void> {
+export async function saveModelColor(identity: ModelPreset, color: string | null, original: string | undefined, file?: ActionFile): Promise<void> {
+  requireTarget(file, identity, { kind: "color", color });
   if (!identity.name.trim() || !identity.provider.trim()) throw new TypeError("设置颜色需要有效的模型名称和厂商。");
   await updateCustomData(state => {
     if (identity.id.startsWith("custom:")) storedModel(state, identity);
@@ -135,7 +170,7 @@ export async function saveModelColor(identity: ModelPreset, color: string | null
     const colors = customKeys.has(key) ? state.colors : Object.fromEntries(Object.entries(state.colors)
       .filter(([stored]) => customKeys.has(stored) || storedDisplayColorKey(stored) !== displayKey));
     return { ...state, colors: changeColor(colors, identity, next ?? null) };
-  });
+  }, file);
 }
 
 function readLibrary(): CustomModelLibrary {

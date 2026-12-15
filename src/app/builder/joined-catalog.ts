@@ -3,6 +3,8 @@ import { parseCustomData, serializeCustomData, type CustomModelData } from "../.
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
 import { ModelReceiptUnknown, saveModelDescription, saveModelPair, saveModelPurpose } from "./joined-model-description";
+import { saveCardAction } from "./joined-model-action";
+import { forgetAction, type ActionFile } from "./_catalog/action-recovery";
 import { RetiredUndo, undoDefaultModels } from "./joined-model-undo";
 import { forgetPair, verifyPair, type PairFile } from "./_catalog/pair-recovery";
 import { forgetPurpose, verifyPurpose, type PurposeFile } from "./_catalog/purpose-recovery";
@@ -284,6 +286,20 @@ export async function commitDescription(cardId: string, file: DescriptionFile) {
     remember({ ...result, operationId: operation.operationId });
     try { forgetDescription(file); } catch { /* Never delete a replacement after an acknowledged save. */ }
   }, draft);
+}
+export async function commitCardAction(file: ActionFile, update: (state: CustomModelData) => CustomModelData) {
+  const { library, id, baseVersion, operationId } = file.entry;
+  return run(async token => {
+    if (!active || active.batch || id !== modelsId || active.library !== library ||
+        active.modelId !== id || active.version !== baseVersion) {
+      throw new WorkConflict("原模型卡库已切换或更新。请下载待稿并核对。");
+    }
+    const result = await saveCardAction(file, active.models, update,
+      () => assertLive(token), () => retirePriorUndo(token));
+    assertLive(token);
+    remember({ ...result, operationId });
+    try { forgetAction(file); } catch { /* Preserve another tab's replacement. */ }
+  });
 }
 export async function changeJoinedModels(update: (data: CustomModelData) => CustomModelData) {
   const draft = serializeCustomData(update(parseCustomData(active!.models)));

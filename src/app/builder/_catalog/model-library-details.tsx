@@ -20,7 +20,9 @@ import { benchmarksForModel } from "../model-benchmark-library";
 import { ModelBenchmarkPanel } from "../model-benchmark-panel";
 import { relatedOpenRouterEndpoints } from "../openrouter-directory";
 import { ArrowLeft, ArrowUpRight, Pencil, Plus } from "lucide-react";
-import { setModelDescriptionOverride, updateCustomModelDescription } from "../custom-models";
+import { ActionDownload } from "./action-backups";
+import type { ActionFile, ActionSource } from "./action-recovery";
+import { actionSource, prepareAction, setModelDescriptionOverride, updateCustomModelDescription } from "../custom-models";
 import { modelDescription, type ModelDescriptionOverride, type ModelDescriptionOverrides } from "./model-card-records";
 import { modelColorOverride, saveModelColor, type ModelColorsSnapshot } from "../model-colors";
 import { ModelLibraryRankingAdd } from "../model-library-ranking-add";
@@ -67,7 +69,8 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   const baseColorLabel = baseColorSource === "provider" ? "厂商色" : "通用色";
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [draft, setDraft] = useState<{ original: string | undefined; base: string } | null>(null);
+  const [draft, setDraft] = useState<{ original: string | undefined; base: string; source: ActionSource | null } | null>(null);
+  const [file, setFile] = useState<ActionFile>();
   const [revision, setRevision] = useState(0);
   const original = draft ? draft.original : customColor;
   useUnsavedWarning(Boolean(draft) || pending);
@@ -75,6 +78,7 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   function reset() {
     setError("");
     setDraft(null);
+    setFile(undefined);
     setRevision(value => value + 1);
   }
 
@@ -83,7 +87,10 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
     setPending(true);
     setError("");
     try {
-      await saveModelColor(model, color, original);
+      const next = model.id.startsWith("custom:") ? prepareAction(draft ? draft.source : file?.entry ?? actionSource(model),
+        { kind: "color", color }, file) : undefined;
+      setFile(next);
+      await saveModelColor(model, color, original, next);
       reset();
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
@@ -94,7 +101,7 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   return <form ref={colorRef} className={styles.modelColorSettings} aria-busy={pending}
     onReset={event => { event.preventDefault(); reset(); }}
     onChange={event => {
-      setDraft(changedCatalogField(event.currentTarget) ? { original, base: draft?.base ?? resolved } : null);
+      setDraft(changedCatalogField(event.currentTarget) ? { original, base: draft?.base ?? resolved, source: draft ? draft.source : file?.entry ?? actionSource(model) } : null);
     }} onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
@@ -111,6 +118,7 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
       {draft && <button id={`${prefix}-detail-color-cancel`} type="reset" className={styles.customToggle}>取消改色</button>}
       {customColor && <button id={`${prefix}-detail-color-reset`} type="button" className={styles.customToggle} onClick={() => write(null)}>恢复{baseColorLabel}</button>}
     </fieldset>
+    {file?.issue && <ActionDownload file={file} />}
     {(error || settings.error) && <p id={`${prefix}-detail-color-error`} role="alert" className={styles.error}>{error || settings.error}</p>}
   </form>;
 }
