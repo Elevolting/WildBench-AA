@@ -18,6 +18,13 @@ function luminance(color: Rgb): number {
   return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
 }
 
+/** Non-text marks need a contrasting outline when their own swatch blends into the canvas. */
+export function markContrast(mark: string, background: string) {
+  const first = luminance(rgb(mark)) + 0.05;
+  const second = luminance(rgb(background)) + 0.05;
+  return Math.max(first, second) / Math.min(first, second);
+}
+
 export function chartBarFill(brand: string, tonalOpacity: number, surface: string, ink: string): string {
   const background = rgb(surface);
   const foreground = rgb(ink);

@@ -112,6 +112,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   const capsuleIndex = dataset.models.findIndex((row) => row.rowId !== undefined && row.rowId === capsule?.rowId);
   const capsuleRow = capsuleIndex < 0 ? undefined : dataset.models[capsuleIndex];
   const capsuleRowId = capsuleRow?.rowId;
+  const capsuleOverride = capsuleRowId && appearance.presentation.figureStyle?.rowColors?.find(row => row.id === capsuleRowId)?.color;
   function openSubtitleEditor() {
     drawer.expand();
     setInspectorTab("data");
@@ -310,9 +311,11 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
               <div className={styles.field}>
                 <label htmlFor="studio-ranking-capsule-color">行色</label>
                 <div className={styles.toolRow}>
-                  <input id="studio-ranking-capsule-color" type="color" value={coloredRows[capsuleIndex].color}
+                  <input id="studio-ranking-capsule-color" type="color" value={capsuleOverride || coloredRows[capsuleIndex].color}
+                    disabled={Boolean(capsuleOverride)} aria-describedby={capsuleOverride ? "studio-capsule-color-note" : undefined}
                     onChange={event => updateRow(capsuleRowId, { customColor: event.currentTarget.value })} />
-                  {capsuleRow.customColor !== undefined && <button type="button" id="studio-ranking-capsule-reset-color"
+                  {capsuleOverride && <small id="studio-capsule-color-note">作品样式已覆盖。请在「图表样式 → 单行覆盖」中修改或复位。</small>}
+                  {!capsuleOverride && capsuleRow.customColor !== undefined && <button type="button" id="studio-ranking-capsule-reset-color"
                     className={styles.chipBtn} onClick={() => updateRow(capsuleRowId, { customColor: undefined })}>恢复行色</button>}
                 </div>
               </div>

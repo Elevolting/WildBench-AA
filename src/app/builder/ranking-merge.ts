@@ -3,8 +3,25 @@ import { defaultTaskCostLabel } from "../../shared/ranking-measures";
 import { evaluationBinding } from "../../shared/evaluation-record";
 import { applyMeasurement, sameMeasurementIdentity } from "../../shared/score-measurement";
 import type { RankedModel, RankingDataset } from "./model-ranking";
+import type { RankingProject } from "../../shared/ranking";
 
 export { sameRankingValue };
+
+/** Check the actual result of a Studio edit, not the row index or the stale page.
+ * The overview is a different surface that explicitly renders the base colors. */
+export function changedCoveredRows(current: RankingProject, proposal: RankingDataset): ReadonlySet<string> {
+  const overrides = current.studioPresentation?.figureStyle?.rowColors;
+  if (!overrides?.length || current.dataset.models === proposal.models) return new Set<string>();
+  const covered = new Set(overrides.map(item => item.id));
+  const bases = new Map(current.dataset.models.flatMap(row =>
+    row.rowId && covered.has(row.rowId) ? [[row.rowId, row.customColor] as const] : []));
+  return new Set(proposal.models.flatMap(row =>
+    row.rowId && bases.has(row.rowId) && row.customColor !== bases.get(row.rowId) ? [row.rowId] : []));
+}
+
+export function changesCoveredColor(current: RankingProject, proposal: RankingDataset): boolean {
+  return changedCoveredRows(current, proposal).size > 0;
+}
 
 function mergeValue<T>(base: T, draft: T, latest: T, label: string): T {
   if (sameRankingValue(base, draft)) return latest;

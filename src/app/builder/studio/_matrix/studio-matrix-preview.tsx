@@ -1,10 +1,13 @@
+import { paints } from "../../../../shared/figure-style";
 import { memo, type RefObject } from "react";
 import { MatrixArtworkContext } from "../../matrix-artwork";
 import { matrixViews as MATRIX_TABS, type MatrixPresentation } from "../../matrix-presentation";
 import { isMatrixEvaluationMeasure, type MatrixAppearance, type MatrixPosterSettings, type NewMatrixParticipant } from "../../matrix-store";
 import { MatrixImageNotice } from "./matrix-image-notice";
+import { StylePreview } from "../../chart-library/chart-preview";
 import { MatrixTablePreview, MatrixWeightedPreview } from "./studio-matrix-table-preview";
-import type { MatrixVisuals } from "./studio-matrix-visuals";
+import { figureCardStyle, figureEdge, studioFigureDefaults } from "../../figure-paint";
+import { repaintMatrix, type MatrixVisuals } from "./studio-matrix-visuals";
 import { MatrixScorePanel } from "./matrix-score-panel";
 import { MetricView } from "../../chart-library/metric-views";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixRadarView, MatrixSlopeRankView } from "../../studio-matrix-extra-views";
@@ -42,10 +45,37 @@ function footerLabel({ presentation: { viewMode, cellStyle }, draft: { spec } }:
   return "粗体高亮为该列最优，下划线为次优 · 模型排榜工作台";
 }
 
+function authoredRows(visuals: MatrixVisuals) {
+  const edited = new Set(visuals.presentation.figureStyle?.rowColors?.map(({ id }) => id));
+  return visuals.publication.visibleIndices.map(index => edited.has(visuals.draft.rowIds?.[index] ?? ""));
+}
+
+function matrixMarkPaint(visuals: MatrixVisuals) {
+  const { figureStyle, rowColors } = visuals.comparisonProps;
+  const style = figureStyle ?? visuals.displayStyle;
+  if (!style) return;
+  const base = figureStyle?.background ?? studioFigureDefaults(visuals.presentation.theme).background;
+  const shared = paints(style, "background") || paints(style, "palette");
+  const rows = authoredRows(visuals);
+  const active = rowColors.map((_, index) => shared || rows[index]);
+  return { style, base, active };
+}
+
+function matrixEdges(visuals: MatrixVisuals) {
+  const paint = matrixMarkPaint(visuals);
+  if (!paint) return;
+  return visuals.comparisonProps.rowColors.map((color, index) => paint.active[index]
+    ? figureEdge(paint.style, color, paint.base) : undefined);
+}
+
 const MatrixComparisonChart = memo(function MatrixComparisonChart({ visuals }: { visuals: MatrixVisuals }) {
   const { comparisonProps, visibleParticipation, previewLabels } = visuals;
   switch (visuals.presentation.viewMode) {
-    case "group": return <MetricView spec={{ ...comparisonProps.spec, kind: "group" }} rowColors={comparisonProps.rowColors} />;
+    case "group": {
+      return <MetricView spec={{ ...comparisonProps.spec, kind: "group" }} figureStyle={comparisonProps.figureStyle}
+        dark={comparisonProps.figureStyle ? comparisonProps.dark : undefined}
+        rowColors={comparisonProps.rowColors} authoredRows={authoredRows(visuals)} />;
+    }
     case "dumbbell": return <MatrixDumbbellView {...comparisonProps} />;
     case "winrate": {
       const { spec } = comparisonProps;
@@ -56,7 +86,7 @@ const MatrixComparisonChart = memo(function MatrixComparisonChart({ visuals }: {
     }
     case "coverage": return <MatrixCoverageView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />;
     case "rank-distribution": return <MatrixRankDistributionView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />;
-    case "slope": return <MatrixSlopeRankView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} />;
+    case "slope": return <MatrixSlopeRankView {...comparisonProps} outlines={matrixEdges(visuals)} rowLabels={previewLabels} participation={visibleParticipation} />;
     default: return null;
   }
 });
@@ -75,19 +105,11 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
   previewRef: RefObject<HTMLElement | null>;
   actions: PreviewActions;
 }) {
-  const { draft, presentation, publication, comparisonProps, gainPair, chartIssue, hiddenCount, visibleIndexByRow,
-    visibleParticipation, previewLabels } = visuals;
-  const { spec, artwork, presetId, appearance: { paletteMode, posterSettings, overlayPair } } = draft;
+  const { draft, presentation, publication, comparisonProps, hiddenCount } = visuals;
+  const { spec, artwork } = draft;
   const { visibleIndices, publishedRows } = publication;
-  const { viewMode, theme, showSubtitle, footerMode } = presentation;
-  const { protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison, rowColors: previewRowColors } = comparisonProps;
-  const { updatePresentation, updateAppearance, savePosterSettings, saveMetricParticipation,
-    addMetricParticipant, updateCellValue } = actions;
-  const selectedRadarRows = draft.appearance.radarRows ?? spec.rows.slice(0, 5).map((_, index) => index);
-  const visibleRadarRows = viewMode !== "radar" ? [] : selectedRadarRows.flatMap(index => {
-    const visibleIndex = visibleIndexByRow.get(index);
-    return visibleIndex === undefined ? [] : [visibleIndex];
-  });
+  const { viewMode, theme, footerMode } = presentation;
+  const { updatePresentation } = actions;
 
   return (
     <div className={styles.studioPreviewPane}>
@@ -101,7 +123,8 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
         </small>
       </MatrixScorePanel>
       <MatrixArtworkContext.Provider value={artwork}>
-        <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} className={styles.aaCard} data-theme={theme} aria-label="多基准对比表预览">
+        <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} className={styles.aaCard} data-theme={comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
+          data-applied-figure={visuals.displayStyle?.version} data-figure-style={comparisonProps.figureStyle?.version} data-figure-channels={comparisonProps.figureStyle?.applied?.join(" ")} style={figureCardStyle(comparisonProps.figureStyle)} aria-label="多基准对比表预览">
           <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>
           <StudioChartTabs label="矩阵图表类型" view={viewMode}>
             {MATRIX_TABS.map(([id, label]) => (
@@ -110,67 +133,8 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
             ))}
           </StudioChartTabs>
 
-          <div key={presetId} className={`${styles.cardHeader} ${motion.gridSwitch}`}>
-            <div className={styles.cardTitleGroup}>
-              <h2 className={styles.scoreTitle}><span aria-hidden="true" />{spec.title}</h2>
-              {showSubtitle && <p className={styles.scoreCaption}>{spec.description}</p>}
-            </div>
-          </div>
-
-          {(paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
-            (visibleProtagonist !== null || visibleComparison !== null) && (
-            <ul id="studio-matrix-highlight-legend" aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
-              {([
-                [visibleProtagonist, "主模型"],
-                [visibleComparison, "对照版本"],
-              ] as const).map(([index, label]) => index !== null && (
-                <li key={label}>
-                  <span aria-hidden="true" style={{ color: previewRowColors[index] }}>●</span> {label} · {previewLabels[index]}
-                </li>
-              ))}
-            </ul>
-          )}
-          {visibleIndices.length === 0 ? <div id="studio-matrix-empty" className={styles.chartBody}><p className={styles.empty}>暂无可见模型</p></div> : viewMode === "table" ? (
-            <MatrixTablePreview visuals={visuals} />
-          ) : viewMode === "weighted-bar" ? (
-            <MatrixWeightedPreview visuals={visuals} />
-          ) : (
-            <div key={viewMode} id={viewMode === "group" ? "studio-matrix-model-group" : undefined}
-              className={`${styles.chartBody} ${motion.panelSwitch}`}>
-              {viewMode === "poster" && (
-                <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
-                  participation={visibleParticipation} onMetricParticipationChange={saveMetricParticipation} overlayPair={overlayPair}
-                  onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={(metric, row, score) => updateCellValue(metric, visibleIndices[row], score)} />
-              )}
-              {viewMode === "raw-stack" && chartIssue && <div id="studio-matrix-raw-stack-incompatible" role="status">
-                <p>{chartIssue}</p>
-                {spec.measures.some(m => m.role === "uncertainty") && <button type="button" id="studio-matrix-open-interval"
-                  className={styles.chipBtn} onClick={() => updatePresentation({ viewMode: "dumbbell" })}>查看区间图</button>}
-              </div>}
-              {viewMode === "radar" && <MatrixRadarView {...comparisonProps} rowLabels={previewLabels} selected={visibleRadarRows}
-                hiddenSelectionCount={selectedRadarRows.length - visibleRadarRows.length}
-                onToggleRow={index => {
-                  const sourceIndex = visibleIndices[index];
-                  void updateAppearance({ radarRows: selectedRadarRows.includes(sourceIndex)
-                    ? selectedRadarRows.filter(row => row !== sourceIndex) : [...selectedRadarRows, sourceIndex] });
-                }} />}
-              {(viewMode === "waterfall" || viewMode === "delta") &&
-                <MatrixRowComparison visuals={visuals} updateAppearance={updateAppearance} />}
-              {viewMode === "weight-sensitivity" && <MatrixSensitivityView {...comparisonProps} rowLabels={previewLabels}
-                participation={visibleParticipation} settings={presentation.sensitivity}
-                onChange={sensitivity => updatePresentation({ sensitivity })} />}
-              {viewMode === "raw-stack" && !chartIssue && <MatrixAaRawStackView {...comparisonProps}
-                options={presentation} onOptionsChange={updatePresentation} />}
-              {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps}
-                options={presentation} onOptionsChange={updatePresentation} />}
-              {viewMode === "stacked" && <MatrixStackedBreakdownView {...comparisonProps} weights={publication.effectiveWeights}
-                options={presentation} onOptionsChange={updatePresentation} />}
-              {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps}
-                options={presentation} onOptionsChange={updatePresentation}
-                pair={gainPair} onPairChange={pair => updateAppearance({ overlayPair: pair })} />}
-              <MatrixComparisonChart visuals={visuals} />
-            </div>
-          )}
+          <MatrixHeading visuals={visuals} />
+          <MatrixPlot visuals={visuals} actions={actions} />
 
           {footerMode !== "hidden" && <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
             <span>来源：{spec.source}</span>
@@ -180,4 +144,115 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
       </MatrixArtworkContext.Provider>
     </div>
   );
+}
+
+// The inspector has no reference to any write action. Its visual tree is
+// shared with the live chart; controls are omitted rather than only hidden.
+const deny = async () => false;
+const readOnly: PreviewActions = {
+  updatePresentation: () => undefined, updateAppearance: deny, savePosterSettings: () => undefined,
+  saveMetricParticipation: deny, addMetricParticipant: deny, updateCellValue: deny,
+};
+
+function MatrixPlot({ visuals, actions }: { visuals: MatrixVisuals; actions?: PreviewActions }) {
+  const sample = !actions;
+  const { draft, presentation, publication, comparisonProps, gainPair, chartIssue, visibleIndexByRow,
+    visibleParticipation, previewLabels } = visuals;
+  const { spec, presetId, appearance: { posterSettings, overlayPair } } = draft;
+  const { visibleIndices } = publication;
+  const { viewMode } = presentation;
+  const { updatePresentation, updateAppearance, savePosterSettings, saveMetricParticipation,
+    addMetricParticipant, updateCellValue } = actions ?? readOnly;
+  const selectedRadarRows = draft.appearance.radarRows ?? spec.rows.slice(0, 5).map((_, index) => index);
+  const visibleRadarRows = viewMode !== "radar" ? [] : selectedRadarRows.flatMap(index => {
+    const visibleIndex = visibleIndexByRow.get(index);
+    return visibleIndex === undefined ? [] : [visibleIndex];
+  });
+
+  return <StylePreview.Provider value={sample}>
+    {visibleIndices.length === 0 ? <div id={sample ? undefined : "studio-matrix-empty"} className={styles.chartBody}><p className={styles.empty}>暂无可见模型</p></div> : viewMode === "table" ? (
+      <MatrixTablePreview visuals={visuals} sample={sample} />
+    ) : viewMode === "weighted-bar" ? (
+      <MatrixWeightedPreview visuals={visuals} sample={sample} />
+    ) : (
+      <div key={viewMode} id={!sample && viewMode === "group" ? "studio-matrix-model-group" : undefined}
+        className={sample ? styles.chartBody : `${styles.chartBody} ${motion.panelSwitch}`}>
+        {viewMode === "poster" && (
+          <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
+            participation={visibleParticipation} onMetricParticipationChange={saveMetricParticipation} overlayPair={overlayPair}
+            onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={(metric, row, score) => updateCellValue(metric, visibleIndices[row], score)} />
+        )}
+        {viewMode === "raw-stack" && chartIssue && <div id={sample ? undefined : "studio-matrix-raw-stack-incompatible"} role="status">
+          <p>{chartIssue}</p>
+          {!sample && spec.measures.some(m => m.role === "uncertainty") && <button type="button" id="studio-matrix-open-interval"
+            className={styles.chipBtn} onClick={() => updatePresentation({ viewMode: "dumbbell" })}>查看区间图</button>}
+        </div>}
+        {viewMode === "radar" && <MatrixRadarView {...comparisonProps} rowLabels={previewLabels} selected={visibleRadarRows} edges={matrixEdges(visuals)}
+          hiddenSelectionCount={selectedRadarRows.length - visibleRadarRows.length}
+          onToggleRow={index => {
+            const sourceIndex = visibleIndices[index];
+            void updateAppearance({ radarRows: selectedRadarRows.includes(sourceIndex)
+              ? selectedRadarRows.filter(row => row !== sourceIndex) : [...selectedRadarRows, sourceIndex] });
+          }} />}
+        {(viewMode === "waterfall" || viewMode === "delta") &&
+          <MatrixRowComparison visuals={visuals} updateAppearance={updateAppearance} />}
+        {viewMode === "weight-sensitivity" && <MatrixSensitivityView {...comparisonProps} rowLabels={previewLabels}
+          participation={visibleParticipation} settings={presentation.sensitivity}
+          onChange={sensitivity => updatePresentation({ sensitivity })} />}
+        {viewMode === "raw-stack" && !chartIssue && <MatrixAaRawStackView {...comparisonProps} markPaint={matrixMarkPaint(visuals)}
+          options={presentation} onOptionsChange={updatePresentation} />}
+        {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps}
+          options={presentation} onOptionsChange={updatePresentation} />}
+        {viewMode === "stacked" && <MatrixStackedBreakdownView {...comparisonProps} weights={publication.effectiveWeights}
+          options={presentation} onOptionsChange={updatePresentation} />}
+        {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps}
+          options={presentation} onOptionsChange={updatePresentation}
+          pair={gainPair} onPairChange={pair => updateAppearance({ overlayPair: pair })} />}
+        <MatrixComparisonChart visuals={visuals} />
+      </div>
+    )}
+  </StylePreview.Provider>;
+}
+
+function MatrixHeading({ visuals, sample = false }: { visuals: MatrixVisuals; sample?: boolean }) {
+  const { draft, presentation, comparisonProps, previewLabels } = visuals;
+  const { presetId, spec, appearance: { paletteMode } } = draft;
+  const { viewMode, showSubtitle } = presentation;
+  const { protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison, rowColors: previewRowColors } = comparisonProps;
+  return <>
+    <div key={presetId} className={`${styles.cardHeader} ${motion.gridSwitch}`}>
+      <div className={styles.cardTitleGroup}>
+        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{spec.title}</h2>
+        {showSubtitle && <p className={styles.scoreCaption}>{spec.description}</p>}
+      </div>
+    </div>
+
+    {(paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
+      (visibleProtagonist !== null || visibleComparison !== null) && (
+      <ul id={sample ? undefined : "studio-matrix-highlight-legend"} aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
+        {([
+          [visibleProtagonist, "主模型"],
+          [visibleComparison, "对照版本"],
+        ] as const).map(([index, label]) => index !== null && (
+          <li key={label}>
+            <span aria-hidden="true" style={{ color: previewRowColors[index] }}>●</span> {label} · {previewLabels[index]}
+          </li>
+        ))}
+      </ul>
+    )}
+  </>;
+}
+
+export function MatrixFigurePreview({ source, style }: {
+  source: MatrixVisuals; style?: MatrixPresentation["figureStyle"];
+}) {
+  const visuals = repaintMatrix(source, style);
+  const { theme, viewMode } = visuals.presentation;
+  return <MatrixArtworkContext.Provider value={visuals.draft.artwork}>
+    <div className={styles.aaCard} data-figure-thumbnail={viewMode === "table" || viewMode === "weighted-bar" ? viewMode : undefined} data-theme={visuals.comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
+      data-applied-figure={visuals.displayStyle?.version} data-figure-style={visuals.comparisonProps.figureStyle?.version} data-figure-channels={visuals.comparisonProps.figureStyle?.applied?.join(" ")} style={figureCardStyle(visuals.comparisonProps.figureStyle)}>
+      <MatrixHeading visuals={visuals} sample />
+      <MatrixPlot visuals={visuals} />
+    </div>
+  </MatrixArtworkContext.Provider>;
 }

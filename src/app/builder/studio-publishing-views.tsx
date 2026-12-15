@@ -2,7 +2,8 @@
 
 import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { modelBrand } from "./model-brand";
-import { chartSurfaceTokens } from "./chart-theme";
+import type { FigureStyle } from "../../shared/figure-style";
+import { figureSurface } from "./figure-paint";
 
 import { Rectangle } from "recharts";
 import type { MetricChartSpec } from "./chart-library/chart-spec";
@@ -19,6 +20,7 @@ interface WaterfallProps {
   rowLabels: readonly string[];
   spec: MetricChartSpec;
   dark: boolean;
+  figureStyle?: FigureStyle;
   rowColors: readonly string[];
   weights: readonly number[];
 }
@@ -42,8 +44,8 @@ function signed(value: number): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
 }
 
-export function MatrixWaterfallDeltaView({ spec, dark, rowColors, weights, a, b, rowLabels }: WaterfallProps) {
-  const tokens = chartSurfaceTokens(dark);
+export function MatrixWaterfallDeltaView({ spec, dark, figureStyle, rowColors, weights, a, b, rowLabels }: WaterfallProps) {
+  const tokens = figureSurface(dark, figureStyle);
   const parts = sharedContributions(spec, weights, a, b);
   const totalA = parts.reduce((sum, part) => sum + part.start, 0);
   const steps: { label: string; start: number; end: number; value: string; color: string }[] = [];
@@ -106,6 +108,7 @@ interface WhiskerProps {
   formatLabel: (value: number) => string;
   customColors: Record<string, string>;
   dark: boolean;
+  figureStyle?: FigureStyle;
   highlightIds: readonly string[];
 }
 
@@ -116,8 +119,8 @@ function currentInterval(model: RankedModel): [number, number] | null {
   return [model.score - model.ci, model.score + model.ci];
 }
 
-export function SingleCiWhiskerView({ models, metric, formatLabel, formatDifference, customColors, dark, highlightIds, sortDirection }: WhiskerProps & { sortDirection: SortDirection }) {
-  const tokens = chartSurfaceTokens(dark);
+export function SingleCiWhiskerView({ models, metric, formatLabel, formatDifference, customColors, dark, figureStyle, highlightIds, sortDirection }: WhiskerProps & { sortDirection: SortDirection }) {
+  const tokens = figureSurface(dark, figureStyle);
   if (!models.length) return <p className={styles.empty}>请添加模型以绘制置信区间。</p>;
   const ranks = competitionRanks(models, sortDirection);
   const leader = models.find(model => ranks.get(model.score) === 1)!;

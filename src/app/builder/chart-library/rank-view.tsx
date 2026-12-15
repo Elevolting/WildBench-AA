@@ -1,3 +1,7 @@
+import { useChartChoice, useStylePreview } from "./chart-preview";
+import type { FigureStyle } from "../../../shared/figure-style";
+import { figureInk } from "../figure-paint";
+import { markEdge } from "./metric-paint";
 import { useState } from "react";
 
 import { wrapModelLabel } from "../model-axis-tick";
@@ -48,23 +52,25 @@ function orderedBy(ranks: Map<number, Rank>, count: number): number[] {
   );
 }
 
-function RankTable({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
-  const [order, setOrder] = useState(0);
+function RankTable({ spec, ranks, rowColors, figureStyle }: { figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
+  const [order, setOrder] = useChartChoice("order", 0);
+  const sample = useStylePreview();
   return (
     <div className={styles.scrollChart}>
       <table className={styles.matrix} aria-label="各能力指数的排名和分数">
         <thead>
           <tr>
             <th scope="col">模型</th>
-            {spec.measures.map((measure, index) => <th key={index} scope="col"><button aria-pressed={order === index} onClick={() => setOrder(index)} data-testid={`matrix-metric-${index}`}>{measure.label}</button></th>)}
+            {spec.measures.map((measure, index) => <th key={index} scope="col">{sample ? measure.label : <button aria-pressed={order === index} onClick={() => setOrder(index)} data-testid={`matrix-metric-${index}`}>{measure.label}</button>}</th>)}
           </tr>
         </thead>
         <tbody>
           {orderedBy(ranks[order], spec.rows.length).map((index) => {
             const row = spec.rows[index];
+            const edge = markEdge(figureStyle, rowColors[index]);
             return (
               <tr key={index}>
-                <th scope="row"><ModelAttributionMark model={row} size={20} /><span style={{ color: rowColors[index] }}>●</span> {row.name}</th>
+                <th scope="row"><ModelAttributionMark model={row} size={20} /><span style={{ color: rowColors[index], WebkitTextStroke: edge && `1px ${edge}` }}>●</span> {row.name}</th>
                 {row.values.map((value, column) => {
                   const rank = ranks[column].get(index)?.rank;
                   const strength = rank === undefined ? 0 : 0.06 + 0.22 * (1 - (rank - 1) / Math.max(1, ranks[column].size - 1));
@@ -83,7 +89,7 @@ function shorten(label: string, limit: number) {
   return label.length > limit ? `${label.slice(0, limit - 1)}…` : label;
 }
 
-function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
+function RankLines({ spec, ranks, rowColors, figureStyle }: { figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
   const [active, setActive] = useState<number | null>(null);
   const basePublishers = spec.rows.map(visibleBasePublishers);
   const extraMarkSpace = Math.max(0, ...basePublishers.map(items => svgAttributionWidth(items.length, 12) - 12));
@@ -126,6 +132,9 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
             {shown.map((rowIndex) => {
               const row = spec.rows[rowIndex];
               const color = rowColors[rowIndex];
+              const labelInk = figureStyle ? figureInk({ ...figureStyle, background: color }, "#ffffff") : "#fff";
+              const edge = markEdge(figureStyle, color);
+              const weight = active === rowIndex ? 2.8 : 1.5;
               const upstreams = basePublishers[rowIndex];
               const markWidth = svgAttributionWidth(upstreams.length, 12);
               const siblings = spec.rows.filter((item) => item.provider === row.provider).map((item) => item.name).sort();
@@ -149,11 +158,15 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
                   onMouseEnter={() => setActive(rowIndex)} onMouseLeave={() => setActive(null)}
                   onFocus={() => setActive(rowIndex)} onBlur={() => setActive(null)}>
                   <title>{row.name}</title>
-                  {paths.map((path, index) => <g key={index}><path d={path} fill="none" stroke="transparent" strokeWidth={13} /><path d={path} fill="none" stroke={color} strokeDasharray={dash === "solid" ? undefined : dash} strokeWidth={active === rowIndex ? 2.8 : 1.5} /></g>)}
+                  {paths.map((path, index) => <g key={index} fill="none">
+                    <path d={path} stroke="transparent" strokeWidth={13} />
+                    {edge && <path d={path} stroke="currentColor" color={edge} strokeDasharray={dash === "solid" ? undefined : dash} strokeWidth={weight + 1.8} />}
+                    <path d={path} stroke={edge ? "currentColor" : color} color={edge && color} strokeDasharray={dash === "solid" ? undefined : dash} strokeWidth={weight} />
+                  </g>)}
                   {knots.map((knot, index) => knot && (
                     <g key={index}>
-                      <circle cx={knot.x} cy={knot.y} r={knot.radius} fill={color} stroke="var(--surface)" strokeWidth={1} />
-                      {knot.radius === 8 && <text x={knot.x} y={knot.y + 0.5} textAnchor="middle" dominantBaseline="central" fill="#fff" fontSize={10} fontWeight={700} pointerEvents="none">{knot.rank}</text>}
+                      <circle cx={knot.x} cy={knot.y} r={knot.radius} fill={edge ? "currentColor" : color} color={edge && color} stroke={edge ?? "var(--surface)"} strokeWidth={1} />
+                      {knot.radius === 8 && <text x={knot.x} y={knot.y + 0.5} textAnchor="middle" dominantBaseline="central" fill={labelInk} fontSize={10} fontWeight={700} pointerEvents="none">{knot.rank}</text>}
                     </g>
                   ))}
                   {endpoints.map((endpoint, index) => {
@@ -165,7 +178,7 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
                     const labelX = leftSide ? iconX - 5 : iconX + markWidth + 5;
                     return (
                       <g key={index}>
-                        <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + markWidth : iconX} y1={knot.y} y2={textY} stroke={color} strokeOpacity={0.5} />
+                        <line x1={leftSide ? knot.x - 6 : knot.x + 6} x2={leftSide ? iconX + markWidth : iconX} y1={knot.y} y2={textY} stroke={edge ?? color} strokeOpacity={0.5} />
                         <SvgModelAttribution model={row} upstreams={upstreams} x={iconX} y={textY - 6} size={12} publisherColor={color} />
                         <text x={labelX} y={textY} dominantBaseline="central" textAnchor={leftSide ? "end" : "start"}
                           fill="var(--ink)" fontSize={10.5} data-testid={`rank-endpoint-${rowIndex}-${index}`}>
@@ -189,16 +202,17 @@ function RankLines({ spec, ranks, rowColors }: { spec: MetricChartSpec; rowColor
   );
 }
 
-export function RankView({ spec, rowColors }: { spec: MetricChartSpec; rowColors: readonly string[] }) {
-  const [mode, setMode] = useState<"lines" | "table">("lines");
+export function RankView({ spec, rowColors, figureStyle }: { figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[] }) {
+  const [mode, setMode] = useChartChoice("mode", "lines");
+  const sample = useStylePreview();
   const ranks = ranksFor(spec);
   return (
     <>
-      <div className={styles.viewChoices} aria-label="能力排名显示方式">
+      {!sample && <div className={styles.viewChoices} aria-label="能力排名显示方式">
         <button id="rank-lines-view" aria-pressed={mode === "lines"} onClick={() => setMode("lines")}>排名连线</button>
         <button id="rank-table-view" aria-pressed={mode === "table"} onClick={() => setMode("table")}>数值表</button>
-      </div>
-      {mode === "lines" ? <RankLines spec={spec} ranks={ranks} rowColors={rowColors} /> : <RankTable spec={spec} ranks={ranks} rowColors={rowColors} />}
+      </div>}
+      {mode === "lines" ? <RankLines figureStyle={figureStyle} spec={spec} ranks={ranks} rowColors={rowColors} /> : <RankTable spec={spec} ranks={ranks} rowColors={rowColors} figureStyle={figureStyle} />}
     </>
   );
 }

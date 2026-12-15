@@ -94,7 +94,7 @@ export function StudioRankingToolbar({
   const exportBlocked = editor.logoWrites.pending || failed || appearance.invalidNumber || invalidRow || paste.pending || changingView;
 
   return (
-    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && (undo.verify || editor.recoveries?.found.length) ? "draft" : state}>
+    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && (undo.verify || appearance.figures.items.length || editor.recoveries?.found.length) ? "draft" : state}>
       <div className={styles.boardSwitcherRow}>
         <div className={toolbar.mode}>
           <button
@@ -111,7 +111,7 @@ export function StudioRankingToolbar({
           {modeSwitch}
           <SaveIndicator rows={rows} board={activeBoard.id} state={state} hasInput={hasInput}
             conflict={undo.conflict} changing={editor.changingBoard}
-            verify={Boolean(undo.verify || editor.recoveries?.found.length ||
+            verify={Boolean(undo.verify || appearance.figures.items.length || editor.recoveries?.found.length ||
               (activeSave?.status === "failed" && activeSave.draft.recovery))}
             stored={Boolean(activeBoard.updatedAt)} readOnly={Boolean(store.recovery || store.readError)} />
         </div>

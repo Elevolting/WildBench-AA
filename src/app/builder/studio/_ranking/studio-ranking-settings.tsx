@@ -1,3 +1,10 @@
+import { paintValue } from "../../../../shared/figure-style";
+import { StudioRankingPlot } from "./studio-ranking-preview";
+import { MatrixArtworkContext } from "../../matrix-artwork";
+import { FigureStyleEditor } from "../../figure-style-editor";
+import { chartLabelsFor } from "../../_leaderboards/ranking-chart-labels";
+import { scopedFigure } from "../../figure-scope";
+import { figureCardStyle, figureDark, rankingFigureMode, rankingPaint, studioFigure, studioFigureDefaults } from "../../figure-paint";
 import { meanScore } from "../../ranking-publication";
 import { ImagePlus, Palette } from "lucide-react";
 import { rankingThemes } from "../../../../shared/ranking-presentation";
@@ -26,19 +33,71 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
   const { presentation, patch: style, saveStudioPreview, updateGenerationArrow, watermarkPosition, generationArrow } = appearance;
   const { theme, paletteMode, labelPosition, orientation, previewWidth, barRadius, showGrid,
     footerMode, showWatermark, showSubtitle, watermarkText } = presentation;
-  const { formatStudioScore, arrowEndpoints, arrowEndpointsVisible, scoreSuffix } = publication;
+  const { formatStudioScore, arrowEndpoints, arrowEndpointsVisible, scoreSuffix, previewTab, displayModels } = publication;
+  const scope = editor.numberScope();
+  const libraryId = scope?.library;
+  const labels = chartLabelsFor(dataset.models);
+  const custom = presentation.figureStyle && !presentation.figureStyle.localOnly && !presentation.figureStyle.applied;
+  const customBackground = paintValue(presentation.figureStyle, "background");
+  const customPalette = paintValue(presentation.figureStyle, "palette");
+  const customLabels = paintValue(presentation.figureStyle, "labelPosition");
+  const customRadius = paintValue(presentation.figureStyle, "radius");
+  const usage = rankingPaint(previewTab);
+  const covered = new Set(presentation.figureStyle?.rowColors?.map(entry => entry.id));
+  const protectedRows = dataset.models.some(row => row.rowId && covered.has(row.rowId));
+  const canReset = dataset.models.some(row => row.customColor && !(row.rowId && covered.has(row.rowId)));
+  const selectedIds = new Set(displayModels.map(row => row.rowId));
+  const rows = dataset.models.flatMap(({ rowId, customColor, hidden }, index) => {
+    const originalColor = publication.coloredRows[index].color;
+    const offPlot = rowId && publication.figureTargets.has(rowId) ? undefined
+      : hidden ? "请先在批量表格显示此行，再选择它改色。"
+        : !selectedIds.has(rowId) ? "请先切换到「显示全部」，再选择它改色。"
+          : "请先切换到「排名柱图」，再选择它改色。";
+    return rowId ? [{ id: rowId, label: labels[index].full, originalColor, offPlot,
+      pinnedColor: usage === "marker" ? originalColor : customColor }] : [];
+  });
+  const mode = rankingFigureMode(previewTab, orientation);
+  const displayStyle = scopedFigure(mode, presentation.figureStyle, publication.figureTargets);
   return (
     <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
       <section className={styles.editorSection}>
-        <h3>出片主题皮肤（导出 PNG 自动匹配底色）</h3>
+        <h3>颜色与样式</h3>
+        <FigureStyleEditor workKey={`ranking:${editor.activeBoard.id}`} libraryId={libraryId} rows={usage !== "aggregate" ? rows : undefined}
+          revision={scope?.version} confirmedUndo={appearance.figures.confirmedUndo}
+          value={presentation.figureStyle} mode={mode}
+          defaults={{ ...studioFigureDefaults(theme), ...(previewTab === "index" && { labelPosition, radius: barRadius }) }} onApply={next => appearance.applyFigure(next)}
+          disabled={appearance.saving || appearance.failed || appearance.activeNumberDraft || Boolean(editor.activeSave)}
+          renderPreview={draft => {
+            const rawStyle = scopedFigure(mode, draft, publication.figureTargets);
+            const figureStyle = studioFigure(rawStyle, theme);
+            const dark = figureDark(figureStyle, theme === "dark");
+            if (!displayModels.length) return <p>名单为空。添加或显示模型后即可预览。</p>;
+            return <MatrixArtworkContext.Provider value={editor.activeBoard.artwork}>
+              <div className={styles.aaCard} data-figure-thumbnail={["index", "gap", "distribution"].includes(previewTab) ? previewTab : undefined}
+                data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
+                data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={figureCardStyle(figureStyle)}>
+                <StudioRankingPlot sample editor={editor} appearance={appearance}
+                  publication={publication} figureStyle={rawStyle} />
+              </div>
+            </MatrixArtworkContext.Provider>;
+          }} />
+        {presentation.figureStyle && !displayStyle && <small>{presentation.figureStyle.localOnly
+          ? "当前图没有匹配的单行标记，已保留原覆盖。"
+          : "已保留样式，当前图不使用这些设置。"}</small>}
+        {displayStyle?.localOnly && <small>只覆盖指定行，其余模型沿用原皮肤与配色。</small>}
+        {displayStyle?.applied && <small>只应用手动调整的样式，其余沿用原皮肤与配色。</small>}
+        {custom && <small>已应用作品样式，优先于出片皮肤。{usage === "aggregate" ? "当前图按群组统计，不使用单行覆盖。" : usage === "marker" ? "单行色作用于名称旁标记，差距条使用正负色。" : "单行覆盖优先于原行色和色板。"}恢复默认可重新使用原设置。</small>}
+      </section>
+      <section className={styles.editorSection}>
+        <h3>{customBackground ? "作品底色 " + customBackground + " · 原皮肤已保留" : "出片主题皮肤（导出 PNG 自动匹配底色）"}</h3>
         <div className={styles.themeGrid}>
           {rankingThemes.map((item) => (
             <button
               key={item.id}
               type="button"
-              data-testid={`studio-theme-${item.id}`}
+              data-testid={`studio-theme-${item.id}`} disabled={Boolean(customBackground)}
               className={styles.themeOption}
-              aria-pressed={theme === item.id}
+              aria-pressed={!customBackground && theme === item.id}
               onClick={() => style({ theme: item.id })}
             >
               <span className={styles.themeSwatch} style={{ background: `linear-gradient(135deg, ${item.bg} 55%, ${item.accent} 55%)` }} />
@@ -53,7 +112,8 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
         <div className={styles.metaGrid}>
           <label className={styles.field}>
             配色模式
-            <select id="studio-palette-mode" value={paletteMode} onChange={(event) => style({ paletteMode: event.target.value as typeof paletteMode })}>
+            <select id="studio-palette-mode" disabled={customPalette !== undefined} value={customPalette === undefined ? paletteMode : "figure"} onChange={(event) => style({ paletteMode: event.target.value as typeof paletteMode })}>
+              {customPalette !== undefined && <option value="figure" disabled>作品色板 · {customPalette.length} 色</option>}
               <option value="provider">按厂商色</option>
               <option value="distinct">高区分度多彩色板</option>
               <option value="protagonist">主角撞色</option>
@@ -62,17 +122,23 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
           </label>
           <label className={styles.field}>
             数值标签位置
-            <select id="studio-label-position" value={labelPosition} onChange={(event) => style({ labelPosition: event.target.value as typeof labelPosition })}>
+            <select id="studio-label-position" disabled={customLabels !== undefined} value={customLabels === undefined ? labelPosition : "figure"} onChange={(event) => style({ labelPosition: event.target.value as typeof labelPosition })}>
+              {customLabels !== undefined && <option value="figure" disabled>作品样式 · {{ auto: "自动", top: "顶部", inside: "内部" }[customLabels]}</option>}
               <option value="auto">自动统一</option>
               <option value="top">全部柱顶</option>
               <option value="inside">全部柱内</option>
             </select>
           </label>
           {dataset.models.some(({ customColor }) => customColor !== undefined) && (
-            <button type="button" id="studio-reset-model-colors" className={styles.chipBtn}
-              onClick={resetRowColors}>
-              重置本榜行色
-            </button>
+            <div className={styles.field}>
+              <button type="button" id="studio-reset-model-colors" className={styles.chipBtn}
+                disabled={!canReset || Boolean(appearance.activeFigure)}
+                aria-describedby={protectedRows ? "studio-reset-row-hint" : undefined}
+                onClick={() => resetRowColors(covered)}>
+                {protectedRows ? "仅重置未覆盖行色" : "重置本榜行色"}
+              </button>
+              {protectedRows && <small id="studio-reset-row-hint">已覆盖行的原色保留。</small>}
+            </div>
           )}
           <label className={styles.field}>
             柱图方向
@@ -92,7 +158,8 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
           </label>
           <label className={styles.field}>
             柱体圆角（px）
-            <select id="studio-bar-radius" value={String(barRadius)} onChange={(e) => style({ barRadius: Number(e.target.value) as typeof barRadius })}>
+            <select id="studio-bar-radius" disabled={customRadius !== undefined} value={customRadius === undefined ? String(barRadius) : "figure"} onChange={(e) => style({ barRadius: Number(e.target.value) as typeof barRadius })}>
+              {customRadius !== undefined && <option value="figure" disabled>作品样式 · {customRadius} px</option>}
               <option value="0">0px 直角（学术硬朗）</option>
               <option value="4">4px（AA 原版圆角）</option>
               <option value="8">8px（柔和胶囊）</option>

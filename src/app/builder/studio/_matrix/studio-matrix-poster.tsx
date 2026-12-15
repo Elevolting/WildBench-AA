@@ -1,7 +1,8 @@
 "use client";
 
+import { useStylePreview } from "../../chart-library/chart-preview";
 import { useState } from "react";
-import { chartSurfaceTokens } from "../../chart-theme";
+import { figureSurface } from "../../figure-paint";
 import { controlStyle, nativeValue, type ComparisonProps } from "./matrix-comparison";
 import { MatrixImageNotice } from "./matrix-image-notice";
 import { matrixPosterLayout, toolsSuffix } from "./matrix-poster-layout";
@@ -24,7 +25,7 @@ interface PosterProps extends ComparisonProps {
 function PosterControls({ posterSettings, onPosterSettingsChange: updateSettings, layout, tokens }:
   Pick<PosterProps, "posterSettings" | "onPosterSettingsChange"> & {
     layout: ReturnType<typeof matrixPosterLayout>;
-    tokens: ReturnType<typeof chartSurfaceTokens>;
+    tokens: ReturnType<typeof figureSurface>;
   }) {
   const { facetBy, columns, orientation, showTopLogos, showBottomLogos, stackOverlays } = posterSettings;
   const { availablePairs, overviewOptions, selectedOverview, overview, suggestedOverview, hasVerticalPanels } = layout;
@@ -71,9 +72,10 @@ function PosterControls({ posterSettings, onPosterSettingsChange: updateSettings
 }
 
 export function MatrixMultiPanelPosterView(props: PosterProps) {
+  const sample = useStylePreview();
   const { spec, dark, rowColors, protagonistIndex, comparisonIndex, participation, posterSettings,
     onPosterSettingsChange: updateSettings, onMetricParticipationChange, onAddMetricParticipant, onMetricScoreChange } = props;
-  const tokens = chartSurfaceTokens(dark);
+  const tokens = figureSurface(dark, props.figureStyle);
   const [editingMetric, setEditingMetric] = useState<number | null>(null);
   const { facetBy } = posterSettings;
   const layout = matrixPosterLayout(props);
@@ -85,7 +87,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
 
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-      <PosterControls posterSettings={posterSettings} onPosterSettingsChange={updateSettings} layout={layout} tokens={tokens} />
+      {!sample && <PosterControls posterSettings={posterSettings} onPosterSettingsChange={updateSettings} layout={layout} tokens={tokens} />}
       {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={styles.posterLegend} aria-label="模型图例">
         {visibleOrder.map(index => <li key={index} data-legend-row={index}>
           <span aria-hidden="true" style={{ background: rowColors[index] }} />
@@ -96,7 +98,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
       {!visibleOrder.length && <MatrixImageNotice>各领域均无可见参评对象，请先选择参评名单。</MatrixImageNotice>}
       <p data-testid="studio-poster-coverage-legend" style={{ fontSize: 12, color: tokens.muted }}>已测数按本领域参评名单统计。— 为未测，0 为有效分数。</p>
       <div style={{ overflowX: "auto" }}>
-        <div id="studio-matrix-poster-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
+        <div id={sample ? undefined : "studio-matrix-poster-grid"} style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
           {facetBy === "model" ? order.map(rowIndex => {
             const row = spec.rows[rowIndex];
             const color = rowColors[rowIndex];
@@ -141,9 +143,9 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
             const enhancedMeasure = enhancedCol === undefined ? undefined : spec.measures[enhancedCol];
             return (
               <section key={col} data-poster-metric={col} data-poster-overview={col === overview ? "true" : undefined}
-                data-poster-enhanced-metric={enhancedCol} aria-labelledby={`studio-poster-benchmark-title-${col}`}
+                data-poster-enhanced-metric={enhancedCol} aria-labelledby={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`}
                 className={styles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
-                <div className={styles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
+                {!sample && <div className={styles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
                   const label = spec.measures[index].label;
                   const count = participatingRows[index].size;
                   return <button key={index} id={`studio-matrix-poster-participants-${index}`} type="button"
@@ -151,7 +153,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={() => setEditingMetric(index)}>
                     {enhancedCol === undefined ? "参评对象" : position === 0 ? "基础参评" : "增强参评"} · {count} 项
                   </button>;
-                })}</div>
+                })}</div>}
                 <small data-testid={`studio-poster-coverage-${col}`} style={{ color: tokens.muted }}>
                   {columnIndices.map((index, position) => {
                     const measured = ranksByCol[index].length;
@@ -185,7 +187,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                   })}
                 </div>}
                 <div className={styles.posterPanelCaption}>
-                  <h3 id={`studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={styles.posterBenchmarkBadge}>{measure.label}</h3>
+                  <h3 id={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={styles.posterBenchmarkBadge}>{measure.label}</h3>
                   {enhancedMeasure && !toolsSuffix.test(enhancedMeasure.label) && <small>{enhancedMeasure.label}</small>}
                 </div>
               </section>

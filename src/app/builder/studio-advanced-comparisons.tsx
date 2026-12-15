@@ -1,6 +1,9 @@
 "use client";
 
-import { chartSurfaceTokens } from "./chart-theme";
+import { useStylePreview } from "./chart-library/chart-preview";
+
+import type { FigureStyle } from "../../shared/figure-style";
+import { figureSurface } from "./figure-paint";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
@@ -12,8 +15,9 @@ import { chartLabelsFor, withProvider, type ChartLabel } from "./_leaderboards/r
 import { compareMetric, formatSecondaryValue, secondaryMeasure, paretoFrontier, type CostedModel, type SortDirection } from "./model-ranking";
 import { normalizeColumn } from "./weighted-ranking";
 
-type MatrixProps = { spec: MetricChartSpec; dark: boolean; rowColors: readonly string[] };
+type MatrixProps = { figureStyle?: FigureStyle; spec: MetricChartSpec; dark: boolean; rowColors: readonly string[] };
 type SingleProps = {
+  figureStyle?: FigureStyle;
   costPlot: CostPlot;
   setScale: (scale: CostPlot["scale"]) => void;
   metric: string;
@@ -28,8 +32,8 @@ function segmentColor(index: number) {
   return DISTINCT_PALETTE[index] ?? `hsl(${(index * 137.508) % 360}, 59%, 47%)`;
 }
 
-function Figure({ title, note, dark, children }: { title: string; note: string; dark: boolean; children: ReactNode }) {
-  const tokens = chartSurfaceTokens(dark);
+function Figure({ title, note, dark, figureStyle, children }: { figureStyle?: FigureStyle; title: string; note: string; dark: boolean; children: ReactNode }) {
+  const tokens = figureSurface(dark, figureStyle);
   return <figure aria-label={title} style={{ margin: 0, padding: 18, background: tokens.surface, color: tokens.ink, fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
     <figcaption style={{ marginBottom: 16 }}>
       <strong style={{ fontSize: 19 }}>{title}</strong>
@@ -52,8 +56,8 @@ function spreadLabel(delta: number, measure: ChartMeasure) {
   return formatValue(delta, measure.format);
 }
 
-export function MatrixDumbbellView({ spec, dark, rowColors, protagonistIndex }: MatrixProps & { protagonistIndex: number | null }) {
-  const tokens = chartSurfaceTokens(dark);
+export function MatrixDumbbellView({ spec, dark, figureStyle, rowColors, protagonistIndex }: MatrixProps & { protagonistIndex: number | null }) {
+  const tokens = figureSurface(dark, figureStyle);
   const lower = spec.measures.findIndex(m => m.role === "uncertainty" && /下界|lower/i.test(m.label));
   const upper = spec.measures.findIndex(m => m.role === "uncertainty" && /上界|upper/i.test(m.label));
   if (lower >= 0 && upper >= 0) {
@@ -62,7 +66,7 @@ export function MatrixDumbbellView({ spec, dark, rowColors, protagonistIndex }: 
     const minimum = Math.min(...ends);
     const span = Math.max(...ends) - minimum || 1;
     const x = (value: number) => 4 + 292 * (value - minimum) / span;
-    return <Figure dark={dark} title="模型测量区间" note={`${measure.label} 至 ${spec.measures[upper].label}，各行共用原始刻度。`}>
+    return <Figure dark={dark} figureStyle={figureStyle} title="模型测量区间" note={`${measure.label} 至 ${spec.measures[upper].label}，各行共用原始刻度。`}>
       {spec.rows.map((row, index) => {
         const low = row.values[lower], high = row.values[upper];
         return <div key={index} style={rowGrid}>
@@ -78,7 +82,7 @@ export function MatrixDumbbellView({ spec, dark, rowColors, protagonistIndex }: 
       })}
     </Figure>;
   }
-  return <Figure dark={dark} title="哑铃区间对比图" note="每行独立线性刻度，向右数值增大。Δ 为本行极差，箭头标示优选方向。">
+  return <Figure dark={dark} figureStyle={figureStyle} title="哑铃区间对比图" note="每行独立线性刻度，向右数值增大。Δ 为本行极差，箭头标示优选方向。">
     <div style={legend}>{spec.rows.map((row, i) => <span key={i}><Mark color={rowColors[i] ?? segmentColor(i)} />{i === protagonistIndex && "★ "}{row.name}</span>)}</div>
     <div style={{ overflowX: "auto" }}><div style={{ minWidth: 530 }}>
       {spec.measures.map((measure, col) => {
@@ -138,8 +142,8 @@ function headToHead(a: MetricRow, b: MetricRow, measures: readonly ChartMeasure[
   return { wins, losses, ties };
 }
 
-export function MatrixWinRateMatrixView({ spec, dark, rowColors, rowLabels }: MatrixProps & { rowLabels: readonly string[] }) {
-  const tokens = chartSurfaceTokens(dark);
+export function MatrixWinRateMatrixView({ spec, dark, figureStyle, rowColors, rowLabels }: MatrixProps & { rowLabels: readonly string[] }) {
+  const tokens = figureSurface(dark, figureStyle);
   const cell: CSSProperties = { padding: "9px 12px", textAlign: "center", borderRadius: 4, whiteSpace: "nowrap" };
   function result({ wins, losses, ties }: RecordCount, key: number) {
     const decisions = wins + losses;
@@ -150,7 +154,7 @@ export function MatrixWinRateMatrixView({ spec, dark, rowColors, rowLabels }: Ma
       {common > 0 && <small style={{ display: "block", color: tokens.muted }}>{common} 项共有 · {ties} 平</small>}
     </td>;
   }
-  return <Figure dark={dark} title="两两胜率矩阵" note="行模型对列模型，按双方都有原值的评测指标计胜负；各项按自身优劣方向比较。胜率 = 胜 /（胜 + 负），共有项包含平局。综合胜率汇总该行所有对手的胜负场次。">
+  return <Figure dark={dark} figureStyle={figureStyle} title="两两胜率矩阵" note="行模型对列模型，按双方都有原值的评测指标计胜负；各项按自身优劣方向比较。胜率 = 胜 /（胜 + 负），共有项包含平局。综合胜率汇总该行所有对手的胜负场次。">
     <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderSpacing: 3, borderCollapse: "separate" }}>
       <thead><tr><th scope="col" style={cell}>模型 / 对手</th>{rowLabels.map((label, i) => <th scope="col" key={i} style={{ padding: 6, minWidth: 82, overflowWrap: "anywhere" }}><Mark color={rowColors[i] ?? segmentColor(i)} />{label}</th>)}<th scope="col" style={cell}>综合胜率</th></tr></thead>
       <tbody>{spec.rows.map((row, i) => {
@@ -167,17 +171,18 @@ export function MatrixWinRateMatrixView({ spec, dark, rowColors, rowLabels }: Ma
 
 const modes = ["绝对加权贡献", "100% 能力占比"] as const;
 
-export function MatrixStackedBreakdownView({ spec, dark, rowColors, weights, options, onOptionsChange }: MatrixProps & MatrixPlotControls & { weights: readonly number[] }) {
+export function MatrixStackedBreakdownView({ spec, dark, figureStyle, rowColors, weights, options, onOptionsChange }: MatrixProps & MatrixPlotControls & { weights: readonly number[] }) {
+  const sample = useStylePreview();
   const mode = options.breakdownMode === "share" ? modes[1] : modes[0];
-  const tokens = chartSurfaceTokens(dark);
+  const tokens = figureSurface(dark, figureStyle);
   if (weights.length !== spec.measures.length || weights.some(w => !Number.isFinite(w) || w < 0)) {
     throw new RangeError("每个基准都需要一个有限且非负的权重。");
   }
   const columns = spec.measures.map((m, j) => normalizeColumn(spec.rows, j, m.better));
   const active = weights.filter(w => w > 0).length;
-  return <Figure dark={dark} title="能力构成堆叠条" note={`${mode} · 各基准按优选方向归一化至 0–100，同值列计满分。每行按有数据的正权重重新分配，右侧始终显示加权总分。`}>
-    <div data-export-exclude="true" style={legend}>{modes.map((label, i) => <button type="button" key={label} data-testid={`breakdown-mode-${i}`} aria-pressed={mode === label} onClick={() => onOptionsChange({ breakdownMode: i === 1 ? "share" : "contribution" })}
-      style={{ padding: "5px 12px", border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === label ? 700 : 400 }}>{label}</button>)}</div>
+  return <Figure dark={dark} figureStyle={figureStyle} title="能力构成堆叠条" note={`${mode} · 各基准按优选方向归一化至 0–100，同值列计满分。每行按有数据的正权重重新分配，右侧始终显示加权总分。`}>
+    {!sample && <div data-export-exclude="true" style={legend}>{modes.map((label, i) => <button type="button" key={label} data-testid={`breakdown-mode-${i}`} aria-pressed={mode === label} onClick={() => onOptionsChange({ breakdownMode: i === 1 ? "share" : "contribution" })}
+      style={{ padding: "5px 12px", border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === label ? 700 : 400 }}>{label}</button>)}</div>}
     <div style={legend}>{spec.measures.map((m, j) => <span key={j}><Mark color={segmentColor(j)} />{m.label} <small>×{weights[j]}</small></span>)}</div>
     <div style={{ overflowX: "auto" }}><div style={{ minWidth: 490 }}>
       {spec.rows.map((row, i) => {
@@ -244,9 +249,10 @@ function axisTicks(low: number, high: number) {
   return Array.from({ length: Math.floor(high / step) - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
 }
 
-export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel, formatLabel, customColors, dark, sortDirection }: SingleProps) {
+export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel, formatLabel, customColors, dark, figureStyle, sortDirection }: SingleProps) {
+  const sample = useStylePreview();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const tokens = chartSurfaceTokens(dark);
+  const tokens = figureSurface(dark, figureStyle);
   const { rows, scale, hiddenZeroCount } = costPlot;
   const lowIsBetter = sortDirection === "asc";
   const secondaryName = { currency: "成本", token: "输出量", other: "副轴值" }[secondaryMeasure(costLabel).kind];
@@ -266,7 +272,7 @@ export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel
   const midX = x(medianCost), midY = y(medianScore);
   const fills = [
     dark ? "rgba(34, 197, 94, 0.12)" : "rgba(34, 197, 94, 0.09)",
-    dark ? "rgba(148, 163, 184, 0.08)" : "#f8fafc", tokens.surface,
+    dark ? "rgba(148, 163, 184, 0.08)" : figureStyle ? tokens.subtleSurface : "#f8fafc", tokens.surface,
     dark ? "rgba(248, 113, 113, 0.08)" : "rgba(239, 68, 68, 0.04)",
   ];
   const modelLabels = chartLabelsFor(rows);
@@ -289,15 +295,15 @@ export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel
   const note = rows.length
     ? `${rows.length}/${costPlot.total} 个模型在图中。横轴中位数 ${formatSecondaryValue(medianCost, costLabel)}，主指标中位数 ${formatLabel(medianScore)}。压线计入低${secondaryName}侧及指标较优侧。`
     : "当前尺度没有可绘制的已知横轴数值。";
-  return <Figure dark={dark} title="性价比四象限矩阵" note={hiddenZeroCount ? `${note} 对数轴省略 ${hiddenZeroCount} 条零值记录，切换线性尺度可查看。` : note}>
-    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }} data-export-exclude="true">
+  return <Figure dark={dark} figureStyle={figureStyle} title="性价比四象限矩阵" note={hiddenZeroCount ? `${note} 对数轴省略 ${hiddenZeroCount} 条零值记录，切换线性尺度可查看。` : note}>
+    {!sample && <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }} data-export-exclude="true">
       <select id="studio-quadrant-scale" aria-label="成本轴刻度" value={scale} onChange={event => setScale(event.target.value === "log" ? "log" : "linear")}
         style={{ background: tokens.surface, color: tokens.ink, border: `1px solid ${tokens.border}`, borderRadius: 6, padding: "5px 8px" }}>
         <option value="log">对数成本轴</option><option value="linear">线性成本轴</option>
       </select>
       {active && <span data-testid="studio-quadrant-active" role="status" style={{ background: tokens.subtleSurface, color: tokens.ink, borderRadius: 16, padding: "4px 10px", overflowWrap: "anywhere" }}><Mark color={active.color} />{details(active)}</span>}
-    </div>
-    {!!rows.length && <div style={{ overflowX: "auto" }}><svg role="group" aria-label={`${metric} 与 ${costLabel} 四象限散点图`} viewBox="0 0 924 464" style={{ display: "block", width: "100%", minWidth: 620 }}>
+    </div>}
+    {!!rows.length && <div data-figure-pan={sample || undefined} style={{ overflowX: "auto" }}><svg role="group" aria-label={`${metric} 与 ${costLabel} 四象限散点图`} viewBox="0 0 924 464" style={{ display: "block", width: "100%", minWidth: 620 }}>
       <text x={plot.left} y="16" fontSize="12" fill={tokens.ink}>{metric}（越{lowIsBetter ? "低" : "高"}越好）</text>
       {quadrants.map((q, i) => {
         const left = i % 2 === 0 ? plot.left : midX, right = i % 2 === 0 ? midX : plot.right;
@@ -317,10 +323,10 @@ export function SingleQuadrantMatrixView({ costPlot, setScale, metric, costLabel
         return <text key={point.i} data-testid={`studio-quadrant-label-${point.i}`}
           x={roundCoord(left ? box.x + box.width - 4 : box.x + 4)} y={roundCoord(box.y + 12)} textAnchor={left ? "end" : "start"}
           fontSize="11" fill={tokens.ink} stroke={tokens.surface} paintOrder="stroke" strokeWidth={2.4} strokeLinejoin="round"
-          onPointerEnter={() => setActiveIndex(point.i)} onPointerLeave={() => setActiveIndex(null)}>{point.label.compact}</text>;
+          onPointerEnter={sample ? undefined : () => setActiveIndex(point.i)} onPointerLeave={sample ? undefined : () => setActiveIndex(null)}>{point.label.compact}</text>;
       })}
-      {points.map(p => <g key={p.i} data-testid={`studio-quadrant-point-${p.i}`} data-row-id={p.row.rowId} tabIndex={0} aria-label={details(p)} onFocus={() => setActiveIndex(p.i)} onBlur={() => setActiveIndex(null)}
-        onPointerEnter={() => setActiveIndex(p.i)} onPointerLeave={() => setActiveIndex(null)}>
+      {points.map(p => <g key={p.i} data-testid={`studio-quadrant-point-${p.i}`} data-row-id={p.row.rowId} tabIndex={sample ? undefined : 0} aria-label={details(p)} onFocus={sample ? undefined : () => setActiveIndex(p.i)} onBlur={sample ? undefined : () => setActiveIndex(null)}
+        onPointerEnter={sample ? undefined : () => setActiveIndex(p.i)} onPointerLeave={sample ? undefined : () => setActiveIndex(null)}>
         <title>{details(p)}</title><circle cx={p.x} cy={p.y} r="8" fill="transparent" />
         <circle cx={p.x} cy={p.y} r={4.5} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />
         {p.i === activeIndex && <circle data-export-exclude="true" pointerEvents="none" cx={p.x} cy={p.y} r={6} fill={p.color} stroke={tokens.surface} strokeWidth="1.5" />}

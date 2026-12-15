@@ -1,21 +1,25 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { chartBackground } from "./chart-surface";
 import { verifyExportHead } from "../studio/live-export-head";
 import { joinedHeaders } from "../work-session-headers";
-import type { joinedCharts } from "./joined-charts";
+import { isFigureDraft, type joinedCharts } from "./joined-charts";
 import type { LibraryCard } from "./chart-library-session";
 import { copyChartPng, exportChartPng } from "./export-chart-png";
 
-export function useChartImage(current: LibraryCard, onError: (message: string) => void,
+export function useChartImage(current: LibraryCard, onError: (message: string) => void, choices: object,
     library?: string, read?: ReturnType<typeof joinedCharts>["read"]) {
   const work = read?.();
   const card = useRef<HTMLElement>(null);
-  const view = useMemo(() => ({ current, library, work }), [current, library, work]);
+  const view = useMemo(() => ({ current, library, work, choices }), [current, library, work, choices]);
   const active = useRef<symbol | null>(null);
   const [pending, setPending] = useState<typeof view | null>(null);
   const [copied, setCopied] = useState<typeof view | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const theme = current.appearance.theme;
-  const background = theme === "dark" ? "#0f172a" : theme === "warm" ? "#faf7f2" : "#ffffff";
+  const styleDraft = isFigureDraft(work);
+  const paint = current.appearance.figureStyle ? "custom" : theme;
+  const name = `chart-${current.spec.kind}-${paint}${styleDraft ? "-pending" : ""}.png`;
+  const background = chartBackground(current.appearance);
 
   useLayoutEffect(() => () => {
     active.current = null;
@@ -60,7 +64,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
         checkView();
         action();
       } else if (action === "download") {
-        await exportChartPng(element, `chart-${current.spec.kind}-${theme}.png`, background, verify);
+        await exportChartPng(element, name, background, verify);
       } else {
         await copyChartPng(element, background, verify);
         if (active.current !== attempt || read?.() !== work) return;
@@ -89,5 +93,5 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
     void run(1, download);
   }
 
-  return { card, exportSavedJson, exporting: pending === view, copiedPng: copied === view, savePng, handleCopyPng };
+  return { card, styleDraft, exportSavedJson, exporting: pending === view, copiedPng: copied === view, savePng, handleCopyPng };
 }

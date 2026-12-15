@@ -11,7 +11,7 @@ import { NewRankingRow } from "../../new-ranking-row";
 import { StudioRowProvider } from "./studio-row-provider";
 import { onBoardAction } from "../../board-action";
 import { STUDIO_SUBTITLE_LABELS } from "../../studio-subtitle";
-import { StudioColumnHeader, StudioHiddenRows, StudioRowVisibility } from "../../studio-table-controls";
+import { StudioCoveredColor, StudioRowColorHint, StudioColumnHeader, StudioHiddenRows, StudioRowVisibility } from "../../studio-table-controls";
 import { RankingNumberInput } from "../../studio-number-drafts";
 import styles from "../../builder.module.css";
 import motion from "../../motion.module.css";
@@ -38,6 +38,7 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
   const { newRows, numberInputProps, batchDrag, updateRow, showAllModels,
     moveAdjacentInputRow, commitNewModel, removeModelRow, sortModels } = rows;
   const { patch: style, presentation: { highlightIds } } = appearance;
+  const overrides = new Map(appearance.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
   const { costLabel, scoreSuffix, hiddenCount, sortDirection, coloredRows, customEfforts } = publication;
 
   function subtitlePatch(position: StudioSubtitlePosition, part: NonNullable<StudioSubtitle[StudioSubtitlePosition]>) {
@@ -93,6 +94,7 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
         {newRows.active &&
           <NewRankingRow key={activeBoard.id} metric={dataset.metric} draft={newRows.active} onChange={newRows.change}
             onAdd={commitNewModel} onCancel={() => newRows.discard(activeBoard.id)} />}
+        {batchRowsOpen && dataset.models.some(row => row.rowId && overrides.has(row.rowId)) && <StudioRowColorHint />}
         {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
           <table className={styles.editorTable} data-ranking-drag-zone>
             <thead>
@@ -124,6 +126,7 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
             </thead>
             <tbody>
               {dataset.models.map((row, index) => {
+                const override = row.rowId && overrides.get(row.rowId);
                 const isStarred = Boolean(row.rowId && highlightIds.includes(row.rowId));
                 return (
                   <tr key={row.rowId ?? index} data-studio-row-hidden={row.hidden || undefined} {...batchDrag.rowProps(row.rowId)}>
@@ -144,11 +147,12 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                         hidden={Boolean(row.hidden)} onToggle={() => updateRow(row.rowId, { hidden: row.hidden ? undefined : true })} />
                     </td>
                     <td>
+                      {override ? <StudioCoveredColor testId={`studio-model-color-${index}`} label={`第 ${index + 1} 行模型颜色`} value={override} /> :
                       <input type="color" data-testid={`studio-model-color-${index}`}
                         aria-label={`第 ${index + 1} 行模型颜色`} value={coloredRows[index].color}
                         style={{ width: 24, height: 24, padding: 1, cursor: "pointer" }}
-                        onChange={(event) => updateRow(row.rowId, { customColor: event.currentTarget.value })} />
-                      {row.customColor !== undefined && (
+                        onChange={(event) => updateRow(row.rowId, { customColor: event.currentTarget.value })} />}
+                      {!override && row.customColor !== undefined && (
                         <button type="button" id={`studio-reset-model-color-${index}`} className={styles.chipBtn}
                           aria-label={`重置第 ${index + 1} 行模型颜色`} onClick={() => updateRow(row.rowId, { customColor: undefined })}>
                           <RotateCcw size={12} />

@@ -1,3 +1,4 @@
+import { activeFigure, figureFields, reusableStyle, type FigureStyle } from "./figure-style";
 import { rankingThemes as matrixThemes } from "./ranking-presentation";
 
 export { matrixThemes };
@@ -24,6 +25,7 @@ export interface MatrixPlotControls {
 }
 
 export interface MatrixPresentation extends MatrixPlotOptions {
+  figureStyle?: FigureStyle;
   viewMode: typeof matrixViews[number][0];
   theme: typeof matrixThemes[number]["id"];
   cellStyle: "academic" | "heatmap" | "bars";
@@ -45,7 +47,9 @@ export function defaultMatrixPresentation(viewMode: MatrixPresentation["viewMode
 
 export function replacementPresentation(current: MatrixPresentation, viewMode: MatrixPresentation["viewMode"]): MatrixPresentation {
   const { theme, cellStyle, showAverage, footerMode, showSubtitle } = current;
-  return { viewMode, theme, cellStyle, showAverage, footerMode, showSubtitle };
+  const global = activeFigure(current.figureStyle);
+  return { viewMode, theme, cellStyle, showAverage, footerMode, showSubtitle,
+    ...(global ? { figureStyle: reusableStyle(global) } : {}) };
 }
 
 function readChoice<const T extends string>(value: unknown, choices: readonly T[], label: string): T {
@@ -77,7 +81,7 @@ export function readMatrixPresentation(value: unknown): MatrixPresentation {
   }
   const sensitivity = "sensitivity" in value && value.sensitivity !== undefined ? readSensitivity(value.sensitivity) : undefined;
   return { viewMode, theme, cellStyle: value.cellStyle, footerMode: value.footerMode, showAverage: value.showAverage, showSubtitle: value.showSubtitle,
-    ...readPlotOptions(value), ...(sensitivity ? { sensitivity } : {}) };
+    ...figureFields(value), ...readPlotOptions(value), ...(sensitivity ? { sensitivity } : {}) };
 }
 
 function readSensitivity(value: unknown): MatrixSensitivitySettings {

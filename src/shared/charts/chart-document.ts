@@ -1,7 +1,9 @@
+import { figureFields, type FigureStyle } from "../figure-style";
 import { readDocumentJson } from "../document-json";
 import { readChartSpec, type ChartSpec } from "./chart-spec";
 
 export interface ChartAppearance {
+  figureStyle?: FigureStyle;
   theme: "aa" | "dark" | "warm" | "academic";
   paletteMode: "provider" | "distinct";
   labelPosition: "auto" | "top" | "inside";
@@ -34,7 +36,7 @@ function readAppearance(value: unknown, spec: ChartSpec): ChartAppearance {
       !("labelPosition" in value) || (value.labelPosition !== "auto" && value.labelPosition !== "top" && value.labelPosition !== "inside")) {
     throw new TypeError("图卡皮肤、模型配色或柱值位置无效。");
   }
-  const appearance: ChartAppearance = { theme: value.theme, paletteMode: value.paletteMode, labelPosition: value.labelPosition };
+  const appearance: ChartAppearance = { ...figureFields(value), theme: value.theme, paletteMode: value.paletteMode, labelPosition: value.labelPosition };
   if ("metricLabel" in value) {
     if (spec.kind !== "column" || typeof value.metricLabel !== "string" ||
         !spec.measures.some(item => item.label === value.metricLabel)) throw new TypeError("图卡选中的指标不在当前数据中。");
@@ -65,7 +67,7 @@ export function readChartDocument(text: string): ChartDocument {
 
 export function serializeChartDocument({ spec, appearance }: ChartDocument): string {
   const defaults = defaultChartAppearance;
-  const plain = appearance.theme === defaults.theme && appearance.paletteMode === defaults.paletteMode &&
+  const plain = !appearance.figureStyle && appearance.theme === defaults.theme && appearance.paletteMode === defaults.paletteMode &&
     appearance.labelPosition === defaults.labelPosition && !appearance.metricLabel && !appearance.groupAxis && !appearance.groupColor;
   return JSON.stringify(plain ? spec : { ...spec, libraryAppearance: appearance }, null, 2);
 }

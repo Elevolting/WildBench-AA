@@ -124,10 +124,21 @@ async function inlineImages(card: HTMLElement): Promise<void> {
     }
     const embedded = await pending;
     if (image instanceof HTMLImageElement) {
-      image.loading = "eager";
-      image.removeAttribute("srcset");
-      image.src = embedded;
-      await image.decode();
+      // Do not repurpose a cloned <img> while its former URL may still be loading:
+      // Firefox can reject decode() for the cancelled request even for a valid SVG.
+      // Keep all presentation attributes, but start a single, embedded request.
+      const replacement = new Image();
+      for (const { name, value } of Array.from(image.attributes)) {
+        if (name !== "src" && name !== "srcset" && name !== "loading") replacement.setAttribute(name, value);
+      }
+      replacement.loading = "eager";
+      replacement.src = embedded;
+      try {
+        await replacement.decode();
+      } catch (error) {
+        throw new Error("图表中的内嵌图片解码失败，请核对图标。", { cause: error });
+      }
+      image.replaceWith(replacement);
     } else {
       image.setAttribute("href", embedded);
       image.removeAttribute("xlink:href");

@@ -1,8 +1,10 @@
+import { PendingFigureNotice } from "../studio-figure-recovery";
 import type { RankingProject } from "../../../../shared/ranking";
 import { useRankingFile } from "../../_leaderboards/ranking-project-file";
 import { onBoardAction } from "../../board-action";
 import { downloadJson } from "../../download-json";
 import { appearanceProject } from "./ranking-appearance";
+import { protectsPendingColors } from "./studio-ranking-session";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
 import type { RankingAppearance } from "./use-ranking-appearance";
 import styles from "../../builder.module.css";
@@ -21,6 +23,9 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
   const pending = editor.recoveries;
   const pendingBusy = !!pending?.verifying || editor.changingBoard || editor.undo.applying || appearance.saving || appearance.failed;
   return <>
+    <PendingFigureNotice recovery={appearance.figures} saved={editor.activeBoard.studioPresentation?.figureStyle}
+      busy={Boolean(pendingBusy || editor.activeSave || appearance.activeNumberDraft)}
+      active={appearance.activeFigure} retry={item => appearance.applyFigure(item.intent.after ?? undefined, item)} />
     {pending?.warning && <p role="alert" className={styles.error}>{pending.warning}</p>}
     {pending?.found.map(item => {
       const op = item.operation;
@@ -35,7 +40,7 @@ export function StudioUnsavedRankings({ editor, appearance, notifyBoard }: Unsav
         <button type="button" className={styles.chipBtn} data-testid="studio-recovery-verify-metric" disabled={pendingBusy}
           title="从原工作库历史版本核对指标，下载供人工核对的修改摘录，不是可导入的完整榜单"
           onClick={() => { void pending.verifyMetric(item); }}>
-          {pending.verifying === op.operationId ? "正在核对原指标…" : "核对原指标并下载"}
+          {pending.verifying === op.operationId ? "正在核对原稿…" : "核对原指标并下载"}
         </button>
         <button type="button" className={styles.chipBtn} data-testid="studio-recovery-clear" disabled={pendingBusy}
           onClick={() => {
@@ -57,7 +62,10 @@ function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedPro
   const style = appearance.failures.find(item => item.board.id === boardId);
   const board = editor.store.boards.find(item => item.id === boardId) ?? data?.draft.originalBoard ?? style?.board;
   if (!board) throw new Error("无法读取未保存榜单的原稿。");
-  const draft = data ? { ...board, dataset: data.draft.dataset, customColors: data.draft.colors?.draft ?? board.customColors } : board;
+  const useOriginal = data && protectsPendingColors(data.draft, board);
+  const base = useOriginal ? data.draft.originalBoard : board;
+  const basedOn = data?.draft.recovery?.operation.baseVersion;
+  const draft = data ? { ...base, dataset: data.draft.dataset, customColors: data.draft.colors?.draft ?? base.customColors } : base;
   const title = draft.dataset.title || board.dataset.title;
   const busy = editor.changingBoard || save?.status === "saving" || (boardId === editor.activeBoard.id && appearance.saving);
 
@@ -88,6 +96,8 @@ function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedPro
   return <div className={styles.notice} data-testid={style ? "studio-appearance-failed" : "studio-data-failed"} role="alert">
     <span>「{title}」{data && style ? "的数据和外观" : style ? "的外观" : "的数据"}{data?.draft.recovery && /回执|核对/.test(data.message) ? "待核对。" : "未保存。"}
       {data && boardId !== editor.activeBoard.id && data.message}{style?.error}
+      {useOriginal && ` 下载与另存按你编辑时的底稿${basedOn ? `（v${basedOn}）` : ""}保留本次修改，不套用他人新加的行色覆盖。`}
+      {style?.figure && " 继续调整外观不会自动重试。重试先核对原样式，再保存后续调整。"}
     </span>
     <button type="button" data-testid="studio-ranking-copy-unsaved" className={styles.chipBtn} disabled={busy}
       onClick={onBoardAction(saveCopy)}>另存副本</button>

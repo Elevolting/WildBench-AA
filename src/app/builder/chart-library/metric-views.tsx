@@ -1,3 +1,4 @@
+import { useChartChoice, useStylePreview } from "./chart-preview";
 import { useId, useState } from "react";
 import motion from "../motion.module.css";
 import {
@@ -5,6 +6,9 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
+import { activeFigure, paints as uses } from "../../../shared/figure-style";
+import { figureRows, figureInk } from "../figure-paint";
+import { barOutline, metricKey, metricPalette, radarSeries } from "./metric-paint";
 import { resolveModelColorList } from "../color-palette";
 import { ChartReadout } from "../chart-tooltip";
 import { chartSurfaceTokens, chartTheme } from "../chart-theme";
@@ -16,9 +20,9 @@ import { CenteredSvgModelAttribution } from "../svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
 import type { ChartAppearance } from "./chart-document";
 import { chartBarFill } from "./chart-bar-fill";
-import { modelSeriesStyle } from "./series-identity";
-import { SeriesLegend } from "./series-legend";
+import { radarOutline, SeriesLegend } from "./series-legend";
 import { RankView } from "./rank-view";
+import { radarLabels } from "./radar-labels";
 import styles from "./library.module.css";
 
 export interface MetricAppearance {
@@ -26,6 +30,8 @@ export interface MetricAppearance {
     settings: ChartAppearance;
     update: (patch: Partial<ChartAppearance>) => void;
   };
+  figureStyle?: ChartAppearance["figureStyle"];
+  authoredRows?: readonly boolean[];
   paletteMode?: "provider" | "distinct";
   labelPosition?: "auto" | "top" | "inside";
   dark?: boolean;
@@ -36,7 +42,7 @@ interface MetricProps extends MetricAppearance {
   rowColors: readonly string[];
 }
 
-function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, labelPosition, dark }: MetricAppearance & {
+function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, labelPosition, dark, library }: MetricAppearance & {
   rows: MetricRow[];
   rowColors: readonly string[];
   index: number;
@@ -51,10 +57,11 @@ function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, label
     }];
   }).sort((a, b) => measure.better === "higher" ? b.score - a.score : a.score - b.score);
   if (!models.length) return <p className={styles.empty}>这一指标没有可绘制的值。</p>;
-  return <ScoreChart styleOptions={{ labelPosition, dark }} models={models} metric={measure.label} selectedProvider={null} plotId={plotId} valueAxis={valueAxis} formatLabel={(value) => formatValue(value, measure.format)} />;
+  return <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={plotId} valueAxis={valueAxis} formatLabel={(value) => formatValue(value, measure.format)} />;
 }
 
 function ColumnView({ spec, ...appearance }: MetricProps) {
+  const sample = useStylePreview();
   const [localSelection, setLocalSelection] = useState(0);
   const { library } = appearance;
   const selected = library
@@ -67,7 +74,7 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
   const measure = spec.measures[selected];
   return (
     <>
-      <div className={styles.controls}>
+      {sample ? <p className={styles.inlineNote}>{measure.label} · {measure.better === "higher" ? "越高越好" : "越低越好"}</p> : <div className={styles.controls}>
         <label>
           指标
           <select id="library-metric-select" value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
@@ -75,18 +82,20 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
           </select>
         </label>
         <span>{measure.better === "higher" ? "越高越好" : "越低越好"} · 显示全部有效项</span>
-      </div>
-      <LogoColumns {...appearance} rows={spec.rows} index={selected} measure={measure} plotId="library-column-plot" />
+      </div>}
+      <LogoColumns {...appearance} rows={spec.rows} index={selected} measure={measure} plotId={sample ? "preview-column-plot" : "library-column-plot"} />
     </>
   );
 }
 
-function CategoryView({ spec, rowColors, labelPosition, dark }: MetricProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+function CategoryView({ spec, rowColors, labelPosition, dark, library }: MetricProps) {
+  const sample = useStylePreview();
+  const [selected, setSelected] = useChartChoice("categoryHighlight", null);
   const measure = spec.measures[0];
   const groups = [...new Set(spec.rows.filter(row => row.values[0] !== null).map(row => row.group))];
   const categories = groups.map((label, index) => ({
-    label, color: ({ "美国": "#0B1E47", "中国": "#C00002", "法国": "#FC7000", "阿联酋": "#00A651" } as Record<string, string>)[label] ?? ["#243f68", "#c96d53", "#588571", "#7164a1"][index % 4],
+    label, color: uses(library?.settings.figureStyle, "palette") ? rowColors[spec.rows.findIndex(row => row.group === label)] :
+      ({ "美国": "#0B1E47", "中国": "#C00002", "法国": "#FC7000", "阿联酋": "#00A651" } as Record<string, string>)[label] ?? ["#243f68", "#c96d53", "#588571", "#7164a1"][index % 4],
   }));
   const models = spec.rows.flatMap((row, index) => {
     const value = row.values[0];
@@ -97,15 +106,16 @@ function CategoryView({ spec, rowColors, labelPosition, dark }: MetricProps) {
   if (!models.length) return <p className={styles.empty}>这一指标没有可绘制的值。</p>;
   return (
     <>
-      <SeriesLegend selected={selected} onSelect={setSelected} items={categories} />
-      <p className={styles.inlineNote}>全部入选项按分数混排 · 点击国家图例可高亮对应模型</p>
+      <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={categories} />
+      <p className={styles.inlineNote}>全部入选项按分数混排{!sample && " · 点击国家图例可高亮对应模型"}</p>
       {models.some((model) => model.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
-      <ScoreChart styleOptions={{ labelPosition, dark }} models={models} metric={measure.label} selectedProvider={null} plotId="library-category-plot" layout="category" formatLabel={(value) => formatValue(value, measure.format)} />
+      <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={sample ? "preview-category-plot" : "library-category-plot"} layout="category" formatLabel={(value) => formatValue(value, measure.format)} />
     </>
   );
 }
 
 function BenchmarkTiles({ spec, ...appearance }: MetricProps) {
+  const sample = useStylePreview();
   const samePercentage = spec.measures.every((measure) => measure.format === "percent") &&
     spec.rows.every((row) => row.values.every((value) => value === null || (value >= 0 && value <= 100)));
   const valueAxis = samePercentage ? { maximum: 100, ticks: [0, 25, 50, 75, 100] } : undefined;
@@ -116,7 +126,7 @@ function BenchmarkTiles({ spec, ...appearance }: MetricProps) {
       {spec.measures.map((measure, index) => (
         <section key={index} className={styles.tile}>
           <h3>{measure.label}<small>越{measure.better === "higher" ? "高" : "低"}越好</small></h3>
-          <LogoColumns {...appearance} rows={spec.rows} index={index} measure={measure} plotId={`library-multiple-${index}`} valueAxis={valueAxis} />
+          <LogoColumns {...appearance} rows={spec.rows} index={index} measure={measure} plotId={`${sample ? "preview" : "library"}-multiple-${index}`} valueAxis={valueAxis} />
         </section>
       ))}
     </div>
@@ -129,7 +139,19 @@ interface SegmentShape {
   y?: number;
   width?: number;
   height?: number;
-  payload?: MetricRow & { color: string; total: number | null };
+  payload?: MetricRow & { color: string; total: number | null; authored: boolean };
+}
+
+// Keep strokes inside the bar so they cannot imply a value at zero or a
+// larger value for a tiny nonzero measurement.
+function InsetBarEdge({ x, y, width, height, color, rounded = true }: {
+  x: number; y: number; width: number; height: number; color: string; rounded?: boolean;
+}) {
+  const stroke = Math.min(2, Math.abs(height) / 3, width / 3);
+  if (!(stroke > 0)) return null;
+  const deltaY = Math.sign(height) * stroke;
+  return <Rectangle x={x + stroke / 2} y={y + deltaY / 2} width={width - stroke} height={height - deltaY}
+    radius={!rounded ? 0 : height < 0 ? [0, 0, stroke, stroke] : [stroke, stroke, 0, 0]} fill="none" stroke="currentColor" color={color} strokeWidth={stroke} />;
 }
 
 function segmentAxis(spec: MetricChartSpec, totals: (number | null)[]): { domain: [number, number]; ticks?: number[] } {
@@ -153,10 +175,11 @@ const benchmarkColors: Record<string, string> = {
 };
 const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B45309", "#334155"];
 
-function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const sample = useStylePreview();
+  const [selected, setSelected] = useChartChoice("measureHighlight", null);
   const texture = useId();
-  const [localColor, setLocalColor] = useState<"brand" | "benchmark">("brand");
+  const [localColor, setLocalColor] = useChartChoice("groupColor", "brand");
   const colorMode = library?.settings.groupColor ?? localColor;
   function setColorMode(groupColor: "brand" | "benchmark") {
     if (library) library.update({ groupColor });
@@ -168,6 +191,7 @@ function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
   const rows = spec.rows.map((row, index) => ({
     ...row,
     color: rowColors[index],
+    authored: authoredRows?.[index] === true,
     total: row.values.some((value) => value === null) ? null : row.values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
   }));
   const labels = modelAxisLayout(rows);
@@ -177,13 +201,18 @@ function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
     value === null ? 0 : formatValue(value, spec.measures[index].format).length)));
   const groupPitch = Math.ceil(spec.measures.length * (Math.min(48, longestGroupLabel * 5.4 + 5) + 4) / 0.8);
   const minPlotWidth = Math.max(490, rows.length * Math.max(stacked ? 57 : Math.max(92, groupPitch), labels.pitch) + 80 + right);
-  const { surface, ink } = chartSurfaceTokens(dark === true);
+  const style = library?.settings.figureStyle ?? figureStyle;
+  const customRows = uses(style, "palette");
+  const { surface, ink } = style ? { surface: style.background, ink: figureInk(style, style.text) } : chartSurfaceTokens(dark === true);
   const tones = spec.measures.map((_, index) => 0.39 + 0.61 * (index + 1) / spec.measures.length);
   const extraLabels = spec.measures.map(measure => measure.label).filter(label => !Object.hasOwn(benchmarkColors, label)).sort();
-  const benchmarkColor = (label: string) => Object.hasOwn(benchmarkColors, label)
-    ? benchmarkColors[label] : otherBenchmarkColors[extraLabels.indexOf(label) % otherBenchmarkColors.length];
+  const byMeasure = style && uses(style, "palette") && !stacked && colorMode === "benchmark"
+    ? figureRows(style, spec.measures.map(item => item.label)).colors : undefined;
+  const benchmarkColor = (label: string) => byMeasure?.get(label) ?? (Object.hasOwn(benchmarkColors, label)
+    ? benchmarkColors[label] : otherBenchmarkColors[extraLabels.indexOf(label) % otherBenchmarkColors.length]);
   const legend = spec.measures.map((item, index) => ({
     label: item.label,
+    swatchEdge: byMeasure ? barOutline(benchmarkColor(item.label), surface, ink) : undefined,
     color: stacked || colorMode === "brand" ? `color-mix(in srgb, var(--ink) ${tones[index] * 100}%, transparent)` : benchmarkColor(item.label),
   }));
   const axis = segmentAxis(spec, rows.map((row) => row.total));
@@ -194,11 +223,11 @@ function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
   };
   return (
     <>
-      {!stacked && <div className={styles.controls} data-export-exclude="true"><label>柱色
+      {!stacked && !sample && <div className={styles.controls} data-export-exclude="true"><label>柱色
         <select id="group-color-mode" value={colorMode} onChange={(event) => setColorMode(event.target.value as "brand" | "benchmark")}>
           <option value="brand">按模型配色</option><option value="benchmark">按基准</option>
         </select></label></div>}
-      <SeriesLegend selected={selected} onSelect={setSelected} items={legend} />
+      <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />
       <p className={styles.inlineNote}>{stacked ? "柱色表示模型，成分按图例顺序由浅到深。" : colorMode === "brand" ? "柱色表示模型；每组从左到右按图例顺序由浅到深。" : "柱色表示基准；模型厂商由标志和名称识别。"}</p>
       {spec.source.includes("演示数据") && <p className={styles.inlineNote}>模拟数据 · 模型身份仅用于展示</p>}
       {rows.some((row) => row.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
@@ -248,12 +277,17 @@ function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
                     const label = formatValue(value, percentage ? "percent" : item.format);
                     const room = width >= label.length * 5.4 + 5;
                     const segmentLabel = room && (!stacked || (Math.abs(height) >= 23 && value > 0));
-                    const fill = stacked ? row.color : colorMode === "brand"
+                    const exactGroup = !stacked && colorMode === "brand" && (customRows || row.authored);
+                    const toneByRow = stacked || exactGroup;
+                    const fill = toneByRow ? row.color : colorMode === "brand"
                       ? chartBarFill(row.color, tones[index], surface, ink)
-                      : chartBarFill(benchmarkColor(item.label), 1, surface, ink);
+                      : byMeasure ? benchmarkColor(item.label) : chartBarFill(benchmarkColor(item.label), 1, surface, ink);
+                    const border = exactGroup || byMeasure || (stacked && (customRows || uses(style, "background")))
+                      ? barOutline(fill, surface, ink, exactGroup && tones[index] < 1) : undefined;
                     return (
                       <g data-benchmark-bar={item.label} opacity={selected && selected !== item.label ? 0.23 : 1}>
-                        <Rectangle {...dims} fill={fill} fillOpacity={stacked ? tones[index] : 1} />
+                        <Rectangle {...dims} fill={fill} fillOpacity={toneByRow ? tones[index] : 1} />
+                        {border && <InsetBarEdge x={x} y={y} width={width} height={height} color={border} rounded={!stacked || topOfStack} />}
                         {row.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
                         {segmentLabel && <text x={x + width / 2} y={stacked ? (top + bottom) / 2 : height < 0 ? bottom + 9 : top - 8} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={550} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2.4} paintOrder="stroke" pointerEvents="none">{label}</text>}
                         {spec.kind === "stack" && topOfStack && <text x={x + width / 2} y={top - 8} textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={650} fill="var(--ink)" pointerEvents="none">{row.total === null ? "—" : formatValue(row.total, unit)}</text>}
@@ -286,8 +320,9 @@ function SegmentedColumns({ spec, rowColors, dark, library }: MetricProps) {
   );
 }
 
-function GroupView({ spec, rowColors, dark, library }: MetricProps) {
-  const [localAxis, setLocalAxis] = useState<"model" | "benchmark" | null>(null);
+function GroupView({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const sample = useStylePreview();
+  const [localAxis, setLocalAxis] = useChartChoice("groupAxis", "model");
   const axisMode = library?.settings.groupAxis ?? localAxis;
   function setAxisMode(groupAxis: "model" | "benchmark") {
     if (library) library.update({ groupAxis });
@@ -295,23 +330,29 @@ function GroupView({ spec, rowColors, dark, library }: MetricProps) {
   }
   const byBenchmark = axisMode === "benchmark";
   return <>
-    <div className={styles.controls} data-export-exclude="true" role="group" aria-label="横坐标">
+    {!sample && <div className={styles.controls} data-export-exclude="true" role="group" aria-label="横坐标">
       <button type="button" id="group-axis-model" className={motion.interactivePill} aria-pressed={!byBenchmark}
         onClick={() => { if (byBenchmark) setAxisMode("model"); }}>横坐标：按模型（柱=测评）</button>
       <button type="button" id="group-axis-benchmark" className={motion.interactivePill} aria-pressed={byBenchmark}
         onClick={() => setAxisMode("benchmark")}>横坐标：按测评榜单（柱=模型）</button>
-    </div>
+    </div>}
     <div key={axisMode} className={axisMode === null ? undefined : motion.panelSwitch}>
-      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} library={library} />}
+      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} dark={dark} library={library} figureStyle={figureStyle} authoredRows={authoredRows} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} library={library} figureStyle={figureStyle} authoredRows={authoredRows} />}
     </div>
   </>;
 }
 
-function BenchmarkGroups({ spec, rowColors }: MetricProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+function BenchmarkGroups({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const style = library?.settings.figureStyle ?? figureStyle;
+  const { surface, ink } = style ? { surface: style.background, ink: figureInk(style, style.text) } : chartSurfaceTokens(dark === true);
+  const sample = useStylePreview();
+  const [selected, setSelected] = useChartChoice("modelHighlight", null);
   const axis = segmentAxis(spec, []);
   const measures = spec.measures.map((measure, index) => ({ ...measure, index, values: spec.rows.map(row => row.values[index]) }));
-  const legend = spec.rows.map((row, index) => ({ label: row.name, provider: row.provider, color: rowColors[index] }));
+  const legend = spec.rows.map((row, index) => ({
+    label: row.name, choiceKey: metricKey(row), provider: row.provider, color: rowColors[index],
+    swatchEdge: authoredRows?.[index] || uses(style, "palette") || uses(style, "background") ? barOutline(rowColors[index], surface, ink) : undefined,
+  }));
   const groupWidth = Math.max(...measures.map(measure => {
     const labelWidth = Math.max(36, ...spec.rows.map(row => {
       const value = row.values[measure.index];
@@ -320,7 +361,7 @@ function BenchmarkGroups({ spec, rowColors }: MetricProps) {
     return Math.max(measure.label.length * 10, (labelWidth + 4) * spec.rows.length / 0.82);
   }));
   return <>
-    <SeriesLegend items={legend} selected={selected} onSelect={setSelected} />
+    <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />
     <div className={styles.scrollChart}>
       <div className={styles.plot} style={{ minWidth: Math.max(490, groupWidth * measures.length + 110), minHeight: 410 }}>
         <ResponsiveContainer width="100%" height="100%">
@@ -361,10 +402,11 @@ function BenchmarkGroups({ spec, rowColors }: MetricProps) {
                     const cx = x + width / 2;
                     const logoSize = width >= 24 ? 16 : 14;
                     const formatted = formatValue(value, payload.format);
-                    const faded = Boolean(selected && selected !== row.name);
+                    const faded = Boolean(selected && selected !== legend[index].choiceKey);
                     return (
                       <g opacity={faded ? 0.23 : 1}>
                         <Rectangle x={x} y={y} width={width} height={height} radius={[3, 3, 0, 0]} fill={rowColors[index]} />
+                        {legend[index].swatchEdge && <InsetBarEdge x={x} y={y} width={width} height={height} color={legend[index].swatchEdge} />}
                         <text
                           x={cx}
                           y={top - 7}
@@ -407,25 +449,54 @@ function BenchmarkGroups({ spec, rowColors }: MetricProps) {
   </>;
 }
 
-function RadarView({ spec, rowColors }: MetricProps) {
-  const [selected, setSelected] = useState<string | null>(null);
+/** The exported image needs the index as real text, not a CSS list marker. */
+export function RadarLabelKey({ measures }: { measures: readonly Pick<ChartMeasure, "label" | "unit">[] }) {
+  return <ol className={styles.radarIndex} aria-label="雷达轴与指标">
+    {measures.map(({ label, unit }, i) => <li key={i}>
+      <span data-radar-key="">{i + 1}.</span><span data-radar-name="">{label}{unit && " · " + unit}</span>
+    </li>)}
+  </ol>;
+}
+
+function RadarView({ spec, rowColors, library, source, sample, selection }: MetricProps & { source: MetricChartSpec; sample?: boolean; selection?: readonly number[] }) {
+  const [highlight, setSelected] = useChartChoice("modelHighlight", null);
+  const style = library?.settings.figureStyle;
+  const position = style?.legend ?? "top";
+  const selected = position === "hidden" ? null : highlight;
   const rows = spec.rows;
   const maximumValue = Math.max(0, ...rows.flatMap((row) => row.values.filter((value): value is number => value !== null)));
   const maximum = spec.measures.every((measure) => measure.format === "percent") && maximumValue <= 100
     ? 100 : scoreAxis(maximumValue).maximum;
   const axes = spec.measures.map((measure, index) => ({ name: measure.label, values: rows.map((row) => row.values[index]) }));
   if (rows.every(row => row.values.every(value => value === null))) return <p className={styles.empty}>没有可绘制的指标值。</p>;
-  const styleFor = (row: MetricRow) => modelSeriesStyle(row.name, rows.filter((item) => item.provider === row.provider).map((item) => item.name));
+  const paints = radarSeries(source.rows, rowColors, selection, style);
+  const plan = radarLabels(spec.measures);
+  const foreground = !!plan || uses(style, "fontSize");
+  const scale = <PolarRadiusAxis domain={[0, maximum]} tickCount={5}
+    tickFormatter={(value: number) => value === 0 ? "" : formatValue(value, "number")}
+    tick={{ ...chartTheme.tick, fill: "var(--muted)", fontSize: 10, ...(foreground && {
+      stroke: "var(--surface)", strokeWidth: 3, paintOrder: "stroke", dx: 6, pointerEvents: "none",
+    }) }} />;
+  const legend = <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={paints} />;
   return (
     <>
-      <SeriesLegend selected={selected} onSelect={setSelected} items={rows.map((row, index) => ({ label: row.name, provider: row.provider, color: rowColors[index], ...styleFor(row) }))} />
+      {position === "top" && legend}
       <div className={styles.scrollChart}>
-        <div className={styles.plot} style={{ minWidth: 520 }}>
+        <div className={styles.plot} style={{ minWidth: plan?.minWidth ?? 520, height: plan?.height }}>
           <ResponsiveContainer width="100%" height="100%">
-            <RadarChart data={axes} outerRadius="70%">
+            <RadarChart data={axes} outerRadius={plan?.radius ?? "70%"}>
               <PolarGrid stroke="var(--line)" />
-              <PolarAngleAxis dataKey="name" tick={{ ...chartTheme.tick, fill: "var(--muted)" }} />
-              <PolarRadiusAxis domain={[0, maximum]} tickCount={5} tickFormatter={(value: number) => value === 0 ? "" : formatValue(value, "number")} tick={{ ...chartTheme.tick, fill: "var(--muted)", fontSize: 10 }} />
+              <PolarAngleAxis dataKey="name" tickSize={plan?.tickSize ?? 8}
+                tick={plan ? ({ index = 0, x = 0, y = 0 }: AxisTickPosition) => {
+                  const tick = plan.ticks[index];
+                  const left = x + tick.dx;
+                  return <text fill="var(--muted)" fontSize={plan.size} textAnchor={tick.anchor} dominantBaseline="central"
+                    aria-label={spec.measures[index].label} data-radar-label={index}>
+                    {tick.lines.map((line, i) => <tspan key={i} x={left}
+                      y={y + tick.dy + (i - (tick.lines.length - 1) / 2) * plan.lineHeight}>{line}</tspan>)}
+                  </text>;
+                } : { ...chartTheme.tick, fill: "var(--muted)" }} />
+              {!foreground && scale}
               <Tooltip
                 isAnimationActive={false}
                 content={({ active, payload, label }) => {
@@ -434,33 +505,41 @@ function RadarView({ spec, rowColors }: MetricProps) {
                   const measure = spec.measures.find((item) => item.label === axis.name);
                   const values = rows.flatMap((row, index) => {
                     const value = axis.values[index];
-                    return value === null || (selected !== null && row.name !== selected) ? [] : [{ label: row.name, value: formatValue(value, measure?.format ?? "number") }];
+                    return value === null || (selected !== null && paints[index].choiceKey !== selected) ? [] : [{ label: row.name, value: formatValue(value, measure?.format ?? "number") }];
                   });
-                  return <ChartReadout name={typeof label === "string" ? label : axis.name} provider={selected === null ? "" : rows.find((row) => row.name === selected)?.provider ?? ""} values={values} note={null} />;
+                  return <ChartReadout name={typeof label === "string" ? label : axis.name} provider={selected === null ? "" : paints.find(item => item.choiceKey === selected)?.provider ?? ""} values={values} note={null} />;
                 }}
               />
               {rows.map((row, index) => (
                 <Radar
                   key={index} name={row.name} dataKey={(axis: typeof axes[number]) => axis.values[index]}
-                  stroke={rowColors[index]} fill={rowColors[index]}
-                  strokeWidth={2} strokeDasharray={styleFor(row).dash === "solid" ? undefined : styleFor(row).dash}
-                  dot={({ cx, cy, index: dotIdx }: { cx?: number; cy?: number; index?: number }) => cx === undefined || cy === undefined || dotIdx === undefined || row.values[dotIdx] === null ? <g key={`empty-${dotIdx ?? 0}`} /> : styleFor(row).symbol === "square"
-                    ? <rect key={`dot-${dotIdx ?? 0}`} x={cx - 3} y={cy - 3} width={6} height={6} fill={rowColors[index]} />
-                    : styleFor(row).symbol === "diamond" ? <path key={`dot-${dotIdx ?? 0}`} d={`M ${cx} ${cy - 4} l 4 4 -4 4 -4 -4 Z`} fill={rowColors[index]} />
-                    : <circle key={`dot-${dotIdx ?? 0}`} cx={cx} cy={cy} r={3} fill={rowColors[index]} />} fillOpacity={selected && selected !== row.name ? 0.015 : 0.11}
-                  strokeOpacity={selected && selected !== row.name ? 0.15 : 1} isAnimationActive={false}
+                  stroke={paints[index].color} fill={paints[index].color}
+                  shape={radarOutline(paints[index])}
+                  strokeWidth={2} strokeDasharray={paints[index].dash === "solid" ? undefined : paints[index].dash}
+                  dot={({ cx, cy, index: dotIdx }: { cx?: number; cy?: number; index?: number }) => cx === undefined || cy === undefined || dotIdx === undefined || row.values[dotIdx] === null ? <g key={`empty-${dotIdx ?? 0}`} /> : paints[index].symbol === "square"
+                    ? <rect key={`dot-${dotIdx ?? 0}`} x={cx - 3} y={cy - 3} width={6} height={6} fill={paints[index].color} stroke={paints[index].edge} />
+                    : paints[index].symbol === "diamond" ? <path key={`dot-${dotIdx ?? 0}`} d={`M ${cx} ${cy - 4} l 4 4 -4 4 -4 -4 Z`} fill={paints[index].color} stroke={paints[index].edge} />
+                    : <circle key={`dot-${dotIdx ?? 0}`} cx={cx} cy={cy} r={3} fill={paints[index].color} stroke={paints[index].edge} />} fillOpacity={selected && selected !== paints[index].choiceKey ? 0.015 : 0.11}
+                  strokeOpacity={selected && selected !== paints[index].choiceKey ? 0.15 : 1} isAnimationActive={false}
                 />
               ))}
+              {foreground && scale}
             </RadarChart>
           </ResponsiveContainer>
         </div>
       </div>
+      {plan?.indexed && <RadarLabelKey measures={spec.measures} />}
+      {position === "bottom" && legend}
     </>
   );
 }
 
-export function MetricView({ spec: source, rowColors, selection, ...appearance }: MetricAppearance & { spec: MetricChartSpec; rowColors?: readonly string[]; selection?: readonly number[] }) {
-  const palette = rowColors ?? resolveModelColorList(source.rows, appearance.paletteMode ?? "provider", {}, {}, [], !!appearance.dark);
+export function MetricView({ spec: source, rowColors, selection, sample, ...appearance }: MetricAppearance & { spec: MetricChartSpec; rowColors?: readonly string[]; selection?: readonly number[]; sample?: boolean }) {
+  // Derive slots from the full identity set before filtering and ranking. Legacy
+  // metric rows have no stable IDs, so never attach a per-row edit to an index.
+  const custom = activeFigure(appearance.library?.settings.figureStyle);
+  const palette = rowColors ?? (custom && uses(custom, "palette") ? metricPalette(custom, source.rows, source.kind === "category")
+    : resolveModelColorList(source.rows, appearance.paletteMode ?? "provider", {}, {}, [], !!appearance.dark));
   const spec = selection ? { ...source, rows: selection.map(index => source.rows[index]) } : source;
   const colors = selection ? selection.map(index => palette[index]) : palette;
   const props = { spec, rowColors: colors, ...appearance };
@@ -468,9 +547,9 @@ export function MetricView({ spec: source, rowColors, selection, ...appearance }
     case "column": return <ColumnView {...props} />;
     case "category": return <CategoryView {...props} />;
     case "multiples": return <BenchmarkTiles {...props} />;
-    case "matrix": return <RankView spec={spec} rowColors={colors} />;
-    case "radar": return <RadarView {...props} />;
+    case "matrix": return <RankView spec={spec} rowColors={colors} figureStyle={custom} />;
+    case "radar": return <RadarView {...appearance} spec={spec} rowColors={palette} selection={selection} source={source} sample={sample} />;
     case "group": return <GroupView {...props} />;
-    default: return <SegmentedColumns spec={spec} rowColors={colors} />;
+    default: return <SegmentedColumns {...props} />;
   }
 }

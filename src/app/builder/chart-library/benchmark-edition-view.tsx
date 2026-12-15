@@ -1,17 +1,24 @@
+import { paints, type FigureStyle } from "../../../shared/figure-style";
+import { figureEdge, insetEdge } from "../figure-paint";
+import { metricPalette } from "./metric-paint";
 import { resolveModelColorList } from "../color-palette";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { formatValue, type BenchmarkEditionsChartSpec } from "./chart-spec";
 import type { MetricAppearance } from "./metric-views";
 import styles from "./benchmark-edition-view.module.css";
 
-export function BenchmarkEditionView({ spec, paletteMode, dark }: {
+export function BenchmarkEditionView({ spec, paletteMode, dark, figureStyle }: {
+  figureStyle?: FigureStyle;
   spec: BenchmarkEditionsChartSpec;
   paletteMode: MetricAppearance["paletteMode"];
   dark: boolean;
 }) {
   const rows = spec.rows.filter(row => !row.hidden);
-  const colors = resolveModelColorList(rows, paletteMode ?? "provider", {}, {}, [], dark);
+  const colors = figureStyle && paints(figureStyle, "palette")
+    ? metricPalette(figureStyle, spec.rows).filter((_, index) => !spec.rows[index].hidden)
+    : resolveModelColorList(rows, paletteMode ?? "provider", {}, {}, [], dark);
 
+  const edges = colors.map(color => insetEdge(figureEdge(figureStyle, color, figureStyle?.grid)));
   return <section data-testid="benchmark-editions-view" className={styles.view} aria-label="评测版本并排">
     <div className={styles.editions}>
       {spec.editions.map((edition, index) => <article key={edition.label} className={styles.edition}>
@@ -46,7 +53,7 @@ export function BenchmarkEditionView({ spec, paletteMode, dark }: {
                       aria-label={`${row.name} · ${spec.editions[side].label} · ${value === null ? "未报告" : `${label} ${metric.unit}`}`}>
                       <span className={styles.track} aria-hidden="true">
                         {value !== null && <span className={styles.bar} data-edition={side}
-                          style={{ width: `${value / metric.maximum * 100}%`, backgroundColor: colors[rowIndex] }} />}
+                          style={{ width: `${value / metric.maximum * 100}%`, backgroundColor: colors[rowIndex], boxShadow: value > 0 ? edges[rowIndex] : undefined }} />}
                       </span>
                       <span className={styles.value}>{label}</span>
                     </div>;

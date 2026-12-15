@@ -97,3 +97,37 @@
     min-height: 16px;
   }
 }
+
+/* A long, explicitly enlarged gap can be wider than the narrow name/amount
+   split. Keep every zero line aligned, never split a digit or "tok/s". */
+.plot[data-wide-value] .row {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 6fr) min(44cqi, max(6.5em, var(--gap-column) * 1em));
+}
+
+.plot[data-wide-value] .row > :last-child {
+  font-size: min(1em, calc(44cqi / var(--gap-token)));
+  overflow-wrap: normal;
+}
+
+.plot[data-wide-value] .row > :last-child span {
+  white-space: nowrap;
+}
+
+@container (max-width: 720px) {
+  .plot[data-wide-value] .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    padding-block: 6px;
+  }
+
+  .plot[data-wide-value] .row > :last-child {
+    grid-row: 2;
+    font-size: min(1em, calc((100cqi - 4px) / var(--gap-token)));
+  }
+
+  .plot[data-wide-value] .mark {
+    grid-row: 3;
+    min-height: 16px;
+    margin-inline: 6px;
+  }
+}

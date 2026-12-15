@@ -17,6 +17,14 @@ export function createServerApp(build: BuildInfo, webRoot: string | null, store?
       await next();
       if (context.res.ok) context.header("Cache-Control", "public, max-age=31536000, immutable");
     });
+    app.use("*", async (context, next) => {
+      await next();
+      // Recheck route HTML if the installation changes at an existing origin.
+      // Fingerprinted JS, CSS and images keep their immutable policy.
+      if (context.res.ok && context.res.headers.get("Content-Type")?.split(";")[0] === "text/html") {
+        context.header("Cache-Control", "no-cache");
+      }
+    });
     app.use("*", compress());
     app.get("*", serveStatic({
       root: webRoot,

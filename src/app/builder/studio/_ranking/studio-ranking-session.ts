@@ -5,7 +5,7 @@ import { applyRankingColors, applyRankingEdit, type RankingEdit } from "../../ra
 import { captureRemovedEndpoints, type RankingEdit as UndoStep } from "../../leaderboard-undo";
 import type { Recovery } from "./studio-small-recovery";
 import { appendPendingEdit } from "./studio-ranking-history";
-import { sameRankingValue } from "../../ranking-merge";
+import { changesCoveredColor, sameRankingValue } from "../../ranking-merge";
 
 export type RankingTextEdit = Partial<Pick<RankingDataset, "title" | "metric" | "costLabel" | "source" | "studioSubtitle">>;
 type DatasetField = keyof RankingDataset;
@@ -61,6 +61,16 @@ export function editStudioRanking(
   };
 }
 
+/** A failed change can refresh the directory to a newer board. Never put that
+ * board's new overlay on top of the author's own underlay in the rescue file.
+ * Compare with the author's base (not the peer's latest colors): unrelated
+ * changes must not trigger this fallback. */
+export function protectsPendingColors(draft: StudioRankingDraft, latest: StoredLeaderboard): boolean {
+  return draft.boardId === latest.id && changesCoveredColor({
+    ...draft.originalBoard, dataset: draft.base, studioPresentation: latest.studioPresentation,
+  }, draft.dataset);
+}
+
 export function editProviderColor(
   board: StoredLeaderboard, saves: RankingSaves, provider: string, color: string,
 ): StudioRankingDraft {
@@ -89,6 +99,9 @@ export function applyStudioDraft(
     edits.push(...captureRemovedEndpoints([{ before: board.dataset, after: next.dataset }], board.generationArrow));
     state = applied.state;
     board = next;
+  }
+  if (changesCoveredColor(original, board.dataset)) {
+    throw new Error("该行已被作品样式覆盖，本次修改未保存。请先下载未保存稿或另存副本，再核对最新样式。");
   }
   return { state, edits };
 }

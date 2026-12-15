@@ -2,10 +2,14 @@ import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
 import { workClient, WorkConflict } from "../studio/work-client";
+import { styleKey, validStyleKey, withFigure } from "./figure-field";
+import { readChartDocument, serializeChartDocument } from "./chart-document";
+import type { LibraryCard } from "./chart-library-session";
 import { joinedHeaders } from "../work-session-headers";
 
-// One unresolved explicit fork per library and source. No title, filename,
-// chart contents or artwork ever go into the browser marker.
+// One unresolved creation per library and source. Keep the legacy six-key
+// copy marker unchanged. Only a built-in's first Figure edit adds a style;
+// never persist chart data, private artwork or an arbitrary document here.
 export interface CopyIntent {
   library: string;
   source: string;
@@ -13,6 +17,7 @@ export interface CopyIntent {
   id: string;
   operationId: string;
   digest: string;
+  templateStyle?: string;
 }
 const prefix = (library: string) => "wildbench.chart-copy.v1." + library + ".";
 const key = (i: CopyIntent) => prefix(i.library) + i.source;
@@ -27,13 +32,16 @@ function read(name: string, library: string): CopyIntent | undefined {
   try {
     const raw = localStorage.getItem(name);
     if (raw === null) return;
-    if (raw.length > 1024) throw new Error();
+    if (raw.length > 512 * 1024) throw new Error();
     const item = JSON.parse(raw) as CopyIntent;
+    if (item.templateStyle !== undefined ? item.version !== 0 || item.templateStyle === "null" ||
+        !validStyleKey(item.templateStyle) || Object.keys(item).length !== 7
+        : raw.length > 1024 || Object.keys(item).length !== 6) throw new Error();
     if (item.library === library && validId(library) && validId(item.source) && key(item) === name &&
         Number.isSafeInteger(item.version) && item.version >= 0 && validId(item.id) && item.id !== item.source &&
         item.id.startsWith("custom-") && uuid.test(item.id.slice(7)) && validId(item.operationId) &&
         uuid.test(item.operationId) && typeof item.digest === "string" && /^[0-9a-f]{64}$/.test(item.digest) &&
-        Object.keys(item).length === 6 && JSON.stringify(item) === raw) return item;
+        JSON.stringify(item) === raw) return item;
   } catch { /* Treat damaged or inaccessible storage as unresolved, not empty. */ }
   throw new WorkConflict(storage);
 }
@@ -58,6 +66,22 @@ async function digest({ library, source, version, id, operationId }: CopyIntent,
   const bytes = new TextEncoder().encode(JSON.stringify([library, source, version, id, operationId, document]));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// A draft style is useful only with its own built-in template. A changed
+// template, an edited marker or the same ID in another library is not a match.
+export async function templatePreview(file: CopyIntent, template: LibraryCard) {
+  if (file.source !== template.id || file.version !== 0 || !file.templateStyle ||
+      template.source !== null || file.library !== joinedHeaders()["X-WildBench-Library"]) {
+    throw new WorkConflict(changed);
+  }
+  const draft = withFigure(template, file.templateStyle);
+  const document = normalizeDocument("chart", serializeChartDocument(draft));
+  if (await digest(file, document) !== file.digest || file.library !== joinedHeaders()["X-WildBench-Library"] ||
+      JSON.stringify(read(key(file), file.library)) !== JSON.stringify(file)) {
+    throw new WorkConflict("模板内容或保存记录已变化，未套用待保存样式。");
+  }
+  return draft;
 }
 
 // GET detail alone can return a trashed work. The receipt reads its *active*
@@ -94,7 +118,7 @@ async function inspect(intent: CopyIntent, check: () => void) {
 // With no input this is a read-only lookup, including after a cold start.
 // A user retry supplies the original source and bytes, never just its name.
 export function chartCopy(library: string, prior: CopyIntent | undefined,
-    input: { source: string; version: number; document: string } | undefined,
+    input: { source: string; version: number; document: string; templateStyle?: string } | undefined,
     verify: () => void, staged: (intent: CopyIntent) => void) {
   const source = input?.source ?? prior?.source;
   if (!validId(library) || !validId(source) || (!input && !prior) ||
@@ -113,6 +137,12 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
     const intent = prior ?? { library, source, version: input!.version, id: "custom-" + crypto.randomUUID(),
       operationId: crypto.randomUUID(), digest: "" };
     const document = input && normalizeDocument("chart", input.document);
+    if (input && input.templateStyle !== undefined) {
+      if (!document || input.version !== 0 || input.templateStyle === "null" ||
+          input.templateStyle !== styleKey(readChartDocument(document).appearance.figureStyle)) throw new WorkConflict(changed);
+      if (!prior) intent.templateStyle = input.templateStyle;
+    }
+    if (input && prior && prior.templateStyle !== input.templateStyle) throw new WorkConflict(changed);
     const hash = document && await digest(intent, document);
     if (prior && input && (prior.version !== input.version || prior.digest !== hash)) {
       throw new WorkConflict("当前图表或版本与待核对副本不同，未重提。请先下载当前内容。");
@@ -133,6 +163,7 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
         }
       } else {
         intent.digest = hash;
+        if (JSON.stringify(intent).length > 512 * 1024) throw new WorkConflict(storage);
         try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
         expected = intent;
         check();

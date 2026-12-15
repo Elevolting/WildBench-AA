@@ -28,3 +28,12 @@
 .bounds[data-single] { justify-content: center; }
 .panel .axisTitle { text-align: center; }
 .values summary { cursor: pointer; font-size: 13px; }
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"])) .panel :is(p, td, th) {
+  font-size: var(--figure-size);
+}
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"])) .panel :is(p, td, th) {
+  font-weight: var(--figure-weight);
+}
+:global([data-figure-style]) .panel :is(p, td, th) {
+  overflow-wrap: anywhere;
+}

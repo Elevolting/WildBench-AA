@@ -1,5 +1,7 @@
 "use client";
 
+import { useStylePreview } from "./chart-library/chart-preview";
+
 import { modelBrand } from "./model-brand";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
@@ -41,6 +43,7 @@ export function CompareView({
   emptySelectionMessage?: string;
   selection: { left: number; right: number; change: (left: number, right: number) => void };
 }) {
+  const sample = useStylePreview();
   if (sorted.length < 2) {
     return <p className={styles.empty}>当前榜单不足 2 个对象，添加更多条目后即可进行正面 PK 对比。</p>;
   }
@@ -52,7 +55,7 @@ export function CompareView({
   const score = scoreFormat ?? plainScoreFormat;
   return (
     <div className={styles.compareWrap}>
-      <div className={styles.comparePickers} data-export-exclude="true">
+      {!sample && <div className={styles.comparePickers} data-export-exclude="true">
         <label className={styles.comparePicker}>
           <span>模型 A</span>
           <select
@@ -88,11 +91,11 @@ export function CompareView({
             ))}
           </select>
         </label>
-      </div>
+      </div>}
 
       {left && right ? <ComparisonCards left={left} right={right} ranks={ranks} dataset={dataset}
         customColors={customColors} score={score} /> :
-        <p id="compare-selection-unavailable" className={styles.empty}>{emptySelectionMessage ?? "已选模型不在当前范围。可调整筛选或重新选择。"}</p>}
+        <p id={sample ? undefined : "compare-selection-unavailable"} className={styles.empty}>{emptySelectionMessage ?? "已选模型不在当前范围。可调整筛选或重新选择。"}</p>}
     </div>
   );
 }
@@ -105,6 +108,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
   dataset: RankingDataset;
   customColors: Record<string, string>;
 }) {
+  const sample = useStylePreview();
   const { metric } = dataset;
   const sortDirection = dataset.sortDirection ?? "desc";
   const costLabel = dataset.costLabel ?? "每任务成本（USD）";
@@ -177,7 +181,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
         })}
       </div>
 
-      <div id="compare-verdict" className={styles.compareVerdict}>
+      <div id={sample ? undefined : "compare-verdict"} className={styles.compareVerdict}>
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>

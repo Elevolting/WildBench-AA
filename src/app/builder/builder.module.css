@@ -17,14 +17,20 @@
   --shadow-md: 0 12px 28px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
 }
 
-.workspace {
+/* The dialog is portalled outside .workspace. Its sample must inherit the
+   same chart font unless the work explicitly overrides it. */
+.workspace,
+:global(#figure-style-preview) .aaCard {
   --heading-face: var(--font-victor-serif);
   --body-face: var(--font-suisse-intl);
+  font-family: var(--body-face);
+  -webkit-font-smoothing: antialiased;
+}
+
+.workspace {
   min-height: 100vh;
   background: var(--surface);
   color: var(--ink);
-  font-family: var(--body-face);
-  -webkit-font-smoothing: antialiased;
 }
 
 /* Header: refined dark slate brand pill + clean navigation */
@@ -35,6 +41,15 @@
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--soft-line);
+}
+
+.temporaryPreferences {
+  display: block;
+  margin: 0 auto;
+  padding: 3px 12px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  text-align: center;
 }
 
 .workspace,
@@ -439,6 +454,37 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+/* Keep every pending action inside its own hit target, even in a narrow rail. */
+.notice.recoverFigures {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recoverFigures > span {
+  min-width: 0;
+  flex: 1 1 22em;
+  overflow-wrap: anywhere;
+}
+
+.recoverFigures strong {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+.recoverFigures > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recoverFigures > div > .chipBtn {
+  flex: 1 0 auto;
+  padding: 6px 7px;
+  height: auto;
+  min-height: 40px;
+  white-space: nowrap;
 }
 
 /* AA Main Card with integrated top tab bar */
@@ -1839,6 +1885,8 @@
   text-align: left;
 }
 
+.themeOption:disabled { cursor: not-allowed; color: var(--muted); }
+
 .themeOption[aria-pressed="true"] {
   border-color: #000000;
   box-shadow: 0 0 0 1px #000000;
@@ -1986,10 +2034,12 @@
   fill: #e2e8f0;
 }
 
+/* A custom in-bar number is drawn against the actual swatch, not the
+   dark page. Keep its calculated ink while preserving legacy text rules. */
 .aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#000" i],
-.aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#000000" i],
+.aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#000000" i]:not([data-figure-in-mark]),
 .aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#0f172a" i],
-.aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#111214" i],
+.aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#111214" i]:not([data-figure-in-mark]),
 .aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#141414" i],
 .aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#171717" i],
 .aaCard[data-theme="dark"] svg :is(text, tspan)[fill="#111827" i],
@@ -2027,8 +2077,8 @@
 .aaCard[data-theme="dark"] svg :is(rect, path)[fill="#171717" i],
 .aaCard[data-theme="dark"] svg :is(rect, path)[fill="#0f172a" i],
 .aaCard[data-theme="dark"] svg :is(rect, path)[fill="#111827" i],
-.aaCard[data-theme="dark"] svg :is(rect, path)[fill="#111214" i],
-.aaCard[data-theme="dark"] svg :is(rect, path)[fill="#000000" i],
+.aaCard[data-theme="dark"] svg :is(rect, path)[fill="#111214" i]:not([data-figure-in-mark]),
+.aaCard[data-theme="dark"] svg :is(rect, path)[fill="#000000" i]:not([data-figure-in-mark]),
 .aaCard[data-theme="dark"] svg :is(rect, path)[fill="#000" i] {
   stroke: rgba(255, 255, 255, 0.36);
   stroke-width: 1px;
@@ -2204,6 +2254,37 @@
     max-width: 48cqi;
     overflow-wrap: anywhere;
     font-weight: 650;
+  }
+}
+
+/* Extra room only for explicitly sized, long values. All tracks in the
+   same plot still use one scale and one start/end position. */
+.hbarList[data-wide-value] .hbarRow {
+  grid-template-columns: 24px var(--hbar-logo-column, 20px) 165px minmax(0, 1fr) min(44cqi, var(--hbar-value-column));
+}
+.hbarList[data-wide-value] .hbarValue {
+  font-size: min(var(--hbar-font), calc(44cqi / var(--hbar-token)));
+  max-width: none;
+  overflow-wrap: normal;
+}
+.hbarList[data-wide-value] .hbarValue > span {
+  white-space: nowrap;
+}
+@container (max-width: 720px) {
+  .hbarList[data-wide-value] .hbarRow {
+    grid-template-columns: 21px var(--hbar-logo-column, 18px) minmax(0, 1fr);
+    gap: 4px 6px;
+    padding-block: 3px;
+  }
+  .hbarList[data-wide-value] .hbarName {
+    grid-column: 3 / -1;
+  }
+  .hbarList[data-wide-value] .hbarTrack {
+    grid-area: 3 / 2 / 4 / -1;
+  }
+  .hbarList[data-wide-value] .hbarValue {
+    grid-area: 2 / 2 / 3 / -1;
+    font-size: min(var(--hbar-font), calc((100cqi - 31px) / var(--hbar-token)));
   }
 }
 
@@ -3207,4 +3288,73 @@
 .editorSection :global(#studio-matrix-paste-review) :is(legend, select) {
   max-inline-size: 100%;
   min-inline-size: 0;
+}
+
+/* Work-local type never resizes the surrounding controls or the editor dialog. */
+.aaCard[data-figure-style] :is(.scoreTitle, .scoreCaption) {
+  overflow-wrap: anywhere;
+}
+
+.aaCard[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"]) .scoreTitle {
+  font-family: var(--heading-face);
+}
+
+.aaCard[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) :is(.scoreTitle, .scoreCaption) {
+  font-weight: var(--figure-weight);
+}
+
+.aaCard[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .scoreTitle {
+  font-size: max(19px, calc(var(--figure-size) * 1.45));
+}
+
+.aaCard[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .scoreCaption {
+  font-size: max(11px, calc(var(--figure-size) * .94));
+}
+
+/* Sparse edits still leave a dark canvas behind the original SVG. Apply
+   its existing backplate without recoloring, replacing or tinting any logo. */
+.aaCard[data-applied-figure][data-theme="dark"] {
+  --svg-logo-backplate: #f5f7fa;
+}
+
+.aaCard[data-applied-figure][data-theme="dark"] .hbarLogo img {
+  background: var(--svg-logo-backplate);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--svg-logo-backplate);
+}
+
+/* Only a real logo needs the light backplate. Two fallback glyphs must
+   remain on one line, including inside compact matrix row labels. */
+.aaCard[data-figure-style] .mark[data-mark-fallback] {
+  background: transparent;
+  min-width: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+/* A monogram is a readable fallback for an absent logo, not a tiny data mark.
+ * Preserve its colored tile while ensuring the initials survive custom themes. */
+.aaCard[data-figure-style][data-theme]:is(:not([data-figure-channels]), [data-figure-channels~="background"], [data-figure-channels~="text"]) svg [data-model-attribution] text {
+  fill: var(--catalog-monogram-ink) !important;
+  stroke: var(--surface);
+  stroke-width: .85px;
+  paint-order: stroke;
+}
+
+.aaCard[data-figure-style] .hbarValue {
+  line-height: 1.3;
+}
+
+/* Compact mobile appearance inspector: show the real plotting area first,
+   without discarding data, changing its domain or modifying the export card.
+   Expanded preview restores the heading, watermark and legend. */
+@media (max-width: 680px) and (min-height: 461px) {
+  :global(#figure-style-dialog [data-full-preview="false"]) .aaCard[data-figure-thumbnail] :is(.cardHeader, .chartSubBar, .legend) {
+    display: none;
+  }
+
+  :global(#figure-style-dialog [data-full-preview="false"]) .aaCard[data-figure-thumbnail] :is(.chartBody, .paperTableWrap) {
+    padding: 4px;
+  }
 }

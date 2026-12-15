@@ -1,6 +1,8 @@
 import { modelBrand } from "../model-brand";
 import { type ReactNode, useState } from "react";
 
+import type { FigureStyle } from "../../../shared/figure-style";
+import { markEdge, providerPalette } from "./metric-paint";
 import { ChartReadout } from "../chart-tooltip";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { chartTheme } from "../chart-theme";
@@ -46,14 +48,15 @@ function ScaleFrame({ children, measure, ticks }: {
   );
 }
 
-export function IntervalView({ spec }: { spec: IntervalChartSpec }) {
+export function IntervalView({ spec, style }: { spec: IntervalChartSpec; style?: FigureStyle }) {
+  const colors = providerPalette(style, spec.rows);
   const { measure } = spec;
   const { position, ticks, trackStyle } = scaleFor(measure, spec.rows);
   const rows = [...spec.rows].sort((a, b) => (b.value - a.value) * (measure.better === "higher" ? 1 : -1));
   return (
     <ScaleFrame measure={measure} ticks={ticks}>
       {rows.map((row, i) => {
-        const color = modelBrand(row).color;
+        const color = colors?.get(row.provider) ?? modelBrand(row).color;
         const value = formatValue(row.value, measure.format);
         const details = `${value} · ${formatValue(row.low, measure.format)} – ${formatValue(row.high, measure.format)}`;
         const origin = measure.reversed ? 100 : 0;
@@ -64,7 +67,7 @@ export function IntervalView({ spec }: { spec: IntervalChartSpec }) {
             <strong><ModelAttributionMark model={row} size={20} />{row.name}</strong>
             <div className={styles.glyphTrack} style={trackStyle} tabIndex={0} aria-label={details}>
               <svg width="100%" height="26" aria-hidden="true">
-                <rect x={`${Math.min(origin, estimate)}%`} y={6} width={`${Math.abs(estimate - origin)}%`} height={14} rx={2} fill={color} data-testid="elo-score-bar" />
+                <rect x={`${Math.min(origin, estimate)}%`} y={6} width={`${Math.abs(estimate - origin)}%`} height={14} rx={2} fill={color} stroke={markEdge(style, color)} data-testid="elo-score-bar" />
                 <line x1={`${whisker[0]}%`} x2={`${whisker[1]}%`} y1={13} y2={13} stroke="var(--surface)" strokeWidth={3.5} />
                 <line x1={`${whisker[0]}%`} x2={`${whisker[1]}%`} y1={13} y2={13} stroke="var(--ink)" strokeWidth={1.2} />
                 {whisker.map((edge, index) => <g key={index}>
@@ -90,7 +93,8 @@ export function IntervalView({ spec }: { spec: IntervalChartSpec }) {
   );
 }
 
-export function BoxView({ spec }: { spec: BoxChartSpec }) {
+export function BoxView({ spec, style }: { spec: BoxChartSpec; style?: FigureStyle }) {
+  const colors = providerPalette(style, spec.rows);
   const [active, setActive] = useState<number | null>(null);
   const { measure } = spec;
   const columns = boxColumns(spec.whiskerPercentiles);
@@ -129,7 +133,9 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
             ))}
             {rows.map((row, index) => {
               const x = left + (index + 0.5) * gutter;
-              const color = modelBrand(row).color;
+              const color = colors?.get(row.provider) ?? modelBrand(row).color;
+              const outline = markEdge(style, color);
+              const stroke = outline ? "currentColor" : color;
               const boxTop = Math.min(y(row.q1), y(row.q3));
               const boxHeight = Math.max(1, Math.abs(y(row.q1) - y(row.q3)));
               const center = y(row.median);
@@ -138,11 +144,17 @@ export function BoxView({ spec }: { spec: BoxChartSpec }) {
                   opacity={active !== null && active !== index ? 0.34 : 1}
                   onMouseEnter={() => setActive(index)} onMouseLeave={() => setActive(null)}
                   onFocus={() => setActive(index)} onBlur={() => setActive(null)}>
-                  <line x1={x} x2={x} y1={y(row.low)} y2={y(row.high)} stroke={color} />
-                  {[row.low, row.high].map((edge, i) => <line key={i} x1={x - glyphWidth / 4} x2={x + glyphWidth / 4} y1={y(edge)} y2={y(edge)} stroke={color} />)}
+                  {outline && <g stroke={outline} strokeWidth={3} fill="none" aria-hidden="true">
+                    <line x1={x} x2={x} y1={y(row.low)} y2={y(row.high)} />
+                    {[row.low, row.high].map((edge, i) => <line key={i} x1={x - glyphWidth / 4} x2={x + glyphWidth / 4} y1={y(edge)} y2={y(edge)} />)}
+                    <rect x={x - glyphWidth / 2} y={boxTop} width={glyphWidth} height={boxHeight} />
+                  </g>}
+                  <line x1={x} x2={x} y1={y(row.low)} y2={y(row.high)} stroke={stroke} color={outline && color} />
+                  {[row.low, row.high].map((edge, i) => <line key={i} x1={x - glyphWidth / 4} x2={x + glyphWidth / 4} y1={y(edge)} y2={y(edge)} stroke={stroke} color={outline && color} />)}
                   <rect x={x - glyphWidth / 2} y={boxTop} width={glyphWidth} height={boxHeight} fill="var(--surface)" />
-                  <rect x={x - glyphWidth / 2} y={boxTop} width={glyphWidth} height={boxHeight} fill={color} fillOpacity={0.18} stroke={color} />
-                  <line x1={x - glyphWidth / 2} x2={x + glyphWidth / 2} y1={center} y2={center} stroke={color} strokeWidth={1.8} />
+                  <rect x={x - glyphWidth / 2} y={boxTop} width={glyphWidth} height={boxHeight} fill={stroke} fillOpacity={0.18} stroke={stroke} color={outline && color} />
+                  {outline && <line x1={x - glyphWidth / 2} x2={x + glyphWidth / 2} y1={center} y2={center} stroke={outline} strokeWidth={3.8} />}
+                  <line x1={x - glyphWidth / 2} x2={x + glyphWidth / 2} y1={center} y2={center} stroke={stroke} color={outline && color} strokeWidth={1.8} />
                   <text x={x} y={center} dominantBaseline="middle" textAnchor="middle" fontSize={11.5} fontWeight={650} fill="var(--ink)" stroke="var(--surface)" strokeWidth={3.5} paintOrder="stroke">{formatValue(row.median, measure.format)}</text>
                   <ModelAxisTick x={x} y={bottom + 7} model={row} />
                 </g>

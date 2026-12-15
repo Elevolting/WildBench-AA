@@ -31,3 +31,17 @@
   --heat-low: color-mix(in srgb, var(--surface) 66%, #d86e66);
   --heat-high: color-mix(in srgb, var(--surface) 62%, #459957);
 }
+
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"])) :is(.note, .heatLegend, .pairLabel, .pairModels, .fingerprint, .ranking li) {
+  font-size: var(--figure-size);
+}
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"])) :is(.note, .heatLegend, .pairLabel, .pairModels, .fingerprint, .ranking li) {
+  font-weight: var(--figure-weight);
+}
+:global([data-figure-style]) :is(.note, .heatLegend, .pairLabel, .pairModels, .fingerprint, .ranking li) {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:global([data-figure-style]) .pairLabel { flex-wrap: wrap; }
+:global([data-figure-style]) .heatLegend { flex-wrap: wrap; }
+:global([data-figure-style]) .fingerprint { flex-wrap: wrap; }

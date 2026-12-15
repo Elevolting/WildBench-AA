@@ -1,3 +1,6 @@
+import { useStylePreview } from "./chart-preview";
+import type { FigureStyle } from "../../../shared/figure-style";
+import { markEdge } from "./metric-paint";
 import { useEffect, useRef, useState } from "react";
 
 import { formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
@@ -75,7 +78,8 @@ function pointLabelPositions(points: readonly Point[]): (Point | undefined)[] {
   });
 }
 
-export function TernaryView({ spec }: { spec: MetricChartSpec }) {
+export function TernaryView({ spec, style }: { spec: MetricChartSpec; style?: FigureStyle }) {
+  const hint = useStylePreview() ? "preview-ternary-hint" : "ternary-scroll-hint";
   const selected = new Set(spec.selection ?? spec.rows.map((_, index) => index));
   const groups = new Map<string, { number: number; position: Point; names: string[] }>();
   const rows = spec.rows.flatMap<TernaryRow>((row, index) => {
@@ -134,7 +138,7 @@ export function TernaryView({ spec }: { spec: MetricChartSpec }) {
         return <g key={number} data-ternary-point={number} data-ternary-count={names.length}>
           <title>{`${number} · ${names.join("、")}`}</title>
           {label && <line x1={position.x} y1={position.y} x2={label.x} y2={label.y} stroke="var(--muted)" />}
-          <circle cx={position.x} cy={position.y} r={names.length > 1 ? 7 : 5} fill="var(--ink)" stroke="var(--surface)" strokeWidth={1.5} />
+          <circle cx={position.x} cy={position.y} r={names.length > 1 ? 7 : 5} fill={style?.accent ?? "var(--ink)"} stroke={(style && markEdge(style, style.accent)) ?? "var(--surface)"} strokeWidth={1.5} />
           {label && <g>
             <rect x={label.x - badgeWidth / 2} y={label.y - 10} width={badgeWidth} height={20} rx={7} fill="var(--surface)" stroke="var(--muted)" />
             <text x={label.x} y={label.y + 0.5} textAnchor="middle" dominantBaseline="central" className={styles.pointLabel}>{number}</text>
@@ -143,11 +147,11 @@ export function TernaryView({ spec }: { spec: MetricChartSpec }) {
       })}
     </svg>}
     {!rows.length && <p>暂无可见的已选对象。</p>}
-    {hasRows && tableOverflows && <p id="ternary-scroll-hint" className={styles.note} data-export-exclude="true">
+    {hasRows && tableOverflows && <p id={hint} className={styles.note} data-export-exclude="true">
       横向滚动表格可查看其余组成项。
     </p>}
     {hasRows && <div ref={tableRegion} className={styles.scroll} tabIndex={0} role="region" aria-label="三元构成明细"
-      aria-describedby={tableOverflows ? "ternary-scroll-hint" : undefined}>
+      aria-describedby={tableOverflows ? hint : undefined}>
       <table ref={detailsTable} className={styles.table} aria-label="组成项原值与占比">
         <thead><tr><th scope="col">模型</th><th scope="col">编号</th>
           {spec.measures.map(({ label, unit }) => <th key={label} scope="col">{label}<small>{unit}</small></th>)}

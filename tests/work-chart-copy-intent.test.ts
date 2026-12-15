@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { chartCopy, dismissCopy, pendingCopies, type CopyIntent } from "../src/app/builder/chart-library/chart-copy-intent";
+import { chartCopy, dismissCopy, pendingCopies, templatePreview, type CopyIntent } from "../src/app/builder/chart-library/chart-copy-intent";
+import { joinedCharts } from "../src/app/builder/chart-library/joined-charts";
+import type { LibraryCard } from "../src/app/builder/chart-library/chart-library-session";
+import { readChartDocument } from "../src/shared/charts/chart-document";
+import { figurePresets } from "../src/shared/figure-style";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 import type { Item } from "../src/shared/work-items";
 
@@ -54,6 +58,7 @@ function fixture(t: TestContext) {
     const headers = new Headers(options?.headers);
     assert.equal(headers.get("X-WildBench-Library"), library);
     const endpoint = "/api/v1/work-items/";
+    if (url === "/api/v1/work-items") return Response.json({ items: [] });
     if (String(url).endsWith("/metadata")) {
       assert.equal(url, endpoint + input.source + "/metadata");
       return Response.json({ id: input.source, kind: "chart", version: state.sourceVersion });
@@ -189,3 +194,84 @@ test("chart fork: explicit dismissal is read-only and cannot remove a new intent
   assert.deepEqual(pending(), second);
   assert.equal(writes.length, 2);
 });
+
+for (const mode of ["before", "after", "unreadable", "cancel", "quota"] as const) {
+  test("template figure first save: " + mode, async t => {
+    const { state, values, writes, pending } = fixture(t);
+    const old = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true, value: Object.assign(new EventTarget(), { history: { replaceState() {} }, location: { pathname: "" } }),
+    });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, "window", old);
+      else Reflect.deleteProperty(globalThis, "window");
+    });
+    const template = { ...readChartDocument(input.document), id: "performance-history", source: null, needsDownload: false };
+    const style = figurePresets[2].style;
+    const shown: LibraryCard[] = [];
+    const open = () => joinedCharts(card => shown.push(card), () => {});
+    const first = open();
+    state.noStorage = mode === "quota";
+    state.blocked = mode === "before" || mode === "cancel";
+    state.lost = 2;
+    state.readFailure = mode === "unreadable";
+    assert.ok(first.setFigure(template, style));
+    await Promise.all(first.pending());
+    assert.deepEqual(shown.at(-1)!.appearance.figureStyle, style);
+    if (mode === "quota") {
+      assert.equal(first.read().dirty, true);
+      assert.equal(first.read().status, "conflict");
+      assert.equal(values.size, 0);
+      assert.equal(writes.length, 0);
+      return;
+    }
+    assert.equal(writes.length, 2);
+    if (mode === "after") {
+      assert.equal(first.read().status, "saved");
+      assert.equal(first.read().base?.version, 1);
+      assert.equal(values.size, 0);
+      return;
+    }
+    const intent = pending();
+    assert.equal(intent.version, 0);
+    assert.deepEqual(JSON.parse(intent.templateStyle!), style);
+    assert.doesNotMatch([...values.values()][0], /同名合成图|measures|rows|referenceUrl|description/);
+    await assert.rejects(templatePreview(intent, { ...template, id: "other" }));
+    await assert.rejects(templatePreview(intent, { ...template, spec: { ...template.spec, title: "新版模板" } }));
+    assert.equal(first.read().dirty, true);
+    assert.equal(first.read().copying?.id, intent.id);
+    const cold = open();
+    cold.refresh();
+    await Promise.all(cold.pending());
+    const file = cold.read().copies!.files[0];
+    cold.reviewTemplate(file, template);
+    await Promise.all(cold.pending());
+    assert.deepEqual(shown.at(-1)!.appearance.figureStyle, style);
+    assert.equal(cold.read().copying?.operationId, intent.operationId);
+    assert.equal(cold.read().dirty, true);
+    assert.equal(writes.length, 2);
+    if (mode === "cancel") {
+      cold.abandonCopy(file);
+      await Promise.all(cold.pending());
+      assert.equal(cold.read().dirty, false);
+      assert.equal(cold.read().copying, undefined);
+      assert.equal(values.size, 0);
+      assert.equal(shown.at(-1), template);
+      assert.equal(writes.length, 2);
+      return;
+    }
+    state.lost = 0;
+    state.readFailure = state.blocked = false;
+    cold.save(shown.at(-1)!, true);
+    await Promise.all(cold.pending());
+    assert.equal(cold.read().status, "saved");
+    assert.equal(cold.read().base?.id, intent.id);
+    assert.equal(cold.read().base?.version, 1);
+    assert.equal(cold.read().templateDraft, undefined);
+    assert.equal(writes.length, mode === "before" ? 3 : 2);
+    assert.equal(new Set(writes).size, 1);
+    assert.equal(values.size, 0);
+    assert.deepEqual(shown.at(-1)!.appearance.figureStyle, style);
+    assert.deepEqual(shown.at(-1)!.spec, template.spec);
+  });
+}

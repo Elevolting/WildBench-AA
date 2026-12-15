@@ -1,13 +1,16 @@
 import type { Item } from "../../../shared/work-items";
 import type { WorkSummary } from "../../../shared/work-library";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../joined-item";
-import { saveChartTheme, saveChartTitle } from "../joined-chart-theme";
+import { ownedFigureUndo, type ConfirmedFigureUndo } from "../figure-undo";
+import { saveChartFigure, saveChartTheme, saveChartTitle } from "../joined-chart-theme";
 import { joinedHeaders } from "../work-session-headers";
-import { stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
+import { stageFigure, stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
 import { readChartDocument, serializeChartDocument } from "./chart-document";
-import { chartCopy, dismissCopy, pendingCopies, type CopyIntent } from "./chart-copy-intent";
+import { chartCopy, dismissCopy, pendingCopies, templatePreview, type CopyIntent } from "./chart-copy-intent";
+import type { FigureStyle } from "../../../shared/figure-style";
+import { styleKey, styleValue, withFigure } from "./figure-field";
 import type { LibraryCard } from "./chart-library-session";
 
 type Status = "template" | "loading" | "saving" | "saved" | "conflict" | "failed";
@@ -17,12 +20,21 @@ interface State {
   error: string;
   base?: Item;
   undo?: JoinedChange;
+  confirmedUndo?: ConfirmedFigureUndo;
   dirty: boolean;
   edits?: ReturnType<typeof readEdits>;
   review?: ChartEdit;
   copies?: ReturnType<typeof pendingCopies>;
   copying?: CopyIntent;
   dirtyBeforeCopy?: boolean;
+  templateDraft?: LibraryCard;
+  previewOrigin?: string;
+}
+
+/** The recovery shelf alone is not a draft. After a cold open we still show
+ * the saved revision until the user explicitly restores a pending preview. */
+export function isFigureDraft(work?: State) {
+  return !!work?.dirty && (!!work.templateDraft || work.review?.entry.field === "figure");
 }
 
 function cardOf(item: Item): LibraryCard {
@@ -33,7 +45,7 @@ function cardOf(item: Item): LibraryCard {
 }
 
 // The work library remains the only source of cards. Browser recovery can
-// supply only one pending theme enum or title for the explicitly selected existing ID.
+// supply only one pending field for the explicitly selected existing ID.
 export function joinedCharts(show: (card: LibraryCard) => void, notify: () => void) {
   const library = joinedHeaders()["X-WildBench-Library"];
   function source(base: Item, card: LibraryCard) {
@@ -44,15 +56,25 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   }
   let state: State = { rows: [], status: "template", error: "", dirty: false };
   let pending: Promise<boolean> | undefined;
+  // Reset may produce exactly the same target as undo. Retain the explicit
+  // action for this live edit (including its retry), never infer it from a
+  // matching value or from a browser record after a restart.
+  const resets = new WeakSet<ChartEdit>();
   const change = (next: Partial<State>) => {
     state = { ...state, ...next };
     notify();
   };
-  function loaded(base: Item, undo?: JoinedChange, directory = state.rows) {
+  function loaded(base: Item, undo?: JoinedChange, directory = state.rows, confirmedUndo?: ConfirmedFigureUndo, previewOrigin?: string) {
     const card = cardOf(base);
     const rows = directory.filter(row => row.id !== base.id);
     rows.push({ id: base.id, title: card.spec.title, version: base.version });
-    state = { rows, base, undo, copies: pendingCopies(library), edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
+    // A same-looking style on a later revision is not proof of authorship.
+    // Expire both undo affordances if the confirmed version moved.
+    if (state.confirmedUndo && undo === state.undo) {
+      if (base.version === state.confirmedUndo.version && base.id === state.confirmedUndo.workKey) confirmedUndo = state.confirmedUndo;
+      else undo = undefined;
+    }
+    state = { rows, base, undo, confirmedUndo, previewOrigin, copies: pendingCopies(library), edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
     show(card);
   }
   function run(write: boolean, job: () => Promise<void>) {
@@ -81,6 +103,11 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     return row.version;
   }
   function refresh(id?: string) {
+    if (!id && state.templateDraft) {
+      const template = state.templateDraft;
+      reset();
+      show(template);
+    }
     run(false, async () => {
       checkLibrary();
       const items = await joinedDirectory();
@@ -153,19 +180,63 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       verifyEdit(file);
       const { operation, original, target, attempted } = file.entry;
       const document = (value: string) => serializeChartDocument(applyValue(card, file, value));
-      const submit = file.entry.field === "title" ? saveChartTitle : saveChartTheme;
+      const submit = file.entry.field === "title" ? saveChartTitle
+        : file.entry.field === "figure" ? saveChartFigure : saveChartTheme;
       const start = { ...base, body: { ...base.body, document: document(original) } };
       const change = await submit(start, document(target), operation, attempted && document(attempted));
       try { forgetEdit(file); } catch { /* A confirmed write stays confirmed; retain replaced records. */ }
-      loaded(change.after, change.before === change.after ? state.undo : change);
+      if (file.entry.field === "figure") {
+        // saveChartFigure verifies the operation against the activity head.
+        // A read-only match or an already-superseded receipt is never an undo grant.
+        const ownsHead = (!operation.undoOf || resets.has(file)) && change.before !== change.after &&
+          change.after.version === change.before.version + 1;
+        loaded(change.after, ownsHead ? change : undefined, state.rows, ownsHead ? {
+          workKey: operation.id, libraryId: operation.library, operationId: operation.operationId,
+          version: change.after.version, before: styleValue(original), after: styleValue(target),
+        } : undefined);
+      } else loaded(change.after, change.before === change.after ? state.undo : change);
     });
+  }
+  function setFigure(current: LibraryCard, target?: FigureStyle, intent?: { undoOf?: string; reset?: true }) {
+    if (pending || state.copying || state.dirty || state.edits?.files.length) return false;
+    try {
+      checkLibrary();
+      if (intent?.reset && (target !== undefined || intent.undoOf !== undefined)) {
+        throw new WorkConflict("恢复默认的目标不匹配，请重新打开图表样式。");
+      }
+      const draft = withFigure(current, styleKey(target));
+      if (!state.base) {
+        if (current.source !== null || !target || intent?.undoOf !== undefined || state.copies?.files.some(file => file.source === current.id)) return false;
+        // Preserve the in-page downloadable document even if the browser
+        // rejects the marker before the first request can leave the machine.
+        state = { ...state, templateDraft: current, dirty: true, dirtyBeforeCopy: false };
+        show(draft);
+        forkChart(draft);
+        return true;
+      }
+      const src = source(state.base, current);
+      const owner = ownedFigureUndo({
+        workKey: src.id, libraryId: src.library, revision: src.version,
+        value: current.appearance.figureStyle, confirmedUndo: state.confirmedUndo,
+      });
+      // A rollback may come from either the style dialog or toolbar. Pin it to
+      // the original receipt even if another tab later restores identical paint.
+      const undoOf = owner && styleKey(owner.before) === styleKey(target) ? owner.operationId : undefined;
+      if (intent?.undoOf !== undefined && intent.undoOf !== undoOf) {
+        throw new WorkConflict("上次应用的版本已变，请重新打开图表样式。");
+      }
+      const edit = stageFigure(src, current.appearance.figureStyle, target, undoOf);
+      if (intent?.reset) resets.add(edit);
+      startEdit(edit, draft);
+      return true;
+    } catch (error) { fail(error); return false; }
   }
   function setTheme(current: LibraryCard, target: Theme) {
     if (pending || state.copying || current.appearance.theme === target) return;
     const draft = withTheme(current, target);
     if (!state.base?.version || state.dirty && !state.review) return save(draft);
     const prior = state.review;
-    if (prior?.entry.field === "title" || (!prior && state.edits?.files.length)) {
+    if (prior?.entry.field || (!prior && state.edits?.files.length)) {
       return fail("请先恢复或处理待核对的图表修改。此次选择未保存。");
     }
     try {
@@ -212,6 +283,16 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   }
   // A failed fork is not a new selection. Keep the source and any pending
   // edit intact, with a downloadable preview, until its exact copy is proved.
+  function reviewTemplate(file: CopyIntent, template?: LibraryCard) {
+    if (pending || !template || !state.copies?.files.includes(file) || state.dirty) return;
+    run(false, async () => {
+      const draft = await templatePreview(file, template);
+      checkLibrary();
+      state = { rows: state.rows, copies: state.copies, templateDraft: template, dirtyBeforeCopy: false,
+        copying: file, dirty: true, status: "failed", error: "已恢复模板样式到预览。尚未确认入库。" };
+      show(draft);
+    });
+  }
   function forkChart(card?: LibraryCard, file?: CopyIntent) {
     if (pending || (!card && (!file || !state.copies?.files.includes(file) ||
         (state.dirty && state.copying?.operationId !== file.operationId)))) return;
@@ -223,13 +304,19 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
         checkLibrary();
         if (view !== state || (card && base && card.id !== base.id)) throw new WorkConflict("图表已切换，请核对副本。");
       };
-      const input = card && { source: card.id, version: base?.version ?? 0, document: serializeChartDocument(card) };
+      const input = card && { source: card.id, version: base?.version ?? 0, document: serializeChartDocument(card),
+        templateStyle: state.templateDraft ? styleKey(card.appearance.figureStyle) : undefined };
       const saved = await chartCopy(library, prior, input, verify, intent => {
         change({ dirty: true, dirtyBeforeCopy: state.dirtyBeforeCopy ?? state.dirty, copying: intent, copies: pendingCopies(library) });
         view = state;
       });
       verify();
-      loaded(saved);
+      // chartCopy has confirmed the exact operation, v1 document and active
+      // head. Only that template transition may carry an in-page view across IDs.
+      const staged = state.copying ?? prior;
+      const origin = staged?.templateStyle && staged.source === state.templateDraft?.id &&
+        staged.id === saved.id && saved.version === 1 ? staged.source : undefined;
+      loaded(saved, undefined, state.rows, undefined, origin);
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     });
   }
@@ -244,6 +331,11 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       };
       await dismissCopy(library, file, verify);
       verify();
+      if (state.templateDraft && state.copying?.operationId === file.operationId) {
+        const template = state.templateDraft;
+        reset();
+        show(template);
+      }
       change({ copying: undefined, dirty: state.dirtyBeforeCopy ?? state.dirty, dirtyBeforeCopy: undefined,
         copies: pendingCopies(library), status: "failed", error: "仅移除本机核对记录。副本是否已写入请在作品中心核对。" });
     });
@@ -269,6 +361,13 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   function undo() {
     const last = state.undo;
     if (!last || state.dirty || state.edits?.files.length) return;
+    if (state.confirmedUndo) {
+      const owner = state.confirmedUndo;
+      if (!state.base || state.base.id !== owner.workKey || state.base.version !== owner.version ||
+          styleKey(cardOf(state.base).appearance.figureStyle) !== styleKey(owner.after)) return;
+      setFigure(cardOf(state.base), owner.before, { undoOf: owner.operationId });
+      return;
+    }
     run(true, async () => {
       // Inverse against the acknowledged commit, not the stale editing base.
       const result = await saveJoinedChange(last.after, last.before.body.document);
@@ -279,7 +378,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { rows: state.rows, copies: state.copies, status: "template", error: "", dirty: false };
   }
   return {
-    read: () => state, refresh, save, abandonCopy, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
+    read: () => state, refresh, save, abandonCopy, reviewTemplate, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, setFigure, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
     blocked: () => !!pending || state.dirty,
     pending: () => pending ? [pending] : [],
   };

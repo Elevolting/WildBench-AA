@@ -51,9 +51,13 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
     void patchDataset({ models: models.map(row => row.hidden ? { ...row, hidden: undefined } : row) });
   }
 
-  function resetRowColors() {
+  function resetRowColors(covered: ReadonlySet<string>) {
     const { models } = currentDataset();
-    void patchDataset({ models: models.map(row => row.customColor ? { ...row, customColor: undefined } : row) });
+    // The batch action must follow exactly the same boundary as the row
+    // controls. Resetting an invisible base color is a destructive edit.
+    const next = models.map(row => row.customColor && !(row.rowId && covered.has(row.rowId))
+      ? { ...row, customColor: undefined } : row);
+    if (next.some((row, i) => row !== models[i])) void patchDataset({ models: next });
   }
 
   function moveRows(rows: readonly RankedModel[], from: string, to: string) {

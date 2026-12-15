@@ -9,7 +9,7 @@ import { onBoardAction } from "../../board-action";
 import type { MetricRow } from "../../chart-library/chart-spec";
 import { MatrixCellInput, MatrixColorInput, MatrixProviderInput, MatrixTextInput } from "./studio-matrix-inputs";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
-import { StudioColumnHeader, StudioRowVisibility } from "../../studio-table-controls";
+import { StudioCoveredColor, StudioRowColorHint, StudioColumnHeader, StudioRowVisibility } from "../../studio-table-controls";
 import styles from "../../builder.module.css";
 import motion from "../../motion.module.css";
 
@@ -223,9 +223,11 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
   actions: BatchActions;
 }) {
   const { draft: { spec, appearance: { rowColorOverrides } }, rowColors, baseRowColors } = visuals;
+  const overrides = new Map(visuals.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
   const { editMeasureLabel, currentProvider, updateRow, setRowColor, updateCellValue, removeRow } = actions;
   return (
     <div id="studio-matrix-batch-table" className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
+      {overrides.size > 0 && <StudioRowColorHint />}
       <table className={styles.editorTable}>
         <thead>
           <tr>
@@ -243,8 +245,9 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
           </tr>
         </thead>
         <tbody>
-          {spec.rows.map((row, rIdx) => (
-            <tr key={rIdx} data-studio-row-hidden={row.hidden || undefined}>
+          {spec.rows.map((row, rIdx) => {
+            const override = overrides.get(visuals.draft.rowIds?.[rIdx] ?? "");
+            return <tr key={rIdx} data-studio-row-hidden={row.hidden || undefined}>
               <td style={{ textAlign: "center" }}>
                 <StudioRowVisibility testId={`studio-matrix-model-visibility-${rIdx}`} name={row.name}
                   hidden={Boolean(row.hidden)} onToggle={() => updateRow(rIdx, { hidden: row.hidden ? undefined : true })} />
@@ -259,9 +262,10 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
                 }} />
               </td>
               <td>
+                {override ? <StudioCoveredColor id={`studio-matrix-color-${rIdx}`} label={`${row.name} 自定义颜色`} value={override} /> :
                 <MatrixColorInput key={colorKey} rowIndex={rIdx} name={row.name}
                   color={rowColors[rIdx]} baseColor={baseRowColors[rIdx]} hasOverride={rowColorOverrides[`row-${rIdx}`] !== undefined}
-                  onCommit={value => setRowColor(rIdx, value)} />
+                  onCommit={value => setRowColor(rIdx, value)} />}
               </td>
               {spec.measures.map((measure, cIdx) => (
                 <td key={cIdx}>
@@ -280,8 +284,8 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
                   <Trash2 size={13} />
                 </button>
               </td>
-            </tr>
-          ))}
+            </tr>;
+          })}
         </tbody>
       </table>
     </div>

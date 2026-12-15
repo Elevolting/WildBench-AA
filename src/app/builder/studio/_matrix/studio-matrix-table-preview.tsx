@@ -22,9 +22,9 @@ function heatmapCellStyle(norm: number | null, isDark: boolean): { backgroundCol
   };
 }
 
-export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals }: { visuals: MatrixVisuals }) {
+export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sample = false }: { visuals: MatrixVisuals; sample?: boolean }) {
   const { previewSpec: spec, weightedRows, displayAverage, isNormalizedWeighted, weightedFormat } = visuals.publication;
-  const { cellStyle, theme } = visuals.presentation;
+  const { cellStyle } = visuals.presentation;
   const { rowColors: previewRowColors } = visuals.comparisonProps;
   const leaders = cellStyle === "heatmap" ? [] : spec.measures.map((m, idx) => columnLeaders(spec.rows, idx, m.better));
   const normalizedByCol = cellStyle === "academic" ? [] : spec.measures.map((m, idx) => normalizeColumn(spec.rows, idx, m.better));
@@ -33,7 +33,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals }: 
   const secondWeighted = validWeighted[1] ?? null;
 
   return (
-    <div className={`${styles.paperTableWrap} ${motion.panelSwitch}`}>
+    <div data-figure-pan={sample || undefined} className={`${styles.paperTableWrap} ${motion.panelSwitch}`}>
       <table className={styles.paperTable}>
         <thead>
           <tr>
@@ -78,7 +78,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals }: 
 
                   if (cellStyle === "heatmap") {
                     return (
-                      <td key={cIdx} style={heatmapCellStyle(norm, theme === "dark")}>
+                      <td key={cIdx} style={heatmapCellStyle(norm, visuals.comparisonProps.dark)}>
                         {formatted}
                       </td>
                     );
@@ -122,11 +122,11 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals }: 
   );
 });
 
-export const MatrixWeightedPreview = memo(function MatrixWeightedPreview({ visuals }: { visuals: MatrixVisuals }) {
+export const MatrixWeightedPreview = memo(function MatrixWeightedPreview({ visuals, sample = false }: { visuals: MatrixVisuals; sample?: boolean }) {
   const { rankedRows, isNormalizedWeighted, weightedFormat } = visuals.publication;
   const { rowColors: previewRowColors, dark } = visuals.comparisonProps;
   if (!rankedRows.length) return (
-    <div id="studio-matrix-empty-weighted" className={styles.chartBody}>
+    <div id={sample ? undefined : "studio-matrix-empty-weighted"} className={styles.chartBody}>
       <p className={styles.empty}>暂无可计分模型，请检查指标权重和完整记录选项。</p>
     </div>
   );
@@ -139,11 +139,11 @@ export const MatrixWeightedPreview = memo(function MatrixWeightedPreview({ visua
         models={weightedChartModels}
         metric={(!isNormalizedWeighted ? "加权综合分" : "归一化加权指数 (0–100)") + " · 已测/计分指标"}
         selectedProvider={null}
-        plotId="studio-matrix-weighted-chart"
+        sample={sample} plotId={sample ? "figure-weighted-plot" : "studio-matrix-weighted-chart"}
         sortDirection="desc"
         formatLabel={(value) => formatCell(value, weightedFormat)}
         styleOptions={{
-          dark,
+          dark, figureStyle: visuals.comparisonProps.figureStyle, localOverrides: visuals.displayStyle?.localOnly,
           orientation: weightedChartModels.length > 8 ? "horizontal" : "vertical",
           barRadius: 4,
           showGrid: true,

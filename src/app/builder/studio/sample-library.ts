@@ -132,6 +132,7 @@ type Update = ((state: LeaderboardStoreState, accepted?: boolean) => Leaderboard
     { action: "blank" | "preset" | "archive"; project: RankingProject };
   rankingUndo?: RankingUndo;
   rankingOperation?: RankingOperation;
+  verifyFigure?: (head: WorkSnapshot) => void;
 };
 
 function requireBinding(op: RankingOperation, library: string, target: string) {
@@ -493,6 +494,17 @@ export class SampleLibrary implements LeaderboardStorage {
           // Same-base writes already have an active/version guard in the SQLite transaction.
           if (current.version !== op.baseVersion) await checkActive(op, this.identity.id, current);
         }
+        updater.verifyFigure?.(current);
+        if (op && updater.verifyFigure && current.version !== op.baseVersion) {
+          // Equal colors alone cannot acknowledge a write. This precise operation
+          // must own the currently active successor before granting undo rights.
+          if (current.version !== op.baseVersion + 1 ||
+              await acceptedVersion(op, this.identity.id, current, op.operationId) !== current.version) {
+            throw new Error("未找到本次样式的保存凭据，不能认领其他页面的修改。请先核对待稿。");
+          }
+          updater.verifyFigure(current);
+          return this.publish(current);
+        }
         const accepted = op?.previous ? await priorAccepted(op, this.identity.id, current) : undefined;
         if (op) requireBinding(op, this.identity.id, target);
         const previous = stateFor(current, this.directory);
@@ -532,8 +544,15 @@ export class SampleLibrary implements LeaderboardStorage {
         // Reuse the persisted attempt only at its original base. A CAS rebase is a new request.
         const token = op && op.baseVersion === current.version && body.updatedAt === op.updatedAt
           ? op.operationId : crypto.randomUUID();
-        const saved = await put(body, creating ? 0 : current.version, token,
-          op ? () => checkRankingSave(op, this.identity.id, current, body, token) : undefined);
+        let checked = false;
+        const verify = op ? () => {
+          checked = true;
+          return checkRankingSave(op, this.identity.id, current, body, token);
+        } : undefined;
+        const saved = await put(body, creating ? 0 : current.version, token, verify,
+          updater.verifyFigure ? () => updater.verifyFigure?.(current) : undefined);
+        // A delayed success for a style application must not downgrade a newer head.
+        if (saved && updater.verifyFigure && verify && !checked) return this.publish(await verify());
         if (saved) return this.publish(saved, creating ? await list() : this.directory);
       }
       throw new Error("工作库连续发生修改，请保留草稿并重试。");

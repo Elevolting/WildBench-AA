@@ -1,5 +1,7 @@
 "use client";
 
+import { MatrixChartChoices, MatrixStyleEditor } from "./studio/_matrix/matrix-chart-choices";
+import { matrixFigureMode, matrixFigureOptions, matrixMarkerRows } from "./studio/_matrix/matrix-figure-roles";
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
   ClipboardPaste,
@@ -31,8 +33,9 @@ import { StudioHiddenRows } from "./studio-table-controls";
 import { MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
 import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
+import { PendingFigureNotice } from "./studio/studio-figure-recovery";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
-import { StudioMatrixPreview } from "./studio/_matrix/studio-matrix-preview";
+import { MatrixFigurePreview, StudioMatrixPreview } from "./studio/_matrix/studio-matrix-preview";
 import { useMatrixVisuals } from "./studio/_matrix/studio-matrix-visuals";
 import styles from "./builder.module.css";
 import toolbar from "./studio-toolbar.module.css";
@@ -96,6 +99,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
 
   const visuals = useMatrixVisuals(saved.draft, presentation, savedModelColors);
   const { hiddenCount, publication: { visibleIndices } } = visuals;
+  const figure = matrixFigureOptions(presentation, visuals.comparisonProps.dark);
+  const markers = matrixMarkerRows(presentation.viewMode, visibleIndices, saved.draft.appearance, visuals.publication.rankedRows);
   const {
     commitSpec, updatePresentation, updateAppearance, selectHighlight,
     savePosterSettings, saveMetricParticipation, addMetricParticipant, setRowColor, updateRow, updateCellValue,
@@ -128,11 +133,11 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
     creating || pastePending ? "busy" : conflict ? "conflict" : saveStatus.state === "failed" ? "failed" :
     (joined ? joined.version : saved.raw) ? "saved" : "idle", {
     draft: partials.hasDraft || Boolean(pasteText.trim()),
-    review: Boolean(joined && joined.id === draftId && (cellFiles.length || cells.unmatched.length)),
+    review: Boolean(joined && joined.id === draftId && (cellFiles.length || cells.unmatched.length || session.figures.items.length)),
   });
 
   return (
-    <>
+    <MatrixChartChoices visuals={visuals} library={joined?.library} work={draftId} session={session.sessionKey}>
       <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="matrix" id="studio-matrix-toolbar">
         <div className={styles.boardSwitcherRow}>
           <div className={toolbar.mode}>
@@ -233,6 +238,10 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           </button>
         )}
       </p>}
+      <PendingFigureNotice recovery={session.figures} saved={saved.draft.presentation?.figureStyle}
+        busy={Boolean(switching || missing || removed || saved.issue || partials.hasDraft || cellFiles.length ||
+          recovery.files.length || pasteText.trim() || (saveStatus.state === "failed" && !session.failedFigure))}
+        retry={item => session.applyFigure(item.intent.after ?? undefined, item)} clear={session.clearFigure} />
       {cells.issue && <div className={styles.error} role="alert" id="studio-matrix-cell-warning">
         {cells.issue}
         {cells.unmatched.map((text, i) => <button type="button" className={styles.chipBtn} key={i}
@@ -387,6 +396,29 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             {inspectorTab === "columns" && <MatrixColumnInspector key={session.sessionKey} visuals={visuals} draftId={draftId}
               actions={{ addMeasure, removeMeasure, editMeasureLabel, updateMeasure, resetWeights, updateWeight,
                 updatePresentation, setError, updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
+            {inspectorTab === "style" && <section className={styles.editorSection}>
+              <h3>颜色与样式</h3>
+              <MatrixStyleEditor groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
+                workKey={`matrix:${draftId ?? presetId}`} libraryId={joined?.library}
+                revision={joined?.version} confirmedUndo={session.figures.confirmedUndo}
+                {...figure} value={presentation.figureStyle}
+                mode={matrixFigureMode(presentation.viewMode, visuals.publication.rankedRows.length)}
+                rows={figure.mode !== "matrix" ? undefined : saved.draft.rowIds?.map((id, i) => {
+                  const pinnedColor = saved.draft.appearance.rowColorOverrides[`row-${i}`];
+                  const offPlot = markers.has(i) ? undefined : saved.draft.spec.rows[i].hidden
+                    ? "请先在批量表格显示此行，再选择它改色。"
+                    : "请先切换到「论文对比大表」，再选择它改色。";
+                  return { id, label: visuals.rowLabels[i], offPlot, pinnedColor, originalColor: pinnedColor ?? visuals.baseRowColors[i] };
+                })}
+                renderPreview={style => <MatrixFigurePreview source={visuals} style={style} />}
+                disabled={Boolean(unpublished || missing || removed || conflict || saved.issue || partials.hasDraft)}
+                onApply={next => session.applyFigure(next)} />
+              {figure.mode === "ink" && <small>强调色用于最高分曲线。曲线随权重显示当时的最高分，并不固定代表某个模型。</small>}
+              {figure.mode === "palette" && <small>色板在本图中表示{presentation.viewMode === "coverage" ? "参评状态" : "名次区间"}，单行颜色仅在按模型着色的图中显示。</small>}
+              {presentation.figureStyle?.localOnly && <small>只覆盖指定行，其余模型沿用原皮肤与配色。</small>}
+              {presentation.figureStyle?.applied && <small>只应用手动调整的样式，其余沿用原皮肤与配色。</small>}
+              {presentation.figureStyle && !presentation.figureStyle.localOnly && !presentation.figureStyle.applied && <small>作品样式优先于皮肤。单行覆盖优先于原行色和色板。恢复默认可重新使用原设置。</small>}
+            </section>}
             {inspectorTab === "style" && <MatrixStyleInspector key={session.sessionKey} visuals={visuals}
               actions={{ updatePresentation, updateAppearance, selectHighlight,
                 updateMetadata: patch => commitSpec(current => ({ ...current, ...patch })) }} />}
@@ -421,6 +453,6 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
       {modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
       {recordOpen && spec.rows.length > 0 && <MatrixRecordEditor key={session.sessionKey} session={session}
         updateRow={updateRow} onClose={() => setRecordOpen(false)} />}
-    </>
+    </MatrixChartChoices>
   );
 }

@@ -1,8 +1,9 @@
 import { readChartDocument, serializeChartDocument, type ChartAppearance, type ChartDocument } from "../../shared/charts/chart-document";
 import { sameDocumentValue } from "../../shared/document-json";
 import { apiPrefix } from "../../shared/import-api";
-import { itemsRoute, type Item } from "../../shared/work-items";
+import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-items";
 import { validId } from "../../shared/work-library";
+import { styleKey, withFigure } from "./chart-library/figure-field";
 import type { JoinedChange } from "./joined-item";
 import { workClient, WorkConflict } from "./studio/work-client";
 import { joinedHeaders } from "./work-session-headers";
@@ -13,10 +14,11 @@ export interface ChartOperation {
   operationId: string;
   baseVersion: number;
   previous?: { operationId: string; baseVersion: number };
+  undoOf?: string;
 }
 
 interface Projection<T extends string> {
-  label: "图卡皮肤" | "标题";
+  label: "图卡皮肤" | "标题" | "图表样式";
   value: (chart: ChartDocument) => T;
   apply: (chart: ChartDocument, value: T) => ChartDocument;
 }
@@ -32,6 +34,12 @@ const title: Projection<string> = {
   apply: (chart, value) => ({ ...chart, spec: { ...chart.spec, title: value } }),
 };
 
+const figure: Projection<string> = {
+  label: "图表样式",
+  value: chart => styleKey(chart.appearance.figureStyle),
+  apply: withFigure,
+};
+
 // The default AA appearance is omitted in portable JSON. Compare parsed fields,
 // never the presence of libraryAppearance or the position of a work in the list.
 export function saveChartTheme(base: Item, document: string, operation: ChartOperation,
@@ -44,7 +52,12 @@ export function saveChartTitle(base: Item, document: string, operation: ChartOpe
   return saveField(title, base, document, operation, attempted);
 }
 
-// Only these two projections can enter. Reapply one scalar to the active head;
+export function saveChartFigure(base: Item, document: string, operation: ChartOperation,
+    attempted?: string): Promise<JoinedChange> {
+  return saveField(figure, base, document, operation, attempted);
+}
+
+// Only these three projections can enter. Reapply one field to the active head;
 // never replay a stale chart body over another editor's data or appearance.
 async function saveField<T extends string>(field: Projection<T>, base: Item, document: string,
     operation: ChartOperation, attempted?: string): Promise<JoinedChange> {
@@ -52,6 +65,8 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
   if (!validId(base.id) || base.body.id !== base.id || base.body.kind !== "chart" || !Number.isSafeInteger(base.version) ||
       operation.id !== base.id || !validId(operation.library) || !validId(operation.operationId) ||
       !Number.isSafeInteger(operation.baseVersion) || operation.baseVersion < 1 || operation.baseVersion > base.version ||
+      (operation.undoOf !== undefined && (field.label !== figure.label || prior || !validId(operation.undoOf) ||
+        operation.undoOf === operation.operationId || operation.baseVersion < 2)) ||
       Boolean(prior) !== (attempted !== undefined) || (prior && (!validId(prior.operationId) ||
         prior.operationId === operation.operationId || !Number.isSafeInteger(prior.baseVersion) ||
         prior.baseVersion < 1 || prior.baseVersion > operation.baseVersion))) {
@@ -110,17 +125,25 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
     const { item, chart } = await latest();
     const from = prior && (await accepted(item, prior)) !== null ? field.value(first) : field.value(original);
     const recorded = item.version > operation.baseVersion ? await accepted(item, operation) : null;
+    if (operation.undoOf && recorded === null) {
+      const owner = { operationId: operation.undoOf, baseVersion: operation.baseVersion - 1 };
+      if (item.version !== operation.baseVersion || await accepted(item, owner) !== item.version) {
+        throw new WorkConflict("图表已更新，不能撤销旧版本。工作库未覆盖，请下载或放弃待核对的撤销稿。");
+      }
+    }
     const current = field.value(chart);
     if (recorded !== null || current === goal) {
       if (current !== goal) throw new WorkConflict(conflict);
       if (recorded === null && from !== goal) {
-        const name = field.label === "标题" ? "标题" : "皮肤";
+        const name = field.label === "图卡皮肤" ? "皮肤" : field.label;
         throw new WorkConflict("当前" + name + "相同，但未确认本次操作，请保留待稿核对。");
       }
       return { before: item, after: item };
     }
     if (current !== from) throw new WorkConflict(conflict);
-    const next = serializeChartDocument(field.apply(chart, goal));
+    // Save and compare exactly the bytes the transport normalizes. Introducing
+    // the first style can change libraryAppearance property order.
+    const next = normalizeDocument("chart", serializeChartDocument(field.apply(chart, goal)));
     let uncertain = false, saved: Item | undefined;
     check();
     try {

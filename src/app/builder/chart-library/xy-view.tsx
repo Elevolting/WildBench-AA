@@ -1,13 +1,15 @@
-import { useState } from "react";
-import { CartesianGrid, Customized, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+import { useChartChoice } from "./chart-preview";
+import { CartesianGrid, Curve, type CurveProps, Customized, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 
+import { paints, seriesPaint, type FigureStyle } from "../../../shared/figure-style";
 import { ChartReadout } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
+import { markEdge } from "./metric-paint";
 import { modelBrand } from "../model-brand";
 import { PointLabels, type PlotGeometry } from "../point-labels";
 import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
 import { SeriesLegend } from "./series-legend";
-import { modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";
+import { distinguishSeries, modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";
 import styles from "./library.module.css";
 
 interface PointShape {
@@ -139,22 +141,10 @@ function TimeRange({ dates, start, end, setStart, setEnd }: {
   );
 }
 
-export function XYView({ spec }: { spec: XYChartSpec }) {
-  const [selected, setSelected] = useState<string | null>(null);
-  const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
-  const [range, setRange] = useState<{ dates: string; start: number; end: number } | null>(null);
-  if (!spec.points.length) return <p className={styles.empty}>没有可显示的数据点。</p>;
-  const dateKey = dates.join(",");
-  const start = range?.dates === dateKey ? range.start : dates[0];
-  const end = range?.dates === dateKey ? range.end : dates[dates.length - 1];
-  const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
-  const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
-  const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
+/** The unstyled swatch, legend and plot use the same identity and the
+ * same provider/threshold resolution before any range filtering. */
+export function xyGroups(spec: XYChartSpec) {
   const linked = ["linked", "line", "step", "calibration"].includes(spec.kind);
-  const labelled = ["scatter", "frontier", "linked"].includes(spec.kind);
-  const calibration = spec.kind === "calibration";
-  const tradeoff = spec.kind === "frontier" || spec.kind === "linked";
-  const points = timeline ? spec.points.filter((point) => point.x >= start && point.x <= end) : spec.points;
   const groupKey = (point: PlotPoint) => linked ? point.series : point.provider;
   const groups = new Map<string, PlotPoint[]>();
   for (const point of spec.points) {
@@ -163,9 +153,50 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
     if (items) items.push(point);
     else groups.set(key, [point]);
   }
+  const byProvider = new Map<string, string[]>();
+  for (const [label, items] of groups) {
+    const provider = items[0].provider;
+    if (items.every(point => point.provider === provider)) {
+      const names = byProvider.get(provider) ?? [];
+      names.push(label);
+      byProvider.set(provider, names);
+    }
+  }
   const modelSeries = spec.kind !== "step" && spec.seriesRole !== "metric";
   const sortedLabels = [...groups.keys()].sort();
-  const series = [...groups].map(([label, items]) => {
+  const entries = [...groups].map(([label, items]) => {
+    const providers = [...new Set(items.map((point) => point.provider))];
+    const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(modelBrand({ name: label, provider: providers[0] }).logo);
+    const provider = modelSeries && providers.length === 1 && (spec.seriesRole === "model" || inferredModel) ? providers[0] : undefined;
+    const siblings = provider ? byProvider.get(provider) ?? [] : [];
+    const thresholdColor = spec.kind === "step" ? progressThresholdColor(label) : undefined;
+    const style = thresholdColor ? { dash: "solid", symbol: "square" as const } : modelSeriesStyle(label, provider ? siblings : sortedLabels);
+    const originalColor = provider ? modelBrand({ name: label, provider }).color : thresholdColor ?? statisticalColor(label);
+    return { label, items, provider, style, thresholdColor, originalColor };
+  });
+  return { entries, sortedLabels, groupKey, linked };
+}
+
+export function XYView({ spec, figureStyle, sample = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; sample?: boolean }) {
+  const [highlight, setSelected] = useChartChoice("highlight", null);
+  const { entries, sortedLabels, groupKey, linked } = xyGroups(spec);
+  const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
+  const [range, setRange] = useChartChoice("range", null);
+  if (!spec.points.length) return <p className={styles.empty}>没有可显示的数据点。</p>;
+  const dateKey = dates.join(",");
+  const start = range?.dates === dateKey ? range.start : dates[0];
+  const end = range?.dates === dateKey ? range.end : dates[dates.length - 1];
+  const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
+  const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
+  const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
+  const legend = figureStyle?.legend ?? "top";
+  const selected = legend === "hidden" ? null : highlight;
+  const labelled = ["scatter", "frontier", "linked"].includes(spec.kind);
+  const calibration = spec.kind === "calibration";
+  const tradeoff = spec.kind === "frontier" || spec.kind === "linked";
+  const points = timeline ? spec.points.filter((point) => point.x >= start && point.x <= end) : spec.points;
+  const slots = figureStyle && new Map(sortedLabels.map((label, index) => [label, index]));
+  const series = distinguishSeries(entries.map(({ label, items, provider, style, thresholdColor, originalColor }) => {
     const ordered = orderedPoints(items, spec.kind);
     let segments: RenderPoint[][];
     if (timeline && spec.kind === "step") {
@@ -175,23 +206,25 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
     } else {
       segments = [ordered];
     }
-    const providers = [...new Set(items.map((point) => point.provider))];
-    const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(modelBrand({ name: label, provider: providers[0] }).logo);
-    const provider = modelSeries && providers.length === 1 && (spec.seriesRole === "model" || inferredModel) ? providers[0] : undefined;
-    const siblings = provider ? [...groups].filter(([, points]) => points.every((point) => point.provider === provider)).map(([name]) => name).sort() : [];
-    const thresholdColor = spec.kind === "step" ? progressThresholdColor(label) : undefined;
-    const style = thresholdColor ? { dash: "solid", symbol: "square" as const } : modelSeriesStyle(label, provider ? siblings : sortedLabels);
+    const customized = figureStyle && (paints(figureStyle, "palette") || paints(figureStyle, "lineStyle") ||
+      paints(figureStyle, "pointShape") || figureStyle.series?.some(item => item.id === label));
+    const paint = customized ? seriesPaint(figureStyle, label, sortedLabels, { ...style, color: originalColor }, slots) : undefined;
+    const color = paint?.color ?? originalColor;
+    const authored = paints(figureStyle, "palette") || figureStyle?.series?.some(item => item.id === label && item.color);
+    const edge = authored || paints(figureStyle, "background") ? markEdge(figureStyle, color) : undefined;
     return {
       label,
       provider,
+      edge,
       thresholdColor,
-      dash: linked && !thresholdColor ? style.dash : undefined,
-      symbol: style.symbol,
+      dash: linked ? paint?.dash ?? (thresholdColor ? undefined : style.dash) : undefined,
+      markerOnly: !linked && !!(paint || edge),
+      symbol: paint?.symbol ?? style.symbol,
       points: segments.flat(),
       segments,
-      color: provider ? modelBrand({ name: label, provider }).color : thresholdColor ?? statisticalColor(label),
+      color,
     };
-  });
+  }), figureStyle, linked);
   const visiblePoints = timeline ? series.flatMap((item) => item.points) : points;
   const domainPoints = visiblePoints.length ? visiblePoints : spec.points;
   const xDomain: [number, number] = calibration ? [0, 100]
@@ -212,11 +245,11 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
 
   return (
     <>
-      <SeriesLegend items={series} selected={selected} onSelect={setSelected} />
-      {tradeoff && <p className={styles.plotKey}><span className={styles.areaKey} /> 优势区域（轴范围中点划分） <span className={styles.lineKey} /> 当前全部数据的帕累托前沿；图例仅高亮</p>}
+      {legend === "top" && <SeriesLegend sample={sample} items={series} selected={selected} onSelect={setSelected} />}
+      {tradeoff && <p className={styles.plotKey}><span className={styles.areaKey} /> 优势区域（轴范围中点划分） <span className={styles.lineKey} /> 当前全部数据的帕累托前沿{legend !== "hidden" && "；图例仅高亮"}</p>}
       {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : "输入数据为已汇总的置信度分箱"}</p>}
       <div className={styles.scrollChart}>
-        <div className={styles.plot} style={{ minWidth: 600 }}>
+        <div className={styles.plot} style={{ minWidth: sample ? 380 : 600 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ScatterChart margin={{ top: 16, bottom: 35, right: 28, left: 36 }}>
               <CartesianGrid vertical={calibration} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
@@ -245,14 +278,25 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
               {series.flatMap((item) => {
                 const opacity = selected && selected !== item.label ? 0.19 : 1;
                 const squareRadius = item.thresholdColor ? 4 : 4.8;
+                const width = item.thresholdColor ? 1 : 2;
+                const dash = item.dash === "solid" ? undefined : item.dash;
+                const type = spec.kind === "step" ? "stepAfter" : "linear";
+                // Retain the actual swatch inside the contrasting outline.
+                // Legacy dark CSS otherwise replaces certain dark strokes.
+                const line = item.edge ? ({ points }: CurveProps) => (
+                  <g opacity={opacity} fill="none" strokeDasharray={dash}>
+                    <Curve type={type} points={points} stroke="currentColor" color={item.edge} strokeWidth={width + 1.6} />
+                    <Curve type={type} points={points} stroke="currentColor" color={item.color} strokeWidth={width} />
+                  </g>
+                ) : { stroke: item.color, strokeOpacity: opacity, strokeWidth: width, strokeDasharray: dash };
                 return item.segments.map((segment, index) => (
                   <Scatter
                     key={`${item.label}-${index}`} name={item.label} data={segment}
-                    line={linked ? { stroke: item.color, strokeOpacity: opacity, strokeWidth: item.thresholdColor ? 1 : 2, strokeDasharray: item.dash === "solid" ? undefined : item.dash } : undefined}
-                    lineJointType={spec.kind === "step" ? "stepAfter" : "linear"}
+                    line={linked ? line : undefined}
+                    lineJointType={type}
                     isAnimationActive={false}
                     shape={({ cx, cy, payload }: PointShape) => payload?.synthetic ? <g /> : (
-                      <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.thresholdColor ? "none" : "white"} strokeWidth={1.2} data-point-name={payload?.name}>
+                      <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.edge ?? (item.thresholdColor ? "none" : "white")} strokeWidth={1.2} data-point-name={payload?.name} data-series-id={item.label}>
                         {item.symbol === "square" ? <rect x={-squareRadius} y={-squareRadius} width={2 * squareRadius} height={2 * squareRadius} />
                           : item.symbol === "diamond" ? <path d="M0 -6 L6 0 L0 6 L-6 0 Z" />
                           : <circle r={linked ? 4.8 : 6.2} />}
@@ -266,15 +310,16 @@ export function XYView({ spec }: { spec: XYChartSpec }) {
                   <PointLabels models={displayPoints.map((point) => ({ ...point, provider: groupKey(point) }))} selectedProvider={selected} geometry={geometry} />
                 )} />
               )}
-              <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
+              {!sample && <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
                 const point: PlotPoint | undefined = payload?.[0]?.payload;
                 return active && point ? <PlotTooltip point={point} spec={spec} /> : null;
-              }} />
+              }} />}
             </ScatterChart>
           </ResponsiveContainer>
         </div>
       </div>
-      {timeline && dates.length > 1 && <TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />}
+      {legend === "bottom" && <SeriesLegend sample={sample} items={series} selected={selected} onSelect={setSelected} />}
+      {!sample && timeline && dates.length > 1 && <TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />}
     </>
   );
 }

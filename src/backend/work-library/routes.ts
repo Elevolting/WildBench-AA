@@ -1,7 +1,9 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { compareWorkRevisions } from "../../shared/work-comparison";
 import { context, validHistoricalMetric, validScoreRow } from "../../shared/ranking-score-context";
-import { readDocumentJson, type JsonObject } from "../../shared/document-json";
+import { defaultPresentation } from "../../shared/ranking-presentation";
+import { readFigureStyle } from "../../shared/figure-style";
+import { readDocumentJson, sameDocumentValue, type JsonObject } from "../../shared/document-json";
 import { object, validId, validateBoard, type WorkBoard } from "../../shared/work-library";
 import { validateItem } from "../../shared/work-items";
 import type { WorkStore } from "./store";
@@ -179,6 +181,48 @@ export function workRoutes(store: WorkStore, items = false) {
     }
     const receipt = store.workReceipt(id, operation, kind ?? (items ? "matrix" : "ranking"));
     return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+  });
+  if (!items) routes.get("/:id/history/:version/color-context", c => {
+    // Only a browser with the explicitly joined library may verify an old
+    // underlay. Never send a historical board, logo, name, source or path.
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const { id, version } = c.req.param();
+    const head = c.req.header("X-WildBench-Head-Version") ?? "";
+    const row = c.req.header("X-WildBench-Color-Row");
+    const expected = c.req.header("X-WildBench-Color-Context");
+    if (c.req.method !== "GET" || new URL(c.req.url).search || !validId(id) || !validScoreRow(row) ||
+        !expected || !/^[0-9a-f]{1,8}$/.test(expected) || Number(version) >= Number(head) ||
+        ![version, head].every(v => /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v)))) {
+      return c.json({ error: "INVALID" }, 400);
+    }
+    const unavailable = () => c.json({ error: "NOT_FOUND" }, 404);
+    try {
+      const baseVersion = Number(version);
+      const pair = store.revisionPair(id, "ranking", Number(head), baseVersion, Number(head));
+      if (!pair) return unavailable();
+      const original = pair.from.body as JsonObject;
+      const current = pair.to.body as JsonObject;
+      validateBoard(original, id);
+      validateBoard(current, id);
+      const previous: WorkBoard = original, latest: WorkBoard = current;
+      const withoutFigure = (board: WorkBoard) => ({
+        ...board, updatedAt: undefined,
+        studioPresentation: { ...(board.studioPresentation ?? defaultPresentation), figureStyle: undefined },
+      });
+      // The rest of the before-image is already available in the client.
+      // Refuse a composite file if *any* of those fields also changed.
+      if (!sameDocumentValue(withoutFigure(previous), withoutFigure(latest)) ||
+          !previous.dataset.models.some(m => m.rowId === row) ||
+          context(previous.dataset, [{ row, field: "customColor" }]) !== expected ||
+          previous.studioPresentation?.figureStyle?.rowColors?.some(m => m.id === row) ||
+          !latest.studioPresentation?.figureStyle?.rowColors?.some(m => m.id === row)) return unavailable();
+      const originalStyle = previous.studioPresentation?.figureStyle;
+      c.header("X-WildBench-Head-Version", head);
+      c.header("X-WildBench-Library", library);
+      return c.json({ id, baseVersion, row, presentation: !!previous.studioPresentation,
+        style: originalStyle ? readFigureStyle(originalStyle) : null });
+    } catch { return unavailable(); }
   });
   if (!items) routes.get("/:id/history/:version/score-context", c => {
     // createApi verifies the supplied library against the open store. Require

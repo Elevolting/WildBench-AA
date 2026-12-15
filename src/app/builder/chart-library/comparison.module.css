@@ -28,3 +28,33 @@
 .secondDot { top: 10px; width: 6px; height: 6px; }
 .legend .hollowKey { width: 11px; height: 11px; background: var(--surface); border: 2px solid var(--ink); }
 .legend .filledKey { width: 8px; height: 8px; background: var(--ink); }
+
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"])) :is(.legend, .reference, .row, .row strong) {
+  font-family: var(--body-face);
+}
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"])) :is(.legend, .reference, .row, .row strong) {
+  font-size: var(--figure-size);
+}
+:global([data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"])) :is(.legend, .reference, .row, .row strong) {
+  font-weight: var(--figure-weight);
+}
+:global([data-figure-style]) :is(.legend, .reference, .row, .row strong) {
+  overflow-wrap: anywhere;
+}
+:global([data-figure-style]) .legend span { max-width: 100%; }
+:global([data-figure-style]) .legend :is(i, svg) { flex-shrink: 0; }
+
+.scroll[role="region"] { container-type: inline-size; }
+.scroll[role="region"]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.scrollHint { display: none; }
+@container (max-width: 649px) {
+  .scrollHint {
+    display: block;
+    position: sticky;
+    left: 0;
+    margin: 0;
+    padding: 4px 12px 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+}

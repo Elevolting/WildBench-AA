@@ -3,7 +3,7 @@
 import { ChevronDown, Moon, Sun } from "lucide-react";
 import Link, { type LinkProps } from "next/link";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 
 import { preventRepeatedBoardAction } from "./board-action";
 import { confirmWorkspaceExit, hasUnsavedChanges } from "./use-unsaved-warning";
@@ -57,6 +57,8 @@ export function WorkspaceHeader({
   commandBusyAction?: () => boolean;
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [temporaryPreferences, setTemporaryPreferences] = useState(false);
+  const preferenceFailed = useCallback(() => setTemporaryPreferences(true), []);
   const router = useRouter();
   const waiting = useRef(false);
   const command = useRef<WorkspaceTarget | null>(null);
@@ -183,13 +185,16 @@ export function WorkspaceHeader({
             aria-label="当前页面工具"
             data-expanded={toolsOpen}
           >
-            <ChartFontSelect />
-            <PngQualitySelect />
-            <PngAspectSelect />
+            <ChartFontSelect onPreferenceFailure={preferenceFailed} />
+            <PngQualitySelect onPreferenceFailure={preferenceFailed} />
+            <PngAspectSelect onPreferenceFailure={preferenceFailed} />
             {actions}
           </div>
         )}
       </div>
+      {current !== "models" && temporaryPreferences && <small role="status" className={styles.temporaryPreferences}>
+        浏览器无法保存部分偏好，字体和图片设置可能仅本页有效。
+      </small>}
       {navigationError && <div className={styles.error} id="workspace-navigation-error" role="alert">
         {navigationError}
         <button id="workspace-dismiss-navigation-error" type="button" className={styles.chipBtn}

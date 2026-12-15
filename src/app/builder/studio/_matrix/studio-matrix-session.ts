@@ -1,4 +1,6 @@
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useFigureRecovery } from "../studio-figure-recovery";
+import type { FigureRecovery } from "../figure-recovery";
 import { cellRecoveries, forgetCell, stageCell, verifyCell, type CellEdit } from "./matrix-cell-recovery";
 import type { JoinedMatrices } from "./joined-matrices";
 import { useUnsavedWarning, warnUntilSaved } from "../../use-unsaved-warning";
@@ -38,6 +40,9 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   const confirmedPresentation = useRef(presentation);
   const presentationRef = useRef(presentation);
   const recovery = useMatrixRecovery(joined?.library);
+  const figures = useFigureRecovery(joined && joined.id === draftId ?
+    { id: joined.id, version: joined.version, library: joined.library, kind: "matrix" } : undefined);
+  const [failedFigure, setFailedFigure] = useState<FigureRecovery>();
   function loadCells() {
     return joined ? cellRecoveries(joined, joined.saved.draft) : { files: [], issue: "", unmatched: [] };
   }
@@ -131,6 +136,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   }, []);
 
   function switchDocument(id: string | null) {
+    setFailedFigure(undefined);
     if (!joined) {
       const url = new URL(window.location.href);
       if (id === null) url.searchParams.delete("matrix");
@@ -177,7 +183,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     setSaveStatus({ state: "saved", label: "" });
   }
 
-  async function submitDraft(next: MatrixDraft, retry?: CellEdit): Promise<WriteOutcome> {
+  async function submitDraft(next: MatrixDraft, retry?: CellEdit, figure?: FigureRecovery): Promise<WriteOutcome> {
     const slot = activeDraftId.current;
     const presentation = presentationRef.current;
     if (joined && cells.files.length && !active.current) {
@@ -204,9 +210,10 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
         verifyCell(retry);
         write.edit = retry;
       } else {
-        write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
+        if (!figure) write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
       }
-      const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit);
+      const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit, figure);
+      if (figure) figures.complete(figure);
       if (write.edit) forgetCell(write.edit);
       return stored;
     }).catch((issue: unknown) => {
@@ -217,7 +224,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
           try { write.edit = stageCell(joined, displayed, snapshot.draft, pending.edit); }
           catch { /* Other changes still have the existing per-tab download path. */ }
         }
-        if (!write.edit && !retry) recovery.keep({ title: next.spec.title,
+        if (!write.edit && !retry && !figure?.raw) recovery.keep({ title: next.spec.title,
           text: serializeMatrixDraft({ ...snapshot.draft, presentation: next.presentation ?? presentation }) });
         if (!write.edit) write.edit = active.current;
       }
@@ -241,11 +248,12 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     return await submitDraft(next) === "saved";
   }
 
-  async function replaceMatrix(next: MatrixDraft & { presentation: MatrixPresentation }): Promise<WriteOutcome> {
+  async function replaceMatrix(next: MatrixDraft & { presentation: MatrixPresentation }, figure?: FigureRecovery): Promise<WriteOutcome> {
     const previous = presentationRef.current;
     presentationRef.current = next.presentation;
     setPresentation(next.presentation);
-    const result = await submitDraft(next);
+    const result = await submitDraft(next, undefined, figure);
+    if (figure && activeDraftId.current === figure.intent.id) setFailedFigure(result === "failed" ? figure : undefined);
     if (result === "failed" && presentationRef.current === next.presentation) {
       presentationRef.current = previous;
       setPresentation(previous);
@@ -253,9 +261,24 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     return !joined && result === "saved" && currentDraft() !== next ? "saved-in-background" : result;
   }
 
+  function applyFigure(figureStyle: MatrixPresentation["figureStyle"], retry?: FigureRecovery) {
+    if (saved.issue || active.current || writes.current.has(activeDraftId.current)) return false;
+    const style = presentationRef.current;
+    const entry = retry ?? figures.stage(style.figureStyle, figureStyle);
+    void replaceMatrix({ ...currentDraft(), presentation: { ...style, figureStyle } }, entry);
+  }
+
+  function clearFigure(item: FigureRecovery) {
+    figures.finish(item);
+    if (failedFigure?.intent.operationId === item.intent.operationId && saveStatus.state === "failed") {
+      setFailedFigure(undefined);
+      setSaveStatus({ state: "saved", label: "" });
+    }
+  }
+
   const cellFiles = review ? [review, ...cells.files.filter(file =>
     file.entry.operation.operationId !== review.entry.operation.operationId)] : cells.files;
-  return { cells, cellFiles, review, openCell, discardCell, retryCell: (edit: CellEdit) => submitDraft(edit.draft, edit),
+  return { figures, applyFigure, clearFigure, failedFigure, cells, cellFiles, review, openCell, discardCell, retryCell: (edit: CellEdit) => submitDraft(edit.draft, edit),
     joined, draftId, sessionKey, saved, error, setError, recovery, conflict, saveStatus, slotGeneration,
     currentDraft, switchDocument, commitDraft, replaceMatrix, presentation, presentationRef, setPresentation };
 }

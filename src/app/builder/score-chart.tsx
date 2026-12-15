@@ -1,6 +1,9 @@
+import { measureFigureValues } from "./figure-bounds";
 import { modelBrand } from "./model-brand";
 import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
 import { useContext, useId, type CSSProperties, type ReactNode } from "react";
+import { paints, paintValue, type FigureStyle } from "../../shared/figure-style";
+import { figureDark, figureEdge, figureInk, insideLabelColor, insetEdge } from "./figure-paint";
 import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { chartTheme } from "./chart-theme";
@@ -29,13 +32,6 @@ export interface ColumnAxis { maximum: number; ticks: number[] }
 
 export function ApiPattern({ id }: { id: string }) {
   return <pattern id={id} width={12} height={12} patternUnits="userSpaceOnUse"><path d="M0 0h6v6H0zm6 6h6v6H6z" fill="#fff" opacity={0.3} /></pattern>;
-}
-
-function insideLabelColor(fill: string): string {
-  const channels = [1, 3, 5].map(start => Number.parseInt(fill.slice(start, start + 2), 16) / 255)
-    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-  return luminance > 0.62 ? "#111214" : "#ffffff";
 }
 
 export interface ChartWatermarkOptions {
@@ -68,6 +64,8 @@ export function ChartSubBar({ styleOptions, legend, minWidth }: {
 }
 
 export interface ScoreChartStyleOptions extends ChartWatermarkOptions {
+  figureStyle?: FigureStyle;
+  localOverrides?: boolean;
   orientation?: "vertical" | "horizontal";
   labelPosition?: "auto" | "top" | "inside";
   barRadius?: number;
@@ -92,7 +90,9 @@ export function ScoreChart({
   styleOptions,
   legend,
   onMoveModel,
+  sample = false,
 }: {
+  sample?: boolean;
   models: ColumnModel[];
   metric: string;
   costLabel?: string;
@@ -113,15 +113,26 @@ export function ScoreChart({
   const configuredArrow = styleOptions?.generationArrow;
   const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
     models.some(({ rowId }) => rowId === configuredArrow.to) ? configuredArrow : undefined;
-  const isDark = Boolean(styleOptions?.dark);
+  const paint = styleOptions?.figureStyle;
+  const textPaint = paints(paint, "background") || paints(paint, "text");
+  const outlinePaint = paints(paint, "background") || paints(paint, "palette") || Boolean(paint?.rowColors?.length);
+  const size = paintValue(paint, "fontSize");
+  const weight = paintValue(paint, "fontWeight");
+  const barWidth = paintValue(paint, "barWidth");
+  const spacing = paintValue(paint, "spacing");
+  const grid = paintValue(paint, "grid");
+  const radius = paintValue(paint, "radius");
+  const labelFit = size !== undefined || barWidth !== undefined || paints(paint, "labelPosition");
+  const isDark = figureDark(paint, Boolean(styleOptions?.dark));
+  const labelPosition = paintValue(paint, "labelPosition") ?? styleOptions?.labelPosition;
   const showGrid = styleOptions?.showGrid !== false;
-  const barRadius = styleOptions?.barRadius ?? 4;
+  const barRadius = radius ?? styleOptions?.barRadius ?? 4;
   const refLine = styleOptions?.referenceLine ?? null;
   const highlightSet = new Set(styleOptions?.highlightIds ?? []);
   const hasHighlight = highlightSet.size > 0;
-  const inkColor = isDark ? "#f8fafc" : chartTheme.ink;
-  const mutedColor = isDark ? "#94a3b8" : chartTheme.tick.fill;
-  const gridColor = isDark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid;
+  const inkColor = paint && textPaint ? figureInk(paint, paint.text) : isDark ? "#f8fafc" : chartTheme.ink;
+  const mutedColor = textPaint ? inkColor : isDark ? "#94a3b8" : chartTheme.tick.fill;
+  const gridColor = grid ? grid : isDark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid;
 
   const chartLabels = chartLabelsFor(models);
   const scores = models.map((model) => model.score);
@@ -145,15 +156,26 @@ export function ScoreChart({
     const upstreams = models.map(visibleBasePublishers);
     const markWidths = upstreams.map(items => svgAttributionWidth(items.length, 16));
     const maxMarkWidth = Math.max(0, ...markWidths);
+    // Keep an authored large number intact. Narrow plots can give it a line
+    // above the common track; wrap only at a separator, never within a unit.
+    const { parts: valueParts, tokenEm, columnEm } = measureFigureValues(size
+      ? models.map(model => formatLabel(model.score) + (model.scoreNote ?? "")) : []);
+    const wide = size !== undefined && size * columnEm > 112;
     const listStyle = {
+      ...(wide ? {
+        "--hbar-font": `${size}px`,
+        "--hbar-token": tokenEm,
+      } : {}),
+      gap: spacing,
       ...(arrow ? { position: "relative", paddingRight: 32 } : {}),
-      ...(longestLabel > 6 ? { "--hbar-value-column": `${longestLabel * 8}px` } : {}),
+      ...(size ? { "--hbar-value-column": `${Math.max(54, (wide ? columnEm : longestLabel * 0.82) * size)}px` } :
+        longestLabel > 6 ? { "--hbar-value-column": `${longestLabel * 8}px` } : {}),
       ...(maxMarkWidth > 16 ? { "--hbar-logo-column": `${maxMarkWidth + 2}px` } : {}),
     } as CSSProperties;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
       <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
-        data-ranking-drag-axis="y" style={listStyle}>
+        data-ranking-drag-axis="y" data-wide-value={wide || undefined} style={listStyle}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
             参考线：{refLine.label}（{formatLabel(refLine.value)}）
@@ -199,7 +221,8 @@ export function ScoreChart({
                 {effort && <span className={styles.hbarEffort} style={{ color: mutedColor }} data-model-label-part="effort">({effort})</span>}
                 {detail && <span className={styles.hbarEffort} style={{ color: mutedColor }} data-model-label-part="detail">{detail}</span>}
               </span>
-              <div className={styles.hbarTrack} style={{ backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#f0f1f3" }}>
+              <div className={styles.hbarTrack} style={{ height: barWidth, borderRadius: radius,
+                backgroundColor: grid ? grid : isDark ? "rgba(255,255,255,0.08)" : "#f0f1f3" }}>
                 <span
                   className={styles.hbarFill}
                   data-texture={model.publicApi === false}
@@ -208,7 +231,8 @@ export function ScoreChart({
                     width: `${Math.abs(end - zero)}%`,
                     backgroundColor: barFill,
                     borderRadius: barRadius,
-                    boxShadow: isDark ? "inset 0 0 0 1px rgba(255,255,255,0.22)" : undefined,
+                    boxShadow: paint && (outlinePaint || grid) ? (end !== zero ? insetEdge(figureEdge(paint, barFill, paint.grid)) : undefined) :
+                      isDark ? "inset 0 0 0 1px rgba(255,255,255,0.22)" : undefined,
                   }}
                 />
                 {refPercent !== null && (
@@ -218,8 +242,9 @@ export function ScoreChart({
                   />
                 )}
               </div>
-              <strong className={styles.hbarValue} style={{ color: inkColor }}>
-                {formatLabel(model.score)}{model.scoreNote}
+              <strong className={styles.hbarValue} style={{ color: inkColor, fontSize: wide ? undefined : size, fontWeight: weight }}>
+                {wide ? valueParts[index].map((part, i) => i % 2 ? part : <span key={i}>{part}</span>)
+                  : <>{formatLabel(model.score)}{model.scoreNote}</>}
               </strong>
             </div>
           );
@@ -236,13 +261,14 @@ export function ScoreChart({
   const isCategory = layout === "category";
   const labels = modelAxisLayout(models, chartLabels);
   const axisHeight = Math.max(isCategory ? 114 : 118, labels.height);
+  const labelPitch = size ? Math.ceil(longestLabel * size * 0.84) + 10 : longestLabel * 7 + 8;
   const margin = {
-    top: arrow ? 58 : 34, left: Math.max(isCategory ? 48 : 46, labels.left),
+    top: (arrow ? 58 : 34) + Math.max(0, (size ?? 13) - 13), left: Math.max(isCategory ? 48 : 46, labels.left),
     right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
   };
-  const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch, longestLabel * 7 + 8) + margin.left + margin.right);
+  const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch, labelPitch, (barWidth ?? (spacing ? (isCategory ? 26 : 36) : 0)) + (spacing ?? 0)) + margin.left + margin.right);
   return (
-    <div className={styles.chartScroll}>
+    <div className={styles.chartScroll} data-figure-pan={sample || undefined}>
       <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
       <div
         id={plotId}
@@ -254,6 +280,7 @@ export function ScoreChart({
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
+            accessibilityLayer={!sample}
             data={models}
             margin={margin}
             barCategoryGap={isCategory ? "20%" : "22%"}
@@ -288,7 +315,7 @@ export function ScoreChart({
               />
             )}
             <Bar
-              dataKey="score" maxBarSize={isCategory ? 26 : 36} isAnimationActive={false}
+              dataKey="score" barSize={barWidth} maxBarSize={barWidth ?? (isCategory ? 26 : 36)} isAnimationActive={false}
               shape={(raw: unknown) => {
                 const { x, y, width, height, background, payload } = raw as ScoreRect;
                 if (x === undefined || y === undefined || width === undefined || height === undefined || !payload) return <g />;
@@ -298,22 +325,30 @@ export function ScoreChart({
                 const isFocused = !hasHighlight || highlightSet.has(payload.rowId ?? "");
                 const rawFill = payload.color ?? customColors?.[payload.provider] ?? modelBrand(payload).color;
                 const fill = !isFocused ? (isDark ? "#475569" : "#cbd5e1") : rawFill;
+                const edge = paint && outlinePaint ? (height ? figureEdge(paint, fill) : undefined) : isDark ? "rgba(255,255,255,0.24)" : undefined;
                 const formatted = formatLabel(payload.score) + (payload.scoreNote ?? "");
                 const plot = background && typeof background === "object" && "y" in background && "height" in background &&
                   typeof background.y === "number" && typeof background.height === "number"
                   ? { y: background.y, height: background.height } : null;
                 const plotHeight = plot?.height ?? 0;
-                const inBar = styleOptions?.labelPosition === "inside" || (
-                  styleOptions?.labelPosition !== "top" && longestLabel <= 4 &&
+                const inBar = labelPosition === "inside" || (
+                  labelPosition !== "top" && longestLabel <= 4 &&
                   shortestFraction * plotHeight >= 26 && width >= longestLabel * 6.5 + 6
                 );
                 const lowerEdge = Math.max(y, y + height);
-                const crossesBottom = negative && plot !== null && lowerEdge + 20 > plot.y + plotHeight;
-                const labelWidth = formatted.length * (width >= 30 ? 8 : 7) + 6;
-                const placeInside = inBar || (crossesBottom && Math.abs(height) >= 22 && width >= labelWidth);
+                const labelSize = size ?? (width >= 30 ? 13 : 12);
+                const offset = labelFit ? labelSize / 2 + 5 : 11;
+                const crossesBottom = negative && plot !== null && lowerEdge + (labelFit ? labelSize + 7 : 20) > plot.y + plotHeight;
+                const labelWidth = formatted.length * (labelFit ? labelSize * 0.84 : width >= 30 ? 8 : 7) + 6;
+                // A narrow custom bar cannot hold a complete number; put that label outside instead.
+                const fits = Math.abs(height) >= labelSize + 8 && width >= labelWidth;
+                const placeInside = labelFit ? (inBar || crossesBottom) && fits :
+                  inBar || (crossesBottom && Math.abs(height) >= 22 && width >= labelWidth);
                 const labelY = placeInside ? y + height / 2 :
-                  negative && !crossesBottom ? lowerEdge + 12 : Math.min(y, y + height) - 11;
-                const labelFill = placeInside && height !== 0 ? insideLabelColor(fill) : inkColor;
+                  negative && !crossesBottom ? lowerEdge + (labelFit ? offset : 12) : Math.min(y, y + height) - offset;
+                const inMark = placeInside && height !== 0;
+                const authored = Boolean(paint || styleOptions?.localOverrides);
+                const labelFill = inMark ? insideLabelColor(fill, authored) : inkColor;
                 const rowProps = drag.rowProps(payload.rowId);
                 return (
                   <g data-model-column={payload.provider} {...rowProps} {...drag.handleProps(payload.rowId)}
@@ -327,14 +362,14 @@ export function ScoreChart({
                     <Rectangle
                       {...dims}
                       fill={fill}
-                      stroke={isDark ? "rgba(255,255,255,0.24)" : undefined}
-                      strokeWidth={isDark ? 1 : 0}
+                      stroke={edge}
+                      strokeWidth={edge ? 1 : 0}
                     />
                     {payload.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
                     <text
                       x={x + width / 2} y={labelY}
-                      textAnchor="middle" dominantBaseline="central" fontSize={width >= 30 ? 13 : 12} fontWeight={500}
-                      fill={labelFill} pointerEvents="none"
+                      textAnchor="middle" dominantBaseline="central" fontSize={labelSize} fontWeight={weight ?? 500}
+                      fill={labelFill} data-figure-in-mark={(authored && inMark) || undefined} pointerEvents="none"
                     >
                       {formatted}
                     </text>
@@ -343,7 +378,7 @@ export function ScoreChart({
               }}
             />
             {arrow && <Customized component={<ColumnGenerationArrow endpoints={arrow} dark={isDark} />} />}
-            <Tooltip
+            {!sample && <Tooltip
               cursor={false} isAnimationActive={false}
               content={({ active, payload }) => {
                 const model: RankedModel | undefined = payload?.[0]?.payload;
@@ -352,7 +387,7 @@ export function ScoreChart({
                 return <ChartTooltip model={model} metric={metric} costLabel={costLabel} formatLabel={formatLabel}
                   displayName={label?.detail ? label.full : undefined} />;
               }}
-            />
+            />}
           </BarChart>
         </ResponsiveContainer>
       </div>

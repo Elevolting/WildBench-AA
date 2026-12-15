@@ -6,7 +6,10 @@ import { readAsset, type Item } from "../../../shared/work-items";
 import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 import { exportChartPng } from "../chart-library/export-chart-png";
-import { ChartView } from "../chart-library/chart-library";
+import { chartDrawing, ChartView } from "../chart-library/chart-library";
+import { chartBackground } from "../chart-library/chart-surface";
+import { paints } from "../../../shared/figure-style";
+import { figureCardStyle } from "../figure-paint";
 import { exportMatrixCsv, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-store";
 import { defaultMatrixPresentation } from "../matrix-presentation";
 import { matrixPublication } from "./_matrix/matrix-publication";
@@ -140,35 +143,54 @@ function MatrixFields({ data, update, invalid, mark }: {
 function ChartFields({ data, update }: { data: ChartDocument; update: (draft: ChartDocument) => void }) {
   const { appearance, spec } = data;
   const definition = chartDefinitions[spec.kind];
+  const { projected, whole, customSkin, customMarks, position, dark, customPalette, theme, mode, byMeasure } = chartDrawing(spec, appearance);
+  // Keep dormant settings in the document. The legacy provider palette
+  // and column labels must not accept edits a styled chart cannot draw.
+  const fixedPalette = !!appearance.figureStyle && !customMarks && (!definition.palette || byMeasure);
+  const fixedPosition = !!appearance.figureStyle && mode !== "bars";
+  const customPosition = mode === "bars" && paints(whole, "labelPosition");
   function style(patch: Partial<ChartDocument["appearance"]>) {
     update({ ...data, appearance: { ...appearance, ...patch } });
   }
+  const view = <ChartView spec={spec} library={{ settings: { ...appearance, figureStyle: projected }, update: style }}
+    paletteMode={appearance.paletteMode} labelPosition={position} dark={dark}
+    onSelect={selection => {
+      if ("measures" in spec) update({ ...data, spec: { ...spec, selection } });
+    }} onWeightsChange={weights => {
+      if (spec.kind === "personality-ranking") update({ ...data, spec: { ...spec, weights } });
+    }} selectionVisible />;
   return <>
     <p>{definition.family} · {definition.label}</p>
     <div className={styles.inline}>
-      <label>系列配色<select value={appearance.paletteMode}
+      <label>系列配色<select value={customMarks ? "custom" : fixedPalette ? "fixed" : appearance.paletteMode}
+        disabled={customMarks || fixedPalette}
         onChange={e => style({ paletteMode: e.target.value as typeof appearance.paletteMode })}>
+        {fixedPalette && <option value="fixed">{byMeasure ? "按基准" : "图型默认"}</option>}
+        {customMarks && <option value="custom">{customPalette}</option>}
         <option value="provider">按厂商</option><option value="distinct">分色</option>
       </select></label>
-      <label>数值位置<select value={appearance.labelPosition}
+      <label>数值位置<select value={fixedPosition ? "fixed" : customPosition ? position : appearance.labelPosition}
+        disabled={customPosition || fixedPosition}
         onChange={e => style({ labelPosition: e.target.value as typeof appearance.labelPosition })}>
+        {fixedPosition && <option value="fixed">不适用</option>}
         <option value="auto">自动</option><option value="top">顶部</option><option value="inside">内部</option>
       </select></label>
     </div>
-    <label>图卡主题 <select id="work-theme" value={appearance.theme}
+    <label>图卡主题 <select id="work-theme" value={customSkin ? "custom" : appearance.theme} disabled={customSkin}
       onChange={e => style({ theme: e.target.value as typeof appearance.theme })}>
+      {customSkin && <option value="custom">自定背景</option>}
       <option value="aa">AA 经典白</option><option value="dark">深色</option>
       <option value="warm">暖色</option><option value="academic">学术</option>
     </select></label>
-    <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={appearance.theme}>
-      <h3>{spec.title}</h3>
-      <ChartView spec={spec} library={{ settings: appearance, update: style }}
-        paletteMode={appearance.paletteMode} labelPosition={appearance.labelPosition} dark={appearance.theme === "dark"}
-        onSelect={selection => {
-          if ("measures" in spec) update({ ...data, spec: { ...spec, selection } });
-        }} onWeightsChange={weights => {
-          if (spec.kind === "personality-ranking") update({ ...data, spec: { ...spec, weights } });
-        }} selectionVisible />
+    {(customSkin || customMarks || customPosition) && <p>已锁定自定样式覆盖的选项。要修改或复位，请在图表库打开本图的「图表样式」。</p>}
+    <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={theme}
+      data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")} style={figureCardStyle(whole)}>
+      <h3 style={whole && {
+        ...(paints(whole, "font") && { fontFamily: "var(--heading-face)" }),
+        ...(paints(whole, "fontSize") && { fontSize: "calc(var(--figure-size) + 8px)" }),
+        ...(paints(whole, "fontWeight") && { fontWeight: whole.fontWeight }),
+      }}>{paints(whole, "accent") && <span aria-hidden="true" className={chart.titleMarker} />}{spec.title}</h3>
+      {whole ? <div className={chart.cardBody} style={{ padding: 0 }}>{view}</div> : view}
     </div>
   </>;
 }
@@ -331,9 +353,8 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
         <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>
         <button type="button" id="work-document" onClick={() => downloadJson(item.body.document, draft.kind + ".json")}>导出完整作品</button>
         {draft.kind === "chart" && <button type="button" id="work-png" onClick={() => run(async () => {
-          const theme = draft.data.appearance.theme;
           await exportChartPng(document.getElementById("work-chart")!, "chart-v" + item.version + ".png",
-            theme === "dark" ? "#0f172a" : theme === "warm" ? "#faf7f2" : "#ffffff");
+            chartBackground(draft.data.appearance));
           return "已导出已保存图表 v" + item.version + "。";
         })}>导出 PNG</button>}
         {draft.kind === "matrix" && <button type="button" id="work-publish" onClick={() => publish(draft.data)}>发布综合排名 CSV</button>}

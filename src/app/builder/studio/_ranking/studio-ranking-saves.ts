@@ -4,11 +4,11 @@ import { assignNewRowIds, type LeaderboardStoreState, type StoredLeaderboard } f
 import type { LeaderboardStorage } from "../../leaderboard-storage";
 import type { RankingEdit } from "../../leaderboard-undo";
 import {
-  afterCommittedDraft, applyStudioDraft, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
+  afterCommittedDraft, applyStudioDraft, protectsPendingColors, editProviderColor, editStudioRanking, includesRankingChanges, updateRankingSaves, type RankingSaveAction, type RankingSaves,
   type RankingTextEdit, type StudioRankingDraft,
 } from "./studio-ranking-session";
 import {
-  discardPendingRecovery, forgetRecovery, keepRecovery, openRecovery, pendingEdits, readRecoveryExcerpt,
+  discardPendingRecovery, forgetRecovery, keepRecovery, openRecovery, pendingEdits, readRecoveryExcerpt, verifyColorDraft,
   readVerifiedScoreExcerpt, resolveSecondEdit, type Recovery,
 } from "./studio-small-recovery";
 import { downloadJson } from "../../download-json";
@@ -96,13 +96,43 @@ export function useStudioRankingSaves(
     };
   }, [saves, storage, board.id, example, revision, setError]);
 
-  function recover(item: Recovery) {
-    if (checking.current || latest.current.has(board.id) || storage.load(example, "").activeId !== board.id) return;
+  async function recover(item: Recovery) {
+    const id = board.id;
+    if (checking.current || latest.current.has(id) || storage.load(example, "").activeId !== id) return;
+    const started = scope.current;
+    let verifyingColor = false;
     try {
-      const draft = openRecovery(storage, board.id, item);
+      let draft = openRecovery(storage, id, item);
+      if (protectsPendingColors(draft, draft.originalBoard)) {
+        checking.current = verifyingColor = true;
+        setVerifying(item.operation.operationId);
+        draft = await verifyColorDraft(storage, id, item, draft);
+        if (scope.current !== started || latest.current.has(id) || storage.load(example, "").activeId !== id) return;
+      }
       setError("");
-      dispatch({ status: "restore", draft, message: "已恢复到编辑区，本次恢复未写入工作库。核对后可重试保存、下载或放弃。" });
-    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+      dispatch({ status: "restore", draft, message: verifyingColor
+        ? "原版行色已核对。请下载未保存稿或另存副本，未写入原榜。"
+        : "已恢复到编辑区，本次恢复未写入工作库。核对后可重试保存、下载或放弃。" });
+    } catch (error) {
+      if (scope.current !== started || latest.current.has(id)) return;
+      if (verifyingColor) {
+        // A sibling can explicitly clear the delta while history is in flight.
+        // Re-read its exact bytes before suggesting a download that may no
+        // longer exist. Keep the other tab's decision, not the stale banner.
+        try { readRecoveryExcerpt(storage, id, item); }
+        catch {
+          setRevision(previous => previous + 1);
+          setError("本条暂存已变化、已清除或无法读取，未恢复到编辑区。请核对当前暂存列表。");
+          return;
+        }
+      }
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (verifyingColor) {
+        checking.current = false;
+        setVerifying("");
+      }
+    }
   }
 
   function prepare(draft: StudioRankingDraft, prior?: StudioRankingDraft, committed = false) {

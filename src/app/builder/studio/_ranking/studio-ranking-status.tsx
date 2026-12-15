@@ -80,7 +80,7 @@ export function StudioRankingStatus({
     <LogoWriteFeedback writes={editor.logoWrites} />
     {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
     {undo.conflict && <div id="studio-undo-conflict" className={styles.notice} role="alert">
-      <span>另一个标签页已修改同一处数据。当前榜单已保留，可将撤销结果另存为副本。</span>
+      <span>另一个标签页已修改同一处数据。当前榜单已保留，可将撤销结果另存为副本。若撤销的行色被覆盖，仅在副本中解除该行覆盖。</span>
       <button type="button" id="studio-undo-save-copy" className={styles.chipBtn} disabled={boardBusy} onClick={undo.saveCopy}>另存撤销副本</button>
       <button type="button" id="studio-undo-keep-current" className={styles.chipBtn} disabled={undo.applying} onClick={undo.keepCurrent}>保留当前版本</button>
     </div>}

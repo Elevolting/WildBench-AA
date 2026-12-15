@@ -27,7 +27,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function PngAspectSelect() {
+export function PngAspectSelect({ onPreferenceFailure }: { onPreferenceFailure: () => void }) {
   const setting = useSyncExternalStore(subscribe, getPngAspectSetting, () => "original");
   const [message, setMessage] = useState("");
   const aspect = parsePngAspect(setting);
@@ -39,9 +39,10 @@ export function PngAspectSelect() {
       localStorage.setItem(PNG_ASPECT_PREFERENCE, value);
       delete document.documentElement.dataset.pngAspect;
       setMessage("");
-    } catch (error) {
+    } catch {
       document.documentElement.dataset.pngAspect = value;
-      setMessage(`已应用比例，保存偏好失败：${String(error)}`);
+      setMessage("");
+      onPreferenceFailure();
     }
     window.dispatchEvent(new Event(aspectChangeEvent));
   }

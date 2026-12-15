@@ -1,11 +1,16 @@
+import { paints, type FigureStyle } from "../../../../shared/figure-style";
+import { scopedFigure } from "../../figure-scope";
+import { figureCardStyle, figureDark, rankingFigureMode, studioFigure } from "../../figure-paint";
+import { StylePreview } from "../../chart-library/chart-preview";
 import { ChoiceSelect } from "../../choice-select";
 import { useState, type RefObject } from "react";
 import { ClipboardPaste, GripVertical, Plus } from "lucide-react";
 import { rankingLimits } from "../../../../shared/ranking-presentation";
+import { rankingChartData } from "../../_leaderboards/ranking-chart-data";
 import { CompareView } from "../../compare-view";
 import { CostChart } from "../../cost-chart";
 import { MatrixArtworkContext } from "../../matrix-artwork";
-import { rankingViews } from "../../model-ranking";
+import { knownCostModels, rankingViews } from "../../model-ranking";
 import { ChartSubBar, ScoreChart } from "../../score-chart";
 import { SingleQuadrantMatrixView } from "../../studio-advanced-comparisons";
 import { StudioChartTabs } from "../../studio-tabs";
@@ -28,6 +33,12 @@ import type { RankingAppearance } from "./use-ranking-appearance";
 import type { StudioRankingRows } from "./studio-ranking-rows";
 import type { StudioPublication } from "./use-studio-publication";
 
+function sizedCaption(text: string, style: FigureStyle | undefined) {
+  if (!paints(style, "fontSize")) return text;
+  return text.split(/(共 \d+ 项|\d+ entr(?:y|ies))/u).map((part, i) => i % 2
+    ? <span key={i} style={{ whiteSpace: "nowrap", padding: 0 }}>{part}</span> : part);
+}
+
 interface PreviewProps {
   editor: StudioRankingEditor;
   appearance: RankingAppearance;
@@ -43,23 +54,19 @@ export function StudioRankingPreview({
   editor, appearance, publication, previewCardRef, movePreviewRows, openSubtitleEditor, addModelRow, openPaste,
 }: PreviewProps) {
   const { activeBoard, dataset, patchDataset } = editor;
-  const { providerColors: customColors } = publication;
   const { presentation, patch: style, saveStudioPreview } = appearance;
   const {
-    topN, theme, previewWidth, orientation, labelPosition, barRadius, showGrid, footerMode, showWatermark,
-    showSubtitle, connectEfforts, yBaselineMode, highlightIds,
+    topN, theme, previewWidth, orientation, footerMode, showWatermark,
+    showSubtitle, highlightIds,
   } = presentation;
   const {
-    previewTab, sortDirection, visibleRows, preserveOrder, blank, subtitle, watermarkOptions, displayModels,
-    activeRefLine, formatStudioScore, visibleHighlights, costLabel, scoreSuffix, arrowEndpoints, costPlot, budget, labelMode,
-    comparison, multi, formatStudioScoreDifference, source, chartCount,
+    previewTab, sortDirection, visibleRows, preserveOrder, blank, displayModels, visibleHighlights, source, chartCount,
   } = publication;
   const [reorderBoard, setReorderBoard] = useState<string | null>(null);
   const reorderOpen = reorderBoard === activeBoard.id;
-  const cardSubtitle = showSubtitle && subtitle
-    ? <p id="studio-card-subtitle" className={styles.scoreCaption}>{subtitle}</p>
-    : null;
-  const rankingProps = { models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark: theme === "dark", highlightIds: visibleHighlights };
+  const rawStyle = scopedFigure(rankingFigureMode(previewTab, orientation), presentation.figureStyle, publication.figureTargets);
+  const figureStyle = studioFigure(rawStyle, theme);
+  const dark = figureDark(figureStyle, theme === "dark");
   return (
     <MatrixArtworkContext.Provider value={activeBoard.artwork}>
     <div className={styles.studioPreviewPane}>
@@ -69,7 +76,8 @@ export function StudioRankingPreview({
         </small>
       )}
       <div className={styles.canvasFrame} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
-        <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={styles.aaCard} data-theme={theme} aria-label="实时预览图卡">
+        <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={styles.aaCard} data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
+          data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={figureCardStyle(figureStyle)} aria-label="实时预览图卡">
           <div className={styles.previewHeader} data-export-exclude="true">
             <StudioChartTabs label="单榜图表类型" view={previewTab}>
               {rankingViews.map(([id, label]) => (
@@ -153,119 +161,8 @@ export function StudioRankingPreview({
               </div>
             </div> : <p className={styles.empty}>暂无可见模型</p>}
           </div> : <>
-          {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
-            <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
-            <div className={styles.chartBody}>
-              <ChartSubBar styleOptions={watermarkOptions} />
-              {previewTab === "tier" && <TierListRankingView {...rankingProps} mode={presentation.tierMode ?? "spread"} change={tierMode => style({ tierMode })} />}
-              {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
-              {previewTab === "gap" && <GapToLeaderRankingView {...rankingProps} formatDifference={formatStudioScoreDifference}
-                anchorId={presentation.gapAnchorId} chooseAnchor={gapAnchorId => style({ gapAnchorId })} />}
-              {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} referenceLine={activeRefLine} />}
-              {previewTab === "ci" && <SingleCiWhiskerView {...rankingProps} formatDifference={formatStudioScoreDifference} />}
-              {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} costPlot={costPlot} setScale={xScaleMode => style({ xScaleMode })} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
-              {previewTab === "distribution" && <StudioScoreDistribution models={displayModels} metric={dataset.metric} scoreUnit={scoreSuffix.trim()} sortDirection={sortDirection} dark={theme === "dark"} />}
-              {previewTab === "budget" && <StudioBudgetCoverage key={activeBoard.id} field={appearance.budget} commit={appearance.commitBudget} budget={budget} costLabel={dataset.costLabel ?? "每任务成本（USD）"} dark={theme === "dark"} />}
-              {previewTab === "lollipop" && <LollipopRankingChart sortDirection={sortDirection} models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={theme === "dark"} highlightIds={visibleHighlights} referenceLine={activeRefLine ?? null} />}
-              {previewTab === "provider" && <ProviderAggregateView sort={presentation.providerSort ?? "bestScore"} setSort={providerSort => style({ providerSort })} sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={theme === "dark"} />}
-              {previewTab === "provider-distribution" && <StudioProviderDistribution key={activeBoard.id} models={displayModels}
-                metric={dataset.metric} sortDirection={sortDirection} scoreSuffix={scoreSuffix} dark={theme === "dark"} />}
-              {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} selection={multi} sortDirection={sortDirection}
-                models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"}
-                formatLabel={formatStudioScore} formatDifference={formatStudioScoreDifference} dark={theme === "dark"} />}
-            </div>
-          </div>}
-
-          {previewTab === "index" && (
-            <div className={motion.panelSwitch}>
-              <div className={styles.cardHeader}>
-                <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
-                  <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
-                  {cardSubtitle}
-                  <p id="studio-metric-direction" className={styles.scoreCaption}>{metricDirectionCaption(dataset)}{preserveOrder && " · 按手动顺序展示"}</p>
-                </div>
-              </div>
-              <div className={styles.chartBody}>
-                <ScoreChart
-                  models={displayModels}
-                  metric={dataset.metric}
-                  costLabel={dataset.costLabel}
-                  selectedProvider={null}
-                  plotId="studio-score-plot"
-                  sortDirection={sortDirection}
-                  onMoveModel={displayModels.length > 1 ? movePreviewRows : undefined}
-                  formatLabel={formatStudioScore}
-                  customColors={customColors}
-                  legend={displayModels.some((model) => model.publicApi === false) && (
-                    <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
-                  )}
-                  styleOptions={{
-                    orientation,
-                    labelPosition,
-                    barRadius,
-                    dark: theme === "dark",
-                    showGrid,
-                    ...watermarkOptions,
-                    referenceLine: activeRefLine,
-                    highlightIds: visibleHighlights,
-                    generationArrow: arrowEndpoints,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {previewTab === "cost" && (
-            <div className={motion.panelSwitch}>
-              <div className={styles.cardHeader}>
-                <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
-                  <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
-                  {cardSubtitle}
-                </div>
-              </div>
-              <div className={styles.chartBody}>
-                <CostChart
-                  sortDirection={sortDirection}
-                  plot={costPlot}
-                  metric={dataset.metric}
-                  selectedProvider={null}
-                  labelMode={labelMode}
-                  onLabelModeChange={labelPreference => style({ labelPreference })}
-                  connectEfforts={connectEfforts} onConnectEffortsChange={connectEfforts => style({ connectEfforts })}
-                  customColors={customColors}
-                  costLabel={dataset.costLabel}
-                  yBaselineMode={yBaselineMode}
-                  dark={theme === "dark"}
-                  styleOptions={watermarkOptions}
-                />
-              </div>
-            </div>
-          )}
-
-          {previewTab === "compare" && (
-            <div className={motion.panelSwitch}>
-              <div className={styles.cardHeader}>
-                <div className={styles.cardTitleGroup}>
-                  <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
-                </div>
-              </div>
-              {showWatermark && (
-                <div className={styles.chartWatermarkBody}><ChartSubBar styleOptions={watermarkOptions} /></div>
-              )}
-              {comparison.hasPicks && !comparison.canCompare && displayModels.length >= 2 && (
-                <button id="studio-compare-reset" type="button" className={styles.chipBtn}
-                  data-export-exclude="true" onClick={comparison.clear}>改用当前前两项</button>
-              )}
-              <CompareView
-                scoreFormat={{ value: formatStudioScore, difference: formatStudioScoreDifference }}
-                selection={{ left: comparison.leftIndex, right: comparison.rightIndex, change: comparison.change }}
-                emptySelectionMessage="请选择两个不同的可见模型，或调整显示范围。"
-                sorted={displayModels}
-                dataset={dataset}
-                customColors={customColors}
-              />
-            </div>
-          )}
+          <StudioRankingPlot editor={editor} appearance={appearance} publication={publication}
+            figureStyle={rawStyle} movePreviewRows={movePreviewRows} />
           </>}
           {footerMode !== "hidden" && (
             <div id="studio-publication-source" className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
@@ -278,4 +175,146 @@ export function StudioRankingPreview({
     </div>
     </MatrixArtworkContext.Provider>
   );
+}
+
+/** One plot and caption for both the canvas and the work-local appearance preview. */
+function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false }:
+  Pick<PreviewProps, "editor" | "appearance" | "publication"> & {
+    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean;
+  }) {
+  const { dataset } = editor;
+  const { orientation, labelPosition, barRadius, showGrid, showSubtitle, theme } = appearance.presentation;
+  const { sortDirection, formatStudioScore, watermarkOptions, visibleHighlights, arrowEndpoints,
+    subtitle, preserveOrder, activeRefLine, providerColors } = publication;
+  const models = sample ? publication.paintSelection(rawStyle) : publication.displayModels;
+  const figureStyle = studioFigure(rawStyle, theme);
+  const dark = figureDark(figureStyle, theme === "dark");
+  return <div className={sample ? undefined : motion.panelSwitch}>
+    <div className={styles.cardHeader}>
+      <div key={editor.activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
+        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
+        {showSubtitle && subtitle && <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption}>{sizedCaption(subtitle, rawStyle)}</p>}
+        <p id={sample ? undefined : "studio-metric-direction"} className={styles.scoreCaption}>
+          {metricDirectionCaption(dataset)}{preserveOrder && " · 按手动顺序展示"}
+        </p>
+      </div>
+    </div>
+    <div className={styles.chartBody}>
+      <ScoreChart models={models} metric={dataset.metric} costLabel={dataset.costLabel}
+        selectedProvider={null} sample={sample} plotId={sample ? "figure-index-plot" : "studio-score-plot"}
+        sortDirection={sortDirection} onMoveModel={models.length > 1 ? movePreviewRows : undefined}
+        formatLabel={formatStudioScore} customColors={providerColors}
+        legend={models.some(model => model.publicApi === false) && (
+          <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
+        )}
+        styleOptions={{ figureStyle, localOverrides: rawStyle?.localOnly, orientation, labelPosition, barRadius, dark, showGrid,
+          ...watermarkOptions, referenceLine: activeRefLine, highlightIds: visibleHighlights, generationArrow: arrowEndpoints }}
+      />
+    </div>
+  </div>;
+}
+
+/** A style draft is a read-only render of the very same plot, not a second
+ * editor. Its props snapshot comes from opening the dialog; never bind a
+ * later canvas selection or make the preview's controls save to the work. */
+export function StudioRankingPlot({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false }:
+  Pick<PreviewProps, "editor" | "appearance" | "publication"> & {
+    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean;
+  }) {
+  const { activeBoard, dataset } = editor;
+  const { presentation, patch: style } = appearance;
+  const { theme, showSubtitle, showWatermark, connectEfforts, yBaselineMode } = presentation;
+  const { previewTab, subtitle, activeRefLine, watermarkOptions, formatStudioScore, formatStudioScoreDifference,
+    visibleHighlights, costLabel, scoreSuffix, budget, labelMode, comparison, multi, sortDirection,
+    providerColors: customColors } = publication;
+  const displayModels = sample && previewTab !== "index" ? publication.paintSelection(rawStyle) : publication.displayModels;
+  const costPlot = sample && (previewTab === "cost" || previewTab === "quadrant") ? rankingChartData({
+    view: previewTab, models: displayModels, costed: knownCostModels(displayModels), comparison, multi,
+    gapAnchorId: presentation.gapAnchorId, scale: presentation.xScaleMode, costLabel,
+  }).plot : publication.costPlot;
+  const cardSubtitle = showSubtitle && subtitle
+    ? <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption}>{sizedCaption(subtitle, rawStyle)}</p>
+    : null;
+  const figureStyle = studioFigure(rawStyle, theme);
+  const dark = figureDark(figureStyle, theme === "dark");
+  const rankingProps = { figureStyle, models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark, highlightIds: visibleHighlights };
+  return <StylePreview.Provider value={sample}>
+    {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
+      <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
+      <div className={styles.chartBody}>
+        <ChartSubBar styleOptions={watermarkOptions} />
+        {previewTab === "tier" && <TierListRankingView {...rankingProps} mode={presentation.tierMode ?? "spread"} change={tierMode => style({ tierMode })} />}
+        {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
+        {previewTab === "gap" && <GapToLeaderRankingView {...rankingProps} sample={sample} formatDifference={formatStudioScoreDifference}
+          anchorId={presentation.gapAnchorId} chooseAnchor={gapAnchorId => style({ gapAnchorId })} />}
+        {previewTab === "dot" && <ClevelandDotRankingView {...rankingProps} referenceLine={activeRefLine} />}
+        {previewTab === "ci" && <SingleCiWhiskerView {...rankingProps} formatDifference={formatStudioScoreDifference} />}
+        {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} costPlot={costPlot} setScale={xScaleMode => style({ xScaleMode })} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={dark} figureStyle={figureStyle} />}
+        {previewTab === "distribution" && <StudioScoreDistribution sample={sample} figureStyle={figureStyle} models={displayModels} metric={dataset.metric} scoreUnit={scoreSuffix.trim()} sortDirection={sortDirection} dark={dark} />}
+        {previewTab === "budget" && <StudioBudgetCoverage key={activeBoard.id} field={appearance.budget} commit={appearance.commitBudget} budget={budget} costLabel={dataset.costLabel ?? "每任务成本（USD）"} dark={dark} figureStyle={figureStyle} />}
+        {previewTab === "lollipop" && <LollipopRankingChart sortDirection={sortDirection} models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={dark} figureStyle={figureStyle} highlightIds={visibleHighlights} referenceLine={activeRefLine ?? null} />}
+        {previewTab === "provider" && <ProviderAggregateView sort={presentation.providerSort ?? "bestScore"} setSort={providerSort => style({ providerSort })} sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={dark} figureStyle={figureStyle} />}
+        {previewTab === "provider-distribution" && <StudioProviderDistribution key={activeBoard.id} selection={publication.strip} models={displayModels}
+          metric={dataset.metric} sortDirection={sortDirection} scoreSuffix={scoreSuffix} dark={dark} figureStyle={figureStyle} />}
+        {previewTab === "multi" && <MultiModelCompareView key={activeBoard.id} selection={multi} sortDirection={sortDirection}
+          models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"}
+          formatLabel={formatStudioScore} formatDifference={formatStudioScoreDifference} dark={dark} figureStyle={figureStyle} />}
+      </div>
+    </div>}
+
+    {previewTab === "index" && <StudioIndex editor={editor} appearance={appearance} publication={publication} sample={sample}
+      figureStyle={rawStyle} movePreviewRows={movePreviewRows} />}
+
+    {previewTab === "cost" && (
+      <div className={motion.panelSwitch}>
+        <div className={styles.cardHeader}>
+          <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
+            <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
+            {cardSubtitle}
+          </div>
+        </div>
+        <div className={styles.chartBody}>
+          <CostChart
+            sortDirection={sortDirection}
+            plot={costPlot}
+            metric={dataset.metric}
+            selectedProvider={null}
+            labelMode={labelMode}
+            onLabelModeChange={sample ? undefined : labelPreference => style({ labelPreference })}
+            connectEfforts={connectEfforts} onConnectEffortsChange={sample ? undefined : connectEfforts => style({ connectEfforts })}
+            customColors={customColors}
+            costLabel={dataset.costLabel}
+            yBaselineMode={yBaselineMode}
+            dark={dark}
+            styleOptions={watermarkOptions}
+          />
+        </div>
+      </div>
+    )}
+
+    {previewTab === "compare" && (
+      <div className={motion.panelSwitch}>
+        <div className={styles.cardHeader}>
+          <div className={styles.cardTitleGroup}>
+            <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
+          </div>
+        </div>
+        {showWatermark && (
+          <div className={styles.chartWatermarkBody}><ChartSubBar styleOptions={watermarkOptions} /></div>
+        )}
+        {!sample && comparison.hasPicks && !comparison.canCompare && displayModels.length >= 2 && (
+          <button id="studio-compare-reset" type="button" className={styles.chipBtn}
+            data-export-exclude="true" onClick={comparison.clear}>改用当前前两项</button>
+        )}
+        <CompareView
+          scoreFormat={{ value: formatStudioScore, difference: formatStudioScoreDifference }}
+          selection={{ left: comparison.leftIndex, right: comparison.rightIndex, change: comparison.change }}
+          emptySelectionMessage="请选择两个不同的可见模型，或调整显示范围。"
+          sorted={displayModels}
+          dataset={dataset}
+          customColors={customColors}
+        />
+      </div>
+    )}
+  </StylePreview.Provider>;
 }

@@ -10,6 +10,7 @@ import { bindLibrary, joinedHeaders } from "../src/app/builder/work-session-head
 import { saveJoinedChange, type MatrixOperation } from "../src/app/builder/joined-item";
 import { apiPrefix } from "../src/shared/import-api";
 import { normalizeDocument, itemsRoute, type Item } from "../src/shared/work-items";
+import { figurePresets } from "../src/shared/figure-style";
 import { readMatrixFile } from "../src/shared/matrix-document";
 import { JoinedMatrices } from "../src/app/builder/studio/_matrix/joined-matrices";
 import { stageCell } from "../src/app/builder/studio/_matrix/matrix-cell-recovery";
@@ -278,4 +279,29 @@ test("matrix: receipts require an active matrix in the selected library and expo
   bindLibrary("new");
   await assert.rejects(submit(), /已切换/);
   assert.deepEqual(readFileSync(file), before);
+});
+
+test("active matrix coverage blocks an invisible row edit after a CAS conflict, not its neighbor", async t => {
+  const { db, api, base, save } = setup(t);
+  const original = JSON.parse(base.body.document);
+  const recolor = (row: string) => JSON.stringify({ ...original,
+    appearance: { ...original.appearance, rowColorOverrides: { [row]: "#15627c" } } });
+  const marked = JSON.stringify({ ...original, presentation: { ...original.presentation, figureStyle: {
+    ...figurePresets[0].style, localOnly: true, rowColors: [{ id: "r2", color: "#ab306f" }],
+  } } });
+  let attempted = 0;
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === "PUT" && ++attempted === 1) save(1, marked);
+    return api(url, init);
+  };
+  await assert.rejects(saveJoinedChange(base, recolor("row-1")), /作品样式覆盖/);
+  assert.equal(db.get(id)?.version, 2);
+  await assert.rejects(saveJoinedChange(base, recolor("row-1")), /作品样式覆盖/);
+  assert.equal(attempted, 1);
+  const safe = await saveJoinedChange(base, recolor("row-0"));
+  assert.equal(safe.after.version, 3);
+  const result = readMatrixFile(safe.after.body.document);
+  assert.equal(result.appearance.rowColorOverrides["row-0"], "#15627c");
+  assert.equal(result.appearance.rowColorOverrides["row-1"], undefined);
+  assert.deepEqual(result.presentation?.figureStyle?.rowColors, [{ id: "r2", color: "#ab306f" }]);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChoiceSelect } from "./choice-select";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 const preference = "wildbench.chart-font.v1";
 const choices = [
@@ -14,9 +14,8 @@ function readPreset(value: string | null): string {
   return choices.find(([id]) => id === value)?.[0] ?? "aa";
 }
 
-export function ChartFontSelect() {
+export function ChartFontSelect({ onPreferenceFailure }: { onPreferenceFailure: () => void }) {
   const [current, setCurrent] = useState("aa");
-  const message = useRef<HTMLElement>(null);
 
   useEffect(() => {
     function apply(value: string | null) {
@@ -29,12 +28,12 @@ export function ChartFontSelect() {
     }
     try {
       apply(localStorage.getItem(preference));
-    } catch (cause) {
-      if (message.current) message.current.textContent = `无法读取字体偏好：${String(cause)}`;
+    } catch {
+      onPreferenceFailure();
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [onPreferenceFailure]);
 
   return <div className="chartFontControl">
     <ChoiceSelect prefix="Aa" id="chart-font-preset" aria-label="榜单字体预设" value={current}
@@ -44,11 +43,9 @@ export function ChartFontSelect() {
         setCurrent(preset);
         try {
           localStorage.setItem(preference, preset);
-          if (message.current) message.current.textContent = "";
-        } catch (cause) {
-          if (message.current) message.current.textContent = `已切换本页字体，保存偏好失败：${String(cause)}`;
+        } catch {
+          onPreferenceFailure();
         }
       }} options={choices.map(([value, label]) => ({ value, label }))} />
-    <small ref={message} role="status" />
   </div>;
 }

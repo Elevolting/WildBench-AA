@@ -58,3 +58,20 @@ export function StudioColumnHeader({ id, label, value, placeholder, maxLength, o
     <span aria-hidden="true">{text || placeholder}</span>
   </span>;
 }
+
+// Data colors are the older, underlying layer. While a work-local row
+// override wins, changing that hidden value would save an invisible edit.
+export function StudioRowColorHint() {
+  return <small id="studio-row-color-layer">标有“样式”的行已由作品样式覆盖。请在「图表样式 → 单行覆盖」修改或复位后再调原色。</small>;
+}
+
+export function StudioCoveredColor({ id, testId, label, value }: {
+  id?: string; testId?: string; label: string; value: string;
+}) {
+  return <span style={{ display: "inline-grid", justifyItems: "center", gap: 2 }}>
+    <input type="color" id={id} data-testid={testId} aria-label={label + "（单行覆盖）"}
+      disabled value={value} aria-describedby="studio-row-color-layer"
+      style={{ width: 24, height: 24, opacity: 1, padding: 1 }} />
+    <small style={{ whiteSpace: "nowrap", fontSize: 11 }}>样式</small>
+  </span>;
+}

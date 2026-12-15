@@ -1,5 +1,7 @@
 import { validId, type WorkSummary } from "../../../../shared/work-library";
 import { normalizeDocument, type Item } from "../../../../shared/work-items";
+import type { FigureRecovery } from "../figure-recovery";
+import { saveMatrixFigure } from "./matrix-save-figure";
 import type { CellEdit } from "./matrix-cell-recovery";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../../joined-item";
 import { joinedHeaders, matrixSelectionKey } from "../../work-session-headers";
@@ -141,7 +143,7 @@ export class JoinedMatrices {
     return prepareMatrixWrite(identified(draft));
   }
 
-  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot, edit?: CellEdit) {
+  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot, edit?: CellEdit, figure?: FigureRecovery) {
     assertLibrary(this.library);
     if (this.id !== id) throw new MatrixDraftConflict("已切换矩阵，原稿未写入新表。");
     // A queued input is a delta against the last displayed optimistic draft.
@@ -149,8 +151,8 @@ export class JoinedMatrices {
     const selected = this.item;
     const base = { ...selected, body: { ...selected.body, document: serializeMatrixDraft(localBase) } };
     try {
-      const change = await saveJoinedChange(base, next.raw, edit?.entry.operation,
-        edit?.attempted && serializeMatrixDraft(edit.attempted));
+      const change = figure ? await saveMatrixFigure(selected, next.raw, figure) :
+        await saveJoinedChange(base, next.raw, edit?.entry.operation, edit?.attempted && serializeMatrixDraft(edit.attempted));
       // Selection (including A → B → A) can finish during the save. Never
       // replace the newly opened body, undo or bookmark with a late receipt.
       if (this.item !== selected) throw new MatrixDraftConflict("已切换或重读矩阵，请在原表核对待稿。");

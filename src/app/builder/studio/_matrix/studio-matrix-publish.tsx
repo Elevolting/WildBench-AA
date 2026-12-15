@@ -1,3 +1,4 @@
+import { paintValue } from "../../../../shared/figure-style";
 import { type MouseEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ImageDown } from "lucide-react";
 import { copyChartPng, exportChartPng } from "../../chart-library/export-chart-png";
@@ -40,7 +41,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   // Use the same validated snapshot as the rendered chart, including edits waiting for a storage lock.
   const { draft, presentation, publication, chartIssue } = visuals;
   const { theme, viewMode } = presentation;
-  const themeBg = matrixThemes.find(item => item.id === theme)?.bg;
+  const themeBg = paintValue(presentation.figureStyle, "background") ?? matrixThemes.find(item => item.id === theme)?.bg;
   const canPublish = !blocked && !issue && publication.publishedRows.length > 0;
   const canPublishImage = canPublish && !imageUnavailable && !chartIssue;
   const [copied, setCopied] = useState<CopyFeedback | null>(null);

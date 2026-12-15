@@ -1,3 +1,5 @@
+import { readFigureStyle } from "../../../../shared/figure-style";
+import { changesCoveredColor } from "../../ranking-merge";
 import { readDocumentJson, sameDocumentValue } from "../../../../shared/document-json";
 import { readDataset, type RankingDataset } from "../../../../shared/ranking";
 import { apiPrefix } from "../../../../shared/import-api";
@@ -338,5 +340,50 @@ export async function readVerifiedScoreExcerpt(storage: LeaderboardStorage, id: 
       metricSource: "work-library-history" as const };
   } catch {
     throw new Error("无法核对原榜历史版本，原指标未知。未写入工作库，仍可下载本地差量。");
+  }
+}
+
+// A local delta deliberately contains no artwork or surrounding board. If a peer
+// added an overlay, the current board cannot stand in for the original draft.
+// Keep its verified display basis separate from the next real save's CAS check.
+export async function verifyColorDraft(storage: LeaderboardStorage, id: string, item: Recovery, draft: StudioRankingDraft) {
+  try {
+    const joined = joinedBoard(storage, id);
+    if (!joined || item.operation.library !== joined.library || !item.raw) throw new Error(corrupt);
+    const { library, current } = joined;
+    const { baseVersion } = item.operation;
+    const entry = checkedExcerpt(storage, id, item);
+    const head = current.version;
+    const overlays = current.body.studioPresentation?.figureStyle?.rowColors;
+    const row = entry.changes.find(change => change.field === "customColor" &&
+      overlays?.some(m => m.id === change.row))?.row;
+    if (!validScoreRow(row) || baseVersion >= head || !sameDocumentValue(draft.base, current.body.dataset)) {
+      throw new Error(corrupt);
+    }
+    const expected = context(draft.base, [{ row, field: "customColor" }]);
+    const path = apiPrefix + workRoute + "/" + id + "/history/" + baseVersion + "/color-context";
+    const reply = await fetch(path, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000),
+      headers: { ...joinedHeaders(), "X-WildBench-Head-Version": String(head),
+        "X-WildBench-Color-Row": row, "X-WildBench-Color-Context": expected } });
+    if (reply.status !== 200 || reply.headers.get("X-WildBench-Library") !== library ||
+        reply.headers.get("X-WildBench-Head-Version") !== String(head)) throw new Error(corrupt);
+    const text = await reply.text();
+    if (text.length > 512 * 1024) throw new Error(corrupt);
+    const data = readDocumentJson(text);
+    onlyKeys(data, ["id", "baseVersion", "row", "presentation", "style"]);
+    if (!object(data) || data.id !== id || data.baseVersion !== baseVersion || data.row !== row ||
+        typeof data.presentation !== "boolean" || (!data.presentation && data.style !== null)) throw new Error(corrupt);
+    const figureStyle = data.style === null ? undefined : readFigureStyle(data.style);
+    const currentPresentation = current.body.studioPresentation;
+    if (!currentPresentation) throw new Error(corrupt);
+    const originalBoard = { ...current.body,
+      studioPresentation: data.presentation ? { ...currentPresentation, figureStyle } : undefined };
+    const active = joinedBoard(storage, id);
+    if (active?.library !== library || active.current.version !== head ||
+        !sameDocumentValue(active.current.body, current.body) || changesCoveredColor(originalBoard, draft.dataset) ||
+        !sameDocumentValue(checkedExcerpt(storage, id, item), entry)) throw new Error(corrupt);
+    return { ...draft, originalBoard };
+  } catch {
+    throw new Error("无法核对原版行色与外观，不能合成完整稿。原暂存未改动，请下载暂存差量再核对。");
   }
 }

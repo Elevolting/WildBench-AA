@@ -64,6 +64,15 @@
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
+.card.styleSample {
+  min-height: auto;
+  padding-bottom: 8px;
+  font-family: var(--body-face);
+  font-size: 16px;
+}
+.styleSample .plot { height: 265px; }
+.styleSample .cardHead { padding: 12px; margin-bottom: 10px; }
+.styleSample .seriesLegend { padding-inline: 12px; }
 .card[data-theme="dark"] { --svg-logo-backplate: #fff; }
 .cardHead {
   display: flex;
@@ -82,7 +91,20 @@
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
-.cardHead h2 > span { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .cardHead h2 {
+  font-size: calc(var(--figure-size) + 8px);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) .cardHead h2 {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) :is(.cardHead p, .source) {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) :is(.cardHead p, .source) {
+  font-weight: var(--figure-weight);
+}
+.titleMarker { display: inline-block; vertical-align: middle; margin-inline-end: 8px; }
+.cardHead h2 > span, .card .titleMarker { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .cardHeadTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cardHeadTools :is(button, select) { min-height: 36px; }
@@ -129,6 +151,20 @@
 .controls button, .controls select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--control); color: var(--ink); }
 .seriesLegend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 2px 20px 8px; }
 .seriesLegend button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; border: 1px solid transparent; border-radius: 5px; color: var(--ink-secondary); font-size: 13px; cursor: pointer; }
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"]) .seriesLegend button {
+  font-family: var(--body-face);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .seriesLegend button {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) .seriesLegend button {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style] .seriesLegend button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.card[data-figure-style] .seriesLegend button > :is(svg, span, img) { flex-shrink: 0; }
 .seriesLegend button:hover { background: var(--control); }
 .seriesLegend button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--control); font-weight: 650; }
 .seriesLegend button span { width: 8px; height: 8px; border-radius: 50%; }
@@ -136,6 +172,11 @@
 .areaKey { width: 16px; height: 10px; background: rgba(144, 238, 144, 0.25); border: 1px solid rgba(144, 238, 144, 0.4); border-radius: 2px; }
 .lineKey { width: 19px; border-top: 2px dotted var(--ink); }
 .inlineNote { margin: 3px 20px 1px; color: var(--muted); font-size: 12px; }
+.inlineNote[role="alert"] { font-size: 14px; color: var(--ink); }
+.inlineNote button {
+  margin-inline-start: 4px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); border-radius: 7px; font-weight: 600; cursor: pointer;
+}
 .scrollChart { overflow-x: auto; max-width: 100%; }
 .plot { width: 100%; height: 405px; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 15px 12px; }
@@ -261,3 +302,56 @@
 .joined button:disabled { opacity: .5; }
 .joined span { overflow-wrap: anywhere; }
 .joined [data-state="conflict"], .joined [data-state="failed"] { color: var(--danger, #b45309); }
+
+/* Author settings win over the generic dark skin inside this chart only.
+   Keep fixed SVG scales and tick labels at their measured sizes. */
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-family: var(--body-face);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style] :is(.inlineNote, .plotKey, .textureKey) {
+  overflow-wrap: anywhere;
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(th, td) {
+  color: var(--ink);
+  border-color: var(--line);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(thead th, tbody th, tbody td:first-child:not([style])) {
+  background-color: var(--surface-subtle);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody .seriesLegend button {
+  color: var(--ink);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody .seriesLegend button[aria-pressed="true"] {
+  background-color: var(--control);
+  border-color: var(--line);
+}
+
+
+.radarIndex {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20em), 1fr));
+  gap: 5px 24px;
+  padding: 10px 20px;
+  list-style: none;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+/* Real text rather than ::marker: exported SVG foreign objects omit
+   counters in some engines, leaving the axes and key impossible to match. */
+.radarIndex li { display: grid; grid-template-columns: 2em minmax(0, 1fr); gap: .45em; }
+.radarIndex [data-radar-key] { text-align: end; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seriesLegend button [data-mark-fallback] {
+  min-width: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+  line-height: 1;
+}

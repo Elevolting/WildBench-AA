@@ -1,7 +1,9 @@
+import { useStylePreview } from "./chart-library/chart-preview";
 import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { useMemo, useState } from "react";
 import { formatExactValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
-import { chartSurfaceTokens } from "./chart-theme";
+import { figureSurface, figureEdge } from "./figure-paint";
+import { paintValue, type FigureStyle } from "../../shared/figure-style";
 import type { MatrixSensitivitySettings } from "./matrix-presentation";
 import { prepareSensitivity, sensitivityEnvelope, sensitivityLeaders, sensitivityScore, type SensitivityRow } from "./matrix-sensitivity";
 import type { MatrixParticipation } from "./matrix-store";
@@ -9,6 +11,7 @@ import { sensitivityMeasures } from "./studio/_matrix/matrix-chart-selections";
 import styles from "./matrix-sensitivity.module.css";
 
 interface Props {
+  figureStyle?: FigureStyle;
   spec: MetricChartSpec;
   rowLabels: readonly string[];
   dark: boolean;
@@ -53,17 +56,19 @@ function leaderNames(leaders: readonly SensitivityRow[], rowLabels: readonly str
 }
 
 export function MatrixSensitivityView(props: Props) {
+  const sample = useStylePreview();
   const selection = sensitivityMeasures(props.spec.measures, props.settings);
-  if (!selection) return <MatrixImageNotice id="studio-matrix-sensitivity-unavailable">至少需要两个不同的评测指标。</MatrixImageNotice>;
+  if (!selection) return <MatrixImageNotice id={sample ? undefined : "studio-matrix-sensitivity-unavailable"}>至少需要两个不同的评测指标。</MatrixImageNotice>;
   return <SensitivityComparison {...props} {...selection} />;
 }
 
-function SensitivityComparison({ spec, rowLabels, dark, participation, settings, onChange, choices, a, b }: Props & {
+function SensitivityComparison({ spec, rowLabels, dark, figureStyle, participation, settings, onChange, choices, a, b }: Props & {
   choices: readonly MeasureChoice[];
   a: MeasureChoice;
   b: MeasureChoice;
 }) {
-  const tokens = chartSurfaceTokens(dark);
+  const sample = useStylePreview();
+  const tokens = figureSurface(dark, figureStyle);
   const committed = settings?.weightA ?? 50;
   const [previousWeight, setPreviousWeight] = useState(committed);
   const [weight, setWeight] = useState(committed);
@@ -80,14 +85,17 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
   const weightRatio = weight / 100;
   const current = envelope ? sensitivityLeaders(pool.rows, weightRatio) : null;
   const scored = [...pool.rows].sort((left, right) => sensitivityScore(right, weightRatio) - sensitivityScore(left, weightRatio));
-  const accent = dark ? "#c4b5fd" : "#6d28d9";
+  const authored = paintValue(figureStyle, "accent");
+  const accent = authored ?? (dark ? "#c4b5fd" : "#6d28d9");
+  const edge = authored && figureEdge(figureStyle, authored, tokens.surface);
+  const curve = envelope?.junctions.map(({ point, score }) => `${x(point)},${y(score)}`).join(" ");
 
   function commitWeight() {
     if (weight !== committed) onChange({ metricA, metricB, weightA: weight });
   }
 
-  return <div id="studio-matrix-weight-sensitivity" className={styles.view} style={{ color: tokens.ink }}>
-    <div className={styles.controls} data-export-exclude="true">
+  return <div id={sample ? undefined : "studio-matrix-weight-sensitivity"} className={styles.view} style={{ color: tokens.ink }}>
+    {!sample && <div className={styles.controls} data-export-exclude="true">
       <label>指标 A<select id="studio-sensitivity-metric-a" value={metricA} onChange={event => onChange({ metricA: event.target.value, metricB, weightA: weight })}>
         {choices.map(({ measure }) => <option key={measure.label} disabled={measure.label === metricB}>{measure.label}</option>)}
       </select></label>
@@ -97,25 +105,25 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
       <label className={styles.slider}>指标 A 权重<input id="studio-sensitivity-weight-a" type="range" min={0} max={100} step={1} value={weight}
         aria-valuetext={`A ${weight}%，B ${100 - weight}%`} onChange={event => setWeight(Number(event.target.value))}
         onPointerUp={commitWeight} onKeyUp={commitWeight} onBlur={commitWeight} /></label>
-    </div>
-    <p className={styles.summary} id="studio-sensitivity-weights"><b>A {metricA} · {weight}%</b><b>B {metricB} · {100 - weight}%</b></p>
-    <p className={styles.note} style={{ color: tokens.muted }} id="studio-sensitivity-coverage">
+    </div>}
+    <p className={styles.summary} id={sample ? undefined : "studio-sensitivity-weights"}><b>A {metricA} · {weight}%</b><b>B {metricB} · {100 - weight}%</b></p>
+    <p className={styles.note} style={{ color: tokens.muted }} id={sample ? undefined : "studio-sensitivity-coverage"}>
       共同参评且两项有值 {pool.rows.length}/{spec.rows.length} 个可见对象 · 参评不足 {pool.excluded} 个 · 参评但缺测 {pool.missing} 个
     </p>
     <p className={styles.note} style={{ color: tokens.muted }}>
       两项分别按共同样本的优劣方向归一化至 0–100，再按试验权重合成。A 越{a.measure.better === "higher" ? "高" : "低"}越好，B 越{b.measure.better === "higher" ? "高" : "低"}越好。试验权重单独保存。
     </p>
-    {envelope && (pool.constantA || pool.constantB) && <p className={styles.note} id="studio-sensitivity-constant">
+    {envelope && (pool.constantA || pool.constantB) && <p className={styles.note} id={sample ? undefined : "studio-sensitivity-constant"}>
       {[pool.constantA && "A", pool.constantB && "B"].filter(Boolean).join("、")} 的原值全相同，统一记作 50 分，在共同样本中无区分度。
     </p>}
     {current && envelope ? <>
-      <p id="studio-sensitivity-leaders" className={styles.leaders} aria-live="polite">
+      <p id={sample ? undefined : "studio-sensitivity-leaders"} className={styles.leaders} aria-live="polite">
         <strong>{current.leaders.length > 1 ? "并列榜首" : "榜首"} · {points.format(current.score * 100)} 分</strong>
         {current.leaders.map(row => <span key={row.index}>
           {rowLabels[row.index]} · A {formatExactValue(row.rawA, a.measure.format)} · B {formatExactValue(row.rawB, b.measure.format)}
         </span>)}
       </p>
-      <svg role="img" aria-label="A 权重从 0% 到 100% 时的最高得分" id="studio-sensitivity-plot" className={styles.plot} viewBox="0 0 496 198">
+      <svg role="img" aria-label="A 权重从 0% 到 100% 时的最高得分" id={sample ? undefined : "studio-sensitivity-plot"} className={styles.plot} viewBox="0 0 496 198">
         <text x={x(0)} y={13} fill={tokens.inkSecondary}>最高得分</text>
         {ticks.map(tick => <g key={tick} fill={tokens.muted}>
           <line x1={x(0)} x2={x(1)} y1={y(tick)} y2={y(tick)} stroke={tokens.grid} strokeDasharray={tokens.gridDash} />
@@ -124,10 +132,11 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
           <text x={x(tick)} y={173} textAnchor="middle">{percent.format(tick)}</text>
         </g>)}
         <text x={x(.5)} y={190} textAnchor="middle" fill={tokens.inkSecondary}>A 的权重</text>
-        <polyline fill="none" stroke={accent} strokeWidth={3} points={envelope.junctions.map(({ point, score }) => `${x(point)},${y(score)}`).join(" ")} />
+        {edge && <polyline fill="none" stroke={edge} strokeWidth={5} points={curve} />}
+        <polyline fill="none" stroke={accent} strokeWidth={3} points={curve} />
         {envelope.tiesAtPoint.map(({ point, score }) => <circle key={point} cx={x(point)} cy={y(score)} r={4} fill={tokens.surface} stroke={accent} strokeWidth={2} />)}
         <line x1={x(weightRatio)} x2={x(weightRatio)} y1={y(0)} y2={y(1)} stroke={tokens.inkSecondary} strokeDasharray="4 4" />
-        <circle cx={x(weightRatio)} cy={y(current.score)} r={5} fill={accent} stroke={tokens.surface} strokeWidth={1.5} />
+        <circle cx={x(weightRatio)} cy={y(current.score)} r={5} fill={accent} stroke={edge || tokens.surface} strokeWidth={1.5} />
       </svg>
       <table className={styles.table} aria-label="最高得分的权重区间">
         <thead><tr><th scope="col">A 权重区间</th><th scope="col">区间内榜首</th></tr></thead>
@@ -139,7 +148,7 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
       {envelope.tiesAtPoint.length > 0 && <ul className={styles.ties} aria-label="交汇处并列">
         {envelope.tiesAtPoint.map(({ point, leaders }) => <li key={point} data-weight-tie={point}>A {junctionLabels.get(point)} 并列 · {leaderNames(leaders, rowLabels)}</li>)}
       </ul>}
-      <details className={styles.details} data-export-exclude="true">
+      {!sample && <details className={styles.details} data-export-exclude="true">
         <summary id="studio-sensitivity-details">查看共同样本原值与得分</summary>
         <div className={styles.scroll}><table className={styles.table}>
           <thead><tr><th scope="col">模型</th><th scope="col">A 原值 / 归一分</th><th scope="col">B 原值 / 归一分</th><th scope="col">加权分</th></tr></thead>
@@ -150,8 +159,8 @@ function SensitivityComparison({ spec, rowLabels, dark, participation, settings,
             <td>{points.format(sensitivityScore(row, weightRatio) * 100)}</td>
           </tr>)}</tbody>
         </table></div>
-      </details>
-    </> : sole ? <div id="studio-sensitivity-singleton" className={styles.leaders} role="status">
+      </details>}
+    </> : sole ? <div id={sample ? undefined : "studio-sensitivity-singleton"} className={styles.leaders} role="status">
       <strong>唯一共同对象 · {rowLabels[sole.index]}</strong>
       <span>A {formatExactValue(sole.rawA, a.measure.format)} · B {formatExactValue(sole.rawB, b.measure.format)}</span>
       <MatrixImageNotice style={{ margin: 0 }}>目前只有一个共同对象，无法比较名次或确定权重切换点。</MatrixImageNotice>

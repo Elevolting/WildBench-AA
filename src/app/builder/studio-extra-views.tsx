@@ -1,7 +1,11 @@
 "use client";
 
+import { useStylePreview } from "./chart-library/chart-preview";
+
 import { providerSortOptions, type ProviderSort } from "../../shared/ranking-presentation";
-import { chartSurfaceTokens } from "./chart-theme";
+import type { ChartSurfaceTokens } from "./chart-theme";
+import { paintValue, type FigureStyle } from "../../shared/figure-style";
+import { figureEdge, figureSurface } from "./figure-paint";
 
 import { useState, type CSSProperties } from "react";
 import type { multiModelSelection } from "./_leaderboards/multi-model-selection";
@@ -11,7 +15,7 @@ import { chartLabelsFor, withProvider } from "./_leaderboards/ranking-chart-labe
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, providerBrand, formatScorePercent, relativeScorePercent, scoreScale, type RankedModel, type SortDirection } from "./model-ranking";
 
-type Common = { models: readonly RankedModel[]; metric: string; formatLabel: (value: number) => string; customColors: Record<string, string>; dark: boolean };
+type Common = { models: readonly RankedModel[]; metric: string; formatLabel: (value: number) => string; customColors: Record<string, string>; dark: boolean; figureStyle?: FigureStyle };
 const colorFor = (provider: string, colors: Record<string, string>) => colors[provider] ?? providerBrand(provider).color;
 
 type StudioChartProps = {
@@ -19,8 +23,9 @@ type StudioChartProps = {
   metric: string;
   formatLabel: (value: number) => string;
   dark: boolean;
+  figureStyle?: FigureStyle;
 };
-const pill = (active: boolean, tokens: ReturnType<typeof chartSurfaceTokens>): CSSProperties => ({
+const pill = (active: boolean, tokens: ChartSurfaceTokens): CSSProperties => ({
   border: `1px solid ${tokens.border}`,
   background: tokens.surface,
   color: tokens.ink,
@@ -35,7 +40,7 @@ export function LollipopRankingChart({
   models,
   metric,
   formatLabel,
-  dark,
+  dark, figureStyle,
   highlightIds,
   sortDirection,
   referenceLine,
@@ -44,7 +49,7 @@ export function LollipopRankingChart({
   sortDirection: SortDirection;
   referenceLine: { value: number; label: string } | null;
 }) {
-  const tokens = chartSurfaceTokens(dark);
+  const tokens = figureSurface(dark, figureStyle);
   const ranks = competitionRanks(models, sortDirection);
   const labels = chartLabelsFor(models);
   const position = scoreScale([...models.map(model => model.score), referenceLine?.value ?? 0]);
@@ -53,6 +58,7 @@ export function LollipopRankingChart({
       <div style={{ minWidth: 560 }}>
         {models.map((model, index) => {
           const color = model.color;
+          const edge = figureEdge(figureStyle, color);
           const highlighted = highlightIds.includes(model.rowId ?? "");
           return (
             <div
@@ -72,7 +78,7 @@ export function LollipopRankingChart({
               </span>
               <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
                 <ModelAttributionMark model={model} size={20} />
-                <strong style={{ overflowWrap: "anywhere", paddingBlock: 5 }}>
+                <strong style={{ overflowWrap: "anywhere", paddingBlock: 5, fontWeight: paintValue(figureStyle, "fontWeight") }}>
                   {labels[index].full}
                 </strong>
                 {highlighted && (
@@ -101,6 +107,7 @@ export function LollipopRankingChart({
                     width: `${Math.abs(position(model.score) - position(0))}%`,
                     height: 2,
                     background: color,
+                    boxShadow: edge && model.score ? `0 1px ${edge}` : undefined,
                   }}
                 />
                 <span
@@ -114,11 +121,11 @@ export function LollipopRankingChart({
                     borderRadius: "50%",
                     background: color,
                     boxShadow: `0 0 8px ${color}88`,
-                    border: `1px solid ${tokens.surface}`,
+                    border: `1px solid ${edge ?? tokens.surface}`,
                   }}
                 />
               </span>
-              <strong style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+              <strong style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: paintValue(figureStyle, "fontWeight") }}>
                 {formatLabel(model.score)}
               </strong>
             </div>
@@ -147,7 +154,7 @@ export function MultiModelCompareView({
   costLabel,
   formatLabel,
   formatDifference,
-  dark,
+  dark, figureStyle,
   sortDirection,
   selection,
 }: StudioChartProps & {
@@ -156,7 +163,8 @@ export function MultiModelCompareView({
   sortDirection: SortDirection;
   selection: ReturnType<typeof multiModelSelection>;
 }) {
-  const tokens = chartSurfaceTokens(dark);
+  const sample = useStylePreview();
+  const tokens = figureSurface(dark, figureStyle);
   const [notice, setNotice] = useState<string | null>(null);
   const labels = chartLabelsFor(models).map((label, index) => withProvider(label, models[index].provider));
   const selected = selection.selectedIndices;
@@ -172,7 +180,7 @@ export function MultiModelCompareView({
   const ratioLabel = { currency: "成本比例", token: "用量比例", other: "副轴值比例" }[kind];
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-      <div data-export-exclude="true" style={{ marginBottom: 16 }}>
+      {!sample && <div data-export-exclude="true" style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
           <span id="studio-multi-count" style={{ fontSize: 13 }}>
             已选 {selection.selectedIds.length} 项 · 可选 {selection.limits.minimum} 至 {selection.limits.maximum} 项
@@ -200,7 +208,8 @@ export function MultiModelCompareView({
             </button>
           ))}
         </div>
-      </div>
+      </div>}
+      {sample && !selection.canExport && <p>{selection.issue ?? "请在作品中先选至少两项可对比的模型。"}</p>}
       <div
         style={{
           display: "grid",
@@ -298,22 +307,23 @@ function aggregate(models: readonly RankedModel[], sortDirection: SortDirection)
   });
 }
 
-export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark, sortDirection, costLabel, sort, setSort }:
+export function ProviderAggregateView({ models, metric, formatLabel, customColors, dark, figureStyle, sortDirection, costLabel, sort, setSort }:
   Common & { sortDirection: SortDirection; costLabel: string | undefined; sort: ProviderSort; setSort: (key: ProviderSort) => void }) {
-  const tokens = chartSurfaceTokens(dark);
+  const sample = useStylePreview();
+  const tokens = figureSurface(dark, figureStyle);
   const rows = aggregate(models, sortDirection).sort((a, b) =>
     compareMetric(a[sort], b[sort], sort === "modelCount" ? "desc" : sortDirection) || a.provider.localeCompare(b.provider));
   const barValue = (row: ProviderSummary) => row[sort];
   const position = scoreScale(rows.map(barValue));
   return <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-    <div data-export-exclude="true" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+    {!sample && <div data-export-exclude="true" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
       {(Object.keys(providerSortOptions) as ProviderSort[]).map(id =>
         <button key={id} id={`studio-provider-${id}`} type="button" aria-pressed={sort === id} style={pill(sort === id, tokens)} onClick={() => setSort(id)}>
           {providerSortOptions[id]}
         </button>
       )}
-    </div>
-    <p id="studio-provider-caption" style={{ color: tokens.muted, fontSize: 12 }}>按{providerSortOptions[sort]}{sort !== "modelCount" && sortDirection === "asc" ? "从低到高" : "从高到低"}排列</p>
+    </div>}
+    <p id={sample ? undefined : "studio-provider-caption"} style={{ color: tokens.muted, fontSize: 12 }}>按{providerSortOptions[sort]}{sort !== "modelCount" && sortDirection === "asc" ? "从低到高" : "从高到低"}排列</p>
     <div style={{ overflowX: "auto" }}>
       <div style={{ minWidth: 500 }}>{rows.map((row) => (
         <div key={row.provider} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(160px, 2fr) 72px", overflowWrap: "anywhere",

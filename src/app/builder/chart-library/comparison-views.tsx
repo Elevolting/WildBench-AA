@@ -1,6 +1,9 @@
 import { modelBrand } from "../model-brand";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { paints, type FigureStyle } from "../../../shared/figure-style";
+import { figureRows } from "../figure-paint";
+import { markEdge, markRing, providerPalette } from "./metric-paint";
 import { chartTheme } from "../chart-theme";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { formatValue, type MetricChartSpec, type XYChartSpec } from "./chart-spec";
@@ -14,17 +17,21 @@ function extent(values: number[]): [number, number] {
   return [low - padding, high + padding];
 }
 
-export function PairedView({ spec }: { spec: MetricChartSpec }) {
+export function PairedView({ spec, style }: { spec: MetricChartSpec; style?: FigureStyle }) {
+  const colors = providerPalette(style, spec.rows);
   const values = spec.rows.flatMap((row) => row.values.filter((value): value is number => value !== null));
   if (!values.length) return <p className={styles.empty}>没有可显示的数值。</p>;
   const [min, max] = extent(values);
   const position = (value: number) => 100 * (spec.measures[0].reversed ? max - value : value - min) / (max - min);
-  return <div className={styles.scroll}>
+  return <div className={styles.scroll} tabIndex={style ? 0 : undefined}
+    role={style ? "region" : undefined} aria-label={style && "版本配对，含原值和缺测"}>
+    {style && <p className={styles.scrollHint} data-export-exclude="true">左右滑动或用方向键查看全部标记和数值</p>}
     <div className={styles.table}>
-      <div className={styles.legend}><span><i className={styles.hollowKey} />{spec.measures[0].label}</span><span><i className={styles.filledKey} />{spec.measures[1].label}</span><span>颜色表示厂商</span></div>
+      <div className={styles.legend}><span><i className={styles.hollowKey} />{spec.measures[0].label}</span><span><i className={styles.filledKey} />{spec.measures[1].label}</span><span>{colors ? "同一厂商使用相同色位" : "颜色表示厂商"}</span></div>
       {spec.rows.map((row, index) => {
         const [first, second] = row.values;
-        const color = modelBrand(row).color;
+        const color = colors?.get(row.provider) ?? modelBrand(row).color;
+        const boxShadow = markRing(style, color);
         const descriptions = spec.measures.map((measure, i) => {
           const value = row.values[i];
           return `${measure.label} ${value === null ? "缺测" : formatValue(value, measure.format)}`;
@@ -39,8 +46,8 @@ export function PairedView({ spec }: { spec: MetricChartSpec }) {
                 width: `${Math.abs(position(first) - position(second))}%`,
               }} />
             )}
-            {first !== null && <span className={styles.firstDot} style={{ left: `${position(first)}%`, borderColor: color }} />}
-            {second !== null && <span className={styles.secondDot} style={{ left: `${position(second)}%`, background: color }} />}
+            {first !== null && <span className={styles.firstDot} style={{ left: `${position(first)}%`, borderColor: color, boxShadow }} />}
+            {second !== null && <span className={styles.secondDot} style={{ left: `${position(second)}%`, background: color, boxShadow }} />}
           </div>
           <span>{descriptions.join(" / ")}</span>
         </div>;
@@ -50,7 +57,8 @@ export function PairedView({ spec }: { spec: MetricChartSpec }) {
   </div>;
 }
 
-export function BaselineView({ spec }: { spec: MetricChartSpec }) {
+export function BaselineView({ spec, style }: { spec: MetricChartSpec; style?: FigureStyle }) {
+  const colors = providerPalette(style, spec.rows);
   if (!spec.reference) throw new Error("参考线图需要 reference。");
   const reference = spec.reference;
   const measure = spec.measures[0];
@@ -58,15 +66,18 @@ export function BaselineView({ spec }: { spec: MetricChartSpec }) {
   const [min, max] = extent([...values, reference.value, 0]);
   const position = (value: number) => 100 * (measure.reversed ? max - value : value - min) / (max - min);
   const zero = position(0);
-  return <div className={styles.scroll}>
+  return <div className={styles.scroll} tabIndex={style ? 0 : undefined}
+    role={style ? "region" : undefined} aria-label={style && "参考线对照，含原值和缺测"}>
+    {style && <p className={styles.scrollHint} data-export-exclude="true">左右滑动或用方向键查看全部标记和数值</p>}
     <div className={styles.table}>
       <p className={styles.reference}>虚线：{reference.label} · {formatValue(reference.value, measure.format)}；柱从零开始</p>
       {spec.rows.map((row, index) => {
         const value = row.values[0];
+        const color = colors?.get(row.provider) ?? modelBrand(row).color;
         return <div className={styles.row} key={index} data-testid="baseline-row">
           <strong><ModelAttributionMark model={row} size={20} />{row.name}</strong>
           <div className={styles.track} role="img" aria-label={`${row.name}：${value === null ? "缺测" : formatValue(value, measure.format)}；${reference.label} ${formatValue(reference.value, measure.format)}`}>
-            {value !== null && <span className={styles.bar} style={{ left: `${Math.min(zero, position(value))}%`, width: `${Math.abs(position(value) - zero)}%`, background: modelBrand(row).color }} />}
+            {value !== null && <span className={styles.bar} style={{ left: `${Math.min(zero, position(value))}%`, width: `${Math.abs(position(value) - zero)}%`, background: color, boxShadow: value === 0 ? undefined : markRing(style, color) }} />}
             <span className={styles.zero} style={{ left: `${zero}%` }} /><span className={styles.referenceLine} style={{ left: `${position(reference.value)}%` }} />
           </div>
           <span>{value === null ? "缺测" : formatValue(value, measure.format)}</span>
@@ -90,8 +101,9 @@ function quarterLabel(timestamp: number): string {
 
 
 
-export function QuarterView({ spec }: { spec: XYChartSpec }) {
+export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: FigureStyle }) {
   const groups = [...new Set(spec.points.map((point) => point.series))].sort();
+  const colors = style && paints(style, "palette") ? figureRows(style, groups).colors : undefined;
   const series = groups.map((name) => {
     const points = spec.points.filter((point) => point.series === name);
     const providers = [...new Set(points.map((point) => point.provider))];
@@ -99,11 +111,12 @@ export function QuarterView({ spec }: { spec: XYChartSpec }) {
       && Boolean(modelBrand({ name, provider: providers[0] }).logo);
     const provider = providers.length === 1 && spec.seriesRole !== "metric" && (spec.seriesRole === "model" || inferredModel)
       ? providers[0] : undefined;
-    return { name, provider, color: provider ? modelBrand({ name, provider }).color : statisticalColor(name) };
+    const color = colors?.get(name) ?? (provider ? modelBrand({ name, provider }).color : statisticalColor(name));
+    return { name, provider, color, edge: markEdge(style, color) };
   });
   const styledSeries = series.map((item) => {
     const siblings = series.filter((other) => item.provider && other.provider === item.provider).map((other) => other.name).sort();
-    return { ...item, ...modelSeriesStyle(item.name, item.provider ? siblings : [item.name]) };
+    return { ...item, ...modelSeriesStyle(item.name, colors ? groups : item.provider ? siblings : [item.name]) };
   });
   const buckets = new Map<number, Map<string, number[]>>();
   for (const point of spec.points) {
@@ -137,7 +150,9 @@ export function QuarterView({ spec }: { spec: XYChartSpec }) {
     <p className={styles.reference}>按 UTC 自然季度汇总 · {spec.quarterAggregation === "sum" ? "求和" : "中位数"} · 缺失季度留空</p>
     <div className={styles.legend}>{styledSeries.map((item) => <span key={item.name}>
       {item.provider && <ModelAttributionMark model={{ name: item.name, provider: item.provider }} size={18} />}
-      <svg width="24" height="12" aria-hidden="true"><line x1="0" y1="6" x2="24" y2="6" stroke={item.color} strokeWidth="3" strokeDasharray={item.dash === "solid" ? undefined : item.dash} /></svg>{item.name}
+      <svg width="24" height="12" aria-hidden="true">
+        {item.edge && <line x1="0" y1="6" x2="24" y2="6" stroke={item.edge} strokeWidth="5" strokeDasharray={item.dash === "solid" ? undefined : item.dash} />}
+        <line x1="0" y1="6" x2="24" y2="6" stroke={item.edge ? "currentColor" : item.color} color={item.edge && item.color} strokeWidth="3" strokeDasharray={item.dash === "solid" ? undefined : item.dash} /></svg>{item.name}
     </span>)}</div>
     <div className={styles.scroll}><div className={styles.quarterPlot} data-testid="quarter-plot">
       <ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 15, right: 28, bottom: 22, left: 25 }}>
@@ -146,10 +161,15 @@ export function QuarterView({ spec }: { spec: XYChartSpec }) {
         <YAxis domain={isSum ? [(dataMin: number) => Math.min(0, dataMin), (dataMax: number) => Math.max(0, dataMax)] : ["auto", "auto"]} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} reversed={spec.y.reversed} tickFormatter={(value: number) => formatValue(value, spec.y.format)} label={{ value: spec.y.label, angle: -90, position: "insideLeft", fill: "var(--ink-secondary)", fontSize: 12 }} />
         <Tooltip cursor={false} contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }} itemStyle={{ color: "var(--ink)" }} formatter={(value) => typeof value === "number" ? formatValue(value, spec.y.format) : "缺测"} />
         {isSum && <ReferenceLine y={0} stroke="var(--ink)" />}
+        {!isSum && styledSeries.map((item, index) => item.edge && (
+          <Line key={"outline:" + item.name} dataKey={`series${index}`} stroke={item.edge} strokeWidth={4} dot={false}
+            activeDot={false} tooltipType="none" legendType="none" strokeDasharray={item.dash === "solid" ? undefined : item.dash}
+            connectNulls={false} isAnimationActive={false} />
+        ))}
         {styledSeries.map((item, index) => isSum ? (
-          <Bar key={item.name} name={item.name} dataKey={`series${index}`} fill={item.color} fillOpacity={item.dash === "solid" ? 1 : 0.55} stroke={item.color} strokeDasharray={item.dash === "solid" ? undefined : item.dash} isAnimationActive={false} />
+          <Bar key={item.name} name={item.name} dataKey={`series${index}`} fill={item.color} fillOpacity={item.dash === "solid" ? 1 : 0.55} stroke={item.edge ?? item.color} strokeDasharray={item.dash === "solid" ? undefined : item.dash} isAnimationActive={false} />
         ) : (
-          <Line key={item.name} name={item.name} dataKey={`series${index}`} stroke={item.color} strokeDasharray={item.dash === "solid" ? undefined : item.dash} strokeWidth={2} dot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
+          <Line key={item.name} name={item.name} dataKey={`series${index}`} stroke={item.edge ? "currentColor" : item.color} color={item.edge && item.color} strokeDasharray={item.dash === "solid" ? undefined : item.dash} strokeWidth={2} dot={item.edge ? { r: 4, stroke: item.edge, fill: item.color } : { r: 4 }} connectNulls={false} isAnimationActive={false} />
         ))}
       </ComposedChart></ResponsiveContainer>
     </div></div>

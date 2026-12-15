@@ -1,4 +1,9 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { useChartChoice, useStylePreview } from "./chart-preview";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { paints, paintValue, type FigureStyle } from "../../../shared/figure-style";
+import { heatMissingInk, nativeHeatInk } from "./chart-surface";
+import { figureInk } from "../figure-paint";
+import { heatCell, markEdge, markRing, providerPalette } from "./metric-paint";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { modelBrand } from "../model-brand";
 import { providerMonogram } from "../model-ranking";
@@ -31,6 +36,7 @@ interface ScoredRow {
 }
 
 interface PersonalityProps {
+  style?: FigureStyle;
   spec: MetricChartSpec;
   onWeightsChange?: (weights: number[]) => void;
   weightsDisabled?: boolean;
@@ -72,7 +78,10 @@ function heatmapRawValue(value: number, format: MetricChartSpec["measures"][numb
   return format === "usd" ? `$${value}` : String(value);
 }
 
-function Heatmap({ spec }: { spec: MetricChartSpec }) {
+function Heatmap({ spec, style }: PersonalityProps) {
+  const missingInk = heatMissingInk(style);
+  const inkAt = nativeHeatInk(style);
+  const customScale = paints(style, "negative") || paints(style, "neutral") || paints(style, "positive");
   const ranges = spec.measures.map((_, index) => {
     const values = spec.rows.flatMap((row) => {
       const value = row.values[index];
@@ -83,7 +92,9 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
   return (
     <>
       <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。一列的有效值全相等时记为 0.5；缺测不参与归一化。</p>
-      <div className={styles.heatPalette}><div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
+      <div className={styles.heatPalette} style={style ? {
+        "--heat-low": paintValue(style, "negative"), "--heat-mid": paintValue(style, "neutral"), "--heat-high": paintValue(style, "positive"),
+      } as CSSProperties : undefined}><div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
         <table className={styles.heatmap}>
           <thead><tr><th scope="col">模型</th>{spec.measures.map((measure, index) => <th scope="col" key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
@@ -92,12 +103,17 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
               {spec.measures.map((measure, index) => {
                 const value = row.values[index];
                 const range = ranges[index];
-                if (value === null || !range) return <td key={index} className={styles.missing}>缺测</td>;
+                if (value === null || !range) return <td key={index} className={styles.missing} style={missingInk ? { color: missingInk } : undefined}>缺测</td>;
                 const normalized = range[0] === range[1] ? 0.5 : (value - range[0]) / (range[1] - range[0]);
+                const painted = style && (paints(style, "neutral") || paints(style, normalized <= .5 ? "negative" : "positive"));
+                // Native scales still use their unrounded CSS mix. A text or
+                // paper edit must contrast with the cell, not just the page.
+                const cell = style && painted ? heatCell(style, normalized)
+                  : { backgroundColor: heatColor(normalized), color: inkAt?.(normalized) ?? "var(--ink)" };
                 return (
-                  <td key={index} style={{ backgroundColor: heatColor(normalized), color: "var(--ink)" }}>
+                  <td key={index} style={cell}>
                     <strong>{normalized.toFixed(2)}</strong>
-                    <small>原值 {heatmapRawValue(value, measure.format)}</small>
+                    <small style={painted || inkAt ? { color: "inherit" } : undefined}>原值 {heatmapRawValue(value, measure.format)}</small>
                   </td>
                 );
               })}
@@ -105,7 +121,10 @@ function Heatmap({ spec }: { spec: MetricChartSpec }) {
           ))}</tbody>
         </table>
       </div>
-      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div><p className={styles.note}>每格上方为归一化值，下方为原值。颜色从红到绿对应列内数值从低到高。</p>
+      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div>
+      <p className={styles.note}>每格上方为归一化值，下方为原值。{customScale
+        ? "图例从左到右对应列内数值从低到高，不表示优劣。"
+        : "颜色从红到绿对应列内数值从低到高。"}</p>
     </>
   );
 }
@@ -156,7 +175,7 @@ function createTree(spec: MetricChartSpec, pool: ZPool): Tree | null {
   return cluster(spec.rows, values);
 }
 
-function TreeGraphic({ tree }: { tree: Tree }) {
+function TreeGraphic({ tree, style }: { tree: Tree; style?: FigureStyle }) {
   const leaves: Tree[] = [];
   function gather(node: Tree): void {
     if (!node.left || !node.right) { leaves.push(node); return; }
@@ -168,6 +187,8 @@ function TreeGraphic({ tree }: { tree: Tree }) {
   const width = Math.max(700, ...leaves.map(leaf => 445 + Array.from(leaf.label).length * 12));
   const max = Math.max(tree.height, 0.01);
   const elements: ReactNode[] = [];
+  const branch = style?.accent ?? "#755096";
+  const outline = markEdge(style, branch);
   function draw(node: Tree): { x: number; y: number } {
     const x = 390 - node.height / max * 350;
     if (!node.left || !node.right) {
@@ -175,8 +196,8 @@ function TreeGraphic({ tree }: { tree: Tree }) {
       const brand = modelBrand({ name: node.label, provider: node.provider });
       elements.push(
         <g key={`label-${y}`}>
-          <rect x={404} y={y - 8} width={3} height={16} fill={brand.color} />
-          {brand.logo ? <image href={brand.logo} x={412} y={y - 8} width={16} height={16} preserveAspectRatio="xMidYMid meet" /> : <text x={412} y={y + 4} fill={brand.color}>{providerMonogram(node.provider)}</text>}
+          <rect x={404} y={y - 8} width={3} height={16} fill={brand.color} stroke={markEdge(style, brand.color)} />
+          {brand.logo ? <image href={brand.logo} x={412} y={y - 8} width={16} height={16} preserveAspectRatio="xMidYMid meet" /> : <text x={412} y={y + 4} fill={style ? figureInk(style, brand.color) : brand.color}>{providerMonogram(node.provider)}</text>}
           <text fill="var(--ink)" x={433} y={y + 4}>{node.label}</text>
         </g>,
       );
@@ -185,18 +206,20 @@ function TreeGraphic({ tree }: { tree: Tree }) {
     const a = draw(node.left);
     const b = draw(node.right);
     const y = (a.y + b.y) / 2;
-    elements.push(<path key={`node-${node.members.join("-")}`} d={`M ${a.x} ${a.y} H ${x} V ${b.y} H ${b.x}`} fill="none" stroke="#755096" strokeWidth="2"><title>平均相关距离 {node.height.toFixed(3)}</title></path>);
+    const d = `M ${a.x} ${a.y} H ${x} V ${b.y} H ${b.x}`;
+    if (outline) elements.push(<path key={`edge-${node.members.join("-")}`} d={d} fill="none" stroke={outline} strokeWidth={4} aria-hidden />);
+    elements.push(<path key={`node-${node.members.join("-")}`} d={d} fill="none" stroke={outline ? "currentColor" : branch} color={outline && branch} strokeWidth="2"><title>平均相关距离 {node.height.toFixed(3)}</title></path>);
     return { x, y };
   }
   draw(tree);
   return <div className={styles.scroll}><svg className={styles.tree} style={{ minWidth: width }} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="人格特质层次聚类树">{elements}</svg></div>;
 }
 
-function Dendrogram({ spec }: { spec: MetricChartSpec }) {
+function Dendrogram({ spec, style }: PersonalityProps) {
   const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
   const tree = useMemo(() => createTree(spec, pool), [spec, pool]);
   if (!tree) return <p className={styles.empty}>聚类需要至少两个模型、恰好 30 个完整且有变化的特质，每个模型的标准分轮廓也不能为常数。</p>;
-  return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类；切换输入池会重算树。枝长表示距离，并非时间。</p><TreeGraphic tree={tree} /></>;
+  return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类；切换输入池会重算树。枝长表示距离，并非时间。</p><TreeGraphic tree={tree} style={style} /></>;
 }
 
 function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): ScoredRow[] {
@@ -222,7 +245,9 @@ function percentile(score: number, scores: ScoredRow[]): number {
   return 1 + 99 * middleIndex / (scores.length - 1);
 }
 
-function Ranking({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
+function Ranking({ spec, onWeightsChange, weightsDisabled, style }: PersonalityProps) {
+  const sample = useStylePreview();
+  const colors = providerPalette(style, spec.rows);
   const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
   const [localWeights, setLocalWeights] = useState(() => spec.weights ?? spec.measures.map(() => 1));
   const weights = spec.weights ?? localWeights;
@@ -236,7 +261,8 @@ function Ranking({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
   return (
     <>
       <p className={styles.note}>特质 Elo 按完整输入池逐列转换为 z 分数，加权和除以权重绝对值之和。缺测或所选常量列的模型不参与排名。本工具将可计算池的升序中秩线性映射至 1–100：最低 1、最高 100，同分取中秩；仅一个可计算模型为 50.5。</p>
-      {weightsDisabled && <p className={styles.note} id="library-weight-edit-notice" data-export-exclude="true">应用或取消编辑后可调整预览权重。</p>}
+      {!sample && weightsDisabled && <p className={styles.note} id="library-weight-edit-notice" data-export-exclude="true">应用或取消编辑后可调整预览权重。</p>}
+      {!sample && <>
       <div className={styles.buttons}>
         <button id="personality-weights-all" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 1))}>全部设为 1</button>
         <button id="personality-weights-reset" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 0))}>全部归零</button>
@@ -251,13 +277,15 @@ function Ranking({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
           </label>
         ))}
       </div>
+      </>}
       {!active ? <p className={styles.empty}>请至少设置一个非零权重。</p> : !ordered.length ? <p className={styles.empty}>没有完整数据可用于计算；所选特质也必须在输入池中有变化。</p> : (
         <>
           <p className={styles.note}>纳入 {scores.length} / {spec.rows.length} 个模型</p>
           <ol className={styles.ranking}>
             {ordered.map(({ row, score }, index) => {
               const rank = percentile(score, scores);
-              return <li key={index}><span className={styles.modelIdentity}><ModelAttributionMark model={row} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: modelBrand(row).color }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
+              const fill = colors?.get(row.provider) ?? modelBrand(row).color;
+              return <li key={index}><span className={styles.modelIdentity}><ModelAttributionMark model={row} size={18} />{row.name}</span><span className={styles.track}><span style={{ width: `${rank}%`, backgroundColor: fill, boxShadow: rank ? markRing(style, fill) : undefined }} /></span><strong>{rank.toFixed(1)} 百分位</strong><small>加权 z {score.toFixed(2)}</small></li>;
             })}
           </ol>
         </>
@@ -266,12 +294,13 @@ function Ranking({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
   );
 }
 
-function TraitList({ title, items }: { title: string; items: Trait[] }) {
-  return <section><h4>{title}</h4>{items.length ? items.map((item) => <div key={item.index} className={styles.fingerprint}><span>{item.label}</span><strong>{item.value > 0 ? "+" : ""}{item.value.toFixed(2)} σ</strong></div>) : <p className={styles.note}>无符合方向的特质。</p>}</section>;
+function TraitList({ title, items, style }: { title: string; items: Trait[]; style?: FigureStyle }) {
+  return <section><h4 style={style && { borderInlineStart: `4px solid ${style.accent}`, paddingInlineStart: 8 }}>{title}</h4>{items.length ? items.map((item) => <div key={item.index} className={styles.fingerprint} style={style && { borderColor: style.grid }}><span>{item.label}</span><strong>{item.value > 0 ? "+" : ""}{item.value.toFixed(2)} σ</strong></div>) : <p className={styles.note}>无符合方向的特质。</p>}</section>;
 }
 
-function Fingerprint({ spec }: { spec: MetricChartSpec }) {
-  const [selected, setSelected] = useState(0);
+function Fingerprint({ spec, style }: PersonalityProps) {
+  const sample = useStylePreview();
+  const [selected, setSelected] = useChartChoice("fingerprint", 0);
   const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
   const ranked = spec.measures.flatMap((measure, index) => {
     const value = pool.values[selected]?.[index];
@@ -282,18 +311,21 @@ function Fingerprint({ spec }: { spec: MetricChartSpec }) {
   return (
     <>
       <p className={styles.note}>相对完整输入池的特质均值和总体标准差，展示正向最高和负向最低各至多五项；正负只表示相对均值的方向。</p>
-      <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
+      {!sample && <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>}
       <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + modelBrand(spec.rows[selected]).color, paddingInlineStart: 8 }}><ModelAttributionMark model={spec.rows[selected]} size={20} />{spec.rows[selected].name}</p>
-      <div className={styles.fingerprints}><TraitList title="高于均值" items={top} /><TraitList title="低于均值" items={bottom} /></div>
+      <div className={styles.fingerprints}><TraitList style={style} title="高于均值" items={top} /><TraitList style={style} title="低于均值" items={bottom} /></div>
       {pool.invalid.length > 0 && <p className={styles.note}>缺测或无方差的特质无法标准化：{pool.invalid.join("、")}</p>}
     </>
   );
 }
 
-function TraitElo({ spec }: { spec: MetricChartSpec }) {
-  const [first, setFirst] = useState(0);
-  const [second, setSecond] = useState(1);
+function TraitElo({ spec, style }: PersonalityProps) {
+  const sample = useStylePreview();
+  const [first, setFirst] = useChartChoice("first", 0);
+  const [second, setSecond] = useChartChoice("second", 1);
   if (spec.rows.length < 2) return <p className={styles.empty}>配对比较需要至少两个模型。</p>;
+  const colors = providerPalette(style, spec.rows);
+  const fill = (index: number) => colors?.get(spec.rows[index].provider) ?? modelBrand(spec.rows[index]).color;
   function chooseFirst(value: number): void {
     if (value === second) setSecond(first);
     setFirst(value);
@@ -305,10 +337,10 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
   return (
     <>
       <p className={styles.note}>各特质的预测胜率 = 1 / (1 + 10^((对手 Elo − 本方 Elo) / 400))。50% 表示双方相当；这不是全池百分位，也不能将各特质胜率相加。</p>
-      <div className={styles.buttons}>
+      {!sample && <div className={styles.buttons}>
         <label htmlFor="personality-elo-first">模型 A <select id="personality-elo-first" value={first} onChange={(event) => chooseFirst(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
         <label htmlFor="personality-elo-second">模型 B <select id="personality-elo-second" value={second} onChange={(event) => chooseSecond(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
-      </div>
+      </div>}
       <div className={styles.pairModels}>
         <span className={styles.modelIdentity}><ModelAttributionMark model={spec.rows[first]} size={20} />{spec.rows[first].name}</span>
         <span className={styles.modelIdentity}><ModelAttributionMark model={spec.rows[second]} size={20} />{spec.rows[second].name}</span>
@@ -321,16 +353,17 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
           if (a === null || b === null) return <div key={index}>{measure.label}：缺测</div>;
           const p = 100 / (1 + 10 ** ((b - a) / 400));
           const sameProvider = spec.rows[first].provider === spec.rows[second].provider;
+          const distinguish = sameProvider || Boolean(colors && fill(first) === fill(second));
           const stripe = "repeating-linear-gradient(135deg, transparent 0 4px, #ffffff99 4px 6px)";
           const dots = "radial-gradient(#ffffffbb 1px, transparent 1.5px)";
-          const leftPattern = sameProvider ? (first < second ? stripe : dots) : "none";
-          const rightPattern = sameProvider ? (second < first ? stripe : dots) : "none";
+          const leftPattern = distinguish ? (first < second ? stripe : dots) : "none";
+          const rightPattern = distinguish ? (second < first ? stripe : dots) : "none";
           return (
             <div key={index}>
               <div className={styles.pairLabel}><span>{spec.rows[first].name} {p.toFixed(1)}%</span><strong>{measure.label}</strong><span>{(100 - p).toFixed(1)}% {spec.rows[second].name}</span></div>
               <div className={styles.pairTrack}>
-                <span style={{ width: `${p}%`, backgroundColor: modelBrand(spec.rows[first]).color, backgroundImage: leftPattern, backgroundSize: sameProvider && first > second ? "6px 6px" : undefined }} />
-                <span style={{ width: `${100 - p}%`, backgroundColor: modelBrand(spec.rows[second]).color, backgroundImage: rightPattern, backgroundSize: sameProvider && second > first ? "6px 6px" : undefined }} />
+                <span style={{ width: `${p}%`, backgroundColor: fill(first), boxShadow: markRing(style, fill(first)), backgroundImage: leftPattern, backgroundSize: distinguish && first > second ? "6px 6px" : undefined }} />
+                <span style={{ width: `${100 - p}%`, backgroundColor: fill(second), boxShadow: markRing(style, fill(second)), backgroundImage: rightPattern, backgroundSize: distinguish && second > first ? "6px 6px" : undefined }} />
                 <i />
               </div>
             </div>
@@ -341,13 +374,13 @@ function TraitElo({ spec }: { spec: MetricChartSpec }) {
   );
 }
 
-export function PersonalityView({ spec, onWeightsChange, weightsDisabled }: PersonalityProps) {
+export function PersonalityView({ spec, onWeightsChange, weightsDisabled, style }: PersonalityProps) {
   switch (spec.kind) {
-    case "heatmap": return <Heatmap spec={spec} />;
-    case "personality-tree": return <Dendrogram spec={spec} />;
-    case "personality-ranking": return <Ranking spec={spec} onWeightsChange={onWeightsChange} weightsDisabled={weightsDisabled} />;
-    case "fingerprint": return <Fingerprint spec={spec} />;
-    case "trait-elo": return <TraitElo spec={spec} />;
+    case "heatmap": return <Heatmap spec={spec} style={style} />;
+    case "personality-tree": return <Dendrogram spec={spec} style={style} />;
+    case "personality-ranking": return <Ranking spec={spec} style={style} onWeightsChange={onWeightsChange} weightsDisabled={weightsDisabled} />;
+    case "fingerprint": return <Fingerprint spec={spec} style={style} />;
+    case "trait-elo": return <TraitElo spec={spec} style={style} />;
     default: return <p className={styles.empty}>不支持的人格图类型。</p>;
   }
 }

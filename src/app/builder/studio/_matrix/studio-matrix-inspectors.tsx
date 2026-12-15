@@ -1,3 +1,4 @@
+import { paintValue } from "../../../../shared/figure-style";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { onBoardAction } from "../../board-action";
 import type { ChartMeasure, MetricChartSpec, ValueFormat } from "../../chart-library/chart-spec";
@@ -163,6 +164,8 @@ interface StyleActions {
 export function MatrixStyleInspector({ visuals, actions }: { visuals: MatrixVisuals; actions: StyleActions }) {
   const { spec, appearance: { paletteMode, protagonistIndex, comparisonIndex } } = visuals.draft;
   const { theme, cellStyle, footerMode, showSubtitle } = visuals.presentation;
+  const customBackground = paintValue(visuals.comparisonProps.figureStyle, "background");
+  const customPalette = paintValue(visuals.comparisonProps.figureStyle, "palette");
   const { rowLabels } = visuals;
   const { updateMetadata, updatePresentation, updateAppearance, selectHighlight } = actions;
   return (
@@ -185,18 +188,20 @@ export function MatrixStyleInspector({ visuals, actions }: { visuals: MatrixVisu
       </label>
       <div className={styles.metaGrid}>
         <select
-          id="studio-matrix-theme"
+          id="studio-matrix-theme" disabled={Boolean(customBackground)}
           aria-label="对比表主题皮肤"
           className={styles.boardSelect}
-          value={theme}
+          value={customBackground ? "figure" : theme}
           onChange={(e) => updatePresentation({ theme: e.target.value as MatrixPresentation["theme"] })}
         >
+          {customBackground && <option value="figure" disabled>作品底色 {customBackground}</option>}
           {MATRIX_THEMES.map((item) => (
             <option key={item.id} value={item.id}>皮肤：{item.label}</option>
           ))}
         </select>
-        <select id="studio-matrix-palette" className={styles.boardSelect} aria-label="配色" value={paletteMode}
+        <select id="studio-matrix-palette" disabled={Boolean(customPalette)} className={styles.boardSelect} aria-label="配色" value={customPalette ? "figure" : paletteMode}
           onChange={event => updateAppearance({ paletteMode: event.target.value as ColorPaletteMode })}>
+          {customPalette && <option value="figure" disabled>作品色板 · {customPalette.length} 色</option>}
           <option value="provider">配色：按厂商色</option><option value="distinct">配色：高区分度多彩</option><option value="protagonist">配色：主角撞色</option>
           <option value="protagonist-brand">配色：主模型与对照用厂商色，其余淡灰</option>
           <option value="duo">配色：主模型蓝 / 对照版本绿</option>

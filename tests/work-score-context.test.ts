@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { figurePresets } from "../src/shared/figure-style";
+import { defaultPresentation } from "../src/shared/ranking-presentation";
 import { createServerApp } from "../src/backend/server";
 import { WorkStore } from "../src/backend/work-library/store";
 import { libraryIdentity } from "../src/backend/work-library/identity";
@@ -11,7 +13,7 @@ import { sampleHeaders, workRoute, validateBoard } from "../src/shared/work-libr
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 import type { LeaderboardStorage } from "../src/app/builder/leaderboard-storage";
 import { editRankingRow, editStudioRanking } from "../src/app/builder/studio/_ranking/studio-ranking-session";
-import { keepRecovery, openRecovery, readRecoveryExcerpt, readVerifiedScoreExcerpt }
+import { keepRecovery, openRecovery, readRecoveryExcerpt, readVerifiedScoreExcerpt, verifyColorDraft }
   from "../src/app/builder/studio/_ranking/studio-small-recovery";
 
 function setup(t: TestContext, before = 0, after = 61.875, alreadyMeasured = false) {
@@ -189,5 +191,75 @@ for (const mode of ["switch", "another-head", "updated", "removed", "changed", "
     assert.deepEqual(bytes(), before);
     assert.deepEqual(calls, mode === "offline" ? [] : [path]);
     if (mode !== "removed") assert.equal(local.size, 1);
+  });
+}
+
+function colorScenario(t: TestContext, unrelated = false) {
+  const fixture = setup(t);
+  const { storage, body, row, head, id, save, app, calls } = fixture;
+  const draft = editStudioRanking(body, new Map(), { models: editRankingRow(body.dataset, row, { customColor: "#16663c" }) });
+  const pending = keepRecovery(storage, draft)!;
+  const overlay = { ...figurePresets[0].style, localOnly: true as const, rowColors: [{ id: row, color: "#ab306f" }] };
+  const peer = { ...body, studioPresentation: { ...defaultPresentation, figureStyle: overlay },
+    dataset: unrelated ? { ...body.dataset, title: "Peer title" } : body.dataset };
+  save(id, 1, peer);
+  head.version = 2;
+  head.body = peer;
+  const cold = openRecovery(storage, id, pending);
+  const url = apiPrefix + workRoute + "/" + id + "/history/1/color-context";
+  let headers: Record<string, string> = {};
+  globalThis.fetch = async (path, init) => {
+    calls.push(String(path));
+    assert.equal(String(path), url);
+    assert.equal(init?.method ?? "GET", "GET");
+    assert.equal(init?.cache, "no-store");
+    headers = init?.headers as Record<string, string>;
+    return app.request(path, init);
+  };
+  const verify = () => verifyColorDraft(storage, id, pending, cold);
+  return { ...fixture, verify, url, pending, getHeaders: () => headers };
+}
+
+test("read just the verified historical figure for a recovered color; no mixed or hidden board fields", async t => {
+  const { verify, bytes, local, app, head, row, calls, url, getHeaders } = colorScenario(t);
+  const before = bytes(), keys = [...local];
+  const result = await verify();
+  assert.deepEqual(calls, [url]);
+  assert.equal(result.dataset.models[0].customColor, "#16663c");
+  assert.equal(result.originalBoard.studioPresentation, undefined);
+  const headers = getHeaders();
+  const response = await app.request(url, { headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { id: head.id, baseVersion: 1, row, presentation: false, style: null });
+  const invalidHeaders: Record<string, string>[] = [
+    { "X-WildBench-Library": "" }, { "X-WildBench-Library": "NOT-THIS-LIBRARY" },
+    { "X-WildBench-Head-Version": "3" }, { "X-WildBench-Color-Row": "another" },
+    { "X-WildBench-Color-Context": "abc" },
+  ];
+  for (const patch of invalidHeaders) {
+    assert.notEqual((await app.request(url, { headers: { ...headers, ...patch } })).status, 200);
+  }
+  assert.notEqual((await app.request(url + "?row=another", { headers })).status, 200);
+  assert.notEqual((await app.request(url.replace("/1/", "/2/"), { headers })).status, 200);
+  assert.deepEqual([...local], keys);
+  assert.deepEqual(bytes(), before);
+});
+
+for (const reason of ["board changed", "response late", "wrong reply", "local cleared", "offline"]) {
+  test("color recovery retains a separate delta when verification fails: " + reason, async t => {
+    const { head, verify, bytes, local } = colorScenario(t, reason === "board changed");
+    const before = bytes(), entries = [...local];
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (path, init) => {
+      if (reason === "offline") throw new Error("network");
+      const response = await fetch(path, init);
+      if (reason === "response late") head.version++;
+      if (reason === "local cleared") local.clear();
+      if (reason === "wrong reply") return Response.json({ ...await response.json(), row: "another" }, { headers: response.headers });
+      return response;
+    };
+    await assert.rejects(verify, /不能合成完整稿/);
+    if (reason !== "local cleared") assert.deepEqual([...local], entries);
+    assert.deepEqual(bytes(), before);
   });
 }

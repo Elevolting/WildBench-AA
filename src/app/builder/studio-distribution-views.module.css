@@ -108,3 +108,36 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Custom sizes must not inherit the workbench's fixed 24px line-height. */
+.styled {
+  container-type: inline-size;
+  line-height: 1.35;
+}
+
+.styled .interval {
+  font-variant-numeric: tabular-nums;
+}
+
+.styled .bin strong {
+  white-space: nowrap;
+}
+
+/* Reserve a full second line for the actual distribution instead of shrinking
+   the bar to a tiny swatch when the chosen type is large relative to the card. */
+@container (max-width: 26em) {
+  .styled .bin {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 5px;
+  }
+
+  .styled .interval {
+    max-width: none;
+  }
+
+  .styled .track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

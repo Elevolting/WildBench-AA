@@ -3,7 +3,7 @@ import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-item
 import { validId, type WorkSummary } from "../../shared/work-library";
 import { readMatrixFile, serializeMatrixDraft, type MatrixDraft } from "../../shared/matrix-document";
 import { request, workClient, WorkConflict } from "./studio/work-client";
-import { readChartDocument } from "../../shared/charts/chart-document";
+import { defaultChartAppearance } from "../../shared/charts/chart-document";
 import { joinedHeaders } from "./work-session-headers";
 
 export function joinedDirectory() {
@@ -45,10 +45,27 @@ function comparable(kind: Item["body"]["kind"], document: string) {
   const value = readDocumentJson(normalizeDocument(kind, document));
   // The portable format omits default appearances. Materialize them for CAS so
   // changing a theme and a palette on a previously plain chart can commute.
-  if (kind === "chart" && isMap(value)) {
-    value.libraryAppearance = { ...readChartDocument(document).appearance };
+  if (kind === "chart" && isMap(value) && !Object.hasOwn(value, "libraryAppearance")) {
+    const { theme, paletteMode, labelPosition } = defaultChartAppearance;
+    value.libraryAppearance = { theme, paletteMode, labelPosition };
   }
   return value;
+}
+
+// Matrix row colors are indexed in the portable file, but overrides are keyed by
+// stable identity. Call only with three verified identical sets of ordered IDs.
+function checkUnderlay(head: Field, next: Field, version: number) {
+  if (!isMap(head) || !isMap(next) || !Array.isArray(head.rowIds) ||
+      !isMap(head.presentation) || !isMap(head.presentation.figureStyle)) return;
+  const locks = head.presentation.figureStyle.rowColors;
+  if (!Array.isArray(locks) || !locks.length) return;
+  const covered = new Set(locks.flatMap(entry => isMap(entry) && typeof entry.id === "string" ? [entry.id] : []));
+  const colors = (value: Record<string, Field>): Record<string, Field> => isMap(value.appearance) &&
+    isMap(value.appearance.rowColorOverrides) ? value.appearance.rowColorOverrides : {};
+  const old = colors(head), requested = colors(next);
+  if (head.rowIds.some((id, i) => typeof id === "string" && covered.has(id) && old[`row-${i}`] !== requested[`row-${i}`])) {
+    throw new WorkConflict(`v${version} 中该行已被作品样式覆盖，原色未改动。如有待稿请先下载，再刷新矩阵核对。`);
+  }
 }
 
 export interface JoinedChange { before: Item; after: Item }
@@ -83,6 +100,7 @@ export async function saveJoinedChange(base: Item, document: string, operation?:
     }
     const next = current.version ? mergeFields(before, mine, latest, "作品", stableMatrix) : mine;
     if (current.version && sameDocumentValue(next, latest)) return { before: current, after: current };
+    if (stableMatrix) checkUnderlay(latest, next, current.version);
     try {
       const saved = await workClient.save(current, JSON.stringify(next));
       check();

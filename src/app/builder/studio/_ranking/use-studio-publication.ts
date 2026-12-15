@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { paints, paintValue, type FigureStyle } from "../../../../shared/figure-style";
+import { figureRows, rankingPaint } from "../../figure-paint";
+import { useCallback, useMemo, useState } from "react";
 import { rankingThemes } from "../../../../shared/ranking-presentation";
 import { resolveModelColor } from "../../color-palette";
 import { useModelColors } from "../../model-colors";
@@ -18,10 +20,16 @@ import type { RankingAppearance } from "./use-ranking-appearance";
 export function useStudioPublication(editor: StudioRankingEditor, appearance: RankingAppearance) {
   const { activeBoard, dataset } = editor;
   const { presentation, patch: style, watermarkPosition, generationArrow } = appearance;
-  const { topN, theme, paletteMode, showWatermark, watermarkText, xScaleMode, labelPreference, referenceLabel, highlightIds } = presentation;
+  const { topN, theme, figureStyle, paletteMode, showWatermark, watermarkText, xScaleMode, labelPreference, referenceLabel, highlightIds } = presentation;
   const rankingQuery = useRankingQuery();
   const studioPreview = appearance.preview;
   const previewTab = studioPreview?.view ?? "index";
+  // A strip inspection is a transient view choice. Keep the modal in sync
+  // with that row, never with another work or library of the same name.
+  const scope = JSON.stringify([editor.numberScope()?.library, activeBoard.id, previewTab]);
+  const [stripChoice, setStripChoice] = useState<{ scope: string; key: string }>();
+  const chooseStrip = useCallback((key: string) => setStripChoice({ scope, key }), [scope]);
+  const strip = { key: stripChoice?.scope === scope ? stripChoice.key : null, select: chooseStrip };
   const scoreSuffix = studioPreview?.scoreSuffix ?? "";
   const preserveOrder = dataset.displayOrder === "manual";
   const sortDirection = dataset.sortDirection ?? "desc";
@@ -31,7 +39,7 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
   const colorSource = useModelColors();
   const modelColorsError = colorSource.error;
   const customEfforts = useMemo(() => collectCustomEfforts(dataset.models), [dataset.models]);
-  const { coloredRows, visibleRows, displayModels } = useMemo(() => {
+  const { coloredRows, visibleRows, displayModels, paintSelection } = useMemo(() => {
     const rows = dataset.models.map((model, index) => ({ ...model, index }));
     const { orderedRows, displayModels: selected } = selectRankingPublication(
       rows, { sortDirection, displayOrder: dataset.displayOrder }, "visible", String(topN),
@@ -48,12 +56,27 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
         index, palette, {}, customColors, colors, theme === "dark",
       ),
     }));
+    const usage = rankingPaint(previewTab);
+    // The style dialog uses this same, already resolved publication. Never re-sort
+    // a preview or infer a work row from a label, a rank or a filtered position.
+    const paintSelection = (style?: FigureStyle) => {
+      const paint = usage !== "aggregate" && style && figureRows(style, rows.map(row => row.rowId));
+      return selected.map(row => {
+        const model = coloredRows[row.index];
+        if (!paint || !style) return model;
+        const id = model.rowId ?? "";
+        const fallback = usage === "marker" || !paints(style, "palette") ? model.color : model.customColor ?? paint.colors.get(id) ??
+          style.palette[row.index % style.palette.length];
+        return { ...model, color: paint.single.get(id) ?? fallback };
+      });
+    };
     return {
       coloredRows,
       visibleRows: orderedRows.map(row => coloredRows[row.index]),
-      displayModels: selected.map(row => coloredRows[row.index]),
+      displayModels: paintSelection(figureStyle),
+      paintSelection,
     };
-  }, [dataset.models, dataset.displayOrder, sortDirection, topN, highlightIds, paletteMode, colorSource, customColors, artwork, theme]);
+  }, [dataset.models, dataset.displayOrder, sortDirection, topN, highlightIds, paletteMode, colorSource, customColors, artwork, theme, figureStyle, previewTab]);
   const hiddenCount = coloredRows.length - visibleRows.length;
   const blank = dataset.models.length === 0;
   const comparison = studioComparison(displayModels.map(row => row.rowId ?? ""), activeBoard.id, rankingQuery,
@@ -81,7 +104,7 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
     highlightSummary,
   );
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
-  const themeBg = rankingThemes.find((item) => item.id === theme)?.bg ?? "#ffffff";
+  const themeBg = paintValue(figureStyle, "background") ?? rankingThemes.find((item) => item.id === theme)?.bg ?? "#ffffff";
   const parsedRefValue = appearance.reference.value;
   const activeRefLine =
     parsedRefValue !== null && Number.isFinite(parsedRefValue)
@@ -98,10 +121,11 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
   }
 
   return {
-    studioPreview, previewTab, scoreSuffix, preserveOrder, sortDirection, watermarkOptions, modelColorsError, customEfforts,
+    studioPreview, previewTab, strip, scoreSuffix, preserveOrder, sortDirection, watermarkOptions, modelColorsError, customEfforts,
     providerColors: rankingProviderColors(artwork, customColors),
-    visibleHighlights, coloredRows, visibleRows, displayModels, hiddenCount, blank, comparison, multi, source, costPlot, budget,
+    visibleHighlights, coloredRows, visibleRows, displayModels, paintSelection, hiddenCount, blank, comparison, multi, source, costPlot, budget,
     chartCount: publicationSourceRows.length,
+    figureTargets: new Set(publicationSourceRows.flatMap(row => row.rowId ? [row.rowId] : [])),
     arrowEndpoints, arrowEndpointsVisible, costed, canExportImage, costLabel, subtitle, labelMode, themeBg, activeRefLine,
     formatStudioScore, formatStudioScoreDifference,
   };

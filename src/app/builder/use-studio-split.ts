@@ -38,7 +38,9 @@ export function useStudioSplitWidth() {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey);
+    let saved: string | null = null;
+    try { saved = window.localStorage.getItem(storageKey); }
+    catch { /* A disabled preference store must not prevent opening the editor. */ }
     let active = true;
     if (saved?.trim() && Number.isFinite(Number(saved))) {
       queueMicrotask(() => {
@@ -53,7 +55,8 @@ export function useStudioSplitWidth() {
 
   function saveWidth(next: number) {
     setPreferred(next);
-    localStorage.setItem(storageKey, String(next));
+    try { window.localStorage.setItem(storageKey, String(next)); }
+    catch { /* Keep this split in memory only when preferences cannot persist. */ }
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
