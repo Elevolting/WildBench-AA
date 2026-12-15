@@ -1,3 +1,4 @@
+import { ChoiceSelect } from "../../choice-select";
 import { useState, type RefObject } from "react";
 import { ClipboardPaste, GripVertical, Plus } from "lucide-react";
 import { rankingLimits } from "../../../../shared/ranking-presentation";
@@ -80,11 +81,9 @@ export function StudioRankingPreview({
               ))}
             </StudioChartTabs>
             <div className={styles.previewControls}>
-              <select id="studio-sort-dir" aria-label="分数排名方向" className={styles.boardSelect} value={sortDirection}
-                onChange={event => { void patchDataset({ sortDirection: event.target.value === "asc" ? "asc" : "desc" }); }}>
-                <option value="desc">越高越好（降序）</option>
-                <option value="asc">越低越好（升序）</option>
-              </select>
+              <ChoiceSelect id="studio-sort-dir" aria-label="分数排名方向" value={sortDirection}
+                onChange={next => { void patchDataset({ sortDirection: next === "asc" ? "asc" : "desc" }); }}
+                options={[{ value: "desc", label: "越高越好（降序）" }, { value: "asc", label: "越低越好（升序）" }]} />
               <button type="button" id="studio-ranking-reorder" className={styles.chipBtn} aria-expanded={reorderOpen}
                 aria-controls="studio-ranking-reorder-list" disabled={visibleRows.length < 2} data-export-exclude="true"
                 title="拖动柱条或列表手柄可以调整显示顺序"
@@ -93,11 +92,12 @@ export function StudioRankingPreview({
               </button>
               {preserveOrder && <button type="button" id="studio-ranking-auto-order" className={styles.chipBtn} data-export-exclude="true"
                 onClick={() => { void patchDataset({ displayOrder: undefined }); }}>恢复分数排序</button>}
-              <select id="studio-top-n" aria-label="Top-N 快速切片" className={styles.boardSelect}
-                value={topN} onChange={event => style({ topN: Number(event.target.value) as typeof topN })}>
-                <option value={0}>显示全部</option>
-                {rankingLimits.slice(1).map(n => <option key={n} value={n}>Top {n} · {publicationOrderLabel(dataset)}</option>)}
-              </select>
+              <ChoiceSelect id="studio-top-n" aria-label="Top-N 快速切片"
+                value={String(topN)} onChange={next => style({ topN: Number(next) as typeof topN })}
+                options={[
+                  { value: "0", label: "显示全部" },
+                  ...rankingLimits.slice(1).map(n => ({ value: String(n), label: `Top ${n} · ${publicationOrderLabel(dataset)}` })),
+                ]} />
               <button
                 type="button"
                 id="studio-quick-watermark"

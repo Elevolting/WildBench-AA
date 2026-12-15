@@ -76,7 +76,9 @@ def publication(page, url, report):
     expect(page.locator("#studio-model-score-0")).to_have_value("65")
     qa["edit"](page, "score", 99)
     page.wait_for_function("k=>JSON.parse(localStorage.getItem(k)).boards[0].dataset.models[0].score===99", arg=STORE)
-    page.locator("#studio-top-n").select_option("5")
+    page.locator("#studio-top-n").click()
+    page.locator('#studio-top-n-list [data-value="5"]').click()
+    expect(page.locator("#studio-top-n")).to_have_attribute("data-value", "5")
     names = ["Model" + str(i) for i in TOP]
     expect(page.locator("#studio-export-csv")).to_have_attribute("title", "下载发布名单的 5 项")
     rows = list(csv.reader(StringIO(download(page, "#studio-export-csv", "studio.csv").decode("utf-8-sig"))))
@@ -85,7 +87,9 @@ def publication(page, url, report):
         col = rows[0].index(field)
         assert rows[1][col] == "" and rows[2][col] == val
     page.goto(url + "/builder")
-    page.locator("#builder-score-selection").select_option("5")
+    page.locator("#builder-score-selection").click()
+    page.locator('#builder-score-selection-list [data-value="5"]').click()
+    expect(page.locator("#builder-score-selection")).to_have_attribute("data-value", "5")
     table = page.locator("#builder-ranking tbody tr[data-model]")
     expect(table).to_have_count(5)
     assert table.evaluate_all("rows=>rows.map(r=>r.dataset.model)") == names
@@ -112,7 +116,9 @@ def publication(page, url, report):
     pk = json.loads(download(page, "#builder-export-publication", "pk-publication.json").decode("utf-8-sig"))
     report["pkPublication"] = [m["name"] for m in pk["models"]]
     assert report["pkPublication"] == names
-    page.locator("#builder-publication-scope").select_option("all")
+    page.locator("#builder-publication-scope").click()
+    page.locator('#builder-publication-scope-list [data-value="all"]').click()
+    expect(page.locator("#builder-publication-scope")).to_have_attribute("data-value", "all")
     expect(table.first).to_have_attribute("data-model", "Model6")
     assert table.count() == 5
     print("PASS PK selected two from same five; all-scope includes hidden high score")

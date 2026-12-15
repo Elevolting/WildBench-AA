@@ -1,3 +1,4 @@
+import { ChoiceSelect } from "../choice-select";
 import { useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { onBoardAction } from "../board-action";
@@ -58,18 +59,17 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
     </button>
     <section id="builder-publication-settings" data-expanded={settingsOpen} data-export-exclude="true" aria-label="发布与筛选" className={panel.settings}>
       <div className={panel.publish}>
-        <select id="builder-publication-scope" className={styles.toolSelect} aria-label="发布范围" value={scope}
-          onChange={event => changeRankingQuery({ scope: event.currentTarget.value === "all" ? "all" : "" })}>
-          <option value="visible">发布可见名单</option>
-          <option value="all">看全榜（含隐藏项）</option>
-        </select>
-        <select id="builder-score-selection" aria-label="发布名单数量" className={styles.toolSelect}
-          value={chartSelection} onChange={event => changeRankingQuery({ top: event.currentTarget.value === "all" ? "" : event.currentTarget.value })}>
-          {chartSelection === "invalid" && <option disabled value="invalid">数量无效</option>}
-          <option value="all">全部（{matchedCount} 项）</option>
-          {(featuredCount > 0 || chartSelection === "featured") && <option value="featured">精选配置（{featuredCount}）</option>}
-          {topChoices.map(n => <option key={n} value={n}>Top {n} · {publicationOrderLabel(dataset)}</option>)}
-        </select>
+        <ChoiceSelect id="builder-publication-scope" aria-label="发布范围" value={scope}
+          onChange={next => changeRankingQuery({ scope: next === "all" ? "all" : "" })}
+          options={[{ value: "visible", label: "发布可见名单" }, { value: "all", label: "看全榜（含隐藏项）" }]} />
+        <ChoiceSelect id="builder-score-selection" aria-label="发布名单数量" value={chartSelection}
+          onChange={next => changeRankingQuery({ top: next === "all" ? "" : next })}
+          options={[
+            ...(chartSelection === "invalid" ? [{ disabled: true, value: "invalid", label: "数量无效" }] : []),
+            { value: "all", label: `全部（${matchedCount} 项）` },
+            ...(featuredCount > 0 || chartSelection === "featured" ? [{ value: "featured", label: `精选配置（${featuredCount}）` }] : []),
+            ...topChoices.map(n => ({ value: String(n), label: `Top ${n} · ${publicationOrderLabel(dataset)}` })),
+          ]} />
         <label><input id="builder-show-source" type="checkbox" checked={showSource}
           onChange={event => changeRankingQuery({ source: event.currentTarget.checked ? "" : "hide" })} /> PNG 带来源</label>
         <button id="builder-export-publication" title={`仅下载当前发布名单的 ${sorted.length} 项，保留当前顺序`} className={styles.chipBtn} type="button" disabled={changingBoard || !sorted.length}

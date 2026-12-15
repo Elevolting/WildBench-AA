@@ -1,5 +1,6 @@
 "use client";
 
+import { ChoiceSelect } from "./choice-select";
 import { chartSurfaceTokens } from "./chart-theme";
 
 import { Crown } from "lucide-react";
@@ -149,13 +150,13 @@ export function GapToLeaderRankingView(props: RankingProps & {
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
   const anchor = props.anchorId ? rows.find(row => row.key === props.anchorId) : rows[0];
-  const selector = <select id="studio-gap-anchor" aria-label="选择基准模型" data-export-exclude="true" className={styles.boardSelect}
-    style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, maxWidth: "100%" }}
-    value={props.anchorId ?? ""} onChange={event => props.chooseAnchor(event.target.value || undefined)}>
-    <option value="">跟随榜首</option>
-    {!anchor && <option disabled value={props.anchorId}>基准模型不在当前名单</option>}
-    {rows.map(row => <option key={row.key} value={row.key}>#{row.rank} {row.option}</option>)}
-  </select>;
+  const selector = <ChoiceSelect id="studio-gap-anchor" aria-label="选择基准模型"
+    value={props.anchorId ?? ""} onChange={next => props.chooseAnchor(next || undefined)}
+    options={[
+      { value: "", label: "跟随榜首" },
+      ...(!anchor && props.anchorId ? [{ disabled: true, value: props.anchorId, label: "基准模型不在当前名单" }] : []),
+      ...rows.map(row => ({ value: row.key, label: `#${row.rank} ${row.option}` })),
+    ]} />;
   if (!anchor) return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
     {selector}
     <p role="status" id="studio-gap-missing">所选基准不在当前名单。请恢复该模型、扩大显示范围或重新选择基准。</p>
