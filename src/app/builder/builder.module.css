@@ -1670,6 +1670,31 @@
   text-align: left;
 }
 
+/* Keep mobile matrix headings readable inside the existing horizontal scroller. */
+@media (max-width: 760px) {
+  .paperTable thead th:first-child {
+    min-width: 9rem;
+  }
+
+  .paperTable thead th:not(:first-child) {
+    min-width: 5.75rem;
+  }
+
+  .paperTable thead th > div,
+  .paperModelCell > div {
+    overflow-wrap: anywhere;
+  }
+
+  .paperTable thead th small {
+    white-space: nowrap;
+  }
+
+  .paperModelCell .mark[data-mark-fallback] {
+    min-width: 2em;
+    white-space: nowrap;
+  }
+}
+
 .paperTable thead th small {
   display: block;
   margin-top: 2px;
