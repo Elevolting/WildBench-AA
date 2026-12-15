@@ -1,4 +1,5 @@
-import { catalogState, changeJoinedProvider, subscribeCatalog } from "./joined-catalog";
+import type { ProviderSource } from "./joined-provider";
+import { catalogState, changeJoinedProvider, providerSource, subscribeCatalog } from "./joined-catalog";
 import { StorageRevisionConflict, withStorageLock } from "./storage-revision";
 import { createLibraryEvents } from "./library-events";
 import { useSyncExternalStore } from "react";
@@ -28,6 +29,9 @@ const emptyLibrary: ProviderLibrary = { entries: EMPTY_PROVIDERS, error: "", raw
 let cached: ProviderLibrary = emptyLibrary;
 let cachedKey: string | undefined;
 let cachedText: string | null | undefined;
+let cachedHeads: Map<string, number> | undefined;
+// Keep the original selection out of persisted provider JSON and generated artwork.
+const sources = new WeakMap<CustomProviderEntry, ProviderSource>();
 
 function storageProviderName(name: string): string {
   const catalog = findCatalogProvider(name);
@@ -84,10 +88,16 @@ function readLibrary(): ProviderLibrary {
       key = LEGACY_LOGOS_KEY;
       raw = window.localStorage.getItem(key);
     }
-    if (cachedKey === key && cachedText === raw) return cached;
+    const heads = catalogState()?.providerVersions;
+    if (cachedKey === key && cachedText === raw && heads === cachedHeads) return cached;
+    cachedHeads = heads;
     cachedKey = key;
     cachedText = raw;
     cached = raw === null ? emptyLibrary : { entries: parseProviderEntries(raw, key), error: "", raw: null };
+    if (heads) for (const entry of Object.values(cached.entries)) {
+      const source = providerSource(entry.name);
+      if (source) sources.set(entry, source);
+    }
   } catch (issue) {
     const error = `读取图标库失败，已暂停保存。请检查浏览器存储或修复原稿。${issue instanceof Error ? issue.message : String(issue)}`;
     if (raw === null) cachedKey = undefined;
@@ -170,15 +180,27 @@ function editableProviders(raw: string | null): Record<string, CustomProviderEnt
   }
 }
 
+// File decoding is asynchronous. Capture even a built-in provider with no
+// override yet, so an earlier picker cannot create an entry in another source.
+export function captureProvider(provider: string, expected: CustomProviderEntry | null) {
+  if (expected) return sources.get(expected) ?? null;
+  return providerSource(providerEntryKey(readLibrary().entries, provider));
+}
+
 export function editCustomProvider(
   provider: string,
   expected: CustomProviderEntry | null,
   change: ProviderChange,
   signal?: AbortSignal,
+  source = captureProvider(provider, expected),
 ): Promise<void> {
-  if (catalogState()) {
+  if (catalogState() || source) {
     const key = providerEntryKey(readLibrary().entries, provider);
-    return changeJoinedProvider(key, current => {
+    if (!source || source.name !== key || (expected && sources.get(expected) !== source)) return Promise.reject(new StorageRevisionConflict("原厂商来源已变化，请重新核对。"));
+    let draft;
+    try { draft = changeEntry(key, expected, expected, change); }
+    catch (issue) { return Promise.reject(issue); }
+    return changeJoinedProvider(source, change.kind === "variant" ? "logo" : change.kind, draft, current => {
       signal?.throwIfAborted();
       return changeEntry(key, current, expected, change);
     });

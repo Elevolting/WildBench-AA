@@ -2,7 +2,7 @@
 
 import { Fragment, type ChangeEvent, type FormEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { ImagePlus, RotateCcw, Trash2, X } from "lucide-react";
-import { editCustomProvider, fileToLogoDataUrl, removeCustomLogo, useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
+import { captureProvider, editCustomProvider, fileToLogoDataUrl, removeCustomLogo, useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
 import { DiscardDialog } from "./editor-dialog";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { useCatalogEditGuard } from "./_catalog/catalog-edit-guard";
@@ -228,8 +228,9 @@ export function ProviderLibraryPanel({ ref, onBrowseModels }: {
     setNotice("");
     const dialog = settingsRef.current;
     const signal = beginLogoRequest(providerName);
+    const source = captureProvider(providerName, selectedEntry ?? null);
     void replacementReader.read(file, async dataUrl => {
-      await editCustomProvider(providerName, selectedEntry ?? null, { kind: "logo", logo: dataUrl }, signal);
+      await editCustomProvider(providerName, selectedEntry ?? null, { kind: "logo", logo: dataUrl }, signal, source);
       if (settingsRef.current !== dialog) return;
       setNotice(`已更新「${providerName}」的图标。`);
     }, reportError);

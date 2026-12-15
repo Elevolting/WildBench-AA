@@ -3,6 +3,8 @@ import { parseCustomData, serializeCustomData, type CustomModelData } from "../.
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
 import { ModelReceiptUnknown, saveModelDescription, saveModelPair, saveModelPurpose } from "./joined-model-description";
+import { stageProvider, forgetProvider, verifyProvider } from "./provider-recovery";
+import { saveProvider, type ProviderField, type ProviderSource } from "./joined-provider";
 import { saveCardAction } from "./joined-model-action";
 import { forgetAction, type ActionFile } from "./_catalog/action-recovery";
 import { RetiredUndo, undoJoinedModels } from "./joined-model-undo";
@@ -23,7 +25,7 @@ type Entries = Record<string, CustomProviderEntry>;
 type Change = { id: string; before: Item; after: Item; operationId: string };
 type Source = { id: string; title: string };
 type State = {
-  batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>;
+  batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>; providerVersions: Map<string, number>;
   library: string; models: string; providers: string; version: number;
   pending: boolean; error: string; conflict: boolean; receiptUnknown: boolean; recovery: string; undo?: Change;
 };
@@ -88,6 +90,7 @@ async function load(token: number, batch = "") {
   const targets = [...assets.values()].filter(row => ids ? ids.has(row.id) : row.id === modelsId || row.id.startsWith(prefix));
   const entries: Entries = Object.create(null);
   const providerIds = new Map<string, string>();
+  const providerVersions = new Map<string, number>();
   let models = empty;
   let modelId = selected ? "" : modelsId;
   let version = 0;
@@ -109,11 +112,12 @@ async function load(token: number, batch = "") {
       } else {
         if (providerIds.has(provider.name)) throw new WorkConflict("同批次包含同名厂商，未自动覆盖。请分别迁移图标与厂商。");
         providerIds.set(provider.name, item.id);
+        providerVersions.set(provider.name, item.version);
         if (!hidden(item)) entries[provider.name] = provider;
       }
     }
   }
-  return { batch, sources, modelId, providerIds, models, version, providers: JSON.stringify(entries) };
+  return { batch, sources, modelId, providerIds, providerVersions, models, version, providers: JSON.stringify(entries) };
 }
 export async function openCatalog(library: string) {
   const token = ++generation;
@@ -207,7 +211,9 @@ function show(result: Result, undo?: Change) {
     const data = asset(after);
     if (hidden(after)) delete providers[data.name];
     else Object.defineProperty(providers, data.name, { value: data, enumerable: true, configurable: true });
-    active = { ...active, providers: JSON.stringify(providers), undo };
+    const providerIds = new Map(active.providerIds).set(data.name, after.id);
+    const providerVersions = new Map(active.providerVersions).set(data.name, after.version);
+    active = { ...active, providerIds, providerVersions, providers: JSON.stringify(providers), undo };
   }
 }
 function remember(result: Result) {
@@ -316,23 +322,56 @@ export async function changeJoinedModels(update: (data: CustomModelData) => Cust
     return parseCustomData(modelText(result.after)).models;
   }, draft);
 }
-export async function changeJoinedProvider(name: string, change: (entry: CustomProviderEntry | null) => CustomProviderEntry | null) {
-  const initial: Entries = JSON.parse(active!.providers);
-  const draft = change(Object.hasOwn(initial, name) ? initial[name] : null);
+export function providerSource(name: string): ProviderSource | null {
+  if (!active) return null;
+  return { name, library: active.library, batch: active.batch,
+    id: active.providerIds.get(name) ?? "", baseVersion: active.providerVersions.get(name) ?? 0 };
+}
+
+export async function changeJoinedProvider(source: ProviderSource, field: ProviderField, draft: CustomProviderEntry | null,
+    change: (entry: CustomProviderEntry | null) => CustomProviderEntry | null) {
+  const { name, library, batch, baseVersion } = source;
+  const owner = active?.providerVersions;
+  const check = () => {
+    if (!active || !owner || active.providerVersions !== owner || library !== active.library ||
+        batch !== active.batch || (active.providerIds.get(name) ?? "") !== source.id) {
+      throw new WorkConflict("厂商来源已切换，未写入。请回到原资料核对。");
+    }
+  };
+  check();
+  if (!owner) throw new WorkConflict("工作库已切换。");
+  if (batch && !source.id) throw new WorkConflict("此批次没有该厂商，请切换到默认资料再创建。");
+  // An untouched built-in has no override to retire. Do not stage a removal or consume another undo.
+  if (!baseVersion && !draft && field !== "create") return;
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name));
+  check();
+  const id = source.id || prefix + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
+  const recovery = JSON.stringify({ name, draft, library, batch, id, baseVersion, field });
   return run(async token => {
-    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name));
-    const imported = active?.providerIds.get(name);
-    if (active?.batch && !imported) throw new WorkConflict("此批次没有该厂商，请切换到默认资料再创建。");
-    const id = imported ?? prefix + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
-    const blank = template(id, JSON.stringify({ name, color: "#475569", logo: null }));
-    const result = await updateItem(token, blank, item => {
-      const current = asset(item);
-      if (current.name !== name) throw new WorkConflict("厂商身份不一致。");
-      const next = change(item.version && !hidden(item) ? current : null);
-      return { document: JSON.stringify(next ?? current), remove: !next };
-    });
-    remember(result);
-  }, JSON.stringify({ name, draft }));
+    const file = stageProvider(owner, { ...source, id }, field, draft);
+    try {
+      const result = await saveProvider(file.entry, field, file, recovery, item => {
+        const current = asset(item);
+        const next = change(item.version && !hidden(item) ? current : null);
+        return { document: JSON.stringify(next ?? current), remove: !next };
+      }, () => { assertLive(token); check(); verifyProvider(file); }, () => retirePriorUndo(token),
+      undefined, file.entry.operationId);
+      assertLive(token);
+      remember(result);
+      try { forgetProvider(file); } catch { /* Do not erase a changed file. */ }
+    } catch (issue) {
+      if (issue instanceof WorkConflict && !(issue instanceof ModelReceiptUnknown) && active?.undo?.id === id) {
+        retirePriorUndo(token);
+      }
+      if (file.offline && typeof window !== "undefined" && "localStorage" in window) {
+        const message = (issue instanceof Error ? issue.message : String(issue)) + " 浏览器无法保留待稿，请在关闭前下载。";
+        if (issue instanceof ModelReceiptUnknown) throw new ModelReceiptUnknown(message);
+        if (issue instanceof WorkConflict || issue instanceof StorageRevisionConflict) throw new WorkConflict(message);
+        throw new Error(message, { cause: issue });
+      }
+      throw issue;
+    }
+  }, recovery);
 }
 
 function asMap(data: CustomModelData, descriptionKeys: Set<string>) {
@@ -371,7 +410,10 @@ export async function undoCatalog() {
       show({ before: history.after, after });
       return;
     }
-    const result = await updateItem(token, history.after, current => {
+    const name = asset(history.after).name;
+    if (!active || active.providerIds.get(name) !== history.id) throw new RetiredUndo("原厂商已更换，请刷新核对。");
+    const source = { name, id: history.id, library: active.library, batch: active.batch, baseVersion: history.after.version };
+    const result = await saveProvider(source, "undo", history, history.operationId, current => {
       if (current.version !== history.after.version) {
         if (!history.before.version || hidden(current) || hidden(history.after) || hidden(history.before)) {
           throw new WorkConflict("厂商已被其他页面更新，无法安全撤销。");
@@ -384,7 +426,8 @@ export async function undoCatalog() {
         return { document: JSON.stringify({ ...rest, logo, logoVariant: logoVariant ?? undefined }) };
       }
       return { document: history.before.body.document, remove: !history.before.version || hidden(history.before) };
-    });
+    }, () => assertLive(token), () => {}, history.operationId);
+    assertLive(token);
     show(result);
   });
 }

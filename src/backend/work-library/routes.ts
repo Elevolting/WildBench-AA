@@ -132,6 +132,26 @@ export function workRoutes(store: WorkStore, items = false) {
     } catch (issue) { return failure(c, issue); }
     return c.json({ error: "VERSION_CONFLICT" }, 409);
   });
+  if (items) routes.get("/:id/provider-proof/:from/:to", c => {
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const operation = c.req.header("X-WildBench-Operation");
+    const field = c.req.header("X-WildBench-Provider-Field");
+    const batch = c.req.header("X-WildBench-Migration-Batch") ?? "";
+    const { id, from, to } = c.req.param();
+    if (c.req.method !== "GET" || new URL(c.req.url).search || !validId(id) ||
+        !field || !["alias", "logo", "color", "create", "remove", "undo"].includes(field) ||
+        (field === "undo" ? !validId(operation) : operation !== undefined) ||
+        (batch && !/^[0-9a-f]{64}$/.test(batch)) ||
+        ![from, to].every(v => /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v))) ||
+        Number(from) > Number(to)) return c.json({ error: "INVALID" }, 400);
+    try {
+      if (store.providerProof(id, Number(from), Number(to), field, batch, operation)) {
+        return c.json({ library, id, from: Number(from), version: Number(to) });
+      }
+    } catch (issue) { return failure(c, issue); }
+    return c.json({ error: "VERSION_CONFLICT" }, 409);
+  });
   routes.get("/:id/receipt", c => {
     // The API's library guard verifies the identity. Unlike the old sample endpoints,
     // absence of an explicit selection is not allowed for operation lookups.
@@ -140,6 +160,14 @@ export function workRoutes(store: WorkStore, items = false) {
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
     const kind = c.req.header("X-WildBench-Receipt-Kind");
+    if (items && kind === "provider") {
+      const batch = c.req.header("X-WildBench-Migration-Batch") ?? "";
+      if (c.req.method !== "GET" || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
+      try {
+        const receipt = store.providerReceipt(id, operation, batch);
+        return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+      } catch (issue) { return failure(c, issue); }
+    }
     if (items && kind === "migrated-model") {
       const batch = c.req.header("X-WildBench-Migration-Batch");
       if (!batch || c.req.method !== "GET" || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
@@ -246,6 +274,7 @@ export function workRoutes(store: WorkStore, items = false) {
   routes.put("/:id", async c => {
     const id = c.req.param("id");
     let modelBatch: string | undefined;
+    let providerBatch: string | undefined;
     try {
       const data = unpack(store, readDocumentJson(await c.req.text()));
       if (!object(data) || typeof data.baseVersion !== "number" || !validId(data.operationId) ||
@@ -258,13 +287,19 @@ export function workRoutes(store: WorkStore, items = false) {
             !/^[0-9a-f]{64}$/.test(data.modelBatch)) return c.json({ error: "INVALID" }, 422);
         modelBatch = data.modelBatch;
       }
+      if ("providerBatch" in data) {
+        if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+        if (!items || data.body.kind !== "asset" || modelBatch !== undefined || typeof data.providerBatch !== "string" ||
+            (data.providerBatch && !/^[0-9a-f]{64}$/.test(data.providerBatch))) return c.json({ error: "INVALID" }, 422);
+        providerBatch = data.providerBatch;
+      }
       if (items) validateItem(data.body, id);
       else validateBoard(data.body, id);
       const current = store.get(id);
       if (current && current.body.kind !== data.body.kind) return c.json({ error: "TYPE_CONFLICT" }, 409);
-      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }, modelBatch));
+      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }, modelBatch, providerBatch));
     } catch (issue) {
-      return failure(c, issue, modelBatch === undefined ? () => store.get(id) : undefined);
+      return failure(c, issue, modelBatch === undefined && providerBatch === undefined ? () => store.get(id) : undefined);
     }
   });
   return routes;

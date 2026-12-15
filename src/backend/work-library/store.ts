@@ -1,3 +1,4 @@
+import { providerProof, providerReceipt, providerWrite } from './provider-proof'
 import { modelUndoProof } from './model-undo-proof'
 import * as reviews from './reviews'
 import type { JsonValue } from '../../shared/document-json'
@@ -453,6 +454,14 @@ export class WorkStore {
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
   }
 
+  providerProof(id: string, from: number, to: number, field: string, batch: string, operation?: string) {
+    return providerProof(this.db, id, from, to, field, batch, operation)
+  }
+
+  providerReceipt(id: string, operation: string, batch: string) {
+    return providerReceipt(this.db, id, operation, batch)
+  }
+
   modelUndoProof(operation: string, from: number, to: number) {
     checkToken(operation)
     return modelUndoProof(this.db, operation, from, to)
@@ -581,7 +590,7 @@ export class WorkStore {
     return version
   }
 
-  save(request: SaveRequest, modelBatch?: string): { snapshot: Snapshot; replayed: boolean } {
+  save(request: SaveRequest, modelBatch?: string, providerBatch?: string): { snapshot: Snapshot; replayed: boolean } {
     if (!request || typeof request !== 'object') fail('INVALID')
     const body = bodyJSON(request)
     const { id, operationId, baseVersion } = request
@@ -592,6 +601,7 @@ export class WorkStore {
       // exists. Check this exact selection inside the same CAS transaction.
       if (modelBatch !== undefined && (!baseVersion || request.body.kind !== 'asset' ||
           !this.migratedModelReceipt(id, operationId, modelBatch))) fail('VERSION_CONFLICT')
+      if (!providerWrite(this.db, request, providerBatch, () => this.get(id))) fail('VERSION_CONFLICT')
       // Retired import IDs and damaged-only reservations cannot be recreated by ordinary saves.
       if (this.db.prepare('SELECT 1 FROM migration_retired WHERE work_id=?').get(id) ||
           (baseVersion === 0 && this.db.prepare('SELECT 1 FROM migration_keys WHERE work_id=?').get(id))) fail('VERSION_CONFLICT')

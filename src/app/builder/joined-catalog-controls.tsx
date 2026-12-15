@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { forgetProvider, readProviders } from "./provider-recovery";
 import { ActionBackups } from "./_catalog/action-backups";
 import { DescriptionFallback } from "./_catalog/description-fallback";
 import { catalogState, useCatalogState, refreshCatalog, undoCatalog } from "./joined-catalog";
@@ -55,9 +57,36 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
       onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
     {state.recovery && <button type="button" id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
+    {!state.pending && <ProviderBackups key={state.library + "." + state.batch}
+      library={state.library} batch={state.batch} />}
     {!state.pending && state.modelId && <ActionBackups key={state.library + "." + state.modelId + "." + state.batch}
       library={state.library} id={state.modelId} batch={state.batch || undefined} />}
     {!disabled && !state.batch && state.modelId === "workspace-models" && !state.pending &&
       <DescriptionFallback key={state.library} library={state.library} />}
   </div>;
+}
+
+function ProviderBackups({ library, batch }: { library: string; batch: string }) {
+  const [records, setRecords] = useState(() => readProviders(library, batch));
+  if (!records.list.length && !records.issue) return null;
+  const labels = { create: "新建", remove: "移除", alias: "别名", color: "颜色", logo: "图标", undo: "撤销" };
+  return <details id="joined-provider-backups">
+    <summary>待核对的厂商操作（{records.list.length}）</summary>
+    <p>只供下载核对，不会自动重放。移除记录不是厂商备份。</p>
+    {records.issue && <p role="alert">{records.issue}</p>}
+    {records.list.map(file => <div key={file.entry.operationId} data-provider-field={file.entry.field}>
+      {file.entry.name} · {labels[file.entry.field]} · v{file.entry.baseVersion} · {file.entry.operationId.slice(-8)}{" "}
+      <button type="button" data-provider-download="" onClick={() =>
+        downloadJson(file.raw, "provider-" + file.entry.field + "-intent.json")}>下载厂商待稿</button>{" "}
+      <button type="button" onKeyDown={event => {
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      }} onClick={event => {
+        if (event.detail > 1 || !window.confirm("只清除这条本地厂商待稿，不修改工作库。确认清除？")) return;
+        try {
+          forgetProvider(file);
+          setRecords(readProviders(library, batch));
+        } catch (issue) { setRecords({ ...records, issue: String(issue) }); }
+      }}>清除此条待稿</button>
+    </div>)}
+  </details>;
 }
