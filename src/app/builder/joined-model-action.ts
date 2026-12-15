@@ -12,11 +12,19 @@ const unknown = "未能核实本次模型卡回执。重试时将先核对原操
 type Attempt = { before: Item; document: string };
 const attempts = new WeakMap<ActionFile, Attempt>();
 
+export function modelReceiptHeaders(operationId: string, batch?: string) {
+  const headers = joinedHeaders();
+  headers["X-WildBench-Operation"] = operationId;
+  headers["X-WildBench-Receipt-Kind"] = batch ? "migrated-model" : "model";
+  if (batch) headers["X-WildBench-Migration-Batch"] = batch;
+  return headers;
+}
+
 // Custom card IDs are derived from [provider,name]. Equality of even all
 // fields cannot prove continuity. Never replay a transform on a newer head.
 export async function saveCardAction(file: ActionFile, original: string,
     update: (state: CustomModelData) => CustomModelData, live: () => void, beforeWrite: () => void) {
-  const { id, library, operationId, baseVersion, cardId } = file.entry;
+  const { id, library, operationId, baseVersion, cardId, batch } = file.entry;
   function check() {
     live();
     verifyAction(file);
@@ -41,7 +49,7 @@ export async function saveCardAction(file: ActionFile, original: string,
     let proof;
     try {
       const response = await fetch(apiPrefix + itemsRoute + "/" + id + "/receipt", {
-        headers: { ...joinedHeaders(), "X-WildBench-Operation": operationId, "X-WildBench-Receipt-Kind": "model" },
+        headers: modelReceiptHeaders(operationId, batch),
         cache: "no-store", signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw new Error(unknown);
@@ -89,7 +97,7 @@ export async function saveCardAction(file: ActionFile, original: string,
   let saved: Item | undefined;
   try {
     saved = await workClient.save(before, document, {
-      operationId, verify: () => { throw new ModelReceiptUnknown(unknown); },
+      operationId, modelBatch: batch, verify: () => { throw new ModelReceiptUnknown(unknown); },
     });
   } catch (issue) {
     if (issue instanceof WorkConflict && !(issue instanceof ModelReceiptUnknown)) throw new WorkConflict(changed);

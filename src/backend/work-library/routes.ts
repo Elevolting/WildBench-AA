@@ -140,6 +140,12 @@ export function workRoutes(store: WorkStore, items = false) {
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
     const kind = c.req.header("X-WildBench-Receipt-Kind");
+    if (items && kind === "migrated-model") {
+      const batch = c.req.header("X-WildBench-Migration-Batch");
+      if (!batch || c.req.method !== "GET" || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
+      const receipt = store.migratedModelReceipt(id, operation, batch);
+      return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+    }
     if (kind !== undefined && (!items || (kind !== "chart" && kind !== "model" && kind !== "studio-asset" && kind !== "studio-asset-edit"))) {
       return c.json({ error: "INVALID" }, 400);
     }
@@ -239,19 +245,26 @@ export function workRoutes(store: WorkStore, items = false) {
   });
   routes.put("/:id", async c => {
     const id = c.req.param("id");
+    let modelBatch: string | undefined;
     try {
       const data = unpack(store, readDocumentJson(await c.req.text()));
       if (!object(data) || typeof data.baseVersion !== "number" || !validId(data.operationId) ||
           !validId(id) || !object(data.body) || ("kind" in data.body) !== items) {
         return c.json({ error: "INVALID" }, 422);
       }
+      if ("modelBatch" in data) {
+        if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+        if (!items || data.body.kind !== "asset" || typeof data.modelBatch !== "string" ||
+            !/^[0-9a-f]{64}$/.test(data.modelBatch)) return c.json({ error: "INVALID" }, 422);
+        modelBatch = data.modelBatch;
+      }
       if (items) validateItem(data.body, id);
       else validateBoard(data.body, id);
       const current = store.get(id);
       if (current && current.body.kind !== data.body.kind) return c.json({ error: "TYPE_CONFLICT" }, 409);
-      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }));
+      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }, modelBatch));
     } catch (issue) {
-      return failure(c, issue, () => store.get(id));
+      return failure(c, issue, modelBatch === undefined ? () => store.get(id) : undefined);
     }
   });
   return routes;

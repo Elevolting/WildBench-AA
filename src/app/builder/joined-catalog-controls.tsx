@@ -39,7 +39,7 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
     <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
       onClick={event => {
         const button = event.currentTarget;
-        const restore = document.activeElement === button && state.undo?.id === "workspace-models";
+        const restore = document.activeElement === button && state.undo?.id === state.modelId;
         void undoCatalog().catch(() => {}).then(() => {
           if (!restore) return;
           requestAnimationFrame(() => {
@@ -55,7 +55,8 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
       onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
     {state.recovery && <button type="button" id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
-    {!state.pending && !state.batch && state.modelId === "workspace-models" && <ActionBackups key={state.library + "." + state.modelId} library={state.library} id={state.modelId} />}
+    {!state.pending && state.modelId && <ActionBackups key={state.library + "." + state.modelId + "." + state.batch}
+      library={state.library} id={state.modelId} batch={state.batch || undefined} />}
     {!disabled && !state.batch && state.modelId === "workspace-models" && !state.pending &&
       <DescriptionFallback key={state.library} library={state.library} />}
   </div>;

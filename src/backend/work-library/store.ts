@@ -426,6 +426,33 @@ export class WorkStore {
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
   }
 
+  // Migrated card catalogs have their own operation scope. A legacy prefix
+  // alone does not prove membership. A selected batch may refer to the same
+  // catalog as a duplicate; both the selected batch and its owner must live.
+  // Read only the small migration summaries, never the archived raw input.
+  migratedModelReceipt(id: string, operation: string, batch: string) {
+    if (!/^legacy-[0-9a-f]{64}$/.test(id) || !/^[0-9a-f]{64}$/.test(batch) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(operation)) return null
+    const row = this.db.prepare(`SELECT c.version, r.version AS accepted
+      FROM work_catalog c
+      JOIN migration_keys k ON k.work_id=c.id
+      JOIN migration_batches owner ON owner.batch_id=k.batch_id AND owner.rolled_back=0
+      JOIN migration_batches selected ON selected.batch_id=? AND selected.rolled_back=0
+      JOIN revisions origin ON origin.id=c.id AND origin.version=1
+        AND origin.operation_id=('import:' || k.batch_id || ':' || c.id)
+      LEFT JOIN revisions r ON r.id=c.id AND r.operation_id=?
+      WHERE c.id=? AND c.kind='asset' AND c.trashed=0
+        AND c.version=(SELECT max(version) FROM revisions WHERE id=c.id)
+        AND EXISTS (SELECT 1 FROM json_each(owner.summary) a
+          WHERE json_extract(a.value,'$.key')='wildbench-custom-models-v1'
+            AND json_extract(a.value,'$.id')=c.id AND json_extract(a.value,'$.status')='new')
+        AND EXISTS (SELECT 1 FROM json_each(selected.summary) b
+          WHERE json_extract(b.value,'$.key')='wildbench-custom-models-v1'
+            AND json_extract(b.value,'$.id')=c.id AND json_extract(b.value,'$.status') IN ('new','duplicate'))`)
+      .get(batch, operation, id)
+    return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
+  }
+
   modelUndoProof(operation: string, from: number, to: number) {
     checkToken(operation)
     return modelUndoProof(this.db, operation, from, to)
@@ -554,13 +581,17 @@ export class WorkStore {
     return version
   }
 
-  save(request: SaveRequest): { snapshot: Snapshot; replayed: boolean } {
+  save(request: SaveRequest, modelBatch?: string): { snapshot: Snapshot; replayed: boolean } {
     if (!request || typeof request !== 'object') fail('INVALID')
     const body = bodyJSON(request)
     const { id, operationId, baseVersion } = request
     // The unique operation receipt and the new revision are the same immutable row.
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      // A duplicate-only batch can roll back while the original work still
+      // exists. Check this exact selection inside the same CAS transaction.
+      if (modelBatch !== undefined && (!baseVersion || request.body.kind !== 'asset' ||
+          !this.migratedModelReceipt(id, operationId, modelBatch))) fail('VERSION_CONFLICT')
       // Retired import IDs and damaged-only reservations cannot be recreated by ordinary saves.
       if (this.db.prepare('SELECT 1 FROM migration_retired WHERE work_id=?').get(id) ||
           (baseVersion === 0 && this.db.prepare('SELECT 1 FROM migration_keys WHERE work_id=?').get(id))) fail('VERSION_CONFLICT')

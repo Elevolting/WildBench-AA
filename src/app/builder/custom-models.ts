@@ -42,17 +42,17 @@ function changeColor(colors: ModelColorOverrides, identity: ModelIdentity, color
 export function actionSource(model: ModelPreset): ActionSource | null {
   const catalog = catalogState();
   return catalog && model.id.startsWith("custom:") ? {
-    library: catalog.library, id: catalog.modelId, baseVersion: catalog.version, cardId: model.id,
+    library: catalog.library, id: catalog.modelId, batch: catalog.batch || undefined, baseVersion: catalog.version, cardId: model.id,
   } : null;
 }
 
 export function prepareAction(source: ActionSource | null, change: CardAction, prior?: ActionFile) {
   const live = catalogState();
   if (!source && !live) return;
-  if (!source || !live || source.library !== live.library || source.id !== live.modelId) {
+  if (!source || !live || source.library !== live.library || source.id !== live.modelId ||
+      (source.batch ?? "") !== live.batch) {
     throw new StorageRevisionConflict("模型卡来源已切换，未写入。请返回原库核对。");
   }
-  if (live.batch || live.modelId !== "workspace-models") return;
   return stageAction(source, change, prior);
 }
 
@@ -119,13 +119,15 @@ export async function updateCustomModel(original: ModelPreset, originalColor: st
   }, file);
 }
 
-export async function updateCustomModelDescription(original: ModelPreset, description: ModelDescriptionOverride): Promise<void> {
+export async function updateCustomModelDescription(original: ModelPreset, description: ModelDescriptionOverride,
+    file?: ActionFile): Promise<void> {
+  requireTarget(file, original, { kind: "text", summary: description.summary ?? "", useCase: description.useCase ?? "" });
   await updateCustomData(state => {
     const model = storedModel(state, original);
     const draft = readDetails({ ...original.details, purpose: description.useCase, description: description.summary });
     const details = readDetails(mergeCardDetails(original.details, draft, model.details));
     return { ...state, models: state.models.map(entry => entry.id === original.id ? { ...entry, details } : entry) };
-  });
+  }, file);
 }
 
 export async function setModelDescriptionOverride(

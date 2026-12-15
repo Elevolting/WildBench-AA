@@ -1,11 +1,10 @@
 import { apiPrefix } from "../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-items";
+import { modelReceiptHeaders } from "./joined-model-action";
 import { ModelReceiptUnknown } from "./joined-model-description";
 import { WorkConflict, workClient } from "./studio/work-client";
 import { joinedHeaders } from "./work-session-headers";
 
-const id = "workspace-models";
-const path = apiPrefix + itemsRoute + "/" + id;
 const changed = "原卡或本次修改的字段已变化，无法安全撤销。双字段修改须一起撤销，未覆盖工作库。";
 const unknown = "未能核对撤销回执。请保留待稿，重新点击撤销时会先核对原操作。";
 
@@ -17,8 +16,13 @@ type Attempt = { base: number; operationId: string; document: string };
 // retains the entry. A different library or a new edit never inherits it.
 const attempts = new WeakMap<History, Attempt>();
 
-export async function undoDefaultModels(history: History, library: string, assertLive: () => void,
-    inverse: (item: Item) => string): Promise<Item> {
+export async function undoJoinedModels(history: History, library: string, assertLive: () => void,
+    inverse: (item: Item) => string, batch: string): Promise<Item> {
+  const id = history.after.id;
+  if (batch ? !/^legacy-[a-f0-9]{64}$/.test(id) || !/^[a-f0-9]{64}$/.test(batch) : id !== "workspace-models") {
+    throw new RetiredUndo(changed);
+  }
+  const path = apiPrefix + itemsRoute + "/" + id;
   const from = history.after.version;
   function check() {
     assertLive();
@@ -42,7 +46,7 @@ export async function undoDefaultModels(history: History, library: string, asser
     check();
     try {
       const response = await fetch(path + "/receipt", {
-        headers: { ...joinedHeaders(), "X-WildBench-Operation": attempt.operationId, "X-WildBench-Receipt-Kind": "model" },
+        headers: modelReceiptHeaders(attempt.operationId, batch),
         cache: "no-store", signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw new Error(unknown);
@@ -54,10 +58,14 @@ export async function undoDefaultModels(history: History, library: string, asser
       const newer = (head: number) => new RetiredUndo(
         "撤销已写入 v" + acceptedVersion + "，模型库已到 v" + head + "。请保留本地待稿，刷新核对。");
       if (version > acceptedVersion) throw newer(version);
-      const head = saved ?? await read();
+      // Migrated cards: the batch proof itself may have been held in
+      // transit. Check the returned snapshot, then re-read the same asset.
+      const matches = (item: Item) => item.version === version && item.id === id && item.body.id === id &&
+        item.body.kind === "asset" && item.body.document === attempt.document;
+      if (batch && saved && !matches(saved)) throw new Error(unknown);
+      const head = batch || !saved ? await read() : saved;
       if (head.version > version) throw newer(head.version);
-      if (head.version !== version || head.id !== id || head.body.id !== id ||
-          head.body.kind !== "asset" || head.body.document !== attempt.document) throw new Error(unknown);
+      if (!matches(head)) throw new Error(unknown);
       return head;
     } catch (cause) {
       check();
@@ -73,19 +81,34 @@ export async function undoDefaultModels(history: History, library: string, asser
   }
   const current = await read();
   const to = current.version;
-  // Model IDs are derived from names. Only continuous, untouched fields
-  // since the original accepted operation may be merged into this head.
-  const response = await fetch(path + "/model-undo-proof/" + from + "/" + to, {
-    headers: { ...joinedHeaders(), "X-WildBench-Operation": history.operationId },
-    cache: "no-store", signal: AbortSignal.timeout(8000),
-  });
-  check();
-  if (response.status === 409) throw new RetiredUndo(changed);
-  if (!response.ok) throw new WorkConflict("未核实原模型卡的版本历史，未提交撤销。请稍后重试。");
-  const proof = await response.json();
-  check();
-  if (proof.library !== library || proof.id !== id || proof.version !== to ||
-      proof.acceptedVersion !== from) throw new RetiredUndo(changed);
+  if (batch) {
+    // Do not infer continuity across migrated snapshots. Undo only the
+    // original operation at its exact active head and in the selected batch.
+    if (to !== from || current.body.document !== history.after.body.document) throw new RetiredUndo(changed);
+    const response = await fetch(path + "/receipt", {
+      headers: modelReceiptHeaders(history.operationId, batch), cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    check();
+    if (response.status === 404) throw new RetiredUndo(changed);
+    if (!response.ok) throw new WorkConflict("未核实迁移批次的原操作，未提交撤销。请稍后重试。");
+    const proof = await response.json();
+    check();
+    if (proof.version !== from || proof.acceptedVersion !== from) throw new RetiredUndo(changed);
+  } else {
+    // Model IDs are derived from names. Only continuous, untouched fields
+    // since the original accepted operation may be merged into this head.
+    const response = await fetch(path + "/model-undo-proof/" + from + "/" + to, {
+      headers: { ...joinedHeaders(), "X-WildBench-Operation": history.operationId },
+      cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    check();
+    if (response.status === 409) throw new RetiredUndo(changed);
+    if (!response.ok) throw new WorkConflict("未核实原模型卡的版本历史，未提交撤销。请稍后重试。");
+    const proof = await response.json();
+    check();
+    if (proof.library !== library || proof.id !== id || proof.version !== to ||
+        proof.acceptedVersion !== from) throw new RetiredUndo(changed);
+  }
   const document = normalizeDocument("asset", inverse(current));
   if (document === current.body.document) throw new RetiredUndo(changed);
   const attempt = prior ?? { operationId: crypto.randomUUID(), base: to, document };
@@ -96,7 +119,7 @@ export async function undoDefaultModels(history: History, library: string, asser
     // Stop workClient's transport retry. Reconcile first; only an explicit
     // subsequent click may resubmit the same operation against the same CAS.
     saved = await workClient.save(current, document, {
-      operationId: attempt.operationId, verify: () => { throw new ModelReceiptUnknown(unknown); },
+      operationId: attempt.operationId, modelBatch: batch || undefined, verify: () => { throw new ModelReceiptUnknown(unknown); },
     });
   } catch (issue) {
     if (issue instanceof WorkConflict && !(issue instanceof ModelReceiptUnknown)) throw new RetiredUndo(changed);

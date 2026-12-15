@@ -5,7 +5,7 @@ import { sameDocumentValue } from "../../shared/document-json";
 import { ModelReceiptUnknown, saveModelDescription, saveModelPair, saveModelPurpose } from "./joined-model-description";
 import { saveCardAction } from "./joined-model-action";
 import { forgetAction, type ActionFile } from "./_catalog/action-recovery";
-import { RetiredUndo, undoDefaultModels } from "./joined-model-undo";
+import { RetiredUndo, undoJoinedModels } from "./joined-model-undo";
 import { forgetPair, verifyPair, type PairFile } from "./_catalog/pair-recovery";
 import { forgetPurpose, verifyPurpose, type PurposeFile } from "./_catalog/purpose-recovery";
 import { purposeDraft, type PurposeIntent } from "./_catalog/purpose-intent";
@@ -157,7 +157,11 @@ export async function refreshCatalog(batch = active?.batch ?? "") {
     const data = await load(token, batch);
     if (active) {
       rememberBatch(active.library, batch);
-      active = { ...active, ...data, undo: active.batch === batch ? active.undo : undefined };
+      // A trashed migrated collection disappears from the active listing.
+      // Never reclassify a retained model undo as a provider edit (or vice versa).
+      const history = active.undo;
+      const sameRole = history && (history.id === active.modelId) === (history.id === data.modelId);
+      active = { ...active, ...data, undo: active.batch === batch && sameRole ? history : undefined };
     }
   });
 }
@@ -290,7 +294,7 @@ export async function commitDescription(cardId: string, file: DescriptionFile) {
 export async function commitCardAction(file: ActionFile, update: (state: CustomModelData) => CustomModelData) {
   const { library, id, baseVersion, operationId } = file.entry;
   return run(async token => {
-    if (!active || active.batch || id !== modelsId || active.library !== library ||
+    if (!active || active.batch !== (file.entry.batch ?? "") || active.library !== library ||
         active.modelId !== id || active.version !== baseVersion) {
       throw new WorkConflict("原模型卡库已切换或更新。请下载待稿并核对。");
     }
@@ -360,17 +364,14 @@ export async function undoCatalog() {
   const history = active?.undo;
   if (!history) return;
   await run(async token => {
-    if (history.id === modelsId && active?.modelId === modelsId && !active.batch) {
-      const after = await undoDefaultModels(history, active.library, () => assertLive(token),
-        current => inverseModels(history, current));
+    if (active && history.id === active.modelId) {
+      const after = await undoJoinedModels(history, active.library, () => assertLive(token),
+        current => inverseModels(history, current), active.batch);
       assertLive(token);
       show({ before: history.after, after });
       return;
     }
     const result = await updateItem(token, history.after, current => {
-      if (history.id === active?.modelId) {
-        return { document: inverseModels(history, current) };
-      }
       if (current.version !== history.after.version) {
         if (!history.before.version || hidden(current) || hidden(history.after) || hidden(history.before)) {
           throw new WorkConflict("厂商已被其他页面更新，无法安全撤销。");

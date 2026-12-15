@@ -114,10 +114,11 @@ export const workClient = {
       return { version, acceptedVersion };
     } catch (issue) { throw new WorkConflict(message, { cause: issue }); }
   },
-  async save(item: Item, document: string, intent?: { operationId: string; verify: () => void }) {
+  async save(item: Item, document: string, intent?: { operationId: string; modelBatch?: string; verify: () => void }) {
     const body = { ...item.body, id: item.id, document: normalizeDocument(item.body.kind, document) };
     const data = await request<{ snapshot: Item; replayed?: boolean }>(itemsRoute + "/" + item.id, {
       body, baseVersion: item.version, operationId: intent?.operationId ?? crypto.randomUUID(),
+      ...(intent?.modelBatch ? { modelBatch: intent.modelBatch } : {}),
     }, "PUT", undefined, intent?.verify);
     if (data.replayed) intent?.verify();
     return data.snapshot;

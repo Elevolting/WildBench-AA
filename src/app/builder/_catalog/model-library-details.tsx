@@ -133,6 +133,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
 }) {
   const [editing, setEditing] = useState<{
     model: ModelPreset; override: ModelDescriptionOverride | undefined; file?: DescriptionFile; pair?: PairFile;
+    migrated?: ActionSource; submitted?: ActionFile;
     source?: PurposeSource; purpose?: PurposeIntent; purposeFile?: PurposeFile; purposeIssue?: string;
   } | null>(null);
   const catalog = useCatalogState();
@@ -185,11 +186,17 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         const original = editing.model.details?.description ?? null;
         const target = description.summary?.trim() || null;
         const samePurpose = (description.useCase?.trim() || undefined) === editing.model.details?.purpose;
-        if (editing.file && (!samePurpose || !scope?.hash)) {
-          throw new Error("此待稿只能在原工作库核对简介，请先处理本条暂存。");
-        }
         const sameSummary = (initial?.summary?.trim() || null) === target;
-        if (editing.pair || (!editing.file && !editing.purpose && !samePurpose && !sameSummary &&
+        if (editing.migrated || catalog?.batch) {
+          const file = prepareAction(editing.migrated ?? null, {
+            kind: "text", summary: description.summary ?? "", useCase: description.useCase ?? "",
+          }, editing.submitted);
+          if (!file?.entry.batch) throw new Error("请返回原迁移批次核对待稿，未写入。");
+          setEditing({ ...editing, submitted: file });
+          await updateCustomModelDescription(editing.model, description, file);
+        } else if (editing.file && (!samePurpose || !scope?.hash)) {
+          throw new Error("此待稿只能在原工作库核对简介，请先处理本条暂存。");
+        } else if (editing.pair || (!editing.file && !editing.purpose && !samePurpose && !sameSummary &&
             (editing.source || (catalog && page && !catalog.batch)))) {
           const source = editing.source;
           if (!scope?.hash || !source || source.library !== library || source.cardId !== model.id) {
@@ -399,7 +406,9 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
         disabled={!!library && !editing && (!scope || !!scope.files.length || !!scope.purposes.files.length || !!scope.pairs.files.length)} aria-disabled={pending} onClick={() => {
           if (pending) return;
           if (editing) leave(closeEditor);
-          else setEditing({ model, override, source: library && catalog ? {
+          else setEditing({ model, override,
+            migrated: isCustom && catalog?.batch ? actionSource(model) ?? undefined : undefined,
+            source: library && catalog ? {
             library, baseVersion: catalog.version, cardId: model.id, original: model.details?.purpose ?? null,
           } : undefined });
         }}><Pencil size={15} aria-hidden="true" /> 编辑简介</button>
@@ -431,6 +440,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
               operation, original, target, attempted }), "purpose-submitted.json");
           }}>下载本次提交的用途差量</button>}
       </p>}
+      {editing.submitted?.issue && <ActionDownload file={editing.submitted} />}
       <label htmlFor={`${prefix}-description-summary`}>简介</label>
       <textarea id={`${prefix}-description-summary`} name="summary" rows={3} readOnly={!!editing.purpose || !!editing.pair}
         defaultValue={editing.pair ? editing.pair.entry.target.description ?? "" : editing.file ? editing.file.entry.target ?? "" : initial?.summary} disabled={pending} />

@@ -1,8 +1,9 @@
 import { customModel, readDetails, readHexColor, type CustomModelInput } from "../../../shared/model-card-records";
 import { validId } from "../../../shared/work-library";
 
-export type ActionSource = { library: string; id: string; baseVersion: number; cardId: string };
-export type CardAction = { kind: "edit"; input: CustomModelInput } | { kind: "color"; color: string | null } | { kind: "remove" };
+export type ActionSource = { library: string; id: string; batch?: string; baseVersion: number; cardId: string };
+export type CardAction = { kind: "edit"; input: CustomModelInput } | { kind: "color"; color: string | null } | { kind: "remove" } |
+  { kind: "text"; summary: string; useCase: string };
 export type ActionEntry = ActionSource & { operationId: string; change: CardAction };
 export type ActionFile = { entry: ActionEntry; raw?: string; issue?: string };
 
@@ -14,8 +15,10 @@ const offline = "浏览器无法保留本次操作，未写入工作库。请在
 // Data only: never rehydrate an editor, apply a deletion, or mix with live
 // fields on reload. Every entry refers to one operation, not a whole catalog.
 function encode(entry: ActionEntry) {
-  const { library, id, baseVersion, cardId, operationId, change } = entry;
-  if (!validId(library) || id !== "workspace-models" || !validId(operationId) || !Number.isSafeInteger(baseVersion) ||
+  const { library, id, baseVersion, cardId, operationId, change, batch } = entry;
+  const scope = batch === undefined ? id === "workspace-models" :
+    typeof batch === "string" && /^[0-9a-f]{64}$/.test(batch) && /^legacy-[0-9a-f]{64}$/.test(id);
+  if (!validId(library) || !scope || !validId(operationId) || !Number.isSafeInteger(baseVersion) ||
       baseVersion < 1 || typeof cardId !== "string" || !cardId.startsWith("custom:")) throw new Error(invalid);
   const [provider, name] = JSON.parse(cardId.slice(7));
   if (customModel({ name, provider }).id !== cardId) throw new Error(invalid);
@@ -31,8 +34,10 @@ function encode(entry: ActionEntry) {
     if (change.color !== null) readHexColor(change.color);
     checked = { kind: "color", color: change.color };
   } else if (change.kind === "remove") checked = { kind: "remove" };
-  else throw new Error(invalid);
-  const text = JSON.stringify({ library, id, baseVersion, cardId, operationId, change: checked });
+  else if (batch && change.kind === "text" && typeof change.summary === "string" && typeof change.useCase === "string") {
+    checked = { kind: "text", summary: change.summary, useCase: change.useCase };
+  } else throw new Error(invalid);
+  const text = JSON.stringify({ library, id, baseVersion, cardId, operationId, change: checked, batch });
   if (text !== JSON.stringify(entry)) throw new Error(invalid);
   if (text.length > 131072) throw new Error(offline);
   // Detect accidental corruption. A local checksum is never a write receipt.
@@ -43,7 +48,7 @@ function encode(entry: ActionEntry) {
 
 export function stageAction(source: ActionSource, change: CardAction, last?: ActionFile): ActionFile {
   const { library, id, baseVersion, cardId } = source;
-  const entry = { library, id, baseVersion, cardId, operationId: last?.entry.operationId ?? crypto.randomUUID(), change };
+  const entry = { library, id, baseVersion, cardId, operationId: last?.entry.operationId ?? crypto.randomUUID(), change, ...(source.batch ? { batch: source.batch } : {}) };
   if (last && JSON.stringify(entry) === JSON.stringify(last.entry) && last.raw) {
     verifyAction(last);
     return last;
@@ -67,7 +72,7 @@ export function forgetAction(file: ActionFile) {
   localStorage.removeItem(key(file.entry));
 }
 
-export function readActions(library: string, id: string) {
+export function readActions(library: string, id: string, batch?: string) {
   const files: ActionFile[] = [];
   let issue = "";
   if (validId(library) && validId(id)) try {
@@ -80,7 +85,7 @@ export function readActions(library: string, id: string) {
         if (!raw || raw.length > 524288) throw new Error(invalid);
         const entry = JSON.parse(JSON.parse(raw)[1]) as ActionEntry;
         if (entry.library !== library || entry.id !== id || key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
-        files.push({ entry, raw });
+        if (entry.batch === batch) files.push({ entry, raw });
       } catch { issue = invalid; }
     }
   } catch { issue = offline; }
