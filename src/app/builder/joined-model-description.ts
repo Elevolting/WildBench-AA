@@ -112,6 +112,16 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
     return proof.acceptedVersion;
   }
 
+  // A response to the proof read can itself be delayed. Re-check the
+  // active body after it arrives, including cold retry and verified no-op.
+  async function confirmHead(expected: Item) {
+    const { item: head } = await current();
+    if (head.version !== expected.version || head.body.document !== expected.body.document) {
+      throw new WorkConflict("模型卡回执对应 v" + expected.version + "，当前模型库为 v" + head.version +
+        "。请保留待稿并刷新核对。");
+    }
+  }
+
   const { item, asset, data, value, purpose } = await current();
   const first = previous ? await accepted(item, previous.operationId) : null;
   if (first !== null && first !== firstVersion + 1) throw new WorkConflict(changed);
@@ -121,11 +131,15 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
   if (acceptedHere !== null) {
     if (acceptedHere !== expected + 1 || item.version !== acceptedHere || value !== target ||
         (pair && purpose !== pair.target)) throw new WorkConflict(changed);
+    await confirmHead(item);
     return { before: item, after: item };
   }
   if (item.version !== expected || value !== (first === null ? original : attempted) ||
       (pair && purpose !== pair.original)) throw new WorkConflict(changed);
-  if (value === target) return { before: item, after: item };
+  if (value === target) {
+    await confirmHead(item);
+    return { before: item, after: item };
+  }
 
   const fields = pair ? { description: target ?? undefined, purpose: pair.target ?? undefined } : { [field]: target ?? undefined };
   const next = JSON.stringify({ ...asset, modelLibrary: serializeCustomData({ ...data, models: data.models.map(card =>
@@ -150,10 +164,12 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
     if (proof.version !== after.version) {
       throw new WorkConflict(`本次${label}已写入 v${after.version}，模型库已到 v${proof.version}。原卡可能已变化，请保留待稿核对。`);
     }
+    await confirmHead(after);
     return { before: item, after };
   }
   const head = await current();
   if (await accepted(head.item, operationId) !== expected + 1) throw new ModelReceiptUnknown(unknown);
   if (head.item.version !== expected + 1 || head.value !== target || head.item.body.document !== next) throw new WorkConflict(changed);
+  await confirmHead(head.item);
   return { before: item, after: head.item };
 }

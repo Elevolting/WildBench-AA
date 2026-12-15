@@ -58,12 +58,12 @@ export async function undoJoinedModels(history: History, library: string, assert
       const newer = (head: number) => new RetiredUndo(
         "撤销已写入 v" + acceptedVersion + "，模型库已到 v" + head + "。请保留本地待稿，刷新核对。");
       if (version > acceptedVersion) throw newer(version);
-      // Migrated cards: the batch proof itself may have been held in
-      // transit. Check the returned snapshot, then re-read the same asset.
+      // A default or migrated receipt may itself be delayed. Validate the
+      // returned snapshot, then re-read the same active asset.
       const matches = (item: Item) => item.version === version && item.id === id && item.body.id === id &&
         item.body.kind === "asset" && item.body.document === attempt.document;
-      if (batch && saved && !matches(saved)) throw new Error(unknown);
-      const head = batch || !saved ? await read() : saved;
+      if (saved && !matches(saved)) throw new Error(unknown);
+      const head = await read();
       if (head.version > version) throw newer(head.version);
       if (!matches(head)) throw new Error(unknown);
       return head;

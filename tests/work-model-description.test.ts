@@ -86,7 +86,7 @@ test("model: a missing description is distinct from the string 'null'; clearing 
 for (const mode of ["control", "same", "other", "recreated", "trash", "unknown", "unproven", "switched"] as const) {
   test("model: late first success must identify the original active catalog: " + mode, async t => {
     const { api, db, put, submit, op } = fixture(t);
-    let writes = 0, checks = 0;
+    let writes = 0, checks = 0, headReads = 0;
     globalThis.fetch = async (url, init) => {
       const response = await api(url, init);
       if (init?.method === "PUT") {
@@ -99,6 +99,10 @@ for (const mode of ["control", "same", "other", "recreated", "trash", "unknown",
           put(4, document("乙")); // Even the same ID and same text do not prove continuity.
         }
         if (mode === "trash") db.trash(id, 3, true);
+      } else if (writes && String(url) === apiPrefix + itemsRoute + "/" + id) {
+        assert.equal(init?.method, "GET");
+        assert.equal(checks, 1);
+        headReads++;
       } else if (writes) {
         assert.equal(String(url), apiPrefix + itemsRoute + "/" + id + "/receipt");
         const headers = new Headers(init?.headers);
@@ -118,6 +122,7 @@ for (const mode of ["control", "same", "other", "recreated", "trash", "unknown",
     } else await assert.rejects(submit(), /核对|切换/);
     assert.equal(writes, 1);
     assert.equal(checks, 1);
+    assert.equal(headReads, mode === "control" ? 1 : 0);
     const current = db.get(id)!;
     assert.equal(current.version, mode === "recreated" ? 5 : ["same", "other", "trash"].includes(mode) ? 4 : 3);
     assert.ok(typeof current.body.document === "string");

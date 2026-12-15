@@ -9,10 +9,11 @@ import { libraryIdentity } from "../src/backend/work-library/identity";
 import { customModel, serializeCustomData } from "../src/shared/model-card-records";
 import { normalizeDocument } from "../src/shared/work-items";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
-import { catalogState, closeCatalog, commitPair, commitPurpose, openCatalog, refreshCatalog, undoCatalog } from "../src/app/builder/joined-catalog";
+import { catalogState, closeCatalog, commitDescription, commitPair, commitPurpose, openCatalog, refreshCatalog, undoCatalog } from "../src/app/builder/joined-catalog";
+import { persistPurpose } from "../src/app/builder/_catalog/purpose-recovery";
 import { stagePurpose } from "../src/app/builder/_catalog/purpose-intent";
 import { stagePair } from "../src/app/builder/_catalog/pair-recovery";
-import { descriptionHash } from "../src/app/builder/_catalog/description-recovery";
+import { descriptionHash, stageDescription } from "../src/app/builder/_catalog/description-recovery";
 
 const id = "workspace-models";
 const a = customModel({ provider: "甲", name: "霜" });
@@ -215,3 +216,43 @@ test("model undo: a rejected local pair and a stale-version preflight do not dis
   assert.equal(writes.length, 1);
   assert.equal(db.get(id)?.version, 4);
 });
+
+for (const kind of ["description", "purpose", "pair", "undo"]) {
+  test("model operation: an exact receipt delayed across recreation is not a current head: " + kind, async t => {
+    const { api, db, library, storage, writes, put } = await fixture(t, kind === "undo" ? true : "other");
+    const hash = await descriptionHash(a.id);
+    const save = () => {
+      if (kind === "description") return commitDescription(a.id,
+        stageDescription(library, hash, 3, old.description, mine.description));
+      if (kind === "purpose") {
+        const intent = stagePurpose({ library, baseVersion: 3, cardId: a.id, original: old.purpose }, mine.purpose);
+        const { file } = persistPurpose(hash, intent);
+        assert.ok(file);
+        return commitPurpose(intent, file);
+      }
+      if (kind === "pair") return commitPair(a.id, stagePair(library, hash, 3, old, mine));
+      return undoCatalog();
+    };
+    let delayed = false;
+    globalThis.fetch = async (url, init) => {
+      const response = await api(url, init);
+      if (writes.length === 2 && String(url).endsWith("/receipt") && !delayed) {
+        assert.deepEqual(await response.clone().json(), { version: 4, acceptedVersion: 4 });
+        delayed = true;
+        // Even byte-identical new contents do not belong to the earlier card.
+        const snapshot = String(db.get(id)!.body.document);
+        put(4, collection(null));
+        put(5, snapshot);
+      }
+      return response;
+    };
+    await assert.rejects(save(), /v4.*v6/);
+    assert.ok(delayed);
+    assert.equal(writes.length, 2);
+    assert.equal(db.get(id)?.version, 6);
+    assert.equal(catalogState()?.version, 3);
+    assert.equal(catalogState()?.undo, undefined);
+    assert.equal(storage.get("pending"), "unrelated");
+    assert.equal(storage.size, kind === "undo" ? 1 : 2);
+  });
+}
