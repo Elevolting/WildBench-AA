@@ -36,7 +36,13 @@ details{border-bottom:1px solid var(--line);padding:1rem 0}
 summary{cursor:pointer;font-weight:600}li{margin-top:.65rem}footer{margin-top:1rem}
 main[data-kind=ranking]{max-width:54rem}
 main[data-kind=ranking] tr th:first-child{width:65%;max-width:58vw}
-@media(max-width:30rem){body{font-size:.9rem}th,td{padding:.55rem;min-width:5rem}}
+@media(max-width:30rem){
+ body{font-size:.9rem}
+ th,td{padding:.55rem;min-width:5rem}
+ main[data-kind=matrix] #offline-table tr > :not(:first-child){min-width:10rem}
+ main[data-kind=matrix] #offline-table tbody td{white-space:nowrap}
+ main[data-kind=matrix] #offline-table thead code{display:block;font-size:.75rem;line-height:1.3}
+}
 .offline-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:.75rem;align-items:end}
 .offline-toolbar label{font-size:.85rem;color:var(--soft);font-weight:600;min-width:0}
 select,button{border:1px solid var(--line);border-radius:10px;min-height:44px;max-width:100%;font:inherit;font-size:1rem;color:var(--ink);padding:.5rem .75rem;background:var(--wash);cursor:pointer}

@@ -33,6 +33,22 @@
 .content > .controls { margin: 10px 0 16px; }
 .content h3 { margin: 16px 0 8px; }
 .content section { padding: 10px; margin-block: 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.panel [data-review-id] {
+  margin-block: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+.panel [data-review-id] > label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.panel [data-review-id] [data-review-select] { width: 16px; height: 16px; margin: 0.25em 0 0; }
+.panel [data-review-id] > p { margin: 4px 0 0; padding-inline-start: 24px; }
 .pair { display: flex; gap: 8px; }
 .pair > div { flex: 1 1 0; min-width: 0; max-width: 100%; }
 .pair b, .pair strong { color: var(--accent); }
