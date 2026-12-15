@@ -1203,6 +1203,38 @@
   outline-offset: 1px;
 }
 
+/* Batch columns can be narrow even on desktop. Keep the native input as
+   the sole hit target; the wrapped copy reserves its height while editing. */
+.editorTable th:has(> .columnHeader) { padding-inline: 7px; }
+
+.columnHeader {
+  display: grid;
+  min-width: 6em;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editorTable[data-ranking-drag-zone] .columnHeader { min-width: 7.5em; }
+.columnHeader > * { grid-area: 1 / 1; }
+
+.columnHeader > span {
+  min-width: 0;
+  align-self: center;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.columnHeader input:hover + span {
+  border-color: var(--line);
+  background: var(--control-hover);
+}
+
+.columnHeader input:not(:focus) { opacity: 0; }
+.columnHeader input:focus + span { visibility: hidden; }
+
 .editorTable tr[data-studio-row-hidden] {
   opacity: 0.48;
 }

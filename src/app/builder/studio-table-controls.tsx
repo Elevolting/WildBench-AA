@@ -34,23 +34,27 @@ export function StudioColumnHeader({ id, label, value, placeholder, maxLength, o
   onEdit: (value: string) => string | null;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  return <input id={id} type="text" data-studio-column-header title="点击直接修改列名" aria-label={label}
-    value={draft ?? value} placeholder={placeholder} maxLength={maxLength}
-    onChange={event => {
-      const input = event.currentTarget;
-      setDraft(input.value);
-      input.setCustomValidity(onEdit(input.value.trim()) ?? "");
-    }}
-    onBlur={event => {
-      if (!event.currentTarget.reportValidity()) return;
-      setDraft(null);
-    }}
-    onKeyDown={event => {
-      if (event.nativeEvent.isComposing) return;
-      if (event.key === "Enter" && event.currentTarget.reportValidity()) event.currentTarget.blur();
-      if (event.key === "Escape") {
-        event.currentTarget.setCustomValidity("");
-        event.currentTarget.blur();
-      }
-    }} />;
+  const text = draft ?? value;
+  return <span className={styles.columnHeader}>
+    <input id={id} type="text" data-studio-column-header title="点击直接修改列名" aria-label={label}
+      value={text} placeholder={placeholder} maxLength={maxLength}
+      onChange={event => {
+        const input = event.currentTarget;
+        setDraft(input.value);
+        input.setCustomValidity(onEdit(input.value.trim()) ?? "");
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.reportValidity()) return;
+        setDraft(null);
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" && event.currentTarget.reportValidity()) event.currentTarget.blur();
+        if (event.key === "Escape") {
+          event.currentTarget.setCustomValidity("");
+          event.currentTarget.blur();
+        }
+      }} />
+    <span aria-hidden="true">{text || placeholder}</span>
+  </span>;
 }

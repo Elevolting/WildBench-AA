@@ -78,7 +78,9 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   const legacy = Boolean(library && !library.identity.id);
   const studioMode = legacy ? "ranking" : selectedStudioMode ?? (entry === "poster" || (!library && matrixLink) ? "matrix" : "ranking");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(entry === "progression" ? "style" : "data");
-  const drawer = useStudioDrawer(studioMode === "ranking" ? activeBoard.id : undefined);
+  const drawer = useStudioDrawer(studioMode === "ranking" ? {
+    library: library?.identity.id ?? null, id: activeBoard.id, updatedAt: activeBoard.updatedAt, rows: dataset.models,
+  } : undefined);
   const editorCollapsed = drawer.collapsed;
 
   const appearance = useRankingAppearance(editor);
@@ -213,7 +215,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
           style={!editorCollapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
         >
           {!editorCollapsed && (
-          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
+          <div id="studio-ranking-editor" className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换" onKeyDown={navigateChartTabs}>
               <button type="button" role="tab" id="inspector-tab-data" tabIndex={inspectorTab === "data" ? 0 : -1} className={motion.interactivePill} aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
                 1. 数据与排序

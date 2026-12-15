@@ -10,6 +10,27 @@ function subscribeNarrow(listener: () => void) {
   return () => query.removeEventListener("change", listener);
 }
 
+interface RankingScope {
+  library: string | null;
+  id: string;
+  updatedAt: string;
+  rows: readonly { rowId?: string }[];
+}
+
+function rankingKey(ranking: RankingScope | undefined, id: string) {
+  const parts = /^studio-model-(?:score|cost)-(\d+)$/.exec(id);
+  const row = parts && ranking?.rows[Number(parts[1])]?.rowId;
+  return ranking && row ? JSON.stringify([ranking.library, ranking.id, row, id]) : null;
+}
+
+function rankingTarget(id: string) {
+  const pane = document.getElementById("studio-ranking-editor");
+  const field = document.getElementById(id);
+  if (!pane || !(field instanceof HTMLInputElement) || !pane.contains(field) || field.matches(":disabled, [inert] *")) return null;
+  const table = field.closest("table[data-ranking-drag-zone]")?.parentElement;
+  return table ? { pane, field, table } : null;
+}
+
 interface MatrixPasteScope {
   library: string;
   id: string;
@@ -48,11 +69,33 @@ function visible(field: HTMLElement) {
   return [top + 3, top + height / 2, bottom - 3].every(y => field.contains(document.elementFromPoint(left + width / 2, y)));
 }
 
-export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope) {
+export function useStudioDrawer(ranking?: RankingScope, matrix?: MatrixPasteScope) {
+  const pasteBoardId = ranking?.id;
   const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, isServerNarrow);
   const [choice, setChoice] = useState<boolean | null>(null);
   const lastField = useRef("");
   const collapsed = choice ?? narrow;
+  const cell = useRef<{
+    key: string;
+    snapshot?: { text: string; left: number; top: number; updatedAt: string };
+  } | null>(null);
+  useLayoutEffect(() => () => {
+    cell.current = null;
+  }, [narrow, pasteBoardId, ranking?.library]);
+  // Desktop remounts the pane. Restore local scroll only, never focus or values.
+  useLayoutEffect(() => {
+    const owner = cell.current;
+    if (collapsed || !owner?.snapshot || !ranking || narrow) return;
+    const saved = owner.snapshot;
+    owner.snapshot = undefined;
+    const id = lastField.current;
+    if (document.activeElement?.id !== "studio-toggle-drawer" || saved.updatedAt !== ranking.updatedAt ||
+        owner.key !== rankingKey(ranking, id)) return;
+    const target = rankingTarget(id);
+    if (!target || target.field.value !== saved.text) return;
+    target.table.scrollLeft = saved.left;
+    target.pane.scrollTop = saved.top;
+  }, [collapsed, narrow, ranking]);
   const paste = useRef<{
     text: string;
     range?: {
@@ -83,6 +126,8 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
     matrix?.draft, matrix?.paste, matrix?.review, matrix?.active]);
   function remember(event: FocusEvent<HTMLDivElement>) {
     paste.current = null;
+    const row = !narrow && ranking && event.target instanceof HTMLInputElement ? rankingKey(ranking, event.target.id) : null;
+    cell.current = row ? { key: row } : null;
     const key = event.target instanceof HTMLInputElement ? scoreKey(matrix, event.target.id) : null;
     score.current = key ? { key } : null;
     if (event.target instanceof HTMLElement && event.target.id) lastField.current = event.target.id;
@@ -92,6 +137,14 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
     cancelPasteFrame();
     setChoice(!collapsed);
     const id = lastField.current;
+    if (!collapsed && !narrow && ranking && cell.current) {
+      const target = rankingTarget(id);
+      if (!target || cell.current.key !== rankingKey(ranking, id)) cell.current = null;
+      else cell.current.snapshot = {
+        text: target.field.value, left: target.table.scrollLeft, top: target.pane.scrollTop, updatedAt: ranking.updatedAt,
+      };
+      return;
+    }
     // Restore joined scores only by the original work, session, revision and axes.
     const owner = score.current?.key === scoreKey(matrix, id) ? score.current : null;
     if (owner && !collapsed) {
