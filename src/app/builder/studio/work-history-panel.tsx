@@ -3,6 +3,7 @@ import type { WorkComparison } from "../../../shared/work-comparison";
 import type { WorkSummary } from "../../../shared/work-library";
 import { hasUnsavedChanges, warnUntilSaved } from "../use-unsaved-warning";
 import motion from "../motion.module.css";
+import { retainDialogEntrance } from "../dialog-entry-motion";
 import { compareVersions, recoverVersion, type HistoryReceipt } from "./work-history-client";
 import styles from "./work-history-panel.module.css";
 
@@ -95,8 +96,10 @@ export function WorkHistoryPanel({ library, target, restored }: Props) {
     if (!open) return;
     const dialog = modal.current!;
     active.current = true;
+    const releaseEntrance = retainDialogEntrance(dialog);
     dialog.showModal();
     return () => {
+      releaseEntrance();
       active.current = false;
       dialog.close();
     };

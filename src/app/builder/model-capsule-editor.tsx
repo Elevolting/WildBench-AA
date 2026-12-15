@@ -16,6 +16,7 @@ import type { ModelIdentity } from "./model-preset-entries";
 import { findCatalogProvider } from "./provider-catalog";
 import styles from "./model-capsule-editor.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const pageSize = 12;
 const productMarks = { Grok: grokMark, Claude: claudeMark } as const;
@@ -102,9 +103,14 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
     searchRef.current?.focus({ preventScroll: true });
-    return () => { dialog?.close(); };
+    return () => {
+      releaseEntrance();
+      dialog.close();
+    };
   }, []);
 
   async function closeEditor() {

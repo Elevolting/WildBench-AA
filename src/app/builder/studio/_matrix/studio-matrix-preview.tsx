@@ -178,7 +178,7 @@ function MatrixPlot({ visuals, actions }: { visuals: MatrixVisuals; actions?: Pr
       <div key={viewMode} id={!sample && viewMode === "group" ? "studio-matrix-model-group" : undefined}
         className={sample ? styles.chartBody : `${styles.chartBody} ${motion.panelSwitch}`}>
         {viewMode === "poster" && (
-          <MatrixMultiPanelPosterView {...comparisonProps} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
+          <MatrixMultiPanelPosterView {...comparisonProps} columnIds={draft.columnIds} posterSettings={posterSettings} onPosterSettingsChange={savePosterSettings}
             participation={visibleParticipation} onMetricParticipationChange={saveMetricParticipation} overlayPair={overlayPair}
             onAddMetricParticipant={addMetricParticipant} onMetricScoreChange={(metric, row, score) => updateCellValue(metric, visibleIndices[row], score)} />
         )}

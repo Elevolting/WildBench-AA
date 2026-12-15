@@ -15,6 +15,12 @@
   backdrop-filter: blur(6px);
 }
 
+.drawer::backdrop,
+.confirm:global(#editor-discard-dialog)::backdrop,
+.confirm:global(#provider-lib-discard-dialog)::backdrop {
+  background: var(--ui-backdrop, rgba(15, 23, 42, 0.34));
+}
+
 .drawer {
   width: min(860px, 100vw);
   max-width: 100vw;
@@ -85,4 +91,8 @@
 
 :global(html[data-ui-theme="dark"]) :is(.confirm, .drawer) {
   background: var(--surface-subtle);
+}
+
+:global(html[data-ui-theme="dark"]) .confirm:global(#provider-lib-add-discard-dialog)::backdrop {
+  background: var(--ui-backdrop, rgba(15, 23, 42, 0.34));
 }

@@ -4,6 +4,8 @@
 .detailsDisclosure[open] > :not(summary),
 .editorDisclosure,
 .dialogEnter,
+.menuEnter,
+.expandedPanel,
 .dialogEnter[open]::backdrop,
 :is(.interactivePill, .interactiveCard) {
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -12,20 +14,70 @@
 .panelSwitch {
   --motion-rise: 5px;
   --motion-opacity: 0.84;
-  animation: reveal 180ms var(--motion-ease);
+  transition: opacity 180ms var(--motion-ease), translate 180ms var(--motion-ease);
+}
+
+/* A newly presented panel or grid can enter, but restoring system motion
+   must not replay the entrance of an already visible panel or grid. */
+@starting-style {
+  .panelSwitch,
+  .gridSwitch,
+  .detailReveal,
+  .detailsDisclosure[open] > :not(summary) {
+    opacity: var(--motion-opacity);
+    translate: 0 var(--motion-rise);
+  }
 }
 
 .gridSwitch {
   --motion-rise: 3px;
   --motion-opacity: 0.92;
-  animation: reveal 160ms var(--motion-ease);
+  transition: opacity 160ms var(--motion-ease), translate 160ms var(--motion-ease);
 }
 
 .detailReveal,
-.detailsDisclosure[open] > :not(summary) {
+.detailsDisclosure > :not(summary) {
   --motion-rise: 6px;
   --motion-opacity: 0.86;
-  animation: reveal 180ms var(--motion-ease);
+  transition: opacity 180ms var(--motion-ease), translate 180ms var(--motion-ease);
+}
+
+/* These children may remain mounted under the native details-content box.
+   Specify their closed position so an actual reveal can still start once. */
+.detailsDisclosure:not([open]) > :not(summary) {
+  opacity: var(--motion-opacity);
+  translate: 0 var(--motion-rise);
+}
+
+/* Navigation leaves the current view usable while its destination loads.
+   Only a noticeably pending link gets a cue, without reserving any space. */
+.navigationLink {
+  position: relative;
+}
+
+.navigationCue {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute;
+  inset-inline-start: calc(50% - 8px);
+  inset-block-end: 2px;
+  inline-size: 16px;
+  block-size: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.navigationCue[data-nav-pending] {
+  opacity: 1;
+  transition: opacity 150ms var(--motion-ease) 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigationCue[data-nav-pending] {
+    /* Keep the anti-flicker delay, but show the static cue in one frame. */
+    transition-duration: 0s;
+  }
 }
 
 .stackedContent {
@@ -51,6 +103,18 @@
   }
 }
 
+/* These are in a top layer or normal document flow: changing opacity only
+   keeps the popup's measured anchor, hit area and native scrolling intact. */
+.menuEnter:popover-open,
+.expandedPanel[data-expanded="true"] {
+  animation: anchoredIn 160ms var(--motion-ease);
+}
+
+@keyframes anchoredIn {
+  from { opacity: 0.92; }
+  to { opacity: 1; }
+}
+
 .dialogEnter[open] {
   animation: dialogIn 190ms var(--motion-ease);
 }
@@ -68,11 +132,6 @@
   transform: scale(0.985);
 }
 
-@keyframes reveal {
-  from { opacity: var(--motion-opacity); transform: translateY(var(--motion-rise)); }
-  to { opacity: 1; transform: none; }
-}
-
 @keyframes dialogIn {
   from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: none; }
@@ -85,15 +144,24 @@
 
 /* The export staging tree must resolve final styles before html-to-image reads them. */
 [data-png-capture] :is(.panelSwitch, .gridSwitch, .detailReveal, .interactivePill, .interactiveCard)[class],
-[data-png-capture] .detailsDisclosure[open] > :not(summary) {
+[data-png-capture] .detailsDisclosure[open] > :not(summary),
+[data-png-capture] .menuEnter:popover-open,
+[data-png-capture] .expandedPanel[data-expanded="true"] {
   animation: none;
   transition: none;
   transform: none;
 }
 
+[data-png-capture] :is(.panelSwitch, .gridSwitch, .detailReveal),
+[data-png-capture] .detailsDisclosure[open] > :not(summary) {
+  translate: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(.panelSwitch, .gridSwitch, .detailReveal, .editorDisclosure, .dialogEnter, .interactivePill, .interactiveCard)[class],
   .detailsDisclosure[open] > :not(summary),
+  .menuEnter:popover-open,
+  .expandedPanel[data-expanded="true"],
   .dialogEnter[open]::backdrop {
     animation: none;
     transition: none;
@@ -103,3 +171,9 @@
     transform: none;
   }
 }
+
+/* A pending entrance finishes for this opening when system motion is reduced. */
+.dialogEnter[open][data-entry-settled],
+.dialogEnter[open][data-entry-settled]::backdrop,
+.menuEnter:popover-open[data-entry-settled],
+.expandedPanel[data-expanded="true"][data-entry-settled] { animation: none; }

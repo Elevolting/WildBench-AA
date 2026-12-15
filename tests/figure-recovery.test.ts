@@ -136,8 +136,8 @@ test("pending summaries distinguish the changed slot from the first color and om
   const all = [single, multi, remove, clear, shrink, changed, whole];
   const hints = figureHints(all);
   const label = (x: typeof single) => hints.get(x)!.label;
-  assert.match(label(single), /色位 5 #174cd4$/);
-  assert.match(label(multi), /色位 5 #174cd4 等$/);
+  assert.match(label(single), /色板第 5 色 #174cd4$/);
+  assert.match(label(multi), /色板第 5 色 #174cd4 等$/);
   assert.match(label(remove), /复位行色$/);
   assert.match(label(clear), /复位行色 2 行$/);
   assert.match(label(shrink), /色板 3 色$/);

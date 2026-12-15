@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ImageDown, Pencil } from "lucide-react";
 import { exportChartPng } from "../chart-library/export-chart-png";
 import { navigateChartTabs } from "../chart-tab-navigation";
@@ -16,13 +16,14 @@ import type { OverviewBoards } from "./use-overview-boards";
 import type { OverviewPublication } from "./use-overview-publication";
 import styles from "../builder.module.css";
 import motion from "../motion.module.css";
+import { useJoinedLibrary } from "../work-session";
 
 export function RankingOverviewCard({ view, boards }: { view: OverviewPublication; boards: OverviewBoards }) {
   const { changingBoard, setError, setProvider, openEditor } = boards;
   const {
     activeBoard, activeTab, activeTableSort, blank, chart, coloredRows, comparison, providerColors: customColors, dataset, labelMode,
     openComparison, previewRows, providers, ranks, scope, scorePosition, selectionError, setActiveTab, shared,
-    showSource, sorted, sortDirection, toggleSort, xScaleMode, yBaselineMode,
+    query, showSource, sorted, sortDirection, toggleSort, xScaleMode, yBaselineMode,
   } = view;
   const { left, right, leftIndex, rightIndex, hasPicks } = comparison;
   const provider = boards.provider && providers.includes(boards.provider) ? boards.provider : null;
@@ -30,6 +31,9 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
   const emptyResults = !blank && !sorted.length;
   const cardRef = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
+  const joined = useJoinedLibrary();
+  const selectionEpoch = useRef(0);
+  useLayoutEffect(() => () => { selectionEpoch.current += 1; }, [activeBoard, changingBoard, joined, provider, query]);
   const canExport = !changingBoard && chart.canExportImage;
   const headingId = `builder-${{ index: "score", cost: "cost", compare: "compare", table: "rank" }[activeTab]}-heading`;
   const tabs = [
@@ -37,20 +41,42 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
   ] as const;
 
   async function saveCardPng(event: MouseEvent<HTMLButtonElement>) {
-    if (event.detail > 1 || !cardRef.current || exporting || !canExport) return;
+    const selectedCard = cardRef.current;
+    if (event.detail > 1 || !selectedCard || exporting || !canExport) return;
+    const card: HTMLElement = selectedCard;
+    const requested = selectionEpoch.current;
+    const route = window.location.href;
+    // Research or historical previews explicitly selected in the overview stay
+    // pinned. Only live joined work has a work-library revision to compare.
+    const revision = shared ? undefined : joined?.snapshot();
+    function superseded() {
+      const next = revision && joined?.snapshot();
+      return cardRef.current !== card || !card.isConnected || selectionEpoch.current !== requested ||
+        window.location.href !== route || Boolean(revision && (next?.id !== revision.id || next?.version !== revision.version));
+    }
+    const canceled = "预览已切换，本次未导出。请在当前视图重新导出。";
     setExporting(true);
     setError("");
     try {
-      await exportChartPng(cardRef.current, `leaderboard-${activeTab}.png`);
+      await exportChartPng(card, `leaderboard-${activeTab}.png`, undefined, async () => {
+        if (superseded()) throw new Error(canceled);
+      });
     } catch (issue) {
-      setError(`图片导出失败：${issue instanceof Error ? issue.message : String(issue)}`);
+      if (cardRef.current === card && card.isConnected) {
+        setError(superseded() ? canceled : `图片导出失败：${issue instanceof Error ? issue.message : String(issue)}`);
+      }
     } finally {
-      setExporting(false);
+      if (cardRef.current === card) setExporting(false);
     }
   }
 
   const pngButton = <button type="button" id="builder-export-png" data-export-exclude="true"
-    className={styles.iconBtn} onClick={saveCardPng} disabled={exporting || !canExport}>
+    className={styles.iconBtn} onClick={saveCardPng} disabled={!exporting && !canExport}
+    aria-disabled={exporting || undefined} aria-busy={exporting || undefined}
+    onKeyDown={event => {
+      if ((event.key === "Enter" || event.key === " ") &&
+          (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+    }}>
     <ImageDown size={14} /> {exporting ? "导出中…" : activeTab === "compare" ? "导出 PK 图 PNG" : "导出 PNG"}
   </button>;
   const footerSource = <div id="builder-publication-source" className={styles.cardFooter} data-export-exclude={showSource ? undefined : "true"}>

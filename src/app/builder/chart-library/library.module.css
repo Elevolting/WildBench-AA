@@ -108,6 +108,19 @@
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .cardHeadTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cardHeadTools :is(button, select) { min-height: 36px; }
+.cardImageError {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-danger-line, #fecaca);
+  border-radius: 8px;
+  background: var(--ui-control, #fef2f2);
+  color: var(--ui-danger, #991b1b);
+  font: 500 13px/1.55 var(--font-suisse-intl, system-ui);
+  overflow-wrap: anywhere;
+}
 .cardBody { min-width: 0; padding: 18px 6px 12px; }
 .card :global(.recharts-tooltip-wrapper) [data-testid="builder-chart-tooltip"] { background: var(--surface); color: var(--ink); }
 .jsonEditorPanel table :is(input[type="text"], select) { background: var(--surface); border-color: var(--line); color: var(--ink); }
@@ -235,6 +248,21 @@
   .dashboard { gap: 16px; }
 }
 
+/* Let the chart controls and local feedback use the viewport when the
+   compact landscape toolbar would cover them. Portrait already flows. */
+@media (min-width: 681px) and (max-width: 985px) and (max-height: 420px) and (orientation: landscape) {
+  .workspace > header { position: static; }
+}
+
+/* A sticky toolbar must not cover the focused export or its card feedback.
+   Keep the bar in flow during capture, even if the user tabs away. */
+@media (min-width: 681px) and (max-width: 985px) and (orientation: landscape) {
+  .workspace:has(
+    .cardImageError,
+    .cardHeadTools :is([id="library-copy-png"], [id="library-card-png"]):is(:focus, [aria-busy="true"])
+  ) > header { position: static; }
+}
+
 @media (max-width: 690px) {
   .content { width: calc(100% - 24px); }
   .navigation { gap: 8px; padding: 10px; }
@@ -298,10 +326,13 @@
   border: 1px solid var(--line); border-radius: 7px;
   padding: 6px 10px; color: var(--ink); background: var(--surface);
 }
-.joined button:enabled:hover { border-color: var(--accent); cursor: pointer; }
-.joined button:disabled { opacity: .5; }
+.joined button:enabled:not([aria-disabled="true"]):hover { border-color: var(--accent); cursor: pointer; }
+.joined button:is(:disabled, [aria-disabled="true"]) { opacity: .5; }
 .joined span { overflow-wrap: anywhere; }
 .joined [data-state="conflict"], .joined [data-state="failed"] { color: var(--danger, #b45309); }
+:global(html[data-ui-theme="dark"]) .joined :is([data-state="conflict"], [data-state="failed"]) {
+  color: var(--ui-danger, #fca5a5);
+}
 
 /* Author settings win over the generic dark skin inside this chart only.
    Keep fixed SVG scales and tick labels at their measured sizes. */

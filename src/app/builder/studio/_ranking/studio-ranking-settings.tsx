@@ -26,8 +26,9 @@ interface PanelProps {
   publication: StudioPublication;
 }
 
-export function StudioRankingStyle({ editor, appearance, publication, resetRowColors }: PanelProps & {
+export function StudioRankingStyle({ editor, appearance, publication, resetRowColors, onStyleOpen }: PanelProps & {
   resetRowColors: StudioRankingRows["resetRowColors"];
+  onStyleOpen: () => void;
 }) {
   const { dataset } = editor;
   const { presentation, patch: style, saveStudioPreview, updateGenerationArrow, watermarkPosition, generationArrow } = appearance;
@@ -63,7 +64,7 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
       <section className={styles.editorSection}>
         <h3>颜色与样式</h3>
         <FigureStyleEditor workKey={`ranking:${editor.activeBoard.id}`} libraryId={libraryId} rows={usage !== "aggregate" ? rows : undefined}
-          revision={scope?.version} confirmedUndo={appearance.figures.confirmedUndo}
+          onOpen={onStyleOpen} revision={scope?.version} confirmedUndo={appearance.figures.confirmedUndo}
           value={presentation.figureStyle} mode={mode}
           defaults={{ ...studioFigureDefaults(theme), ...(previewTab === "index" && { labelPosition, radius: barRadius }) }} onApply={next => appearance.applyFigure(next)}
           disabled={appearance.saving || appearance.failed || appearance.activeNumberDraft || Boolean(editor.activeSave)}

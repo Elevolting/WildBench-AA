@@ -99,6 +99,8 @@ export function StudioRankingExport(view: ExportView) {
   const feedback = copied?.boardId === boardId && copied.updatedAt === editor.activeBoard.updatedAt && copied.view === view.previewTab
     ? copied.kind : null;
   const disabled = view.blocked || pending !== null;
+  const exportingPng = pending === "studio-export-png";
+  const copyingPng = pending === "studio-copy-png";
 
   useEffect(() => {
     if (!copied) return;
@@ -150,7 +152,6 @@ export function StudioRankingExport(view: ExportView) {
         throw new Error("等待保存期间，图表、名单或数据已变化。请确认当前预览后重新操作。");
       }
       const head = ready.editor.numberScope();
-      if (!head) return await action(ready);
 
       // A delayed successful save proves that revision was written, not that it is still the head.
       // Never refresh over an edit or replace the chosen rows while verifying a live export.
@@ -163,6 +164,12 @@ export function StudioRankingExport(view: ExportView) {
         }
         return live;
       };
+      if (!head) {
+        // PNG can wait for a width transition even in a browser-only work.
+        // Reject that capture if its selected work or view changed meanwhile.
+        const verifyLocalImage = async () => { checkSelection(); };
+        return await action(ready, action === savePng || action === copyPng ? verifyLocalImage : undefined);
+      }
       const verify = async () => {
         await verifyExportHead(head);
         checkSelection();
@@ -193,11 +200,18 @@ export function StudioRankingExport(view: ExportView) {
       onClick={event => publish(event, source => exportJson(source, serializeFile))} disabled={disabled}>
       <Download size={14} /> JSON
     </button>
-    <StudioCopyButton id="studio-copy-png" label="复制图片" copied={feedback === "png"}
-      title="复制当前预览图卡" disabled={!canExportImage || disabled} onClick={event => publish(event, copyPng)} />
+    <StudioCopyButton id="studio-copy-png" label="复制图片" copied={feedback === "png"} busy={copyingPng}
+      title="复制当前预览图卡" disabled={!copyingPng && (!canExportImage || disabled)} onClick={event => publish(event, copyPng)} />
+    {/* Keep the initiating button in the focus order while its own request
+        waits. The existing busy guard still rejects clicks or reactivation. */}
     <button id="studio-export-png" type="button" className={styles.presetApplyBtn}
-      onClick={event => publish(event, savePng)} disabled={!canExportImage || disabled}>
-      <ImageDown size={14} /> {pending === "studio-export-png" ? "导出中…" : "导出 PNG"}
+      onClick={event => publish(event, savePng)} disabled={!exportingPng && (!canExportImage || disabled)}
+      aria-disabled={exportingPng || undefined} aria-busy={exportingPng || undefined}
+      style={exportingPng ? { cursor: "progress" } : undefined}
+      onKeyDown={event => {
+        if ((event.key === "Enter" || event.key === " ") && (exportingPng || event.repeat)) event.preventDefault();
+      }}>
+      <ImageDown size={14} /> {exportingPng ? "导出中…" : "导出 PNG"}
     </button>
   </div>;
 }

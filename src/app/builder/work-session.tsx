@@ -54,7 +54,7 @@ async function load(identity: LibraryIdentity, ranking?: string, explicit = fals
 }
 
 export function WorkSession({ children }: { children: ReactNode }) {
-  const [state, change] = useState<{ library?: SampleLibrary; loading?: boolean; error?: string }>({ loading: true });
+  const [state, change] = useState<{ library?: SampleLibrary; loading?: boolean; verifying?: boolean; error?: string }>({ loading: true });
   const restoring = useRef(false);
   useEffect(() => {
     if (restoring.current) return;
@@ -66,6 +66,7 @@ export function WorkSession({ children }: { children: ReactNode }) {
       if (!legacy) try { raw = sessionStorage.getItem(key); } catch { /* browser-only, no opt-in possible */ }
       if (!raw) return change({});
       const previous = JSON.parse(raw);
+      change({ loading: true, verifying: true });
       change({ library: await load(previous, previous.ranking) });
     };
     void restore().catch(error => change({ error: describe(error) }));
@@ -108,7 +109,9 @@ export function WorkSession({ children }: { children: ReactNode }) {
     } catch (error) { closeCatalog(); bindLibrary(); throw error; }
   }
 
-  if (state.loading) return <div role="status" aria-label="正在核对储存位置" />;
+  if (state.loading) return <div role="status" aria-label="正在核对储存位置">
+    {state.verifying && <span id="workspace-opening" className={ui.startupMessage}>正在核对工作库…</span>}
+  </div>;
   if (state.error) return <section className={ui.guard}>
     <p role="alert">{state.error}</p>
     <button type="button" id="work-forget" onClick={() => void connect()}>返回浏览器模式</button>

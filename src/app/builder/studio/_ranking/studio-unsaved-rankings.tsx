@@ -105,7 +105,7 @@ function UnsavedRanking({ boardId, editor, appearance, notifyBoard }: UnsavedPro
       下载未保存稿
     </button>
     {data && <>
-      <button type="button" data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn} disabled={busy}
+      <button type="button" id={`studio-ranking-retry-${boardId}`} data-testid="studio-ranking-retry-unsaved" className={styles.chipBtn} disabled={busy}
         onClick={() => editor.retry(data.draft)}>重试保存数据</button>
       <button type="button" data-testid="studio-ranking-discard-unsaved" className={styles.chipBtn} disabled={busy}
         onClick={() => editor.discard(data.draft)}>放弃数据修改</button>

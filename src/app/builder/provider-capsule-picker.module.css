@@ -110,6 +110,14 @@
   list-style: none;
 }
 
+/* Skip offscreen paint/layout in the long library modal, without
+   unmounting results, changing order, or virtualizing keyboard targets. */
+/* Keep the modal's first rows painted and hit-testable on its first frame. */
+:global(#provider-lib-dialog) .grid > li:nth-child(n + 37) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
+}
+
 .grid[data-has-universities] {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
 }
@@ -239,7 +247,8 @@
 .pager button:disabled { opacity: .48; }
 .empty { padding-block: 8px; color: var(--provider-muted, #595966); font-size: 13px; }
 
-:global(html[data-ui-theme="dark"]) :is(.dialog, .field) {
+/* The inline library has no dialog/field wrapper; its result count and empty state also follow workspace dark. */
+:global(html[data-ui-theme="dark"]) :is(.dialog, .field, .pager, .empty) {
   --provider-muted: var(--muted);
 }
 

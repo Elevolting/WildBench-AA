@@ -155,6 +155,8 @@ export function ChartLibrary() {
   const retryCopy = work?.copying ?? work?.copies?.files.find(item => item.source === current.id);
   const canRestoreTemplate = Boolean(retryCopy?.templateStyle && !work?.templateDraft);
   const busy = work?.status === "saving" || work?.status === "loading";
+  const [manualRefresh, setManualRefresh] = useState<{ owner: NonNullable<typeof shared> }>();
+  const refreshReading = work?.status === "loading" && manualRefresh?.owner === shared;
   // Keep commands locked without making the returning style trigger inert:
   // Firefox drops focus to BODY if its dialog closes inside an inert dashboard.
   const locked = busy || !!work?.copying || !!work?.templateDraft;
@@ -167,7 +169,7 @@ export function ChartLibrary() {
   const latestImport = useRef(0);
   const choices = useChartChoices({ id: current.id, libraryId: library?.identity.id,
     previewOrigin: work?.previewOrigin, spec: current.spec });
-  const { card, styleDraft, exportSavedJson, exporting, copiedPng, savePng, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
+  const { card, styleDraft, exportSavedJson, exporting, pendingAction, cardImageError, copiedPng, savePng, saveCardPng, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
   const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const imageWait = busy ? (work?.status === "saving" ? "保存中…" : "读取中…") : undefined;
@@ -181,7 +183,16 @@ export function ChartLibrary() {
   const editorOpen = editor === "open";
   const logoWrites = useProviderLogoWrites();
   const { pendingSaves } = logoWrites;
-  const imageDisabled = busy || choices.mismatch || exporting || logoWrites.pending;
+  const imageDisabled = busy || choices.mismatch || logoWrites.pending;
+  // Keep the source control in the tab order during each image attempt. The
+  // existing useChartImage operation guard still rejects duplicate activation.
+  const downloadingPng = pendingAction === "download";
+  const copyingPng = pendingAction === "copy";
+  const imageExportState = {
+    disabled: imageDisabled,
+    "aria-disabled": exporting || undefined,
+    onKeyDown: preventRepeatedBoardAction,
+  };
   const reportDraftChange = useCallback((dirty: boolean) => {
     hasPendingDraft.current = dirty;
     setEditorDirty(dirty);
@@ -345,7 +356,7 @@ export function ChartLibrary() {
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
       <WorkspaceHeader current="charts" pendingWritesAction={() => [...pendingSaves(), ...shared?.pending() ?? []]} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0 || !!work?.dirty} actions={<>
         <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
-        <button id="library-png" disabled={imageDisabled} onClick={savePng}><Download size={16} /> {exporting ? "正在导出…" : pngLabel}</button>
+        <button id="library-png" {...imageExportState} aria-busy={downloadingPng || undefined} onClick={savePng}><Download size={16} /> {downloadingPng ? "正在导出…" : pngLabel}</button>
         <button id="library-export" disabled={exporting && !!work?.base?.version && !work.dirty} onClick={exportDocument}><Download size={16} /> {jsonLabel}</button>
         <button id="library-import" disabled={busy || work?.dirty} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
@@ -382,17 +393,35 @@ export function ChartLibrary() {
               {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
             </select>
           </label>
-          <button type="button" id="joined-chart-refresh" disabled={busy || editorDirty || logoWrites.pending}
-            onClick={() => {
-              if (work.dirty && !window.confirm("重新读取将丢弃当前未保存的输入，确认继续？")) return;
+          <button type="button" id="joined-chart-refresh" disabled={(busy && !refreshReading) || editorDirty || logoWrites.pending}
+            aria-disabled={refreshReading || undefined} aria-busy={refreshReading || undefined}
+            onKeyDown={event => {
+              if ((event.key === "Enter" || event.key === " ") &&
+                  (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229 || shared.pending().length)) {
+                event.preventDefault();
+              }
+            }}
+            onClick={event => {
+              const live = shared.read();
+              if (event.detail > 1 || busy || editorDirty || hasPendingDraft.current || logoWrites.pending ||
+                  pendingSaves().length || live !== work || shared.pending().length) return;
+              if (live.dirty && !window.confirm("重新读取将丢弃当前未保存的输入，确认继续？")) return;
+              if (shared.read() !== live || shared.pending().length || pendingSaves().length) return;
               latestImport.current++;
               setEditor(null);
               setError("");
-              if (work.base?.version === 0) {
+              if (live.base?.version === 0) {
                 shared.reset();
                 select(allBuiltInCharts[0].id);
                 shared.refresh();
-              } else shared.refresh(work.base?.id);
+              } else shared.refresh(live.base?.id);
+              const [completion] = shared.pending();
+              if (!completion) return;
+              // Keep focus on this button only during its own read.
+              const request = { owner: shared };
+              setManualRefresh(request);
+              const clear = () => setManualRefresh(current => current === request ? undefined : current);
+              void completion.then(clear, clear);
             }}>刷新</button>
           <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty || pendingEdit}
             onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
@@ -652,13 +681,15 @@ export function ChartLibrary() {
                   }}>
                   <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : "可视化编辑 / 坐标轴"}
                 </button>
-                <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} disabled={imageDisabled} onClick={handleCopyPng}>
-                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
+                <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={copyingPng || undefined} onClick={handleCopyPng}>
+                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copyingPng ? "复制中…" : imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
                 </button>
-                <button inert={locked} id="library-card-png" type="button" className={builderStyles.iconBtn} disabled={imageDisabled} onClick={savePng}>
-                  <ImageDown size={14} /> {exporting ? "导出中…" : pngLabel}
+                <button inert={locked} id="library-card-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={downloadingPng || undefined} onClick={saveCardPng}>
+                  <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
                 </button>
               </div>
+              {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
+                data-export-exclude="true" role="alert">{cardImageError}</div>}
             </header>
             {editor && (
               <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen} data-export-exclude="true">

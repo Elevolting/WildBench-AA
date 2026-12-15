@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { compareMatrixPublications, rankPublishedRows } from "../../../shared/matrix-publication-diff";
 import { checkComparisonScope, PublicationScopeError } from "../../../shared/publication-scope";
 import type { RankingPublicationSnapshot } from "../../../shared/ranking-publication-snapshot";
 import { publishedIdentity, type PublicationRecord } from "../../../shared/matrix-publication-snapshot";
 import type { WorkSummary } from "../../../shared/work-library";
 import motion from "../motion.module.css";
+import { retainDialogEntrance } from "../dialog-entry-motion";
 import { hasUnsavedChanges, warnUntilSaved } from "../use-unsaved-warning";
 import { joinedHeaders } from "../work-session-headers";
 import styles from "./work-history-panel.module.css";
@@ -45,6 +46,8 @@ function PublishedRows({ record }: { record: PublicationRecord }) {
 export function WorkPublicationPanel({ library, target }: { library: string; target: WorkSummary }) {
   const modal = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const releaseEntrance = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => releaseEntrance.current?.(), []);
   const request = useRef<symbol | null>(null);
   const writing = useRef(false);
   const [versions, setVersions] = useState<number[]>();
@@ -135,6 +138,8 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
     if (!current() || writing.current) return;
     request.current = null;
     setPending("");
+    releaseEntrance.current?.();
+    releaseEntrance.current = undefined;
     modal.current?.close();
     visibleRecord.current = undefined;
     setRecord(undefined);
@@ -160,7 +165,10 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
   return <>
     <button type="button" id="center-publications" ref={trigger} aria-haspopup="dialog" onClick={event => {
       if (event.detail > 1 || current() || request.current) return;
-      modal.current!.showModal();
+      const dialog = modal.current!;
+      dialog.showModal();
+      releaseEntrance.current?.();
+      releaseEntrance.current = retainDialogEntrance(dialog);
       void run("index");
     }}>发布快照</button>
     <dialog id="publication-dialog" ref={modal} data-export-exclude="true" aria-labelledby="publication-title"
@@ -243,7 +251,18 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
           "首次保存单榜快照会升级至库格式 8，旧版无法打开，请先备份。" + (includeSources ? "将包含已核对的出处。" : "本期不含外部出处。") :
           "本库首次保存快照会升级库格式；首次冻结公开测量出处会升级至格式 7，旧版程序将无法打开。请先备份。"}</p>}
         <div className={styles.controls}>
-          {record && <button type="button" id="publication-download" disabled={busy}
+          {record && <button type="button" id="publication-download"
+            disabled={!!busy && busy !== "json"} aria-disabled={busy === "json" || undefined} aria-busy={busy === "json" || undefined}
+            onKeyDown={event => {
+              // In this native nested dialog, Firefox can leave forward Tab
+              // on the final button indefinitely. Keep reverse Tab untouched.
+              if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+                event.nativeEvent.isComposing || event.defaultPrevented || !current()) return;
+              const start = modal.current?.querySelector<HTMLButtonElement>("#publication-close:enabled");
+              if (!start) return;
+              event.preventDefault();
+              start.focus({ preventScroll: true });
+            }}
             onClick={event => { if (event.detail < 2) void download("json"); }}>下载 v{record.version} 快照 JSON</button>}
           {canSave && !record && !report && <>
             <label><input type="checkbox" id="publication-ack" checked={ack}

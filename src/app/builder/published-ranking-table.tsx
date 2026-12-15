@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpDown, ChevronRight } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react";
 import { ModelAnalysisCard, type AnalysisSelection } from "./_overview/model-analysis-card";
 import { TaskQuote } from "./_overview/task-quote";
 import { ModelAttributionMark } from "./model-attribution-mark";
@@ -41,11 +41,19 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
     if (order === axis + "-desc") return "descending";
     return undefined;
   }
+  function sortIcon(axis: "score" | "cost") {
+    const sorted = direction(axis);
+    const Indicator = sorted === "ascending" ? ArrowUp : sorted === "descending" ? ArrowDown : undefined;
+    return <>
+      <ArrowUpDown size={13} aria-hidden="true" className={Indicator ? table.sortCaptureIcon : undefined} />
+      {Indicator && <Indicator size={13} aria-hidden="true" className={table.sortActiveIcon} data-export-exclude="true" />}
+    </>;
+  }
   return <><div className={table.scroll}><table id="builder-ranking" className={table.table} aria-label="排行榜">
     <thead><tr>
       <th scope="col">排名</th><th scope="col">模型与厂商</th>
-      <th scope="col" aria-sort={direction("score")}><button id="builder-sort-score" type="button" className={styles.sortBtn} onClick={() => sort("score")}>{dataset.metric} <ArrowUpDown size={13} /></button></th>
-      <th scope="col" aria-sort={direction("cost")}><button id="builder-sort-cost" type="button" className={styles.sortBtn} onClick={() => sort("cost")}>{dataset.costLabel ?? "每任务成本（USD）"} <ArrowUpDown size={13} /></button></th>
+      <th scope="col" aria-sort={direction("score")}><button id="builder-sort-score" type="button" className={styles.sortBtn} onClick={() => sort("score")}>{dataset.metric} {sortIcon("score")}</button></th>
+      <th scope="col" aria-sort={direction("cost")}><button id="builder-sort-cost" type="button" className={styles.sortBtn} onClick={() => sort("cost")}>{dataset.costLabel ?? "每任务成本（USD）"} {sortIcon("cost")}</button></th>
       <th scope="col">每任务耗时（分钟）</th><th scope="col">API 状态</th><th scope="col" data-export-exclude="true">加入 PK</th>
     </tr></thead>
     <tbody>{rows.map(model => {

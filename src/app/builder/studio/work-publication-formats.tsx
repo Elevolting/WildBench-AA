@@ -194,8 +194,12 @@ export function PublicationFormats({ record, isCurrent, onIssue }: {
         data-theme={theme} data-template={template} data-digest={record.digest}
         style={{ display: "block", width: "100%", height: "auto" }} />
     </div>
+    {/* Keep the specific format button focused while its one download is in
+        flight; the existing pending guard still prevents duplicate activation. */}
     {(["svg", "png", "pdf"] as const).map(format => <button type="button" key={format} id={"publication-export-" + format}
-      disabled={!!busy} onClick={event => { if (event.detail < 2) void download(format); }}>
+      disabled={!!busy && busy !== format} aria-disabled={busy === format || undefined} aria-busy={busy === format || undefined}
+      style={busy === format ? { cursor: "progress" } : undefined}
+      onClick={event => { if (event.detail < 2) void download(format); }}>
       {format === "pdf" ? "下载图像版 PDF" : "下载 " + format.toUpperCase()}
     </button>)}
     {busy && <p role="status">正在生成 {busy === "preview" ? "样式预览" : busy.toUpperCase()}…</p>}

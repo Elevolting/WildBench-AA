@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { RankingPaste, useRankingPasteDraft } from "../../ranking-paste";
 import {
@@ -33,6 +34,41 @@ interface Props {
   openModels: () => void;
 }
 
+// At phone widths the workspace header scrolls away. Expose the existing
+// action next to the submitted value without a second live announcement.
+function NumberSaveNotice({ boardId }: { boardId: string }) {
+  const [offscreen, setOffscreen] = useState(false);
+  useEffect(() => {
+    const source = document.getElementById("studio-ranking-save-status");
+    if (!source) return;
+    const narrow = window.matchMedia("(max-width: 680px)");
+    let observer: IntersectionObserver | undefined;
+    function observe() {
+      observer?.disconnect();
+      observer = undefined;
+      if (!narrow.matches || !source) return;
+      observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting));
+      observer.observe(source);
+    }
+    observe();
+    narrow.addEventListener("change", observe);
+    return () => {
+      narrow.removeEventListener("change", observe);
+      observer?.disconnect();
+    };
+  }, []);
+
+  if (!offscreen) return null;
+  return <span className={styles.studioNumberSaveNotice} data-testid="studio-number-save-notice">
+    <span aria-hidden="true">待核对</span>
+    <button type="button" className={styles.chipBtn} aria-label="查看数据保存问题" onClick={() => {
+      const retry = document.getElementById(`studio-ranking-retry-${boardId}`);
+      if (!(retry instanceof HTMLButtonElement) || retry.disabled) return;
+      retry.focus();
+    }}>查看</button>
+  </span>;
+}
+
 export function StudioRankingData({ editor, rows, appearance, publication, paste, setNotice, openCapsules, openModels, batchRowsOpen, toggleBatch }: Props) {
   const { dataset, activeBoard, editText, flushText, patchDataset, setError } = editor;
   const { newRows, numberInputProps, batchDrag, updateRow, showAllModels,
@@ -40,6 +76,31 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
   const { patch: style, presentation: { highlightIds } } = appearance;
   const overrides = new Map(appearance.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
   const { costLabel, scoreSuffix, hiddenCount, sortDirection, coloredRows, customEfforts } = publication;
+
+  const failure = editor.activeSave?.status === "failed" && editor.activeSave.draft.boardId === activeBoard.id
+    ? editor.activeSave.draft : undefined;
+  // Locate an actual changed stable identity, never the first displayed row
+  // or an unrelated work's older retry. Prefer the last submitted change.
+  const lastChange = batchRowsOpen ? failure?.steps.at(-1) : undefined;
+  const previous = lastChange && new Map(lastChange.before.models.map(model => [model.rowId, model]));
+  let failedCell: { rowId: string; field: "score" | "cost" } | undefined;
+  if (previous && lastChange) {
+
+    for (const row of lastChange.after.models) {
+      const old = previous.get(row.rowId);
+      if (!row.rowId || !old) continue;
+      const scoreChanged = old.score !== row.score;
+      const costChanged = old.cost !== row.cost;
+      if (!scoreChanged && !costChanged) continue;
+      if (failedCell || (scoreChanged && costChanged)) {
+        failedCell = undefined;
+        break;
+      }
+      failedCell = { rowId: row.rowId, field: scoreChanged ? "score" : "cost" };
+    }
+  }
+  const changedId = failedCell?.rowId;
+  if (changedId && !dataset.models.some(model => model.rowId === changedId)) failedCell = undefined;
 
   function subtitlePatch(position: StudioSubtitlePosition, part: NonNullable<StudioSubtitle[StudioSubtitlePosition]>) {
     return { studioSubtitle: { ...editor.currentDataset().studioSubtitle, [position]: part } };
@@ -178,10 +239,12 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                     <td>
                       <RankingNumberInput {...numberInputProps} row={row} field="score" inputId={`studio-model-score-${index}`}
                         ariaLabel={`第 ${index + 1} 行分数`} />
+                      {failedCell && failedCell.rowId === row.rowId && failedCell.field === "score" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
                     </td>
                     <td>
                       <RankingNumberInput {...numberInputProps} row={row} field="cost" inputId={`studio-model-cost-${index}`}
                         ariaLabel={`第 ${index + 1} 行${costLabel}`} />
+                      {failedCell && failedCell.rowId === row.rowId && failedCell.field === "cost" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
                     </td>
                     <td>
                       <span style={{ display: "inline-flex", gap: 2 }}>

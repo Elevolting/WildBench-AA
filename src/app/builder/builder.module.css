@@ -52,13 +52,18 @@
   text-align: center;
 }
 
-.workspace,
-.header {
-  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
-}
-
-:global([data-png-capture]) :is(.workspace, .header),
-:is(.workspace, .header)[data-png-capture] {
+/* One paint for workspace chrome and transient feedback to change polarity.
+   Leave ordinary interactions and authored chart contents on their own paths. */
+:global(html[data-ui-theme-switching="true"]) .workspace :is(
+  .header, .studioTopBar, .studioEditorPane,
+  :is(.notice, .error, [role="status"], [role="alert"]):is(:not(:where(.aaCard *)), [data-export-exclude="true"]),
+  .aaCard :is(.aaCardTabs, .previewHeader, .cardTools, .tableControls)[data-export-exclude="true"]
+),
+:global(html[data-ui-theme-switching="true"]) .workspace :is(
+  .header, .studioTopBar, .studioEditorPane,
+  :is(.notice, .error, [role="status"], [role="alert"]):is(:not(:where(.aaCard *)), [data-export-exclude="true"]),
+  .aaCard :is(.aaCardTabs, .previewHeader, .cardTools, .tableControls)[data-export-exclude="true"]
+) :is(a, button, input, select, textarea, label, summary, [role="option"]) {
   transition: none;
 }
 
@@ -144,6 +149,35 @@
   white-space: nowrap;
   cursor: pointer;
 }
+
+/* Theme-only, non-interactive chrome; it never overlays an author canvas. */
+.themeRailAnchor { display: block; position: relative; block-size: 0; pointer-events: none; }
+
+.themeRail {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 5px;
+  pointer-events: none;
+  background-color: #dadce3;
+  mask-image: linear-gradient(to bottom, transparent, #000);
+}
+
+:global(html[data-ui-theme="dark"]) .themeRail { background-color: #363642; }
+
+.themeGlyph {
+  display: grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 14px;
+  flex: none;
+}
+
+.themeGlyph > i { grid-area: 1 / 1; display: grid; pointer-events: none; }
+.themeGlyph > i[data-ui-theme-sun] { opacity: 0; transform: translateY(1px) rotate(-16deg) scale(0.84); }
+.themeGlyph > i[data-ui-theme-moon] { opacity: 1; transform: none; }
+:global(html[data-ui-theme="dark"]) .themeGlyph > i[data-ui-theme-sun] { opacity: 1; transform: none; }
+:global(html[data-ui-theme="dark"]) .themeGlyph > i[data-ui-theme-moon] { opacity: 0; transform: translateY(-1px) rotate(16deg) scale(0.84); }
 
 .themeToggle svg { flex: none; color: var(--accent); }
 
@@ -538,6 +572,15 @@
   font-weight: 500;
   color: var(--accent-plum);
   margin-left: 2px;
+}
+
+/* The ranking badge sits in an excluded toolbar, not on the figure. */
+:global(html[data-ui-theme="dark"]) .aaCard .aaCardTabs[data-export-exclude="true"] .tabBadge {
+  color: var(--ui-muted);
+}
+
+:global(html[data-ui-theme="dark"]) .aaCard .aaCardTabs[data-export-exclude="true"] .tabBtn[aria-selected="true"] .tabBadge {
+  color: #c4b5fd;
 }
 
 .cardHeader {
@@ -1281,8 +1324,14 @@
 .columnHeader input:not(:focus) { opacity: 0; }
 .columnHeader input:focus + span { visibility: hidden; }
 
-.editorTable tr[data-studio-row-hidden] {
-  opacity: 0.48;
+/* Hidden from the publication does not mean disabled in the editor. */
+.editorTable :where(tbody > tr[data-studio-row-hidden="true"]) {
+  background: var(--surface-subtle);
+}
+
+.rowVisibility[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-plum);
 }
 
 .rowVisibility {
@@ -2377,6 +2426,30 @@
   min-width: 540px;
 }
 
+.studioNumberSaveNotice {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .studioNumberSaveNotice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding-top: 3px;
+    color: var(--ui-danger, #b91c1c);
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .studioNumberSaveNotice > .chipBtn {
+    padding-inline: 4px;
+    min-width: 28px;
+    min-height: 30px;
+    white-space: nowrap;
+  }
+}
+
 .studioPreviewPane {
   min-width: 0;
   max-width: 100%;
@@ -3027,9 +3100,13 @@
 @media (prefers-reduced-motion: reduce) {
   .workspace,
   .header,
+  .canvasFrame,
   .workspace :is(button, a, select),
   .workspace *::after {
     transition: none;
+  }
+  :is(.identity, .toolsToggle, .actions button, .iconBtn, .tabBtn, .chipBtn):active {
+    transform: none;
   }
   .presetDialog[open] {
     animation: none;
@@ -3160,6 +3237,85 @@
 .aaCard[data-theme="dark"] .mark {
   border-radius: 50%;
   background: #ffffff;
+}
+
+/* M15: chrome and editing surfaces, never the authored figure or PNG root. */
+:global(html[data-ui-theme="dark"]) .workspace {
+  --shell-edge: #35353e;
+  --shell-control-edge: #494951;
+  --shell-inactive-fill: #16161b;
+  --shell-inactive-ink: #9898a5;
+  --shell-raised-highlight: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+:global(html[data-ui-theme="dark"]) .workspace > .header {
+  color-scheme: dark;
+  background: rgb(16 16 19 / 97%);
+  border-bottom-color: var(--shell-edge);
+}
+
+:global(html[data-ui-theme="dark"]) .header .actions {
+  border-top-color: var(--shell-edge);
+}
+
+:global(html[data-ui-theme="dark"]) .header :is(.toolsToggle, .themeToggle, .pngAspectControl > summary),
+:global(html[data-ui-theme="dark"]) .workspace .header .actions button:not(.primary):not(:disabled),
+:global(html[data-ui-theme="dark"]) .studioTopBar :is(.iconBtn, .chipBtn, .boardSelect):not(:disabled) {
+  background: var(--control);
+  border-color: var(--shell-control-edge);
+  box-shadow: var(--shell-raised-highlight);
+}
+
+:global(html[data-ui-theme="dark"]) .header :is(.toolsToggle, .themeToggle, .pngAspectControl > summary):hover,
+:global(html[data-ui-theme="dark"]) .workspace .header .actions button:not(.primary):not(:disabled):hover,
+:global(html[data-ui-theme="dark"]) .studioTopBar :is(.iconBtn, .chipBtn, .boardSelect):not(:disabled):hover {
+  background: var(--control-hover);
+  border-color: var(--muted);
+}
+
+:global(html[data-ui-theme="dark"]) .workspace :is(.header .actions, .studioTopBar, .studioEditorPane) button:disabled,
+:global(html[data-ui-theme="dark"]) .studioEditorPane :is(input, select, textarea):disabled {
+  opacity: 1;
+  color: var(--shell-inactive-ink);
+  background: var(--shell-inactive-fill);
+  border-color: var(--shell-edge);
+  box-shadow: none;
+}
+
+:global(html[data-ui-theme="dark"]) .studioEditorPane {
+  color-scheme: dark;
+  background: var(--surface-subtle);
+  border-color: var(--shell-edge);
+  box-shadow: var(--shell-raised-highlight);
+}
+
+:global(html[data-ui-theme="dark"]) .studioEditorPane :is(.field > input, .field > select, .pasteBox):not(:disabled) {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--shell-control-edge);
+}
+
+:global(html[data-ui-theme="dark"]) .studioEditorPane :is(.field > input, .pasteBox)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+:global(html[data-ui-theme="dark"]) .studioEditorPane .studioInspectorTabs button[aria-selected="true"] {
+  background: var(--control-hover);
+  border-color: var(--shell-control-edge);
+  color: var(--ink);
+  box-shadow: var(--shell-raised-highlight);
+}
+
+:global(html[data-ui-theme="dark"]) .studioEditorPane .editorTable :is(button, input, select):focus-visible {
+  outline-offset: -2px;
+}
+
+/* The surround belongs to the viewport, not the independently themed figure. */
+:global(html[data-ui-theme="dark"]) .studioPreviewPane:has(> .aaCard) {
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--shell-edge), 0 6px 24px rgb(0 0 0 / 20%);
 }
 
 /* Tabs and toolbars excluded from PNGs follow the workspace theme. */

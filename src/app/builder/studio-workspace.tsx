@@ -239,7 +239,8 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
                 openCapsules={() => setCapsule({ boardId: activeBoard.id, rowId: capsuleRows[0]?.key ?? null })} />
             )}
             {inspectorTab === "style" && (
-              <StudioRankingStyle editor={editor} appearance={appearance} publication={publication} resetRowColors={rows.resetRowColors} />
+              <StudioRankingStyle editor={editor} appearance={appearance} publication={publication}
+                resetRowColors={rows.resetRowColors} onStyleOpen={drawer.expand} />
             )}
             {inspectorTab === "axes" && (
               <StudioRankingAxes editor={editor} appearance={appearance} publication={publication}

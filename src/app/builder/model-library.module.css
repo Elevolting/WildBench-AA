@@ -103,10 +103,18 @@
   font-size: 14px;
 }
 
+.search input::placeholder {
+  color: var(--muted, #646b7a);
+  opacity: 1;
+}
+
 .search:focus-within {
   outline: 2px solid var(--accent, #8842fd);
   outline-offset: -2px;
 }
+/* The labelled wrapper is the one visible focus indicator. Avoid a second
+   workspace ring inside the field while keeping focus on the native input. */
+.filters .search input:focus-visible { outline: none; }
 
 .filters select,
 .scoreForm input,
@@ -938,7 +946,12 @@
 }
 
 :global(html[data-ui-theme="dark"]) :is(.remove, .error) { color: var(--ui-danger); }
-:global(html[data-ui-theme="dark"]) .controls button[type="submit"] { color: var(--ui-on-accent); }
+/* Keep the primary foreground and fill paired. The generic dark input
+   and toggle surface above must not replace the submit's accent fill. */
+:global(html[data-ui-theme="dark"]) .controls button[type="submit"] {
+  background: var(--accent);
+  color: var(--ui-on-accent);
+}
 
 :global(html[data-ui-theme="dark"]) .efforts button[aria-pressed="true"] {
   background: var(--accent-tint);
@@ -979,4 +992,47 @@
 }
 @container (min-width: 1066px) {
   .libraryPage .section ul.blockReserve { --rows: var(--rows-4); }
+}
+
+/* The participation editor lives under an authored poster, but is workspace chrome. */
+.dialog.posterParticipation {
+  --surface: #fff;
+  --surface-subtle: #fafbfe;
+  --ink: #111318;
+  --ink-secondary: #333845;
+  --muted: #646b7a;
+  --control: #f5f6fa;
+  --control-hover: #ebedf5;
+  --line: #e2e5ec;
+  --soft-line: #eff1f5;
+  --accent: #7c3aed;
+  --accent-plum: #6d28d9;
+  --accent-tint: #f4efff;
+  color-scheme: light;
+  accent-color: var(--accent);
+}
+
+.dialog.posterParticipation :is(button, select, textarea, input:not([type="search"])):focus-visible:not(:where(dialog dialog *)) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dialog.posterParticipation > header small {
+  color: var(--muted);
+}
+
+:global(html[data-ui-theme="dark"]) .dialog.posterParticipation {
+  --surface: var(--ui-surface);
+  --surface-subtle: #17171c;
+  --ink: var(--ui-ink);
+  --ink-secondary: #d4d4dc;
+  --muted: var(--ui-muted);
+  --control: var(--ui-control);
+  --control-hover: var(--ui-control-hover);
+  --line: var(--ui-line);
+  --soft-line: #272730;
+  --accent: #a78bfa;
+  --accent-plum: #c4b5fd;
+  --accent-tint: rgb(167 139 250 / 14%);
+  color-scheme: dark;
 }

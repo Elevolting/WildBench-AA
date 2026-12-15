@@ -9,10 +9,14 @@ import type { SampleLibrary } from "./sample-library";
 
 const WorkHub = dynamic(() => import("./work-hub").then(mod => mod.WorkHub), { ssr: false });
 
+type HubOpener = { button: HTMLButtonElement; href: string; libraryId?: string };
+
 export function SampleActions({ library, blocked, onError, notify }: {
   library: SampleLibrary; blocked: boolean; onError: (message: string) => void; notify: (message: string) => void;
 }) {
-  const [hub, setHub] = useState<{ parent: HTMLElement; explicit?: boolean; initial: Awaited<ReturnType<typeof workClient.directory>> } | null>(null);
+  const [hub, setHub] = useState<{
+    parent: HTMLElement; explicit?: boolean; initial: Awaited<ReturnType<typeof workClient.directory>>; opener?: HubOpener;
+  } | null>(null);
   // During render the join screen's main can still be in the document. Anchor
   // the startup portal only after the Studio button itself has been attached.
   const onMount = useCallback((button: HTMLButtonElement | null) => {
@@ -31,19 +35,36 @@ export function SampleActions({ library, blocked, onError, notify }: {
     catch (issue) { onError(issue instanceof Error ? issue.message : String(issue)); }
     finally { setBusy(false); }
   }
+  function closeHub(reason?: "dismiss") {
+    const closed = hub;
+    setHub(null);
+    if (reason !== "dismiss" || !closed?.opener) return;
+    const { button, href, libraryId } = closed.opener;
+    // The opener was temporarily disabled while the directory loaded. Native
+    // dialog restoration may therefore remember BODY rather than that button.
+    requestAnimationFrame(() => {
+      if (!document.hasFocus() || document.activeElement !== document.body || document.querySelector("dialog:modal") ||
+          location.href !== href || !closed.parent.isConnected || !closed.parent.contains(button) ||
+          button.disabled || button.closest("[inert]") || !button.getClientRects().length ||
+          (libraryId && document.getElementById("work-session")?.dataset.libraryId !== libraryId)) return;
+      button.focus({ preventScroll: true });
+    });
+  }
   return <>
     <button type="button" id="sample-library" ref={onMount} disabled={busy || blocked} onClick={event => {
-      const parent = event.currentTarget.closest("main");
+      const button = event.currentTarget;
+      const parent = button.closest("main");
+      const opener = { button, href: location.href, libraryId: library.identity.id };
       if (parent) void run(async () => {
         const id = library.identity.id;
         if (id) verifyCopyLibrary(id);
         const pending = pendingChartCreate(id);
         const initial = await workClient.directory(undefined, pending.intent || pending.issue ? "list" : undefined);
         if (id) verifyCopyLibrary(id);
-        if (parent.isConnected) setHub({ parent, initial });
+        if (parent.isConnected) setHub({ parent, initial, opener });
       });
     }}>{library.identity.id ? "作品中心 / 迁移" : "工作库"}</button>
-    {hub && <WorkHub {...hub} library={library} close={() => setHub(null)} />}
+    {hub && <WorkHub {...hub} library={library} close={closeHub} />}
     <button type="button" id="sample-refresh" disabled={busy || blocked} onClick={() => run(async () => {
       if (library.identity.id) {
         // A refresh is not a selection. A draft may start while the directory is in flight.

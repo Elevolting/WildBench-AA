@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Moon, Sun } from "lucide-react";
-import Link, { type LinkProps } from "next/link";
+import Link, { useLinkStatus, type LinkProps } from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 
@@ -17,6 +17,7 @@ import sessionStyles from "./work-session.module.css";
 import { toggleUiTheme, useUiTheme } from "./ui-theme";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
+import { retainEntrance } from "./dialog-entry-motion";
 
 type WorkspaceTarget = "/builder" | "/builder/charts" | "/builder/studio" | "/builder/models";
 type NavigationEvent = Parameters<NonNullable<LinkProps["onNavigate"]>>[0];
@@ -25,12 +26,20 @@ type WorkspaceLinkProps = Pick<ComponentProps<typeof Link>, "children" | "id" | 
   href: WorkspaceTarget;
 };
 
+function WorkspaceLinkHint() {
+  const { pending } = useLinkStatus();
+  return <span aria-hidden="true" className={motion.navigationCue} data-nav-pending={pending || undefined} />;
+}
+
 // Avoid fetching every other editor and its data when the header first enters the viewport.
 function WorkspaceLink(props: WorkspaceLinkProps) {
   const [interested, setInterested] = useState(false);
   function prepare() { setInterested(true); }
-  return <Link {...props} prefetch={interested ? null : false}
-    onMouseEnter={prepare} onFocus={prepare} onTouchStart={prepare} />;
+  return <Link {...props} className={[props.className, motion.navigationLink].filter(Boolean).join(" ")}
+    prefetch={interested ? null : false} onMouseEnter={prepare} onFocus={prepare} onTouchStart={prepare}>
+    {props.children}
+    <WorkspaceLinkHint />
+  </Link>;
 }
 
 export function WorkspaceMain({ className, children }: { className: string; children: ReactNode }) {
@@ -57,7 +66,13 @@ export function WorkspaceHeader({
   commandBusyAction?: () => boolean;
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsPanel = useRef<HTMLDivElement>(null);
+  const themeRail = useRef<HTMLSpanElement>(null);
+  const themeSun = useRef<HTMLElement>(null);
+  const themeMoon = useRef<HTMLElement>(null);
+  const themeMotion = useRef<{ target: "light" | "dark"; animations: Animation[] } | null>(null);
   const [temporaryPreferences, setTemporaryPreferences] = useState(false);
+  const [temporaryTheme, setTemporaryTheme] = useState(false);
   const preferenceFailed = useCallback(() => setTemporaryPreferences(true), []);
   const router = useRouter();
   const waiting = useRef(false);
@@ -68,6 +83,61 @@ export function WorkspaceHeader({
   const check = useRef<typeof hasUnsavedChangesAction | null>(null);
   const dark = useUiTheme() === "dark";
   const themeLabel = dark ? "切换到阳之亮面（明亮模式）" : "切换到月之暗面（暗黑模式）";
+
+  const stopThemeMotion = useCallback(() => {
+    const previous = themeMotion.current;
+    themeMotion.current = null;
+    for (const animation of previous?.animations ?? []) animation.cancel();
+  }, []);
+
+  useLayoutEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const settle = () => { if (preference.matches) stopThemeMotion(); };
+    preference.addEventListener("change", settle);
+    return () => {
+      preference.removeEventListener("change", settle);
+      stopThemeMotion();
+    };
+  }, [stopThemeMotion]);
+
+  useLayoutEffect(() => {
+    if (themeMotion.current?.target !== (dark ? "dark" : "light")) stopThemeMotion();
+  }, [dark, stopThemeMotion]);
+
+  function changeTheme(animate: boolean) {
+    const rail = themeRail.current, sun = themeSun.current, moon = themeMoon.current;
+    if (!animate || !rail || !sun || !moon || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      stopThemeMotion();
+      setTemporaryTheme(!toggleUiTheme());
+      return;
+    }
+    // Motion belongs only to the decorative rail and icons. Foreground and
+    // background still switch together, and author artwork is never sampled.
+    const railColor = getComputedStyle(rail).backgroundColor;
+    const iconFrame = (element: HTMLElement): Keyframe => {
+      const style = getComputedStyle(element);
+      return { opacity: style.opacity, transform: style.transform };
+    };
+    const sunFrame = iconFrame(sun), moonFrame = iconFrame(moon);
+    stopThemeMotion();
+    const saved = toggleUiTheme();
+    const target = document.documentElement.dataset.uiTheme === "dark" ? "dark" : "light";
+    const options: KeyframeAnimationOptions = { duration: 175, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+    const animations = [
+      rail.animate([{ backgroundColor: railColor }, { backgroundColor: getComputedStyle(rail).backgroundColor }], options),
+      sun.animate([sunFrame, iconFrame(sun)], options),
+      moon.animate([moonFrame, iconFrame(moon)], options),
+    ];
+    const run: NonNullable<typeof themeMotion.current> = { target, animations };
+    themeMotion.current = run;
+    animations[0].onfinish = () => { if (themeMotion.current === run) themeMotion.current = null; };
+    setTemporaryTheme(!saved);
+  }
+
+  useLayoutEffect(() => {
+    const panel = toolsPanel.current;
+    if (toolsOpen && panel) return retainEntrance(panel);
+  }, [toolsOpen]);
 
   useLayoutEffect(() => {
     check.current = hasUnsavedChangesAction;
@@ -171,16 +241,20 @@ export function WorkspaceHeader({
           className={`${styles.themeToggle} ${motion.interactivePill}`}
           title={themeLabel}
           aria-label={themeLabel}
-          onClick={toggleUiTheme}
+          onClick={event => changeTheme(event.nativeEvent.isTrusted)}
         >
-          {dark ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
-          <span>{dark ? "阳之亮面" : "月之暗面"}</span>
+          <span className={styles.themeGlyph} aria-hidden="true" data-ui-theme-glyph="">
+            <i ref={themeSun} data-ui-theme-sun=""><Sun size={14} /></i>
+            <i ref={themeMoon} data-ui-theme-moon=""><Moon size={14} /></i>
+          </span>
+          <span data-ui-theme-label="">{dark ? "阳之亮面" : "月之暗面"}</span>
         </button>
         </div>
         {current !== "models" && (
           <div
             id="workspace-tools"
-            className={styles.actions}
+            ref={toolsPanel}
+            className={`${styles.actions} ${motion.expandedPanel}`}
             role="group"
             aria-label="当前页面工具"
             data-expanded={toolsOpen}
@@ -192,14 +266,17 @@ export function WorkspaceHeader({
           </div>
         )}
       </div>
-      {current !== "models" && temporaryPreferences && <small role="status" className={styles.temporaryPreferences}>
-        浏览器无法保存部分偏好，字体和图片设置可能仅本页有效。
+      {(temporaryTheme || (current !== "models" && temporaryPreferences)) && <small role="status" className={styles.temporaryPreferences}>
+        {temporaryTheme ? "外观仅本页有效" : "浏览器无法保存部分偏好，字体和图片设置可能仅本页有效。"}
       </small>}
       {navigationError && <div className={styles.error} id="workspace-navigation-error" role="alert">
         {navigationError}
         <button id="workspace-dismiss-navigation-error" type="button" className={styles.chipBtn}
           onClick={() => setNavigationError("")}>关闭</button>
       </div>}
+      <span aria-hidden="true" data-export-exclude="true" className={styles.themeRailAnchor}>
+        <span ref={themeRail} data-ui-theme-rail="" className={styles.themeRail} />
+      </span>
     </header>
   );
 }

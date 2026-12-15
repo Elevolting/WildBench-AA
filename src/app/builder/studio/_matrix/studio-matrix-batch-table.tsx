@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { dropPartial, keepPartial, type NumberPartial } from "../partial-number";
 import { refreshPartials, PartialNumberShelf } from "../partial-number-shelf";
 import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import type { MatrixSession } from "./studio-matrix-session";
 import { Trash2 } from "lucide-react";
-import { onBoardAction } from "../../board-action";
+import { guardPointerContinuation, onBoardAction } from "../../board-action";
 import type { MetricRow } from "../../chart-library/chart-spec";
 import { MatrixCellInput, MatrixColorInput, MatrixProviderInput, MatrixTextInput } from "./studio-matrix-inputs";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
@@ -216,11 +216,74 @@ export function useBatchPartials({ joined, draftId, sessionKey, saved, currentDr
   return { cell, notices, hasDraft, shelf };
 }
 
-export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
+interface CellRecoveryHint {
+  row: string;
+  column: string;
+  operationId: string;
+  action: RefObject<HTMLButtonElement | null>;
+}
+
+function hasEditingFocus() {
+  return !!document.activeElement?.closest("input, textarea, [contenteditable=true], [role=textbox]");
+}
+
+function MatrixCellSaveNotice({ action, operationId, row, column }: CellRecoveryHint) {
+  const [offscreen, setOffscreen] = useState(false);
+  useEffect(() => {
+    const original = action.current;
+    if (original?.dataset.operationId !== operationId) return;
+    const narrow = window.matchMedia("(max-width: 680px)");
+    let observer: IntersectionObserver | undefined;
+    function observe() {
+      observer?.disconnect();
+      observer = undefined;
+      if (!narrow.matches || !original) return;
+      observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting));
+      observer.observe(original);
+    }
+    observe();
+    narrow.addEventListener("change", observe);
+    return () => {
+      narrow.removeEventListener("change", observe);
+      observer?.disconnect();
+    };
+  }, [action, operationId]);
+
+  if (!offscreen) return null;
+  function viewOperation(pointer?: MouseEvent) {
+    const original = action.current;
+    if (hasEditingFocus() || original?.dataset.operationId !== operationId || original.disabled) return;
+    // This is a link to the already presented action, not that action.
+    // A quick second tap at the old position can land on a different
+    // control after native focus scrolls the target into the viewport.
+    if (pointer) guardPointerContinuation(pointer, original.ownerDocument.defaultView);
+    original.focus();
+  }
+  return <span className={styles.studioNumberSaveNotice} data-testid="studio-matrix-cell-save-notice"
+    data-row-id={row} data-column-id={column} data-operation-id={operationId}>
+    <span aria-hidden="true">待核对</span>
+    <button type="button" className={styles.chipBtn} aria-label="查看矩阵单元格保存问题"
+      onPointerDown={event => { if (hasEditingFocus()) event.preventDefault(); }}
+      onMouseDown={event => { if (hasEditingFocus()) event.preventDefault(); }}
+      onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+      onKeyUp={event => {
+        // Retain held Enter on the read-only control until release. A held
+        // key must not continue into the focused Retry button.
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          viewOperation();
+        }
+      }}
+      onClick={event => { if (event.detail <= 1) viewOperation(event.nativeEvent); }}>查看</button>
+  </span>;
+}
+
+export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCell }: {
   partial: ReturnType<typeof useBatchPartials>["cell"];
   visuals: MatrixVisuals;
   colorKey: string;
   actions: BatchActions;
+  failedCell?: CellRecoveryHint;
 }) {
   const { draft: { spec, appearance: { rowColorOverrides } }, rowColors, baseRowColors } = visuals;
   const overrides = new Map(visuals.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
@@ -277,6 +340,9 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial }: {
                     format={measure.format}
                     onCommit={(next) => updateCellValue(cIdx, rIdx, next)}
                   />
+                  {failedCell && failedCell.row === visuals.draft.rowIds?.[rIdx] &&
+                    failedCell.column === visuals.draft.columnIds?.[cIdx] &&
+                    <MatrixCellSaveNotice key={failedCell.operationId} {...failedCell} />}
                 </td>
               ))}
               <td style={{ textAlign: "center" }}>

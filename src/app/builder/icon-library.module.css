@@ -45,7 +45,18 @@
   background: var(--surface, #ffffff);
   font-size: 13.5px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Focus feedback remains visible, but the system preference makes it immediate. */
+@media (prefers-reduced-motion: reduce) {
+  .search { transition: none; }
+}
+
+.search::placeholder {
+  color: var(--muted, #646b7a);
+  opacity: 1;
 }
 
 .search:focus {
@@ -175,6 +186,33 @@
   box-shadow: 0 28px 72px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.07);
 }
 
+.libraryHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+  padding-inline: clamp(12px, 4vw, 22px);
+}
+
+.libraryHeader > div { min-width: 0; }
+
+.dialog .closeControl {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  white-space: nowrap;
+}
+
+.closeControl svg { flex: none; }
+
+/* The field remains the focus target; do not stack its old halo on the workspace ring. */
+.dialog .search:focus {
+  border-color: var(--line, #e2e5ec);
+  outline: 2px solid var(--accent, #7c3aed);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
 .dialog::backdrop {
   background: rgba(15, 23, 42, 0.34);
   backdrop-filter: blur(6px);
@@ -270,4 +308,35 @@
 .universityNames dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A portal or embedded library may be active during a cross-tab theme change. */
+:global(html[data-ui-theme-switching="true"]) .filters button,
+:global(html[data-ui-theme-switching="true"]) .search {
+  transition: none;
+}
+
+/* Short browser windows (including a raised mobile keyboard) still need
+   room for a result, not several wrapped rows of category controls. This
+   only compacts the modal, not the embedded icon library. */
+@media (max-height: 560px) {
+  .modal > :first-child { padding-block: 10px; }
+  .modal .toolbar { gap: 5px; padding: 8px 14px; }
+  .modal .searchRow { flex-wrap: nowrap; gap: 6px; }
+  .modal .search { flex: 1 1 0; min-width: 0; }
+  .modal .searchRow > button { flex: 0 0 auto; white-space: nowrap; }
+  .modal .filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px;
+    gap: 6px;
+    scroll-padding-inline: 4px;
+  }
+  .modal .filters > button { flex: 0 0 auto; min-height: 38px; white-space: nowrap; }
+  .modal > :last-child { min-height: 0; padding-block: 10px; gap: 8px; }
+}
+
+@media (max-height: 300px) {
+  .modal.modal { grid-template-rows: auto auto auto; overflow: auto; }
+  .modal > :last-child { overflow: visible; }
 }

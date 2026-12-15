@@ -11,6 +11,7 @@ import {
 } from "./leaderboard-presets";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const groups = PRESET_CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
   ...item,
@@ -34,8 +35,13 @@ export function PresetGallery({
 
   useEffect(() => {
     const modal = dialog.current;
-    modal?.showModal();
-    return () => modal?.close();
+    if (!modal) return;
+    const releaseEntrance = retainDialogEntrance(modal);
+    modal.showModal();
+    return () => {
+      releaseEntrance();
+      modal.close();
+    };
   }, []);
 
   useEffect(() => {

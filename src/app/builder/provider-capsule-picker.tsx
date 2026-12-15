@@ -6,6 +6,7 @@ import { ChevronDown, X } from "lucide-react";
 import { ProviderMark } from "./chart-tooltip";
 import { useProviderLibrary, type CustomProviderEntry } from "./custom-logos";
 import { closeDialogFromSearch } from "./dialog-search";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, universityByName, universityCount, universityMatchesMembership, universitySearchTerms, type UniversityFilter } from "./university-entries";
 import { UniversityCardLabel } from "./university-card-label";
 import { UniversityMembershipSelect } from "./university-membership-select";
@@ -154,9 +155,14 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
   const options = providerCapsuleOptions(entries, category, query, membership);
   useEffect(() => {
     const element = dialog.current;
-    element?.showModal();
+    if (!element) return;
+    const releaseEntrance = retainDialogEntrance(element);
+    element.showModal();
     search.current?.focus();
-    return () => element?.close();
+    return () => {
+      releaseEntrance();
+      element.close();
+    };
   }, []);
   useEffect(() => {
     if (results.current) results.current.scrollTop = 0;
@@ -187,7 +193,7 @@ function ProviderPickerDialog({ prefix, value, onSelect, onClose }: {
     </div>
     <div className={styles.body} ref={results}>
       {error && <p role="alert">{error}</p>}
-      <ProviderCapsuleGrid prefix={prefix} switchKey={`${category}:${membership}:${normalizeSearch(query)}`} options={options} category={category} pageSize={null} selected={value} onSelect={name => {
+      <ProviderCapsuleGrid prefix={prefix} switchKey={`${category}:${membership}`} options={options} category={category} pageSize={null} selected={value} onSelect={name => {
         onSelect(name);
         close();
       }} />

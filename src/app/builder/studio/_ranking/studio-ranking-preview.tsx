@@ -75,7 +75,7 @@ export function StudioRankingPreview({
           图表 {chartCount} 项 · CSV / Markdown {displayModels.length} 项 · 完整 JSON {dataset.models.length} 项
         </small>
       )}
-      <div className={styles.canvasFrame} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
+      <div className={styles.canvasFrame} data-export-settle-width style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
         <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={styles.aaCard} data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
           data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={figureCardStyle(figureStyle)} aria-label="实时预览图卡">
           <div className={styles.previewHeader} data-export-exclude="true">

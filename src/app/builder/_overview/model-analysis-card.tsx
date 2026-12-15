@@ -5,6 +5,7 @@ import { hasIdentityChange, hasMeasurementEdit } from "../../../shared/score-mea
 import type { RankingDataset } from "../../../shared/ranking";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import motion from "../motion.module.css";
+import { retainDialogEntrance } from "../dialog-entry-motion";
 import { modelAnalysisIdentity } from "./model-analysis-identity";
 import { TierComparisonPanel } from "./tier-comparison-panel";
 import { MeasurementHistoryPanel } from "./measurement-history-panel";
@@ -78,7 +79,8 @@ export function ModelAnalysisCard({ selection, dataset, rows, ranks, dismiss }: 
     const panel = dialog.current;
     if (!panel) return;
     panel.showModal();
-    return () => panel.close();
+    const releaseEntrance = retainDialogEntrance(panel);
+    return () => { releaseEntrance(); panel.close(); };
   }, []);
   useLayoutEffect(() => {
     if (!current) dialog.current?.close();

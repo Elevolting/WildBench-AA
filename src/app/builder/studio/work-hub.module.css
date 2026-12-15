@@ -4,7 +4,7 @@
   box-shadow: var(--shadow-md); overflow-wrap: anywhere; font-size: 14px;
 }
 .dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-.dialog::backdrop { background: rgb(15 23 42 / 35%); backdrop-filter: blur(6px); }
+.dialog::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 35%)); backdrop-filter: blur(6px); }
 .dialog > *, .layout > *, .fields > * { min-width: 0; max-width: 100%; }
 .dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .dialog header, .dialog footer { padding: 14px 20px; }

@@ -38,7 +38,7 @@ async function readLegacyText(file: File) {
 
 export function WorkHub({ library, close, parent, initial, explicit }: {
   explicit?: boolean;
-  library: SampleLibrary; close: () => void; parent: HTMLElement;
+  library: SampleLibrary; close: (reason?: "dismiss") => void; parent: HTMLElement;
   initial: Awaited<ReturnType<typeof workClient.directory>>;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -363,7 +363,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     return library.identity.id ? "已读取迁移包。请核对来源后预览。" : "已读取样例包。请核对来源后预览。";
   }
   function dismiss() {
-    if (!busy && !dirty) close();
+    if (!busy && !dirty) close("dismiss");
     else setFeedback("关闭前请先保存或放弃本次输入。");
   }
   return createPortal(

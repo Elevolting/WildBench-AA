@@ -11,13 +11,13 @@ import { downloadJson } from "../download-json";
 export function usePublicationDownload(record: PublicationRecord | undefined, isCurrent: () => boolean,
   onIssue: (message: string) => void) {
   const downloading = useRef<PublicationRecord | undefined>(undefined);
-  const [pending, setPending] = useState<PublicationRecord>();
+  const [pending, setPending] = useState<{ record: PublicationRecord; format: PublicationExport }>();
 
   async function download(format: PublicationExport) {
     if (!record || !isCurrent()) return onIssue("请回原工作库重新读取快照。");
     if (downloading.current === record) return;
     downloading.current = record;
-    setPending(record);
+    setPending({ record, format });
     onIssue("");
     try {
       if (format === "json") {
@@ -47,11 +47,11 @@ export function usePublicationDownload(record: PublicationRecord | undefined, is
       }
     }
   }
-  return { busy: !!record && pending === record, download };
+  return { busy: record && pending?.record === record ? pending?.format : undefined, download };
 }
 
 export function PublicationPackageActions({ record, busy, download }: {
-  record: PublicationRecord; busy: boolean; download: (format: PublicationExport) => Promise<void>;
+  record: PublicationRecord; busy: PublicationExport | undefined; download: (format: PublicationExport) => Promise<void>;
 }) {
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -61,11 +61,13 @@ export function PublicationPackageActions({ record, busy, download }: {
   return <section aria-label="单期快照复算与 PK">
     <p id="publication-package-scope">v{record.version} · {rows.length} 项公开名单 · {record.snapshot.citations?.length ?? 0} 条公开出处。分享前请核对文字与来源。</p>
     <p id="publication-pack-scope">复算包提供原值、成绩表、复算方法、出处和校验清单。</p>
-    <button type="button" id="publication-download-pack" aria-describedby="publication-package-scope publication-pack-scope" disabled={busy} onClick={event => {
+    <button type="button" id="publication-download-pack" aria-describedby="publication-package-scope publication-pack-scope"
+      disabled={!!busy && busy !== "standard"} aria-disabled={busy === "standard" || undefined} aria-busy={busy === "standard" || undefined} onClick={event => {
       if (event.detail < 2) void download("standard");
     }}>下载可复算发布包</button>
     <p id="publication-offline-scope">离线包另含只读榜单。解压后打开 index.html，可筛选、对比和导出批注。</p>
-    <button type="button" id="publication-download-offline" aria-describedby="publication-package-scope publication-offline-scope" disabled={busy}
+    <button type="button" id="publication-download-offline" aria-describedby="publication-package-scope publication-offline-scope"
+      disabled={!!busy && busy !== "offline"} aria-disabled={busy === "offline" || undefined} aria-busy={busy === "offline" || undefined}
       onClick={event => { if (event.detail < 2) void download("offline"); }}>下载离线只读包</button>
     <div id="publication-public-sources">
       {record.snapshot.schema === 1 ? <p>快照未冻结外部评测来源。未记录的出处不会从现稿补齐。</p> :

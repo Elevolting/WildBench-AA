@@ -13,9 +13,10 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
   useUnsavedWarning(!!state?.pending || !!state?.recovery);
   if (!state) return null;
   const status = state.pending ? "saving" : state.conflict ? "conflict" : state.error ? "failed" : "saved";
-  // Directory refresh and writes share the same pending flag. An editor's
-  // own input or recovery belongs to its card, not every card in the catalog.
-  const feedback = saveFeedback(status === "saving" ? "busy" : state.receiptUnknown ? "failed" :
+  const manualRefresh = state.pending && state.readFeedback === "manual-refresh";
+  const reading = manualRefresh || (state.pending && state.readFeedback === "reading");
+  // Keep the original pending and receipt states for every other operation.
+  const feedback = saveFeedback(reading ? "loading" : status === "saving" ? "busy" : state.receiptUnknown ? "failed" :
     status === "saved" && (!state.modelId || !state.version) ? "idle" : status, {
     review: state.receiptUnknown || Boolean(state.recovery),
   });
@@ -32,12 +33,21 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
       </select>{" "}
     </label>}
     <span id="joined-catalog-status" data-id={state.modelId} data-version={state.version} data-state={status} role="status" tabIndex={-1} {...feedback.attributes}>
-      {state.pending ? feedback.caption + "（保存或读取）" : state.error ? feedback.caption + " · " + state.error :
+      {reading ? "正在读取模型和厂商…" : state.pending ? feedback.caption + "（保存或读取）" :
+        state.error ? (state.readFeedback === "read-failed" ? "读取失败" : feedback.caption) + " · " + state.error :
         (state.modelId ? "模型卡库 · v" + state.version : "仅厂商资料") + (feedback.caption ? " · " + feedback.caption : "")}
     </span>{" "}
-    <button type="button" id="joined-catalog-refresh" disabled={disabled || state.pending} onClick={() => {
-      if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) void refreshCatalog().catch(() => {});
-    }}>刷新模型和厂商</button>{" "}
+    <button type="button" id="joined-catalog-refresh" disabled={disabled || (state.pending && !manualRefresh)}
+      aria-disabled={manualRefresh || undefined} aria-busy={manualRefresh || undefined}
+      style={manualRefresh ? { cursor: "progress" } : undefined}
+      onKeyDown={event => {
+        if ((event.key === "Enter" || event.key === " ") && (state.pending || event.repeat)) event.preventDefault();
+      }} onClick={event => {
+        if (disabled || state.pending || event.detail > 1) return;
+        if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) {
+          void refreshCatalog(undefined, "button").catch(() => {});
+        }
+      }}>刷新模型和厂商</button>{" "}
     <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
       onClick={event => {
         const button = event.currentTarget;

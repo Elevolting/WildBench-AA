@@ -13,6 +13,7 @@ import type { ModelPreset } from "./model-preset-entries";
 import { parseRankingInput, type PresetTarget } from "./_leaderboards/ranking-input";
 import styles from "./model-library.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const ModelLibraryBrowser = dynamic(() => import("./model-library-browser").then(module => module.ModelLibraryBrowser), {
   loading: () => <p role="status">正在加载模型库…</p>,
@@ -40,8 +41,13 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => { dialog?.close(); };
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
+    return () => {
+      releaseEntrance();
+      dialog.close();
+    };
   }, []);
 
   function closePicker() {

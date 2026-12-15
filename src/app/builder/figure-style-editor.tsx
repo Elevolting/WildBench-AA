@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ownedFigureUndo, type ConfirmedFigureUndo } from "./figure-undo";
 import { heatDefaults } from "./chart-library/chart-surface";
@@ -12,6 +12,9 @@ import { FigurePresetPicker, allPresets, presetSwatches, visiblePresets } from "
 import { FigureStyleFields, type FigureMode, type StyleTarget } from "./figure-style-fields";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import ui from "./figure-style-editor.module.css";
+import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
+import { guardPointerContinuation } from "./board-action";
 
 type Snapshot = FigureStyle | undefined;
 // An explicit reset can produce exactly the same bytes as undo. Carry the
@@ -30,6 +33,7 @@ interface EditorProps {
   rows?: readonly StyleTarget[];
   series?: readonly StyleTarget[];
   disabled?: boolean;
+  onOpen?: () => void;
   onApply: (next: Snapshot, intent?: FigureIntent) => boolean | void;
   renderPreview?: (next: Snapshot) => ReactNode;
 }
@@ -265,6 +269,7 @@ function Presets({ mode, libraryId, draft, apply, valid }: {
 
 interface Edit { before: Snapshot; after: Snapshot; workKey: string; libraryId?: string }
 
+
 function StyleDialog({ source, live, previous, close }: {
   source: EditorProps; live: EditorProps; previous?: Edit; close: () => void;
 }) {
@@ -285,7 +290,8 @@ function StyleDialog({ source, live, previous, close }: {
   }
   useLayoutEffect(() => {
     const pane = preview.current;
-    if (pane) pane.scrollTop = offsets.current[wide ? "wide" : "compact"];
+    // The native dialog has not opened on the initial zero-offset mount.
+    if (pane && ref.current?.open) pane.scrollTop = offsets.current[wide ? "wide" : "compact"];
   }, [wide]);
   const [error, setError] = useState("");
   const style = draft ?? figurePresets[0].style;
@@ -310,8 +316,12 @@ function StyleDialog({ source, live, previous, close }: {
   useUnsavedWarning(dirty);
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const releaseEntrance = retainDialogEntrance(dialog);
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      releaseEntrance();
+      dialog.close();
+    };
   }, []);
 
   // A phone's short preview can show only the title when text is enlarged.
@@ -380,7 +390,7 @@ function StyleDialog({ source, live, previous, close }: {
     }
     change(next);
   }
-  function apply() {
+  function apply(event: ReactMouseEvent<HTMLButtonElement>) {
     if (live.disabled || stale || !dirty || !valid()) return;
     try {
       if (live.onApply(draft ? readFigureStyle(draft) : undefined, current.intent) === false) {
@@ -388,6 +398,7 @@ function StyleDialog({ source, live, previous, close }: {
         return;
       }
     } catch (issue) { setError(message(issue)); return; }
+    guardPointerContinuation(event.nativeEvent, event.currentTarget.ownerDocument.defaultView);
     close();
   }
   function escape() {
@@ -395,7 +406,7 @@ function StyleDialog({ source, live, previous, close }: {
     if ((!dirty && !partial) || window.confirm("放弃这次未应用的样式调整？")) close();
     else if (partial) valid();
   }
-  return <dialog className={ui.dialog} id="figure-style-dialog" data-export-exclude="true" ref={ref} aria-labelledby="figure-style-title"
+  return <dialog className={`${ui.dialog} ${motion.dialogEnter}`} id="figure-style-dialog" data-export-exclude="true" ref={ref} aria-labelledby="figure-style-title"
     onCancel={event => { event.preventDefault(); escape(); }}
     onKeyDown={event => {
       event.stopPropagation();
@@ -495,6 +506,8 @@ export function FigureStyleEditor(props: EditorProps) {
       }}
       onClick={event => {
         if (props.disabled || event.detail > 1) return;
+        // An intentional open keeps the owning Studio inspector mounted across breakpoints.
+        props.onOpen?.();
         setHost(event.currentTarget.closest("main") ?? document.body);
         setSource(props);
       }}>

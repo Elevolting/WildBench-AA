@@ -1,6 +1,8 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import styles from "./choice-select.module.css";
+import motion from "./motion.module.css";
+import { retainEntrance } from "./dialog-entry-motion";
 
 type Option = { value: string; label: string; disabled?: boolean };
 interface ChoiceProps {
@@ -12,13 +14,58 @@ interface ChoiceProps {
   onChange: (next: string) => void;
 }
 
-function position(panel: HTMLElement, anchor: HTMLElement) {
+function visibleAnchor(anchor: HTMLElement) {
   const rect = anchor.getBoundingClientRect();
   const view = window.visualViewport;
-  const x = (view?.offsetLeft ?? 0) + 8;
-  const y = (view?.offsetTop ?? 0) + 8;
-  const right = x + (view?.width ?? document.documentElement.clientWidth) - 16;
-  const bottom = y + (view?.height ?? document.documentElement.clientHeight) - 16;
+  const viewLeft = view?.offsetLeft ?? 0;
+  const viewTop = view?.offsetTop ?? 0;
+  const viewRight = viewLeft + (view?.width ?? document.documentElement.clientWidth);
+  const viewBottom = viewTop + (view?.height ?? document.documentElement.clientHeight);
+  let left = Math.max(rect.left, viewLeft);
+  let top = Math.max(rect.top, viewTop);
+  let right = Math.min(rect.right, viewRight);
+  let bottom = Math.min(rect.bottom, viewBottom);
+
+  // A top-layer popup escapes the editor's clipping, but its trigger does not.
+  // Respect each clipping scrollport, without treating the body behind a modal
+  // as the modal's visible viewport.
+  const clips = /^(?:auto|scroll|hidden|clip|overlay)$/;
+  for (let parent = anchor.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const x = clips.test(style.overflowX);
+    const y = clips.test(style.overflowY);
+    if ((x || y) && parent.getClientRects().length) {
+      const bounds = parent.getBoundingClientRect();
+      const scaleX = parent.offsetWidth ? bounds.width / parent.offsetWidth : 1;
+      const scaleY = parent.offsetHeight ? bounds.height / parent.offsetHeight : 1;
+      const innerLeft = bounds.left + parent.clientLeft * scaleX;
+      const innerTop = bounds.top + parent.clientTop * scaleY;
+      if (x) {
+        left = Math.max(left, innerLeft);
+        right = Math.min(right, innerLeft + parent.clientWidth * scaleX);
+      }
+      if (y) {
+        top = Math.max(top, innerTop);
+        bottom = Math.min(bottom, innerTop + parent.clientHeight * scaleY);
+      }
+    }
+    if (parent instanceof HTMLDialogElement && parent.matches(":modal")) break;
+  }
+
+  // A visible sliver still anchors a choice; only total loss dismisses it.
+  return right > left && bottom > top
+    ? { left, top, bottom, width: rect.width, viewLeft, viewTop, viewRight, viewBottom }
+    : null;
+}
+
+function position(panel: HTMLElement, anchor: HTMLElement): boolean {
+  const rect = visibleAnchor(anchor);
+  if (!rect) return false;
+  const { viewLeft, viewTop, viewRight, viewBottom } = rect;
+  const x = viewLeft + 8;
+  const y = viewTop + 8;
+  const right = viewRight - 8;
+  const bottom = viewBottom - 8;
   const width = Math.min(rect.width, right - x);
   panel.style.width = width + "px";
   panel.style.left = Math.max(x, Math.min(right - width, rect.left)) + "px";
@@ -28,6 +75,7 @@ function position(panel: HTMLElement, anchor: HTMLElement) {
   panel.style.maxHeight = Math.max(0, Math.min(336, bottom - y, upward ? above : below)) + "px";
   const top = upward ? rect.top - panel.offsetHeight - 6 : rect.bottom + 6;
   panel.style.top = Math.max(y, Math.min(top, bottom - panel.offsetHeight)) + "px";
+  return true;
 }
 
 // Keep DOM focus on the trigger. Browsing is not a change: applying the
@@ -51,8 +99,15 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
     const panel = popup.current;
     const select = trigger.current;
     if (!open || !panel || !select) return;
+    if (!visibleAnchor(select)) {
+      setCursor(null);
+      return;
+    }
+    const releaseEntrance = retainEntrance(panel);
     panel.showPopover?.();
-    const layout = () => position(panel, select);
+    const layout = () => {
+      if (!position(panel, select)) setCursor(null);
+    };
     layout();
     const outside = (event: Event) => {
       if (!select.contains(event.target as Node) && !panel.contains(event.target as Node)) setCursor(null);
@@ -66,6 +121,7 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
     window.visualViewport?.addEventListener("resize", layout);
     window.visualViewport?.addEventListener("scroll", layout);
     return () => {
+      releaseEntrance();
       observer.disconnect();
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", layout);
@@ -97,7 +153,10 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
   function confirm(choice: Option) {
     if (!open || choice.disabled) return;
     setCursor(null);
-    trigger.current?.focus({ preventScroll: true });
+    const control = trigger.current;
+    // Scroll and an activation can arrive before the close render.
+    if (!control || !visibleAnchor(control)) return;
+    control.focus({ preventScroll: true });
     if (choice.value !== value) onChange(choice.value);
   }
 
@@ -115,6 +174,14 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
     if (toggle && open) return confirm(options[active]);
     const current = open ? active : start();
     if (current < 0) return;
+    // Wheel/touch closing stays passive. A deliberate keyboard reopening on
+    // a still-focused, clipped control brings that control back into view.
+    const control = trigger.current;
+    if (!open && control && !visibleAnchor(control)) {
+      if (!event.nativeEvent.isTrusted || control.ownerDocument.activeElement !== control) return;
+      control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      if (!visibleAnchor(control)) return;
+    }
     if (toggle || key === "F4" || (event.altKey && key === "ArrowDown")) return navigateTo(current);
     if (text) {
       const now = performance.now();
@@ -146,7 +213,7 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
       <ChevronDown aria-hidden="true" className={styles.chevron} size={14} />
     </div>
     <div ref={popup} popover="manual" id={list} role="listbox" aria-label={label} hidden={!open}
-      className={styles.panel} onMouseDown={event => event.preventDefault()}>
+      className={`${styles.panel} ${motion.menuEnter}`} onMouseDown={event => event.preventDefault()}>
       {open && options.map((item, index) => (
         <div key={item.value} role="option" id={list + "-" + index} data-value={item.value}
           className={styles.option} aria-selected={item.value === value} aria-disabled={!!item.disabled}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Pencil, Search, X } from "lucide-react";
 import { formatValue, type ChartMeasure, type MetricRow } from "./chart-library/chart-spec";
 import { parseMatrixCellEdit, type NewMatrixParticipant } from "./matrix-store";
@@ -8,6 +9,7 @@ import type { ModelIdentity } from "./model-preset-entries";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import styles from "./model-library.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const fieldPrefix = "studio-matrix-poster-participants";
 const pageSize = 12;
@@ -60,8 +62,10 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => { dialog?.close(); };
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
+    return () => { releaseEntrance(); dialog.close(); };
   }, []);
 
   function updateQuery(search: string) {
@@ -142,7 +146,7 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
   const scoreLabel = measure.format === "date" ? "日期" : measure.format === "percent" ? "分数（%）" : measure.format === "usd" ? "分数（USD）" : "分数";
   const scoreType = measure.format === "date" ? "date" : "number";
 
-  return <dialog ref={dialogRef} id={`${fieldPrefix}-dialog`} data-export-exclude="true" className={`${styles.dialog} ${motion.dialogEnter}`}
+  return createPortal(<dialog ref={dialogRef} id={`${fieldPrefix}-dialog`} data-export-exclude="true" className={`${styles.dialog} ${styles.posterParticipation} ${motion.dialogEnter}`}
     aria-labelledby={`${fieldPrefix}-title`} onCancel={event => { event.preventDefault(); if (!pending) onClose(); }}>
     <header className={styles.header}>
       <div>
@@ -222,5 +226,5 @@ export function PosterParticipationEditor({ measure, metricIndex, rows, selected
       </section> : <p className={styles.empty} role="status">{normalizedQuery ? "未找到匹配的对象。" : "还没有可选的参评对象。"}</p>}
     </div>
     {libraryOpen && <ModelLibraryPicker mode="matrix" onAdd={selectPreset} onClose={() => setLibraryOpen(false)} />}
-  </dialog>;
+  </dialog>, document.body);
 }

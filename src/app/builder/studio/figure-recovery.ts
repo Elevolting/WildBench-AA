@@ -119,7 +119,7 @@ function paletteHint(previous: FigureStyle | null, colors: readonly string[]) {
   if (!edits.length) return "色板 " + colors.length + " 色";
   const i = edits[0];
   const more = edits.length > 1 || colors.length < reference.length;
-  return "色位 " + (i + 1) + " " + colors[i] + (more ? " 等" : "");
+  return "色板第 " + (i + 1) + " 色 " + colors[i] + (more ? " 等" : "");
 }
 
 function describe({ before, after }: Intent) {

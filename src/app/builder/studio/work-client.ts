@@ -112,7 +112,10 @@ export const workClient = {
       if (!Number.isSafeInteger(version) || version < head.version || (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
           acceptedVersion < 2 || acceptedVersion > version))) throw new Error(message);
       return { version, acceptedVersion };
-    } catch (issue) { throw new WorkConflict(message, { cause: issue }); }
+    } catch (issue) {
+      // An unavailable or invalid proof does not establish a write conflict.
+      throw new Error(message, { cause: issue });
+    }
   },
   async save(item: Item, document: string, intent?: { operationId: string; modelBatch?: string; providerBatch?: string; verify: () => void }) {
     const body = { ...item.body, id: item.id, document: normalizeDocument(item.body.kind, document) };

@@ -8,6 +8,7 @@ import { useUnsavedWarning } from "./use-unsaved-warning";
 import { useCatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { downloadJson } from "./download-json";
 import { closeDialogFromSearch } from "./dialog-search";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 import { providerBrand } from "./model-ranking";
 import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, otherUniversityNames, universityByName, universityMembershipLabel, type UniversityFilter } from "./university-entries";
 import { UniversityMembershipSelect } from "./university-membership-select";
@@ -71,9 +72,14 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
-    dialog?.querySelector<HTMLInputElement>("#provider-lib-search")?.focus();
-    return () => dialog?.close();
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>("#provider-lib-search")?.focus();
+    return () => {
+      dialog.close();
+      releaseEntrance();
+    };
   }, []);
 
   function closeLibrary() {
@@ -88,12 +94,12 @@ export function ProviderLibraryModal({ onClose }: { onClose: () => void }) {
       onKeyDown={event => closeDialogFromSearch(event, closeLibrary)}
       onCancel={event => { event.preventDefault(); event.stopPropagation(); closeLibrary(); }}>
       <div className={`${styles.presetModal} ${library.modal}`}>
-        <div className={styles.editorHead}>
+        <div className={`${styles.editorHead} ${library.libraryHeader}`}>
           <div>
             <h2 id="provider-lib-title">图标库</h2>
             <p className={library.hint}>在图表数据的厂商字段选择同名图标即可使用。</p>
           </div>
-          <button type="button" id="provider-lib-close" className={styles.iconBtn} onClick={closeLibrary} aria-label="关闭图标库">
+          <button type="button" id="provider-lib-close" className={`${styles.iconBtn} ${library.closeControl}`} onClick={closeLibrary} aria-label="关闭图标库">
             <X size={16} /> 关闭
           </button>
         </div>
@@ -197,8 +203,12 @@ export function ProviderLibraryPanel({ ref, onBrowseModels }: {
     const dialog = settingsRef.current;
     if (!settingsOpen || !dialog) return;
     settingsTrigger.current?.focus({ preventScroll: true });
+    const releaseEntrance = retainDialogEntrance(dialog);
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      releaseEntrance();
+    };
   }, [settingsOpen]);
 
   function reportError(issue: Error | string) {
@@ -362,7 +372,7 @@ export function ProviderLibraryPanel({ ref, onBrowseModels }: {
               <p className={library.hint}>{alias}{catalog && !resolved.logo ? " · 原标待核" : ""}</p>}
           </div>
         </div>
-        <button id="provider-lib-selected-close" type="button" className={styles.iconBtn} onClick={() => leaveSettings("close")} aria-label="关闭图标设置">
+        <button id="provider-lib-selected-close" type="button" className={`${styles.iconBtn} ${library.closeControl}`} onClick={() => leaveSettings("close")} aria-label="关闭图标设置">
           <X size={16} /> 关闭
         </button>
       </header>

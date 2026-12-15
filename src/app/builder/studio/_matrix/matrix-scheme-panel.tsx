@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent 
 import { numericText, parseDecimalNumber } from "../../../../shared/ranking-number";
 import { downloadJson } from "../../download-json";
 import motion from "../../motion.module.css";
+import { retainDialogEntrance } from "../../dialog-entry-motion";
 import { warnUntilSaved } from "../../use-unsaved-warning";
 import { createSchemeWork, type SchemeSource } from "./create-scheme-work";
 import {
@@ -57,11 +58,16 @@ function points(value: number) {
   return rounded === value ? String(value) : "≈" + rounded;
 }
 
-type Selection = { source: SchemeSource; draft: MatrixVisuals["draft"]; initial: MatrixScheme };
+type Selection = { opening: number; source: SchemeSource; draft: MatrixVisuals["draft"]; initial: MatrixScheme };
 type Result = Awaited<ReturnType<typeof createSchemeWork>>;
 
 export function MatrixSchemePanel({ visuals, source, blocked, current }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // Native close events may arrive after this same dialog is reopened.
+  // Scope temporary controls to the confirmed open, not the DOM lifetime.
+  const opening = useRef(0);
+  const releaseEntrance = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => releaseEntrance.current?.(), []);
   const trigger = useRef<HTMLButtonElement>(null);
   const [choice, select] = useState<Selection | null>(null);
   const [notice, warn] = useState("");
@@ -80,8 +86,10 @@ export function MatrixSchemePanel({ visuals, source, blocked, current }: Props) 
       const initial = initialMatrixScheme(visuals.draft, "新评分方案");
       warn("");
       event.currentTarget.focus({ preventScroll: true });
-      select({ initial, source, draft: visuals.draft });
       dialog.current.showModal();
+      select({ opening: ++opening.current, initial, source, draft: visuals.draft });
+      releaseEntrance.current?.();
+      releaseEntrance.current = retainDialogEntrance(dialog.current);
     } catch (error) { warn(message(error)); }
   }
 
@@ -95,6 +103,8 @@ export function MatrixSchemePanel({ visuals, source, blocked, current }: Props) 
       onCancel={event => { if (busy.current) event.preventDefault(); }}
       onClose={event => {
         if (event.currentTarget.open) return;
+        releaseEntrance.current?.();
+        releaseEntrance.current = undefined;
         select(null);
         if (active && document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
       }}>
@@ -103,7 +113,7 @@ export function MatrixSchemePanel({ visuals, source, blocked, current }: Props) 
         <button type="button" id="studio-scheme-close" onKeyDown={guard}
           onClick={() => { if (!busy.current) dialog.current?.close(); }}>关闭</button>
       </header>
-      {active && <SchemeEditor selection={active} visuals={visuals} setBusy={value => { busy.current = value; }}
+      {active && <SchemeEditor key={active.opening} selection={active} visuals={visuals} setBusy={value => { busy.current = value; }}
         isCurrent={() => !!dialog.current?.open && current(active.source)} />}
     </dialog>
   </>;

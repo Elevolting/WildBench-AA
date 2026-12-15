@@ -11,6 +11,7 @@ import { rankingShareLink } from "../_leaderboards/ranking-snapshot";
 import type { OverviewPublication } from "./use-overview-publication";
 import panel from "../ranking-overview.module.css";
 import styles from "../builder.module.css";
+import motion from "../motion.module.css";
 
 export function RankingOverviewSettings({ view, changingBoard }: { view: OverviewPublication; changingBoard: boolean }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -57,7 +58,7 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
       <span>{sorted.length} / {dataset.models.length} 项</span>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
-    <section id="builder-publication-settings" data-expanded={settingsOpen} data-export-exclude="true" aria-label="发布与筛选" className={panel.settings}>
+    <section id="builder-publication-settings" data-expanded={settingsOpen} data-export-exclude="true" aria-label="发布与筛选" className={`${panel.settings} ${motion.expandedPanel}`}>
       <div className={panel.publish}>
         <ChoiceSelect id="builder-publication-scope" aria-label="发布范围" value={scope}
           onChange={next => changeRankingQuery({ scope: next === "all" ? "all" : "" })}

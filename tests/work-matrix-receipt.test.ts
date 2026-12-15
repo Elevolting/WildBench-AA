@@ -7,6 +7,7 @@ import { createServerApp } from "../src/backend/server";
 import { WorkStore } from "../src/backend/work-library/store";
 import { libraryIdentity } from "../src/backend/work-library/identity";
 import { bindLibrary, joinedHeaders } from "../src/app/builder/work-session-headers";
+import { WorkConflict } from "../src/app/builder/studio/work-client";
 import { saveJoinedChange, type MatrixOperation } from "../src/app/builder/joined-item";
 import { apiPrefix } from "../src/shared/import-api";
 import { normalizeDocument, itemsRoute, type Item } from "../src/shared/work-items";
@@ -120,7 +121,13 @@ for (const mode of ["normal", "peer-same", "peer-other", "trash", "503", "unprov
         assert.deepEqual(values(undo.after), [[initial, 0], [72.25, null]]);
       }
     } else {
-      await assert.rejects(submit(), /凭据|单元格|核对|切换/);
+      await assert.rejects(submit(), issue => {
+        assert.ok(issue instanceof Error);
+        assert.match(issue.message, /凭据|单元格|核对|切换/);
+        if (mode === "503") assert.ok(!(issue instanceof WorkConflict), "unavailable read cannot prove conflict");
+        if (mode === "peer-same") assert.ok(issue instanceof WorkConflict, "confirmed different cell value is a conflict");
+        return true;
+      });
       assert.equal(db.get(id)?.version, mode === "head-race" ? 4 : mode === "peer-same" || mode === "trash" ? 3 : 2);
       if (mode === "503") {
         globalThis.fetch = async (url, init) => {
@@ -164,28 +171,39 @@ test("matrix: switching same-name sheets before an accepted reply cannot change 
   assert.deepEqual([db.get(id)?.version, db.get(other)?.version], [2, 1]);
 });
 
-for (const mode of ["lost", "peer-other", "peer-same", "trash"] as const) {
+for (const mode of ["lost", "lost-503", "peer-other", "peer-same", "trash"] as const) {
   test("matrix: missing ACK and stale replay read the active head: " + mode, async t => {
-    const { db, api, save, submit } = setup(t);
-    let puts = 0;
+    const { db, api, save, submit, operation } = setup(t);
+    let puts = 0, receiptReads = 0;
     globalThis.fetch = async (url, init) => {
       const response = await api(url, init);
+      if (String(url) === path + "/receipt") {
+        assert.equal(new Headers(init?.headers).get("X-WildBench-Operation"), operation.operationId);
+        if (mode === "lost-503" && ++receiptReads === 1) return new Response(null, { status: 503 });
+      }
       if (init?.method !== "PUT") return response;
+      assert.equal(JSON.parse(String(init.body)).operationId, operation.operationId);
       if (++puts === 1) {
         if (mode === "peer-other") save(2, document(target, 37.375));
         if (mode === "peer-same") save(2, document(65.25));
         if (mode === "trash") db.trash(id, 2, true);
         throw new Error("lost first ACK");
       }
-      if (mode === "lost") throw new Error("lost second ACK");
+      if (mode === "lost" || mode === "lost-503") throw new Error("lost second ACK");
       return response;
     };
     if (mode === "peer-same" || mode === "trash") {
       await assert.rejects(submit(), /单元格|回收站/);
       await assert.rejects(submit(), /单元格|回收站/);
     } else {
+      if (mode === "lost-503") {
+        await assert.rejects(submit(), issue => issue instanceof Error && !(issue instanceof WorkConflict) &&
+          /无法核对矩阵操作/.test(issue.message));
+        assert.equal(db.get(id)?.version, 2);
+        assert.equal(puts, 2);
+      }
       const { before, after } = await submit();
-      assert.equal(after.version, mode === "lost" ? 2 : 3);
+      assert.equal(after.version, mode === "lost" || mode === "lost-503" ? 2 : 3);
       assert.deepEqual(after, db.get(id));
       assert.deepEqual((await submit()).after, after); // No new PUT on a verified read.
       if (mode === "peer-other") {
@@ -196,7 +214,7 @@ for (const mode of ["lost", "peer-other", "peer-same", "trash"] as const) {
       }
     }
     assert.equal(puts, 2);
-    assert.equal(db.get(id)?.version, mode === "lost" ? 2 : mode === "peer-other" ? 4 : 3);
+    assert.equal(db.get(id)?.version, mode === "lost" || mode === "lost-503" ? 2 : mode === "peer-other" ? 4 : 3);
   });
 }
 

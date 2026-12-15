@@ -12,8 +12,9 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
   const card = useRef<HTMLElement>(null);
   const view = useMemo(() => ({ current, library, work, choices }), [current, library, work, choices]);
   const active = useRef<symbol | null>(null);
-  const [pending, setPending] = useState<typeof view | null>(null);
+  const [pending, setPending] = useState<{ view: typeof view; action: "download" | "copy" | "document" } | null>(null);
   const [copied, setCopied] = useState<typeof view | null>(null);
+  const [cardError, setCardError] = useState<{ view: typeof view; message: string } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const theme = current.appearance.theme;
   const styleDraft = isFigureDraft(work);
@@ -26,7 +27,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
     window.clearTimeout(timer.current);
   }, [view]);
 
-  async function run(detail: number, action: "download" | "copy" | (() => void)) {
+  async function run(detail: number, action: "download" | "copy" | (() => void), fromCard = false) {
     if (active.current || detail > 1 || !card.current) return;
     // Check the individual attempt at delivery, not just the selected ID:
     // an old export must also be rejected after A → B → A or an unmount.
@@ -53,8 +54,9 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
       await verifyExportHead({ library, kind: "chart", id: base.id, version: base.version });
       checkView();
     }
-    setPending(view);
+    setPending({ view, action: typeof action === "function" ? "document" : action });
     setCopied(null);
+    setCardError(null);
     window.clearTimeout(timer.current);
     onError("");
     try {
@@ -72,7 +74,11 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
         timer.current = window.setTimeout(() => setCopied(null), 2200);
       }
     } catch (error) {
-      if (active.current === attempt && read?.() === work) onError(error instanceof Error ? error.message : String(error));
+      if (active.current === attempt && read?.() === work) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (fromCard) setCardError({ view, message });
+        else onError(message);
+      }
     } finally {
       if (active.current === attempt) {
         active.current = null;
@@ -85,13 +91,20 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
     void run(event.detail, "download");
   }
 
+  function saveCardPng(event: React.MouseEvent<HTMLButtonElement>) {
+    void run(event.detail, "download", true);
+  }
+
   function handleCopyPng(event: React.MouseEvent<HTMLButtonElement>) {
-    void run(event.detail, "copy");
+    void run(event.detail, "copy", true);
   }
 
   function exportSavedJson(download: () => void) {
     void run(1, download);
   }
 
-  return { card, styleDraft, exportSavedJson, exporting: pending === view, copiedPng: copied === view, savePng, handleCopyPng };
+  const pendingAction = pending && pending.view === view ? pending.action : null;
+  return { card, styleDraft, exportSavedJson, exporting: pendingAction !== null, pendingAction,
+    cardImageError: cardError?.view === view ? cardError.message : "", copiedPng: copied === view,
+    savePng, saveCardPng, handleCopyPng };
 }

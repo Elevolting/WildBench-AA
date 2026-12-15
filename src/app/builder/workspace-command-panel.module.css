@@ -35,7 +35,7 @@
   box-shadow: var(--shadow-md);
 }
 .panel[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
-.panel::backdrop { background: rgb(15 23 42 / 38%); }
+.panel::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 38%)); }
 .panel h2 { margin: 0 0 4px; font-weight: 650; font-size: 17px; }
 .panel p { margin: 0; font-size: 13px; color: var(--ink-secondary); }
 .panel input, .panel button {

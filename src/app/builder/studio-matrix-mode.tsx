@@ -94,6 +94,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const [recordOpen, setRecordOpen] = useState(false);
   const partials = useBatchPartials(session);
   const previewRef = useRef<HTMLElement>(null);
+  const originalCellAction = useRef<HTMLButtonElement>(null);
+  const [retryingOperation, setRetryingOperation] = useState<string>();
   const [imageUnavailable, setImageUnavailable] = useState(false);
   const reportImageNotice = useCallback((notice: HTMLParagraphElement | null) => setImageUnavailable(notice !== null), []);
 
@@ -126,6 +128,12 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   // A cell may publish a notice on blur between pointer down and click.
   // Keep a stable space for notices so both the toolbar and preview stay put.
   const noticesInTable = !collapsed && inspectorTab === "data" && batchTableOpen && !missing && !removed && !(joined && creating);
+  const operation = review?.entry.operation;
+  const failedCell = noticesInTable && !switching && !saved.issue && saveStatus.state === "failed" &&
+    joined && review && operation && draftId === joined.id && operation.id === joined.id &&
+    operation.library === joined.library
+    ? { row: review.entry.row, column: review.entry.column, operationId: operation.operationId, action: originalCellAction }
+    : undefined;
   const unpublished = Boolean(joined && (switching || recovery.files.length || cellFiles.length || saveStatus.state === "failed" || pasteText.trim()));
   // The session-wide file list may belong to another document. Cell records
   // are scoped to this library and matrix, including unmatched original axes.
@@ -249,6 +257,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
       </div>}
       {cellFiles.map((file, index) => {
         const { row, column, original, target, operation } = file.entry;
+        const retryingHere = retryingOperation === operation.operationId;
         const r = file.draft.rowIds!.indexOf(row);
         const c = file.draft.columnIds!.indexOf(column);
         return <div key={operation.operationId} className={styles.error} id={`studio-matrix-pending-${index}`}
@@ -259,8 +268,22 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             onClick={() => downloadJson(serializeMatrixDraft(file.draft), "matrix-draft-unsaved.json")}>下载未保存稿</button>
           {/* Restoring the second row can put Retry under the same pointer. */}
           {review === file ?
-            <button type="button" id={`studio-matrix-retry-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
-              onClick={onBoardAction(() => void retryCell(file))}>核对并重试原表</button> :
+            <button type="button" id={`studio-matrix-retry-unsaved-${index}`} className={styles.chipBtn}
+              disabled={switching && !retryingHere} aria-disabled={retryingHere || undefined} aria-busy={retryingHere || undefined}
+              style={retryingHere ? { cursor: "progress" } : undefined}
+              ref={originalCellAction} data-operation-id={operation.operationId}
+              onKeyDown={event => {
+                if ((event.key === "Enter" || event.key === " ") && (retryingHere || event.repeat)) event.preventDefault();
+              }}
+              onClick={onBoardAction(() => {
+                // Keep the initiating control focused while checking its own
+                // operation, without admitting another activation before render.
+                if (switching || retryingHere || writes.current.has(operation.id)) return;
+                setRetryingOperation(operation.operationId);
+                void retryCell(file).finally(() => {
+                  setRetryingOperation(current => current === operation.operationId ? undefined : current);
+                });
+              })}>{retryingHere ? "核对中…" : "核对并重试原表"}</button> :
             <button type="button" id={`studio-matrix-open-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
               onClick={onBoardAction(() => openCell(file))}>恢复到编辑区</button>}
           <button type="button" id={`studio-matrix-discard-unsaved-${index}`} className={styles.chipBtn} disabled={switching}
@@ -381,6 +404,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                   </div>
                 )}
                 {batchTableOpen && <MatrixBatchTable key={session.sessionKey} partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
+                  failedCell={failedCell}
                   actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, removeRow,
                     currentProvider: index => currentDraft().spec.rows[index]?.provider }} />}
                 {noticesInTable && joined && (
@@ -398,7 +422,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                 updatePresentation, setError, updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
             {inspectorTab === "style" && <section className={styles.editorSection}>
               <h3>颜色与样式</h3>
-              <MatrixStyleEditor groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
+              <MatrixStyleEditor onOpen={drawer.expand} groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
                 workKey={`matrix:${draftId ?? presetId}`} libraryId={joined?.library}
                 revision={joined?.version} confirmedUndo={session.figures.confirmedUndo}
                 {...figure} value={presentation.figureStyle}

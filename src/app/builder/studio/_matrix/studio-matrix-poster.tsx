@@ -1,7 +1,8 @@
 "use client";
 
 import { useStylePreview } from "../../chart-library/chart-preview";
-import { useState } from "react";
+import type { ChartMeasure } from "../../chart-library/chart-spec";
+import { useRef, useState } from "react";
 import { figureSurface } from "../../figure-paint";
 import { controlStyle, nativeValue, type ComparisonProps } from "./matrix-comparison";
 import { MatrixImageNotice } from "./matrix-image-notice";
@@ -13,6 +14,7 @@ import { PosterParticipationEditor } from "../../poster-participation-editor";
 import styles from "../../builder.module.css";
 
 interface PosterProps extends ComparisonProps {
+  columnIds?: readonly string[];
   posterSettings: MatrixPosterSettings;
   overlayPair: MatrixOverlayPair | undefined;
   onPosterSettingsChange: (patch: Partial<MatrixPosterSettings>) => void;
@@ -77,6 +79,25 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
     onPosterSettingsChange: updateSettings, onMetricParticipationChange, onAddMetricParticipant, onMetricScoreChange } = props;
   const tokens = figureSurface(dark, props.figureStyle);
   const [editingMetric, setEditingMetric] = useState<number | null>(null);
+  const returnTo = useRef<{ button: HTMLButtonElement; columnId?: string; measure: ChartMeasure } | null>(null);
+  function openParticipants(index: number, button: HTMLButtonElement) {
+    returnTo.current = { button, columnId: props.columnIds?.[index], measure: spec.measures[index] };
+    setEditingMetric(index);
+  }
+  function closeParticipants() {
+    const owner = returnTo.current;
+    returnTo.current = null;
+    setEditingMetric(null);
+    if (!owner || editingMetric === null ||
+      (owner.columnId === undefined ? spec.measures[editingMetric] !== owner.measure : props.columnIds?.[editingMetric] !== owner.columnId)) return;
+    // Restore only the actual trigger, never another control that reuses its index.
+    requestAnimationFrame(() => {
+      const button = owner.button;
+      if (!returnTo.current && document.activeElement === document.body &&
+        button.isConnected && button.dataset.posterColumnId === owner.columnId && !button.disabled &&
+        !button.closest("[inert]") && button.getClientRects().length > 0) button.focus({ preventScroll: true });
+    });
+  }
   const { facetBy } = posterSettings;
   const layout = matrixPosterLayout(props);
   const {
@@ -149,8 +170,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                   const label = spec.measures[index].label;
                   const count = participatingRows[index].size;
                   return <button key={index} id={`studio-matrix-poster-participants-${index}`} type="button"
-                    aria-haspopup="dialog" aria-label={`${label} 参评对象，${count} 项`}
-                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={() => setEditingMetric(index)}>
+                    aria-haspopup="dialog" aria-label={`${label} 参评对象，${count} 项`} data-poster-column-id={props.columnIds?.[index]}
+                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={event => openParticipants(index, event.currentTarget)}>
                     {enhancedCol === undefined ? "参评对象" : position === 0 ? "基础参评" : "增强参评"} · {count} 项
                   </button>;
                 })}</div>}
@@ -197,7 +218,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
       </div>
       {editingMetric !== null && spec.measures[editingMetric] && <PosterParticipationEditor key={editingMetric}
         measure={spec.measures[editingMetric]} metricIndex={editingMetric} rows={spec.rows} selected={participation[editingMetric]}
-        onClose={() => setEditingMetric(null)} onChange={members => onMetricParticipationChange(editingMetric, members)}
+        onClose={closeParticipants} onChange={members => onMetricParticipationChange(editingMetric, members)}
         onAdd={participant => onAddMetricParticipant(editingMetric, participant)}
         onScoreChange={(row, score) => onMetricScoreChange(editingMetric, row, score)} />}
     </div>

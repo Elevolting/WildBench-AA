@@ -6,10 +6,24 @@ export type UiTheme = "light" | "dark";
 
 const storageKey = "wildbench-ui-theme";
 const changeEvent = "wildbench:ui-theme-change";
+let settleFrame: number | undefined;
 
 function applyUiTheme(theme: UiTheme): void {
-  document.documentElement.dataset.uiTheme = theme;
-  document.documentElement.style.colorScheme = theme;
+  const root = document.documentElement;
+  if (theme !== getUiTheme()) {
+    // Switch the foreground and background together. Interpolating each through
+    // the opposite polarity can briefly hide text against the new surface.
+    root.dataset.uiThemeSwitching = "true";
+    if (settleFrame !== undefined) window.cancelAnimationFrame(settleFrame);
+    settleFrame = window.requestAnimationFrame(() => {
+      settleFrame = window.requestAnimationFrame(() => {
+        delete root.dataset.uiThemeSwitching;
+        settleFrame = undefined;
+      });
+    });
+  }
+  root.dataset.uiTheme = theme;
+  root.style.colorScheme = theme;
 }
 
 function getUiTheme(): UiTheme {
@@ -22,10 +36,16 @@ function getServerTheme(): UiTheme {
 
 function subscribe(listener: () => void): () => void {
   function onStorage(event: StorageEvent): void {
-    if ((event.key === storageKey || event.key === null) && event.storageArea === window.localStorage) {
-      applyUiTheme(window.localStorage.getItem(storageKey) === "dark" ? "dark" : "light");
-      listener();
+    if (event.key !== storageKey && event.key !== null) return;
+    try {
+      const storage = window.localStorage;
+      if (!storage || event.storageArea !== storage) return;
+      applyUiTheme(storage.getItem(storageKey) === "dark" ? "dark" : "light");
+    } catch {
+      // A blocked preference store should not cancel the currently painted theme.
+      return;
     }
+    listener();
   }
 
   window.addEventListener("storage", onStorage);
@@ -40,12 +60,22 @@ export function useUiTheme(): UiTheme {
   return useSyncExternalStore(subscribe, getUiTheme, getServerTheme);
 }
 
-export function setUiTheme(theme: UiTheme): void {
-  window.localStorage.setItem(storageKey, theme);
+export function setUiTheme(theme: UiTheme): boolean {
   applyUiTheme(theme);
+  let saved = false;
+  try {
+    const storage = window.localStorage;
+    if (storage) {
+      storage.setItem(storageKey, theme);
+      saved = true;
+    }
+  } catch {
+    // Keep the painted selection when the browser cannot persist it.
+  }
   window.dispatchEvent(new Event(changeEvent));
+  return saved;
 }
 
-export function toggleUiTheme(): void {
-  setUiTheme(getUiTheme() === "light" ? "dark" : "light");
+export function toggleUiTheme(): boolean {
+  return setUiTheme(getUiTheme() === "light" ? "dark" : "light");
 }

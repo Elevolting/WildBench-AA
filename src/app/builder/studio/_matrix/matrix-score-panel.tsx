@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent,
 import { X } from "lucide-react";
 import { formatExactValue } from "../../chart-library/chart-spec";
 import motion from "../../motion.module.css";
+import { retainDialogEntrance } from "../../dialog-entry-motion";
 import type { WeightedRowResult } from "../../weighted-ranking";
 import { matrixScoreBreakdown } from "./matrix-score-breakdown";
 import { MatrixWeightPanel } from "./matrix-weight-panel";
@@ -9,7 +10,7 @@ import type { MatrixVisuals } from "./studio-matrix-visuals";
 import styles from "./matrix-score-panel.module.css";
 
 type Slot = "primary" | "secondary";
-type Choice = { publication: MatrixVisuals["publication"]; primary: WeightedRowResult; secondary: WeightedRowResult | null };
+type Choice = { opening: number; publication: MatrixVisuals["publication"]; primary: WeightedRowResult; secondary: WeightedRowResult | null };
 
 function rowId({ draft, publication }: MatrixVisuals, target: WeightedRowResult) {
   const source = publication.visibleIndices[target.originalIndex];
@@ -84,6 +85,11 @@ export function MatrixScorePanel({ visuals, children }: { visuals: MatrixVisuals
   const { publication, previewLabels } = visuals;
   const { weightedRows, completeOnly, isNormalizedWeighted } = publication;
   const dialog = useRef<HTMLDialogElement>(null);
+  // Native close events may arrive after this same dialog is reopened.
+  // Scope temporary controls to the confirmed open, not the DOM lifetime.
+  const opening = useRef(0);
+  const releaseEntrance = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => releaseEntrance.current?.(), []);
   const trigger = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [notice, setNotice] = useState(false);
@@ -102,8 +108,10 @@ export function MatrixScorePanel({ visuals, children }: { visuals: MatrixVisuals
     if (editing()) { setNotice(true); return; }
     setNotice(false);
     event.currentTarget.focus({ preventScroll: true });
-    setChoice({ publication, primary: weightedRows[0], secondary: null });
     dialog.current.showModal();
+    setChoice({ opening: ++opening.current, publication, primary: weightedRows[0], secondary: null });
+    releaseEntrance.current?.();
+    releaseEntrance.current = retainDialogEntrance(dialog.current);
   }
   function picker(slot: Slot) {
     if (!current) return null;
@@ -136,6 +144,8 @@ export function MatrixScorePanel({ visuals, children }: { visuals: MatrixVisuals
     <dialog ref={dialog} id="studio-matrix-score-dialog" className={styles.panel + " " + motion.dialogEnter}
       aria-labelledby="studio-matrix-score-heading" onClose={event => {
         if (event.currentTarget.open) return;
+        releaseEntrance.current?.();
+        releaseEntrance.current = undefined;
         setChoice(null);
         if (current && document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
       }}>
@@ -144,7 +154,7 @@ export function MatrixScorePanel({ visuals, children }: { visuals: MatrixVisuals
         <button id="studio-matrix-score-close" type="button" aria-label="关闭综合分拆解"
           onKeyDown={guardKey} onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
       </header>
-      {current && <div className={styles.body}>
+      {current && <div key={current.opening} className={styles.body}>
         <div className={styles.controls}>{picker("primary")}{picker("secondary")}</div>
         <p className={styles.caption}>当前预览 · {weightedRows.length} 个可见模型 · {completeOnly ? "仅完整记录计分" : "每行按实测项分配权重"}</p>
         <p className={styles.caption}>{isNormalizedWeighted

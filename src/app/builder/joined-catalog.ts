@@ -24,10 +24,14 @@ const empty = serializeCustomData(parseCustomData(null));
 type Entries = Record<string, CustomProviderEntry>;
 type Change = { id: string; before: Item; after: Item; operationId: string };
 type Source = { id: string; title: string };
+// A display hint only: pending/receipt/recovery still govern all operations.
+type CatalogReadFeedback = "reading" | "manual-refresh" | "read-failed";
+type CatalogReadStart = Exclude<CatalogReadFeedback, "read-failed">;
 type State = {
   batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>; providerVersions: Map<string, number>;
   library: string; models: string; providers: string; version: number;
   pending: boolean; error: string; conflict: boolean; receiptUnknown: boolean; recovery: string; undo?: Change;
+  readFeedback?: CatalogReadFeedback;
 };
 let active: State | null = null;
 let generation = 0;
@@ -136,19 +140,19 @@ export async function openCatalog(library: string) {
 }
 type Update = (current: Item) => { document: string; remove?: boolean };
 type Result = { before: Item; after: Item; operationId?: string };
-async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
+async function run<T>(execute: (token: number) => Promise<T>, recovery = "", read?: CatalogReadStart) {
   if (!active || active.pending) throw new WorkConflict("资料库正在切换或保存，请稍后再试。");
   const token = generation;
   const stop = warnUntilSaved();
-  active = { ...active, pending: true, error: "", conflict: false, receiptUnknown: false };
+  active = { ...active, pending: true, error: "", conflict: false, receiptUnknown: false, readFeedback: read };
   emit();
   try {
     const result = await execute(token);
     assertLive(token);
-    if (active) active = { ...active, pending: false, error: "", recovery: "", conflict: false, receiptUnknown: false };
+    if (active) active = { ...active, pending: false, error: "", recovery: "", conflict: false, receiptUnknown: false, readFeedback: undefined };
     return result;
   } catch (issue) {
-    if (token === generation && active) active = { ...active, pending: false,
+    if (token === generation && active) active = { ...active, pending: false, readFeedback: read ? "read-failed" : undefined,
       undo: issue instanceof RetiredUndo ? undefined : active.undo,
       error: issue instanceof Error ? issue.message : String(issue), recovery: recovery || active.recovery,
       receiptUnknown: issue instanceof ModelReceiptUnknown,
@@ -156,7 +160,7 @@ async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
     throw issue;
   } finally { stop(); emit(); }
 }
-export async function refreshCatalog(batch = active?.batch ?? "") {
+export async function refreshCatalog(batch = active?.batch ?? "", origin?: "button") {
   await run(async token => {
     const data = await load(token, batch);
     if (active) {
@@ -167,7 +171,7 @@ export async function refreshCatalog(batch = active?.batch ?? "") {
       const sameRole = history && (history.id === active.modelId) === (history.id === data.modelId);
       active = { ...active, ...data, undo: active.batch === batch && sameRole ? history : undefined };
     }
-  });
+  }, "", origin === "button" ? "manual-refresh" : "reading");
 }
 async function updateItem(token: number, blank: Item, change: Update): Promise<Result> {
   for (let count = 0; count < 3; count++) {

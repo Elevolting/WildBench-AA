@@ -99,7 +99,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     view, category, category === UNIVERSITY_CATEGORY ? membership : "all", modelScope, browseMode,
     browseMode === "publisher" ? publisher : "", browseMode === "date" ? dateKind : "all", sourceScope,
   ]);
-  const { resultsRef, rememberFilters, rememberDetail, restoreDetail, forgetDetail, returnModelId } =
+  const { resultsRef, rememberFilters, markSearchEdit, rememberDetail, restoreDetail, forgetDetail, returnModelId } =
     useModelLibraryPosition(modal, detailId, Boolean(editing), filterKey, searching);
   const scrollRoot = modal ? resultsRef : null;
   const firstCard = returnModelId ?? (interactive ? groups[0]?.groups[0]?.items[0]?.model.id : null);
@@ -272,7 +272,12 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
         <Search size={17} aria-hidden="true" />
         <input id={`${prefix}-search`} disabled={!interactive} aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型名称、厂商、版本或用途"} type="search" value={query}
           placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型、厂商、高校或评测"}
-          onChange={event => updateSearch({ query: event.target.value })} autoFocus={modal && returnModelId === null} />
+          onChange={event => {
+            const next = event.currentTarget.value;
+            if (next === query) return;
+            markSearchEdit();
+            updateSearch({ query: next });
+          }} autoFocus={modal && returnModelId === null} />
       </label>
       <select id={`${prefix}-browse-mode`} disabled={!interactive} aria-label="浏览方式" value={browseMode} onChange={event => {
         const next = event.target.value;
@@ -368,20 +373,24 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           {editing.file?.issue && <ActionDownload file={editing.file} />}
         </div>
       </form>}
-      {!editing && <div key={filterKey + searching} data-catalog-grid="" className={motion.gridSwitch} data-restoring={returnModelId ? "" : undefined}>
-        {sections.length === 0 && <p className={styles.empty} role="status">
-          {category === UNIVERSITY_CATEGORY ? "没有匹配的高校。" : category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
-          {view === "objects" && category !== UNIVERSITY_CATEGORY && modelScope !== "all" && <button id={`${prefix}-search-all-models`} type="button" className={styles.customToggle}
-            onClick={() => { rememberFilters(); updateSearch({ modelScope: "all" }); }}>搜索全部模型（含社区微调）</button>}
-        </p>}
-        {blocks.map(({ id, label, pages }) => <section key={id}
-          aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
-          <h3 id={modelLibrarySectionId(id)}>{label}</h3>
-          {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
-            groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
-            descriptions={custom.descriptions} onSelect={onSelect} onDetail={showDetail}
-            onDelete={model => { setDeleting({ model, source: actionSource(model) }); setNotice(""); setError(""); }} />)}
-        </section>)}
+      {/* Reset virtual blocks on entering/leaving search without replaying the
+          category entrance. Real category, scope and grouping changes still animate. */}
+      {!editing && <div key={filterKey} data-catalog-motion="" className={motion.gridSwitch} data-restoring={returnModelId ? "" : undefined}>
+        <div key={searching ? "search" : "browse"} data-catalog-grid="">
+          {sections.length === 0 && <p className={styles.empty} role="status">
+            {category === UNIVERSITY_CATEGORY ? "没有匹配的高校。" : category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
+            {view === "objects" && category !== UNIVERSITY_CATEGORY && modelScope !== "all" && <button id={`${prefix}-search-all-models`} type="button" className={styles.customToggle}
+              onClick={() => { rememberFilters(); updateSearch({ modelScope: "all" }); }}>搜索全部模型（含社区微调）</button>}
+          </p>}
+          {blocks.map(({ id, label, pages }) => <section key={id}
+            aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
+            <h3 id={modelLibrarySectionId(id)}>{label}</h3>
+            {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
+              groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
+              descriptions={custom.descriptions} onSelect={onSelect} onDetail={showDetail}
+              onDelete={model => { setDeleting({ model, source: actionSource(model) }); setNotice(""); setError(""); }} />)}
+          </section>)}
+        </div>
       </div>}
     </div>
     {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}

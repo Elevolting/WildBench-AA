@@ -228,19 +228,84 @@ async function stableCardSize(card: HTMLElement): Promise<{ width: number; heigh
   throw new Error("图表尺寸尚未稳定。请等待图表显示后重试。");
 }
 
-async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
+function requireFinalCard(card: HTMLElement): void {
   if (!card.isConnected) throw new Error("图表尚未挂载，无法导出。请等待图表显示后重试。");
-  // Capture the selected chart before asynchronous work lets the live view change.
-  const clone = prepareClone(card);
+  // A pointer gesture can still be held while a keyboard or second touch
+  // activates export. Its floating mark and insertion point are not a revision.
+  if (card.querySelector("[data-ranking-dragging]")) {
+    throw new Error("请先完成拖动排序，再导出或复制图片。");
+  }
+}
+
+// Only an explicitly marked Studio wrapper may delay a capture. Other
+// exports still clone synchronously and do not wait for decorative motion.
+function pendingPreviewWidth(card: HTMLElement): Promise<void> | undefined {
+  const frame = card.parentElement;
+  if (!frame?.hasAttribute("data-export-settle-width")) return;
+  const resizing = () => frame.getAnimations().some(animation =>
+    animation instanceof CSSTransition && animation.transitionProperty === "max-width" &&
+    (animation.pending || animation.playState === "running"));
+  if (!resizing()) return;
+  const intended = frame.style.maxWidth;
+  return (async () => {
+    let previous: string | undefined;
+    let stable = 0;
+    for (let sample = 0; sample < 30; sample++) {
+      await nextFrame();
+      requireFinalCard(card);
+      if (card.parentElement !== frame || frame.style.maxWidth !== intended) {
+        throw new Error("预览宽度已变化，请确认后重新导出或复制图片。");
+      }
+      if (resizing()) {
+        previous = undefined;
+        stable = 0;
+        continue;
+      }
+      // ResizeObserver charts may still be laying out the previous frame
+      // when the wrapper reaches its final CSS width. Check the painted
+      // view box over two additional frames before freezing the live SVG.
+      const geometry = [frame.getBoundingClientRect().width, ...Array
+        .from(card.querySelectorAll("svg.recharts-surface"), svg => svg.getAttribute("viewBox"))].join("|");
+      stable = previous === geometry ? stable + 1 : 0;
+      if (stable >= 2) return;
+      previous = geometry;
+    }
+    throw new Error("预览宽度尚未稳定，请等待显示后重试。");
+  })();
+}
+
+function preparePaintClone(card: HTMLElement): HTMLElement {
+  if (!window.matchMedia("(forced-colors: active)").matches) return prepareClone(card);
+  // Read authored SVG paints, not the screen's accessibility palette. This is
+  // synchronous and restored before the next paint; the live UI keeps its scheme.
+  const property = "forced-color-adjust";
+  const previous = card.style.getPropertyValue(property);
+  const priority = card.style.getPropertyPriority(property);
+  card.style.setProperty(property, "none");
+  try {
+    return prepareClone(card);
+  } finally {
+    if (previous) card.style.setProperty(property, previous, priority);
+    else card.style.removeProperty(property);
+  }
+}
+
+async function renderCardBlob(card: HTMLElement, backgroundColor: string | undefined, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
+  requireFinalCard(card);
+  const pendingWidth = pendingPreviewWidth(card);
+  if (pendingWidth) await pendingWidth;
+  // Freeze the settled card before embedding resources or waiting on the clone.
+  const clone = preparePaintClone(card);
   const parent = card.parentElement;
   if (!parent) throw new Error("找不到图表容器，无法导出。");
   const staging = document.createElement("div");
-  staging.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none";
+  staging.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none;forced-color-adjust:none";
   staging.dataset.pngCapture = "";
   staging.setAttribute("aria-hidden", "true");
   staging.appendChild(clone);
   parent.appendChild(staging);
   try {
+    const resolvedBackground = backgroundColor ?? cardBackground(clone);
     const [, fontEmbedCSS] = await Promise.all([inlineImages(clone), embedChartFonts(clone)]);
     await document.fonts.ready;
     const { width, height } = await stableCardSize(clone);
@@ -251,7 +316,7 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio:
       throw new Error(`${ratio}× 导出需要 ${pixelWidth} × ${pixelHeight} 像素，超出单边 12,000 像素或总计 6,400 万像素的上限。请改用原始比例、降低 PNG 分辨率或减少显示的数据后重试。`);
     }
     const svg = await toSvg(clone, {
-      backgroundColor, fontEmbedCSS, width, height,
+      backgroundColor: resolvedBackground, fontEmbedCSS, width, height,
       style: { position: "static", margin: "0" },
     });
     const image = new Image();
@@ -263,7 +328,7 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string, ratio:
     try {
       const context = canvas.getContext("2d");
       if (!context) throw new Error(`浏览器无法创建 ${pixelWidth} × ${pixelHeight} 的 PNG 画布。`);
-      context.fillStyle = backgroundColor;
+      context.fillStyle = resolvedBackground;
       context.fillRect(0, 0, pixelWidth, pixelHeight);
       context.drawImage(image, x, y, imageWidth, imageHeight);
       return await new Promise<Blob>((resolve, reject) => {
@@ -294,8 +359,7 @@ export async function exportChartPng(
   verify?: () => Promise<void>,
 ): Promise<void> {
   try {
-    const resolvedBg = backgroundColor ?? cardBackground(card);
-    const blob = await renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    const blob = await renderCardBlob(card, backgroundColor, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
     if (verify) await verify();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -318,8 +382,9 @@ export async function copyChartPng(
     throw new Error("当前浏览器不支持直接复制图片到剪贴板，请改用「导出 PNG」。");
   }
   try {
-    const resolvedBg = backgroundColor ?? cardBackground(card);
-    const rendered = renderCardBlob(card, resolvedBg, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
+    // Reject an active drag before giving the OS clipboard an image promise.
+    requireFinalCard(card);
+    const rendered = renderCardBlob(card, backgroundColor, selectedPngQuality(), parsePngAspect(getPngAspectSetting()));
     const blob = verify ? rendered.then(async data => { await verify(); return data; }) : rendered;
     const write = navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     await Promise.all([blob, write]);
