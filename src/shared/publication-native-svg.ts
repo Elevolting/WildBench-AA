@@ -34,6 +34,28 @@ function lines(text: string, max: number) {
   return Array.from({length: Math.ceil(chars.length / max)}, (_, i) => chars.slice(i * max, (i + 1) * max).join(""));
 }
 
+// The value column spans 398 px at 19 px. Budget 19 em, reserving a full
+// em per label/unit character and 0.6 em per numeric glyph in the embedded
+// face. Even a signed decimal or exponent fits intact on a fresh line.
+function metricLines(label: string, value: number | null, unit: string | null) {
+  const cap = 19;
+  const result = lines(label, cap);
+  if (!result.length) result.push("");
+  const last = result.length - 1;
+  const raw = value === null ? "—" : String(value);
+  const suffix = value !== null && unit ? " " + unit : "";
+  const width = (value === null ? 1 : raw.length * 0.6) + Array.from(suffix).length;
+  const prefix = result[last];
+  if (Array.from(prefix).length + 1 + width <= cap) {
+    result[last] = prefix + ": " + raw + suffix;
+  } else {
+    result[last] = prefix + ":";
+    if (!unit || width <= cap) result.push(raw + suffix);
+    else result.push(raw, ...lines(unit, cap));
+  }
+  return result;
+}
+
 function fontCss(fonts: readonly PublicationSvgFont[]) {
   let size = 0;
   return fonts.map(({ unicodeRange, base64 }) => {
@@ -96,8 +118,7 @@ export function publicationNativeSvg(record: PublicationRecord, fonts: readonly 
     const labels = snapshot.kind === "ranking"
       ? [...lines(publishedIdentity(row), 17), ...lines(row.id, 23)]
       : [...lines(row.name, 17), ...lines(row.provider + " · " + row.id, 23)];
-    const values = snapshot.columns.flatMap((col, j) => lines(
-      col.label + ": " + (row.values[j] === null ? "—" : String(row.values[j]) + (col.unit ? " " + col.unit : "")), 19));
+    const values = snapshot.columns.flatMap((col, j) => metricLines(col.label, row.values[j], col.unit));
     const h = leading * Math.max(labels.length, values.length, 2) + (compact ? 17 : 36);
     const baseline = y + (compact ? 26 : 32);
     const fill = compact && position % 2 === 0 ? ink.paper : ink.row;

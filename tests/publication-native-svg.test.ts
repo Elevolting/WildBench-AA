@@ -50,3 +50,52 @@ test("all four publication looks share the original tie positions, identity, val
   assert.equal(publicationNativeSvg(record, fonts, { theme: "light", template: "standard" }), original);
   assert.throws(() => publicationNativeSvg(record, fonts, { theme: "light", template: "fake" as "compact" }));
 });
+
+test("long metric labels keep the full latency, zero and missing values on distinct publication rows", () => {
+  const label = "多轮解码首个令牌响应耗时（毫秒）";
+  const rows = [80, 0, null, 100].map((value, i) => ({
+    ...record.snapshot.rows[0], id: "time-" + i, values: [value], measured: value === null ? 0 : 1,
+  }));
+  const snapshot = { ...record.snapshot, rows, columns: [{ ...record.snapshot.columns[0], label, unit: null }] };
+  const original = JSON.stringify(snapshot);
+  for (const template of ["standard", "compact"] as const) {
+    const svg = publicationNativeSvg({ ...record, snapshot }, [], { theme: "light", template });
+    const values = [...svg.matchAll(/<text x="536" [^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+    assert.deepEqual(values, ["80", "0", "—", "100"].map(raw => label + ": " + raw));
+    assert.equal(JSON.stringify(snapshot), original);
+  }
+});
+
+test("signed, decimal and scientific tokens stay intact; trailing units and last metric survive wrapping", () => {
+  const unit = "长单位".repeat(10) + "毫秒";
+  const values = [-1e15, 1e15, 1.2345678901234567e-7, -0.0000012345678901234567, 0.15];
+  const columns = values.map((_, i) => ({
+    ...record.snapshot.columns[0], id: "metric-" + i,
+    label: i === 4 ? "成本" : "长名".repeat(9), unit: i === 3 ? unit : i === 4 ? "USD" : "ms",
+  }));
+  const row = { ...record.snapshot.rows[0], values, measured: 5, possible: 5, participants: values.map(() => true) };
+  const snapshot = { ...record.snapshot, columns, rows: [row] };
+  for (const theme of ["light", "night"] as const) {
+    const svg = publicationNativeSvg({ ...record, snapshot }, [], { theme, template: "compact" });
+    const content = [...svg.matchAll(/<text x="536" y="(\d+)" [^>]*>([^<]*)<\/text>/g)];
+    const text = content.map(m => m[2]);
+    for (const v of values.slice(0, 3)) assert.ok(text.includes(String(v) + " ms"));
+    const n = text.indexOf(String(values[3]));
+    assert.ok(n >= 0);
+    assert.equal(text.slice(n + 1, -1).join(""), unit);
+    assert.equal(text.at(-1), "成本: 0.15 USD");
+    assert.match(svg, /<text x="934" [^>]*>覆盖 5\/5<\/text>/);
+    const box = /<rect x="28" y="(\d+)" width="1084" height="(\d+)"/.exec(svg)!;
+    assert.ok(Number(content.at(-1)![1]) + 5 < Number(box[1]) + Number(box[2]));
+  }
+});
+
+test("a legacy empty label cannot swallow a value or shift the existing 19-character label break", () => {
+  const columns = ["", "LongNameUnitPerTaskCost（USD）"].map((label, i) => ({
+    ...record.snapshot.columns[0], id: "metric-" + i, label, unit: null,
+  }));
+  const row = { ...record.snapshot.rows[0], values: [100, 0.2], measured: 2, possible: 2, participants: [true, true] };
+  const svg = publicationNativeSvg({ ...record, snapshot: { ...record.snapshot, rows: [row], columns } });
+  assert.deepEqual([...svg.matchAll(/<text x="536" [^>]*>([^<]*)<\/text>/g)].map(m => m[1]),
+    [": 100", "LongNameUnitPerTask", "Cost（USD）: 0.2"]);
+});
