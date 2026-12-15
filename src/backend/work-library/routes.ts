@@ -117,6 +117,21 @@ export function workRoutes(store: WorkStore, items = false) {
     const record = store.workMetadata(id, items);
     return record ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
   });
+  if (items) routes.get("/workspace-models/model-undo-proof/:from/:to", c => {
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const operation = c.req.header("X-WildBench-Operation");
+    const { from, to } = c.req.param();
+    if (c.req.method !== "GET" || new URL(c.req.url).search || !validId(operation) ||
+        ![from, to].every(v => /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v))) ||
+        Number(from) > Number(to)) return c.json({ error: "INVALID" }, 400);
+    try {
+      if (store.modelUndoProof(operation, Number(from), Number(to))) {
+        return c.json({ library, id: "workspace-models", acceptedVersion: Number(from), version: Number(to) });
+      }
+    } catch (issue) { return failure(c, issue); }
+    return c.json({ error: "VERSION_CONFLICT" }, 409);
+  });
   routes.get("/:id/receipt", c => {
     // The API's library guard verifies the identity. Unlike the old sample endpoints,
     // absence of an explicit selection is not allowed for operation lookups.

@@ -25,15 +25,15 @@ const validText = (text: string | null) => text === null ||
   (typeof text === "string" && text !== "" && text.trim() === text);
 
 export function saveModelDescription(operation: ModelOperation, cardId: string, original: string | null,
-    target: string | null, attempted?: string | null): Promise<JoinedChange> {
-  return saveCardText("description", operation, cardId, original, target, attempted);
+    target: string | null, attempted?: string | null, onWrite?: () => void): Promise<JoinedChange> {
+  return saveCardText("description", operation, cardId, original, target, attempted, onWrite);
 }
 
 // Purpose is a separate, in-form intent. Do not reuse persistent description
 // deltas or derive the field from the text, HTTP payload or operation token.
 export function saveModelPurpose(operation: ModelOperation, cardId: string, original: string | null,
-    target: string | null, attempted?: string | null): Promise<JoinedChange> {
-  return saveCardText("purpose", operation, cardId, original, target, attempted);
+    target: string | null, attempted?: string | null, onWrite?: () => void): Promise<JoinedChange> {
+  return saveCardText("purpose", operation, cardId, original, target, attempted, onWrite);
 }
 
 export type CardPair = { description: string | null; purpose: string | null };
@@ -41,9 +41,9 @@ export type CardPair = { description: string | null; purpose: string | null };
 // One immutable edit, not a sequence of two scalar saves. A retry can
 // verify the exact operation but cannot chain through a newer generation.
 export function saveModelPair(operation: ModelOperation, cardId: string, original: CardPair,
-    target: CardPair, verify?: () => void): Promise<JoinedChange> {
+    target: CardPair, verify?: () => void, onWrite?: () => void): Promise<JoinedChange> {
   return saveCardText("description", operation, cardId, original.description, target.description,
-    undefined, { original: original.purpose, target: target.purpose, verify });
+    undefined, onWrite, { original: original.purpose, target: target.purpose, verify });
 }
 
 // Custom IDs derive from [provider,name], not a permanent card UUID. A delete
@@ -51,7 +51,7 @@ export function saveModelPair(operation: ModelOperation, cardId: string, origina
 // edit across even an apparently unrelated, unattributed revision.
 async function saveCardText(field: "description" | "purpose", operation: ModelOperation, cardId: string,
     original: string | null, target: string | null, attempted?: string | null,
-    pair?: { original: string | null; target: string | null; verify?: () => void }): Promise<JoinedChange> {
+    onWrite?: () => void, pair?: { original: string | null; target: string | null; verify?: () => void }): Promise<JoinedChange> {
   const label = pair ? "简介与用途" : field === "description" ? "简介" : "用途";
   const changed = `模型库版本或自建卡已变化，无法确认仍是原卡。本次${label}未覆盖工作库，请保留待稿核对。`;
   const { library, id, operationId, baseVersion, previous } = operation;
@@ -131,6 +131,7 @@ async function saveCardText(field: "description" | "purpose", operation: ModelOp
   const next = JSON.stringify({ ...asset, modelLibrary: serializeCustomData({ ...data, models: data.models.map(card =>
     card.id === cardId ? { ...card, details: readDetails({ ...card.details, ...fields }) } : card) }) });
   check();
+  onWrite?.();
   let uncertain = false, after: Item | undefined;
   try {
     after = await workClient.save(item, next, { operationId, verify: () => { uncertain = true; } });

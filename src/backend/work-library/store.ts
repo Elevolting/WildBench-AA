@@ -1,3 +1,4 @@
+import { modelUndoProof } from './model-undo-proof'
 import * as reviews from './reviews'
 import type { JsonValue } from '../../shared/document-json'
 import * as ledger from './evaluation-ledger'
@@ -22,7 +23,7 @@ export interface DatabaseSync {
   prepare(sql: string): {
     get(...args: (string | number)[]): Row | undefined
     all(...args: (string | number)[]): Row[]
-    iterate(): Iterable<Row>
+    iterate(...args: (string | number)[]): Iterable<Row>
     run(...args: (string | number)[]): void
   }
 }
@@ -423,6 +424,11 @@ export class WorkStore {
       FROM work_catalog c LEFT JOIN revisions r ON r.id=c.id AND r.operation_id=?
       WHERE c.id=? AND c.kind=? AND c.trashed=0`).get(operationId, id, storedKind)
     return row ? { version: Number(row.version), acceptedVersion: row.accepted === null ? null : Number(row.accepted) } : null
+  }
+
+  modelUndoProof(operation: string, from: number, to: number) {
+    checkToken(operation)
+    return modelUndoProof(this.db, operation, from, to)
   }
 
   // Only the requested immutable revision, with its active ranking head at

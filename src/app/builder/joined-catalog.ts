@@ -3,6 +3,7 @@ import { parseCustomData, serializeCustomData, type CustomModelData } from "../.
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
 import { ModelReceiptUnknown, saveModelDescription, saveModelPair, saveModelPurpose } from "./joined-model-description";
+import { RetiredUndo, undoDefaultModels } from "./joined-model-undo";
 import { forgetPair, verifyPair, type PairFile } from "./_catalog/pair-recovery";
 import { forgetPurpose, verifyPurpose, type PurposeFile } from "./_catalog/purpose-recovery";
 import { purposeDraft, type PurposeIntent } from "./_catalog/purpose-intent";
@@ -17,7 +18,7 @@ const modelsId = "workspace-models";
 const prefix = "workspace-provider-";
 const empty = serializeCustomData(parseCustomData(null));
 type Entries = Record<string, CustomProviderEntry>;
-type Change = { id: string; before: Item; after: Item };
+type Change = { id: string; before: Item; after: Item; operationId: string };
 type Source = { id: string; title: string };
 type State = {
   batch: string; sources: Source[]; modelId: string; providerIds: Map<string, string>;
@@ -128,7 +129,7 @@ export async function openCatalog(library: string) {
   emit();
 }
 type Update = (current: Item) => { document: string; remove?: boolean };
-type Result = { before: Item; after: Item };
+type Result = { before: Item; after: Item; operationId?: string };
 async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
   if (!active || active.pending) throw new WorkConflict("资料库正在切换或保存，请稍后再试。");
   const token = generation;
@@ -142,6 +143,7 @@ async function run<T>(execute: (token: number) => Promise<T>, recovery = "") {
     return result;
   } catch (issue) {
     if (token === generation && active) active = { ...active, pending: false,
+      undo: issue instanceof RetiredUndo ? undefined : active.undo,
       error: issue instanceof Error ? issue.message : String(issue), recovery: recovery || active.recovery,
       receiptUnknown: issue instanceof ModelReceiptUnknown,
       conflict: issue instanceof StorageRevisionConflict || issue instanceof WorkConflict };
@@ -175,14 +177,15 @@ async function updateItem(token: number, blank: Item, change: Update): Promise<R
       return { before, after: before };
     }
     try {
-      const after = await workClient.save({ ...before, body }, next.document);
+      const operationId = crypto.randomUUID();
+      const after = await workClient.save({ ...before, body }, next.document, { operationId, verify: () => {} });
       assertLive(token);
       if (after.id !== before.id || after.body.id !== before.id || after.version !== before.version + 1 ||
           hidden(after) !== !!next.remove || !sameDocumentValue(JSON.parse(after.body.document),
             JSON.parse(normalizeDocument("asset", next.document)))) {
         throw new Error("素材保存回执不一致，请刷新后核对。");
       }
-      return { before, after };
+      return { before, after, operationId };
     } catch (issue) {
       if (!(issue instanceof WorkConflict) || count === 2) throw issue;
     }
@@ -203,7 +206,20 @@ function show(result: Result, undo?: Change) {
 }
 function remember(result: Result) {
   const { before, after } = result;
-  show(result, before === after ? active?.undo : { id: after.id, before, after });
+  const undo = result.operationId ? { id: after.id, before, after, operationId: result.operationId } : undefined;
+  // An exact receipt recovered without its prior body cannot supply an
+  // inverse. Do not present the preceding operation as this edit's Undo.
+  const prior = active?.undo;
+  const unchanged = after.id !== active?.modelId ||
+    (prior?.id === after.id && prior.after.version === after.version);
+  show(result, before === after ? (unchanged ? prior : undefined) : undo);
+}
+// An attempted edit may have committed even when we never receive a reply.
+// Retire the previous inverse only after the input and operation preflight.
+// A verified no-op and Undo's own uncertain receipt do not pass this point.
+function retirePriorUndo(token: number) {
+  assertLive(token);
+  if (active?.undo) active = { ...active, undo: undefined };
 }
 // Never generate a full-library fallback for a two-field delta: after
 // recreation that would splice an old submission into an unrelated card.
@@ -220,9 +236,9 @@ export async function commitPair(cardId: string, file: PairFile) {
       verifyPair(file, operation.library, hash);
     };
     verify();
-    const result = await saveModelPair(operation, cardId, original, target, verify);
+    const result = await saveModelPair(operation, cardId, original, target, verify, () => retirePriorUndo(token));
     assertLive(token);
-    remember(result);
+    remember({ ...result, operationId: operation.operationId });
     try { forgetPair(file); } catch { /* Never remove a replacement. */ }
   });
 }
@@ -242,9 +258,9 @@ export async function commitPurpose(intent: PurposeIntent, file?: PurposeFile) {
       assertLive(token);
       verifyPurpose(file, hash, intent);
     }
-    const result = await saveModelPurpose(operation, cardId, original, target, attempted);
+    const result = await saveModelPurpose(operation, cardId, original, target, attempted, () => retirePriorUndo(token));
     assertLive(token);
-    remember(result);
+    remember({ ...result, operationId: operation.operationId });
     if (file) try { forgetPurpose(file); } catch { /* Preserve a concurrent replacement. */ }
   }, draft);
 }
@@ -263,9 +279,9 @@ export async function commitDescription(cardId: string, file: DescriptionFile) {
     if (await descriptionHash(cardId) !== cardHash) throw new WorkConflict("模型卡身份不匹配，未写入。");
     assertLive(token);
     verifyDescription(file);
-    const result = await saveModelDescription(operation, cardId, original, target, attempted);
+    const result = await saveModelDescription(operation, cardId, original, target, attempted, () => retirePriorUndo(token));
     assertLive(token);
-    remember(result);
+    remember({ ...result, operationId: operation.operationId });
     try { forgetDescription(file); } catch { /* Never delete a replacement after an acknowledged save. */ }
   }, draft);
 }
@@ -307,22 +323,37 @@ function asMap(data: CustomModelData, descriptionKeys: Set<string>) {
     [key, Object.hasOwn(data.descriptions, key) ? data.descriptions[key] : {}]));
   return JSON.parse(JSON.stringify({ ...data, models, descriptions }));
 }
+function inverseModels(history: Change, current: Item) {
+  const states = [history.after, history.before, current].map(item => parseCustomData(modelText(item)));
+  const keys = new Set(states.flatMap(data => Object.keys(data.descriptions)));
+  const [after, before, latest] = states.map(data => asMap(data, keys));
+  const data = mergeFields(after, before, latest) as unknown as {
+    models: Record<string, CustomModelData["models"][number]>; colors: CustomModelData["colors"]; descriptions: CustomModelData["descriptions"];
+  };
+  const descriptions = Object.fromEntries(Object.entries(data.descriptions)
+    .filter(([, value]) => value && Object.keys(value).length));
+  // mergeFields uses the first map's insertion order. Retain today's card
+  // order when merging a peer edit; restore the original order on exact undo.
+  const order = current.version === history.after.version ? states[1] : states[2];
+  const keysInOrder = new Set([...order.models.map(card => card.id), ...Object.keys(data.models)]);
+  const models = [...keysInOrder].filter(key => Object.hasOwn(data.models, key)).map(key => data.models[key]);
+  return JSON.stringify({ ...asset(current),
+    modelLibrary: serializeCustomData({ ...data, descriptions, models }) });
+}
 export async function undoCatalog() {
   const history = active?.undo;
   if (!history) return;
   await run(async token => {
+    if (history.id === modelsId && active?.modelId === modelsId && !active.batch) {
+      const after = await undoDefaultModels(history, active.library, () => assertLive(token),
+        current => inverseModels(history, current));
+      assertLive(token);
+      show({ before: history.after, after });
+      return;
+    }
     const result = await updateItem(token, history.after, current => {
       if (history.id === active?.modelId) {
-        const states = [history.after, history.before, current].map(item => parseCustomData(modelText(item)));
-        const keys = new Set(states.flatMap(data => Object.keys(data.descriptions)));
-        const [after, before, latest] = states.map(data => asMap(data, keys));
-        const data = mergeFields(after, before, latest) as unknown as {
-          models: Record<string, CustomModelData["models"][number]>; colors: CustomModelData["colors"]; descriptions: CustomModelData["descriptions"];
-        };
-        const descriptions = Object.fromEntries(Object.entries(data.descriptions)
-          .filter(([, value]) => value && Object.keys(value).length));
-        return { document: JSON.stringify({ ...asset(current),
-          modelLibrary: serializeCustomData({ ...data, descriptions, models: Object.values(data.models) }) }) };
+        return { document: inverseModels(history, current) };
       }
       if (current.version !== history.after.version) {
         if (!history.before.version || hidden(current) || hidden(history.after) || hidden(history.before)) {
