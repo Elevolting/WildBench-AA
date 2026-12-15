@@ -621,6 +621,26 @@
 }
 
 @media (max-width: 520px) {
+  /* Reflow only the joined library; keep actions readable in tab order. */
+  .libraryPage > :has(> :global(#joined-catalog-status)) {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .libraryPage :global(#joined-catalog-status) {
+    flex-basis: 100%;
+  }
+
+  .libraryPage > :has(> :global(#joined-catalog-status)) > button {
+    min-height: 36px;
+    white-space: nowrap;
+  }
+
+  .libraryPage :global(#joined-catalog-select) {
+    max-width: 100%;
+  }
+
   .libraryPage .model:not([data-university]) {
     padding: 13px 15px;
     min-height: 136px;
