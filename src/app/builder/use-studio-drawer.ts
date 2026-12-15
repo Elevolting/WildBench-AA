@@ -189,7 +189,10 @@ export function useStudioDrawer(pasteBoardId?: string, matrix?: MatrixPasteScope
       }
       const field = collapsed ? document.getElementById(lastField.current) : preview.current;
       if (!field) return;
-      field.scrollIntoView({ behavior: "instant", block: "start" });
+      // On narrow ranking drawers the table's entry motion can move a
+      // start-aligned numeric field above the viewport after focus returns.
+      const rankingNumber = collapsed && pasteBoardId && /^studio-model-(score|cost)-\d+$/.test(field.id);
+      field.scrollIntoView({ behavior: "instant", block: rankingNumber ? "center" : "start", inline: "nearest" });
       field.focus({ preventScroll: true });
     });
     if (closingSelection) pasteFrame.current = frame;
