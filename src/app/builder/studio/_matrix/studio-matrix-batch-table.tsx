@@ -1,3 +1,6 @@
+import { useMatrixRangeCells } from "./matrix-range-control";
+import { matrixCellKey } from "../../../../shared/matrix-cell-appearance";
+import { MatrixFillHandle } from "./matrix-fill-control";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { dropPartial, keepPartial, type NumberPartial } from "../partial-number";
 import { refreshPartials, PartialNumberShelf } from "../partial-number-shelf";
@@ -6,12 +9,14 @@ import { useUnsavedWarning } from "../../use-unsaved-warning";
 import type { MatrixSession } from "./studio-matrix-session";
 import { Trash2 } from "lucide-react";
 import { guardPointerContinuation, onBoardAction } from "../../board-action";
+import type { MatrixRowAction } from "./matrix-edits";
 import type { MetricRow } from "../../chart-library/chart-spec";
 import { MatrixCellInput, MatrixColorInput, MatrixProviderInput, MatrixTextInput } from "./studio-matrix-inputs";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
 import { StudioCoveredColor, StudioRowColorHint, StudioColumnHeader, StudioRowVisibility } from "../../studio-table-controls";
 import styles from "../../builder.module.css";
 import motion from "../../motion.module.css";
+import rowUi from "./matrix-rect-paste-control.module.css";
 
 interface BatchActions {
   editMeasureLabel: (index: number, label: string) => string | null;
@@ -19,7 +24,7 @@ interface BatchActions {
   updateRow: (row: number, patch: Partial<MetricRow>) => Promise<boolean>;
   setRowColor: (row: number, value: string | null) => Promise<boolean>;
   updateCellValue: (metric: number, row: number, score: number | null) => Promise<boolean>;
-  removeRow: (index: number) => Promise<void>;
+  editStableRow: (rowId: string, action: MatrixRowAction | "visibility" | "delete") => Promise<boolean>;
 }
 
 interface PartialCell {
@@ -287,10 +292,54 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
 }) {
   const { draft: { spec, appearance: { rowColorOverrides } }, rowColors, baseRowColors } = visuals;
   const overrides = new Map(visuals.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
-  const { editMeasureLabel, currentProvider, updateRow, setRowColor, updateCellValue, removeRow } = actions;
+  const { editMeasureLabel, currentProvider, updateRow, setRowColor, updateCellValue, editStableRow } = actions;
+  const rangeCells=useMatrixRangeCells();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const table = useRef<HTMLDivElement>(null);
+  const focusOrigin = useRef<HTMLElement | null>(null);
+  const [menu, setMenu] = useState<{ id: string; draft: MatrixVisuals["draft"] }>();
+  const [askDelete, setAskDelete] = useState(false);
+  const [running,setRunning] = useState(false);
+  const runningRef = useRef(false);
+  const index = menu ? visuals.draft.rowIds?.indexOf(menu.id) ?? -1 : -1;
+  const stale = Boolean(menu && (index < 0 || menu.draft !== visuals.draft));
+  const originalIndex = menu ? menu.draft.rowIds?.indexOf(menu.id) ?? -1 : -1;
+  const selected = menu?.draft.spec.rows[originalIndex];
+  function openRow(id: string, trigger: HTMLElement | null, removing = false) {
+    if (runningRef.current || !dialog.current || dialog.current.open) return;
+    focusOrigin.current = trigger;
+    setAskDelete(removing);
+    setMenu({ id, draft: visuals.draft });
+    dialog.current.showModal();
+  }
+  function closeRow() {
+    if (runningRef.current) return;
+    dialog.current?.close();
+    setMenu(undefined);
+    setAskDelete(false);
+    const origin = focusOrigin.current;
+    requestAnimationFrame(() => {
+      if (origin?.isConnected) origin.focus({ preventScroll: true });
+      else table.current?.focus({ preventScroll: true });
+    });
+  }
+  async function invoke(action: MatrixRowAction | "visibility" | "delete") {
+    if (!menu || stale || runningRef.current) return;
+    runningRef.current = true;
+    setRunning(true);
+    let done = false;
+    try { done = await editStableRow(menu.id, action); }
+    finally {
+      runningRef.current = false;
+      setRunning(false);
+      if (done) closeRow();
+    }
+  }
+  useUnsavedWarning(Boolean(menu) || running);
   return (
-    <div id="studio-matrix-batch-table" className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
+    <div id="studio-matrix-batch-table" ref={table} tabIndex={-1} className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
       {overrides.size > 0 && <StudioRowColorHint />}
+      <small>数值格：Enter 下移、Tab 横移；未编辑时可用方向键，编辑中保留光标操作。</small>
       <table className={styles.editorTable}>
         <thead>
           <tr>
@@ -304,13 +353,18 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
                   value={m.label} maxLength={60} onEdit={label => editMeasureLabel(idx, label)} />
               </th>
             ))}
-            <th style={{ width: 40 }}>删</th>
+            <th style={{ width: 90 }}>行操作</th>
           </tr>
         </thead>
         <tbody>
           {spec.rows.map((row, rIdx) => {
             const override = overrides.get(visuals.draft.rowIds?.[rIdx] ?? "");
-            return <tr key={rIdx} data-studio-row-hidden={row.hidden || undefined}>
+            const rowId=visuals.draft.rowIds?.[rIdx];
+            return <tr key={rowId??rIdx} data-studio-row-hidden={row.hidden || undefined} data-studio-matrix-row={rowId}
+              onContextMenu={event=>{
+                if(!rowId||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,select,button,summary")))return;
+                event.preventDefault();openRow(rowId, document.getElementById(`studio-matrix-row-actions-${rowId}`));
+              }}>
               <td style={{ textAlign: "center" }}>
                 <StudioRowVisibility testId={`studio-matrix-model-visibility-${rIdx}`} name={row.name}
                   hidden={Boolean(row.hidden)} onToggle={() => updateRow(rIdx, { hidden: row.hidden ? undefined : true })} />
@@ -318,10 +372,13 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
               <td>
                 <MatrixTextInput maxLength={120} id={`studio-matrix-model-name-${rIdx}`} label={`第 ${rIdx + 1} 行模型名称`}
                   value={row.name} onCommit={(name) => updateRow(rIdx, { name })} />
+                {row.sourceObservation !== undefined && <small>{row.group} · 原图第 {row.sourceObservation} 点</small>}
               </td>
               <td>
                 <MatrixProviderInput index={rIdx} value={row.provider} onCommit={provider => {
-                  if (provider !== currentProvider(rIdx)) void updateRow(rIdx, { provider, group: provider });
+                  if (provider !== currentProvider(rIdx)) {
+                    void updateRow(rIdx, visuals.presentation.showObservationMetadata ? { provider } : { provider, group: provider });
+                  }
                 }} />
               </td>
               <td>
@@ -331,29 +388,73 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
                   onCommit={value => setRowColor(rIdx, value)} />}
               </td>
               {spec.measures.map((measure, cIdx) => (
-                <td key={cIdx}>
+                <td key={cIdx} style={rangeCells?.has(matrixCellKey({row:visuals.draft.rowIds?.[rIdx]??"",column:visuals.draft.columnIds?.[cIdx]??""}))?{outline:"2px solid #5b21b6",outlineOffset:-2}:undefined} data-paste-row={visuals.draft.rowIds?.[rIdx]} data-paste-column={visuals.draft.columnIds?.[cIdx]}>
                   <MatrixCellInput
                     partial={partial(rIdx, cIdx, updateCellValue)}
+                    onNavigate={(input, rowDelta, columnDelta) => {
+                      const nextRow = rIdx + rowDelta, nextColumn = cIdx + columnDelta;
+                      if (nextRow < 0 || nextRow >= spec.rows.length ||
+                          nextColumn < 0 || nextColumn >= spec.measures.length) return false;
+                      const table = input.closest("table");
+                      const target = table?.querySelector<HTMLInputElement>(`#studio-matrix-score-${nextRow}-${nextColumn}`);
+                      if (!target || target.disabled) return false;
+                      target.focus();
+                      return input.ownerDocument.activeElement === target;
+                    }}
                     id={`studio-matrix-score-${rIdx}-${cIdx}`}
                     label={`第 ${rIdx + 1} 行 ${measure.label}`}
                     value={row.values[cIdx]}
                     format={measure.format}
                     onCommit={(next) => updateCellValue(cIdx, rIdx, next)}
                   />
+                  <MatrixFillHandle rowId={visuals.draft.rowIds?.[rIdx]} columnId={visuals.draft.columnIds?.[cIdx]} />
                   {failedCell && failedCell.row === visuals.draft.rowIds?.[rIdx] &&
                     failedCell.column === visuals.draft.columnIds?.[cIdx] &&
                     <MatrixCellSaveNotice key={failedCell.operationId} {...failedCell} />}
                 </td>
               ))}
               <td style={{ textAlign: "center" }}>
-                <button type="button" id={`studio-matrix-remove-row-${rIdx}`} className={`${styles.chipBtn} ${styles.dangerBtn}`} onClick={onBoardAction(() => void removeRow(rIdx))} aria-label={`删除 ${row.name}`}>
+                {rowId && <button type="button" id={`studio-matrix-row-actions-${rowId}`} className={rowUi.rowTrigger}
+                  aria-label={`第 ${rIdx+1} 行操作 · ${row.name}`} aria-haspopup="dialog"
+                  onClick={event=>openRow(rowId, event.currentTarget)}>行操作</button>}
+                {rowId && <button type="button" id={`studio-matrix-remove-row-${rIdx}`} className={`${styles.chipBtn} ${styles.dangerBtn}`}
+                  disabled={spec.rows.length===1} aria-haspopup="dialog" aria-label={`删除 ${row.name}`}
+                  onClick={event=>openRow(rowId,event.currentTarget,true)}>
                   <Trash2 size={13} />
-                </button>
+                </button>}
               </td>
             </tr>;
           })}
         </tbody>
       </table>
+      <dialog ref={dialog} className={`${rowUi.dialog} ${rowUi.unitDialog} ${rowUi.rectangleDialog} ${rowUi.rowActionDialog}`}
+        aria-labelledby="matrix-stable-row-action-title" onCancel={event=>{event.preventDefault();closeRow();}}>
+        <header><h2 id="matrix-stable-row-action-title">行操作</h2></header>
+        <div className={rowUi.rectangleBody}>
+          {selected && menu && <>
+            <p><strong>{selected.name}</strong> · {selected.provider}</p>
+            <p>第 {originalIndex + 1} 行 · 记录 {menu.id.slice(-8)}
+              {selected.sourceObservation !== undefined && ` · ${selected.group} · 原图第 ${selected.sourceObservation} 点`}</p>
+            {stale && <p role="alert">作品已有更新。请关闭后重新选择这一行，未写入。</p>}
+            {askDelete ? <p>只删除这一个已标明的条目，其他同名条目保留。可以撤销。</p> :
+              <div className={rowUi.rowActions} role="group" aria-label="所选行可用操作">
+                <button type="button" disabled={running||stale} onClick={()=>void invoke("before")}>上方插入</button>
+                <button type="button" disabled={running||stale} onClick={()=>void invoke("after")}>下方插入</button>
+                <button type="button" disabled={running||stale} onClick={()=>void invoke("duplicate")}>复制整行</button>
+                <button type="button" disabled={running||stale||index===0} onClick={()=>void invoke("up")}>上移一行</button>
+                <button type="button" disabled={running||stale||index+1===spec.rows.length} onClick={()=>void invoke("down")}>下移一行</button>
+                <button type="button" disabled={running||stale} onClick={()=>void invoke("visibility")}>{selected.hidden?"显示此行":"隐藏此行"}</button>
+                <button type="button" disabled={running||stale||spec.rows.length===1} onClick={()=>setAskDelete(true)}>删除此行…</button>
+              </div>}
+          </>}
+        </div>
+        <footer className={rowUi.actions}>
+          {askDelete ? <>
+            <button type="button" disabled={running} onClick={()=>setAskDelete(false)}>取消删除</button>
+            <button type="button" className={rowUi.unitCommit} disabled={running||stale} onClick={()=>void invoke("delete")}>确认删除此行</button>
+          </> : <button type="button" disabled={running} onClick={closeRow}>关闭</button>}
+        </footer>
+      </dialog>
     </div>
   );
 }

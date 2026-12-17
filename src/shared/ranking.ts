@@ -11,6 +11,7 @@ export { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from
 export interface RankedModel {
   rowId?: string;
   customColor?: string;
+  visualLabel?: string;
   hidden?: boolean;
   name: string;
   provider: string;
@@ -39,6 +40,8 @@ export interface RankingDataset {
   studioPreview?: StudioPreview;
   models: RankedModel[];
 }
+
+export const RANKING_CHART_LABEL_LIMIT = 64;
 
 export const rankingViews = [
   ["index", "排名柱图"], ["cost", "成本前沿散点"], ["compare", "双模型 PK"],
@@ -234,8 +237,13 @@ export function serializeLeaderboardBackup(dataset: RankingDataset, customColors
 /** Retain the legacy top-level dataset shape. Local document IDs and timestamps stay in the browser. */
 export function serializeRankingProject(project: RankingFile): string {
   const { dataset, customColors, artwork } = project;
+  // A move can append displayOrder to the live object while a reopened or
+  // restored board may read it before models. Export the same manual order
+  // in the same position, regardless of how the local object was obtained.
+  const { displayOrder, ...ranked } = withRankingDirection(dataset);
   return JSON.stringify({
-    ...withRankingDirection(dataset),
+    ...ranked,
+    ...(displayOrder ? { displayOrder } : {}),
     ...(project.publishedView ? { publishedView: project.publishedView } : {}),
     ...(Object.keys(customColors).length ? { customColors } : {}),
     ...(artwork?.entries.length ? { artwork } : {}),
@@ -339,6 +347,9 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
       const model: RankedModel = {
         ...(rowId === undefined ? {} : { rowId }),
         ...(customColor === undefined ? {} : { customColor }),
+        ...(row.visualLabel === undefined ? {} : {
+          visualLabel: requireText(row.visualLabel, `${field}.visualLabel`, RANKING_CHART_LABEL_LIMIT),
+        }),
         ...readIdentity(row, field),
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),

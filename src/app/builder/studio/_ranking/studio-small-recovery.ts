@@ -17,7 +17,7 @@ type Entry = { operation: RankingOperation; changes: Change[]; context: string }
 export type Recovery = { operation: RankingOperation; raw?: string; issue?: string; attempted?: RankingDataset };
 const header = new Set(["title", "metric", "source", "costLabel", "sortDirection"]);
 const fields = new Set(["name", "provider", "score", "cost", "hidden", "publicApi", "featured", "ci", "votes",
-  "originalMeasurement", "originalIdentity", "customColor", "endpoint", "serviceTier", "taskMinutes"]);
+  "originalMeasurement", "originalIdentity", "customColor", "visualLabel", "endpoint", "serviceTier", "taskMinutes"]);
 const storageError = "无法在此浏览器保全，请先下载未保存稿再离开。";
 const unsupported = "此修改不属于可暂存的小稿，请先下载未保存稿再离开。";
 const corrupt = "暂存记录损坏或与当前作品不符，无法保证恢复。未写入工作库。";

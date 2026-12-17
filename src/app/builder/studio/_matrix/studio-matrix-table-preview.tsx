@@ -1,3 +1,4 @@
+import { matrixCellKey } from "../../../../shared/matrix-cell-appearance";
 import { FigureColumnGroups, FigureGroupedColumns } from "../../figure-column-groups";
 import { memo, useContext, type CSSProperties } from "react";
 import { figureDecimalTail, figureColumnVisualOrder, figureHeaderUnit, figureVisibleColumnIndices, figureEmphasisForRows, nativeFigureTableRowKey, nativeMatrixFigureColumnKey, nativeMatrixFigureUnit } from "../../../../shared/figure-frame";
@@ -41,6 +42,10 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const resizing = Boolean(useContext(FrameTableResizePreview)) && sample;
   const { previewSpec: spec, weightedRows, displayAverage, isNormalizedWeighted, weightedFormat } = visuals.publication;
   const { cellStyle } = visuals.presentation;
+  const cellStyles = new Map(visuals.draft.appearance.cellDisplay?.map(cell => [matrixCellKey(cell),cell]));
+  const cellStyleAt = (row: number,column: number) => cellStyles.get(matrixCellKey({
+    row: visuals.draft.rowIds?.[row] ?? "", column: visuals.draft.columnIds?.[column] ?? "",
+  }));
   const { rowColors: previewRowColors } = visuals.comparisonProps;
   const frame = visuals.presentation.figureStyle?.frame;
   const layout = frame?.table;
@@ -57,7 +62,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const tailWidths = new Map(visible.flatMap(i => {
     const prefs = options[i], measure = spec.measures[i];
     if (prefs?.align !== "decimal" || measure.format === "date") return [];
-    return [[i, figureDecimalTail(weightedRows.map(({ row }) => formattedMatrixValue(row.values[i], measure.format, prefs.digits)))] as const];
+    return [[i, figureDecimalTail(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], measure.format, cellStyleAt(originalIndex,i)?.decimals ?? prefs.digits)))] as const];
   }));
   // A deliberately laid-out paper must account for the whole table before
   // either a narrow preview or capture measures it. Keep legacy/unframed
@@ -73,7 +78,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const stretchModel = fittedPaper && !freezeFirst && !resizing && visible.some(i => options[i]?.width !== undefined);
   const pad = layout?.paddingX ?? 12;
   const widths = visible.map(i => Math.max(92, options[i]?.width ?? 0, 42 + 2 * pad,
-    figureNumericMinWidth(weightedRows.map(({ row }) => formattedMatrixValue(row.values[i], spec.measures[i].format, options[i]?.digits)),
+    figureNumericMinWidth(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], spec.measures[i].format, cellStyleAt(originalIndex,i)?.decimals ?? options[i]?.digits)),
       frame?.tableType?.value?.size ?? layout?.fontSize ?? 13, pad, tailWidths.get(i))));
   const width = modelWidth + widths.reduce((sum, n) => sum + n, 0) + (displayAverage ? 180 : 0);
   const paperStyle = {
@@ -110,12 +115,14 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
             {visible.map(idx => {
               const m = spec.measures[idx];
               const label = options[idx]?.alias ?? m.label;
-              const unit = figureHeaderUnit(label, options[idx]?.showUnit ? nativeMatrixFigureUnit(m) : undefined);
+              const unitNote = visuals.draft.appearance.columnUnitLabels?.[visuals.draft.columnIds?.[idx] ?? ""];
+              const unit = figureHeaderUnit(label, unitNote || options[idx]?.showUnit || visuals.presentation.showObservationMetadata ? nativeMatrixFigureUnit(m) : undefined);
               return <th key={keys[idx] ?? idx} scope="col" title={m.label}
                 aria-label={options[idx]?.alias ? `${options[idx]?.alias}（原指标：${m.label}）` : undefined}
                 data-rank-fit-key={sample ? keys[idx] : undefined} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), ...cellAlign(idx) }} data-figure-type={type.header ? "header" : undefined}>
                 <div data-rank-fit-text>{label}</div>
                 {unit && <small data-rank-fit-text>（{unit}）</small>}
+                {unitNote && <small data-matrix-unit-note="" data-rank-fit-text>注记：{unitNote}</small>}
                 <small data-rank-fit-text>{isScoreMeasure(m) ? (m.better === "higher" ? "↑ 越高越好" : "↓ 越低越好") : "统计信息 · 不计分"}</small>
                 {resizing && <FigureColumnGrip column={keys[idx]} label={m.label} width={widths[visible.indexOf(idx)]} />}
               </th>;
@@ -141,7 +148,9 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                     <ModelAttributionMark model={row} size={layout?.logo ?? 18} />
                     <div>
                       <strong style={type.model} data-figure-type={type.model ? "model" : undefined}>{row.name}</strong>
-                      <span>{row.provider}</span>
+                      <span>{row.provider}{visuals.presentation.showObservationMetadata && row.group && " · " + row.group}</span>
+                      {visuals.presentation.showObservationMetadata && row.sourceObservation !== undefined &&
+                        <span>原图第 {row.sourceObservation} 点</span>}
                     </div>
                   </div>
                 </td>
@@ -151,21 +160,28 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   const norm = normalizedByCol[cIdx]?.[originalIndex] ?? null;
                   const isBest = val !== null && leaders[cIdx]?.best === val;
                   const isSecond = !isBest && val !== null && leaders[cIdx]?.second === val;
-                  const formatted = figureDecimalLabel(formattedMatrixValue(val, m.format, options[cIdx]?.digits), tailWidths.get(cIdx));
-                  const display = <span data-rank-fit-value="" data-figure-numeric-token="" style={type.value}
+                  const override = cellStyleAt(originalIndex,cIdx);
+                  const customBackground = override?.color;
+                  const colorParts = customBackground?.slice(1).match(/.{2}/g)?.map(part => {
+                    const v=Number.parseInt(part,16)/255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+                  });
+                  const legible = colorParts ? 0.2126*colorParts[0]+0.7152*colorParts[1]+0.0722*colorParts[2] > 0.179 ? "#111827" : "#ffffff" : undefined;
+                  const align = { ...cellAlign(cIdx), ...(customBackground ? {backgroundColor:customBackground,color:legible}: {}) };
+                  const formatted = figureDecimalLabel(formattedMatrixValue(val, m.format, override?.decimals ?? options[cIdx]?.digits), tailWidths.get(cIdx));
+                  const display = <span data-rank-fit-value="" data-figure-numeric-token="" style={{...type.value,...(legible?{color:legible}:{})}}
                     data-figure-type={type.value && val !== null ? "value" : undefined}>{formatted}</span>;
                   const fitKey = sample ? keys[cIdx] : undefined;
 
                   if (cellStyle === "heatmap") {
                     return (
-                      <td key={cIdx} data-rank-fit-key={fitKey} style={{ ...heatmapCellStyle(norm, visuals.comparisonProps.dark), ...cellAlign(cIdx) }}>
+                      <td key={cIdx} data-rank-fit-key={fitKey} style={{ ...heatmapCellStyle(norm, visuals.comparisonProps.dark), ...align }}>
                         {display}
                       </td>
                     );
                   }
                   if (cellStyle === "bars" && val !== null && norm !== null) {
                     return (
-                      <td key={cIdx} data-rank-fit-key={fitKey} style={cellAlign(cIdx)} className={isBest ? styles.paperBestCell : undefined}>
+                      <td key={cIdx} data-rank-fit-key={fitKey} style={align} className={isBest ? styles.paperBestCell : undefined}>
                         <div className={styles.cellBarWrap}>
                           <span>{display}</span>
                           <span className={styles.cellBarTrack}>
@@ -180,7 +196,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   }
                   return (
                     <td
-                      key={cIdx} data-rank-fit-key={fitKey} style={cellAlign(cIdx)}
+                      key={cIdx} data-rank-fit-key={fitKey} style={align}
                       className={isBest ? styles.paperBestCell : isSecond ? styles.paperSecondCell : undefined}
                     >
                       {display}

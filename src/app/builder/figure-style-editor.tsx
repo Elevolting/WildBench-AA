@@ -5,9 +5,9 @@ import { heatDefaults } from "./chart-library/chart-surface";
 import { figureCardStyle, figureEdge, figureInk } from "./figure-paint";
 import { Palette, RotateCcw } from "lucide-react";
 import { sameDocumentValue } from "../../shared/document-json";
-import { activeFigure, resetFigureChannel, paints, resolveFigure, type FigureChannel, figureLimits, figurePresets, mergePreset, readFigureStyle, seriesPaint, withFigureFrame, type FigureStyle } from "../../shared/figure-style";
+import { activeFigure, resetFigureChannel, paints, resolveFigure, type FigureChannel, figureLimits, figurePresets, mergePreset, readFigureStyle, reusableStyle, seriesPaint, withFigureFrame, type FigureStyle } from "../../shared/figure-style";
 import { downloadJson } from "./download-json";
-import { PresetNameError, presetLabels, presetExamples, presetScope, presetUse, readShelf, updateShelf, type Shelf } from "./figure-presets";
+import { channelNames, figureBrushDestination, figureBrushKey, PresetNameError, presetLabels, presetExamples, presetScope, presetUse, readShelf, updateShelf, type Shelf } from "./figure-presets";
 import { FigurePresetPicker, allPresets, presetSwatches, visiblePresets } from "./figure-preset-picker";
 import { FigureStyleFields, type FigureMode, type StyleTarget } from "./figure-style-fields";
 import { useUnsavedWarning } from "./use-unsaved-warning";
@@ -23,6 +23,7 @@ type FigureIntent = { undoOf?: string; reset?: true };
 interface Adjustment { value: Snapshot; intent?: FigureIntent }
 interface EditorProps {
   workKey: string;
+  workTitle?: string;
   libraryId?: string;
   revision?: number;
   confirmedUndo?: ConfirmedFigureUndo;
@@ -269,8 +270,66 @@ function Presets({ mode, libraryId, draft, apply, valid }: {
   </section>;
 }
 
+function StyleBrush({ source, draft, disabled, onPreview, valid }: {
+  source: EditorProps; draft: Snapshot; disabled: boolean;
+  onPreview: (next: FigureStyle) => void; valid: () => boolean;
+}) {
+  const key = figureBrushKey(source.libraryId);
+  const [stored, setStored] = useState<FigureStyle | undefined>(() => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      return raw ? reusableStyle(readFigureStyle(JSON.parse(raw))) : undefined;
+    } catch { return undefined; }
+  });
+  const [status, setStatus] = useState("");
+  const candidate = stored && figureBrushDestination(source.mode, stored, draft);
+  const canCapture = Boolean(activeFigure(source.value));
+  const targetKey = source.workKey.split(":").at(-1) ?? source.workKey;
+  return <details className={ui.section} id="figure-brush">
+    <summary>格式刷</summary>
+    <p id="figure-brush-destination" style={{ overflowWrap: "anywhere" }}>
+      <strong>目标作品：{source.workTitle || "未命名作品"}</strong>
+      <br />{source.revision != null ? `v${source.revision} · ` : ""}记录 {targetKey.slice(-8)}
+    </p>
+    <p>吸取已确认的整图样式，在此标签页的同一工作库可复用。只复制外观，不复制行、系列、外框或数据。</p>
+    <div className={ui.actions}>
+      <button type="button" id="figure-brush-pick" disabled={disabled || !canCapture} onClick={() => {
+        if (!source.value || !valid()) return;
+        try {
+          const copy = reusableStyle(source.value);
+          sessionStorage.setItem(key, JSON.stringify(copy));
+          setStored(copy);
+          setStatus("已吸取已确认的样式。切换到目标作品再预览。");
+        } catch (error) { setStatus(shelfError(error)); }
+      }}>吸取本作品样式</button>
+      <button type="button" id="figure-brush-preview" aria-describedby="figure-brush-destination" disabled={disabled || !candidate?.next} onClick={() => {
+        if (!candidate?.next || !valid()) return;
+        onPreview(mergePreset(draft, candidate.next));
+        setStatus("已刷入预览，确认应用前不修改作品。");
+      }}>预览刷入</button>
+      <button type="button" disabled={!stored} onClick={() => {
+        try {
+          sessionStorage.removeItem(key);
+          setStored(undefined);
+          setStatus("已清空格式刷。");
+        } catch (error) { setStatus(shelfError(error)); }
+      }}>清空格式刷</button>
+    </div>
+    {candidate && <p>本图可刷：{candidate.available.map(key => channelNames[key]).join("、") || "无"}。
+      {candidate.skipped.length > 0 && `保持原样（不适用或由外框指定）：${candidate.skipped.map(key => channelNames[key]).join("、")}。`}
+    </p>}
+    <p role="status">{status}</p>
+  </details>;
+}
+
 interface Edit { before: Snapshot; after: Snapshot; workKey: string; libraryId?: string }
 
+
+function overflowingFigurePlot(root: HTMLElement) {
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-figure-pan], [data-frame-plot-min-width]"))
+    .find(plot => plot.clientWidth > 0 && plot.scrollWidth - plot.clientWidth > 2 &&
+      /^(auto|scroll)$/.test(getComputedStyle(plot).overflowX));
+}
 
 function StyleDialog({ source, live, previous, close }: {
   source: EditorProps; live: EditorProps; previous?: Edit; close: () => void;
@@ -280,7 +339,33 @@ function StyleDialog({ source, live, previous, close }: {
   const draft = current.value;
   const [history, setHistory] = useState<Adjustment[]>([]);
   const [wide, setWide] = useState(false);
+  const [brushPreview, setBrushPreview] = useState(false);
   const preview = useRef<HTMLDivElement>(null);
+  const [panEdges, setPanEdges] = useState<{ left: boolean; right: boolean }>();
+  useLayoutEffect(() => {
+    const pane = preview.current;
+    if (!wide || !pane) return;
+    const measure = () => {
+      const plot = overflowingFigurePlot(pane);
+      const next = plot ? { left: plot.scrollLeft > 1, right: plot.scrollLeft < plot.scrollWidth - plot.clientWidth - 1 } : undefined;
+      setPanEdges(previous => previous?.left === next?.left && previous?.right === next?.right ? previous : next);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    pane.querySelectorAll<HTMLElement>("[data-figure-pan], [data-frame-plot-min-width]").forEach(plot => {
+      observer.observe(plot);
+      if (plot.firstElementChild) observer.observe(plot.firstElementChild);
+    });
+    pane.addEventListener("scroll", measure, true);
+    measure();
+    return () => { observer.disconnect(); pane.removeEventListener("scroll", measure, true); };
+  }, [wide, draft]);
+  function panPreview(direction: number, large = false) {
+    const plot = preview.current && overflowingFigurePlot(preview.current);
+    if (!plot) return false;
+    plot.scrollBy({ left: direction * Math.max(44, Math.round(plot.clientWidth * (large ? .78 : .20))), behavior: "instant" });
+    return true;
+  }
   const offsets = useRef({ compact: 0, wide: 0 });
   // Capture before the class changes. By layout-effect cleanup the new,
   // taller pane may already have clamped its previous scrollTop to zero.
@@ -307,7 +392,7 @@ function StyleDialog({ source, live, previous, close }: {
     (source.mode === "gap" && (figureEdge(fields, fields.positive) || figureEdge(fields, fields.negative))) ||
     (source.mode === "distribution" && figureEdge(fields, fields.distribution, fields.grid))
   );
-  const stale = source.workKey !== live.workKey || source.libraryId !== live.libraryId ||
+  const stale = source.workKey !== live.workKey || source.workTitle !== live.workTitle || source.libraryId !== live.libraryId ||
     source.revision !== live.revision || source.confirmedUndo?.operationId !== live.confirmedUndo?.operationId ||
     source.mode !== live.mode || !sameDocumentValue(source.value, live.value) || !sameDocumentValue(source.defaults, live.defaults) ||
     !sameDocumentValue(source.paletteLabels, live.paletteLabels) || !sameDocumentValue(source.rows, live.rows) || !sameDocumentValue(source.series, live.series);
@@ -431,13 +516,18 @@ function StyleDialog({ source, live, previous, close }: {
     }}>
     <header>
       <h2 id="figure-style-title">图表样式</h2>
-      <span className={ui.notice}>只改本作品的外观</span>
+      {(source.workTitle || source.revision != null) && <span className={ui.styleTarget} id="figure-style-target">
+        <strong title={source.workTitle}>目标作品：{source.workTitle || "未命名作品"}</strong>
+        {source.revision != null && <span>v{source.revision} · {source.workKey.split(":").at(-1)?.slice(-8)}</span>}
+      </span>}
+      {!(source.workTitle || source.revision != null) && <span className={ui.notice}>只改本作品的外观</span>}
       <span className={ui.previewHint}>局部预览 · 可滑动</span>
       <button id="figure-enlarge" type="button" aria-controls="figure-style-preview" aria-pressed={wide}
         onClick={() => showWide(!wide)}>{wide ? "返回调整" : "放大预览"}</button>
     </header>
     <div className={ui.body} data-full-preview={wide}>
       <div className={ui.editor} hidden={wide}>
+        <StyleBrush source={source} draft={draft} disabled={Boolean(live.disabled || stale)} onPreview={next => { change(next); setBrushPreview(true); }} valid={valid} />
         <Presets mode={source.mode} libraryId={source.libraryId} draft={draft} apply={change} valid={valid} />
         <FigureStyleFields draft={draft} resetField={key => change(resetFigureChannel(draft, key))} valid={valid} mode={source.mode} paletteLabels={source.paletteLabels} rows={source.rows} series={source.series} style={fields}
           patch={patch} />
@@ -449,11 +539,15 @@ function StyleDialog({ source, live, previous, close }: {
             (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
           // Native Up/Down and paging stay on the preview. Left/Right pan
           // only the overflowing plot, never a hidden form or the canvas behind it.
-          const plot = event.currentTarget.querySelector<HTMLElement>("[data-figure-pan]");
-          if (!plot || plot.scrollWidth <= plot.clientWidth) return;
-          event.preventDefault();
-          plot.scrollLeft += (event.key === "ArrowRight" ? 1 : -1) * Math.max(44, Math.round(plot.clientWidth / 5));
+          if (panPreview(event.key === "ArrowRight" ? 1 : -1)) event.preventDefault();
         }}>
+        {wide && panEdges && <div className={ui.plotPan} aria-label="横移图表" role="group">
+          <span>图表可左右滑动</span>
+          <button type="button" id="figure-pan-left" aria-label="向左看图表" aria-disabled={!panEdges.left}
+            onClick={() => panEdges.left && panPreview(-1, true)}>←</button>
+          <button type="button" id="figure-pan-right" aria-label="向右看图表" aria-disabled={!panEdges.right}
+            onClick={() => panEdges.right && panPreview(1, true)}>→</button>
+        </div>}
         {source.renderPreview ? source.renderPreview(draft) : <Sample mode={source.mode} style={fields} series={source.series} />}
         {draft?.frame && <p>外框独立保存。恢复图表默认样式不会重置外框。{draft.frame.background !== "auto" && "当前底色由外框指定。"}{draft.frame.legend !== "auto" && "当前图例由外框指定。"}</p>}
         <p>{draft?.localOnly || draft?.applied ? "仅覆盖已调整的项目，其余沿用原图。单项覆盖优先。" :
@@ -466,6 +560,10 @@ function StyleDialog({ source, live, previous, close }: {
     <footer>
       {error && <p role="alert">{error}</p>}
       {stale && <p role="alert">作品或样式已更新，不能覆盖。请先下载修改，再重新打开。</p>}
+      {brushPreview && <p id="figure-brush-apply-target" style={{ overflowWrap: "anywhere" }}>
+        应用到：<strong>{source.workTitle || "未命名作品"}</strong>
+        {source.revision != null ? ` · v${source.revision}` : ""} · 记录 {(source.workKey.split(":").at(-1) ?? source.workKey).slice(-8)}
+      </p>}
       <div className={ui.actions}>
         <button type="button" id="figure-default" onClick={() => { if (valid()) change(undefined, { reset: true }); }}>恢复默认</button>
         <button type="button" id="figure-undo" disabled={!history.length && !undoable} onClick={() => {
@@ -478,7 +576,10 @@ function StyleDialog({ source, live, previous, close }: {
           if (draft && valid()) downloadJson(JSON.stringify(readFigureStyle(draft), null, 2), "figure-style.json");
         }}>下载样式</button>}
         <button type="button" id="figure-cancel" onClick={close}>取消</button>
-        <button type="button" id="figure-apply" className={ui.primary} disabled={live.disabled || stale || !dirty}
+        <button type="button" id="figure-apply" aria-describedby={[
+          source.workTitle || source.revision != null ? "figure-style-target" : "",
+          brushPreview ? "figure-brush-apply-target" : "",
+        ].filter(Boolean).join(" ") || undefined} className={ui.primary} disabled={live.disabled || stale || !dirty}
           onClick={apply}>应用到作品</button>
       </div>
     </footer>

@@ -38,6 +38,9 @@ import type { StudioRankingEditor } from "./studio-ranking-editor";
 import type { RankingAppearance } from "./use-ranking-appearance";
 import type { StudioRankingRows } from "./studio-ranking-rows";
 import type { StudioPublication } from "./use-studio-publication";
+import { useStudioDirectChartEdits } from "./studio-direct-chart-edits";
+
+type DirectEdits = ReturnType<typeof useStudioDirectChartEdits>;
 
 // Keep spaced title segments together when they fit the line. Long segments
 // can still wrap naturally; compact numeric values and dates stay intact.
@@ -104,6 +107,7 @@ export function StudioRankingPreview({
   const reorderOpen = reorderBoard === activeBoard.id;
   const rawStyle = scopedFigure(rankingFigureMode(previewTab, orientation), presentation.figureStyle, publication.figureTargets);
   const frame = presentation.figureStyle?.frame;
+  const direct = useStudioDirectChartEdits(editor, new Set(rawStyle?.rowColors?.map(item => item.id)));
   const figureStyle = studioFigure(framePaint(rawStyle, frame), theme);
   const dark = figureDark(figureStyle, theme === "dark");
   const sourceBlock = <RankingArtworkSource source={source} footerMode={footerMode} frame={frame} />;
@@ -128,6 +132,7 @@ export function StudioRankingPreview({
                 onClick={() => setReorderBoard(reorderOpen ? null : activeBoard.id)}>
                 <GripVertical size={14} aria-hidden="true" /> {preserveOrder ? "手动顺序" : "拖动排序"}
               </button>
+              {previewTab === "index" && visibleRows.length > 0 && <small id="studio-direct-column-hint" className={styles.scoreCaption}>点柱改标签和颜色</small>}
               {preserveOrder && <button type="button" id="studio-ranking-auto-order" className={styles.chipBtn} data-export-exclude="true"
                 onClick={() => { void patchDataset({ displayOrder: undefined }); }}>恢复分数排序</button>}
               <ChoiceSelect id="studio-top-n" aria-label="Top-N 快速切片"
@@ -156,6 +161,10 @@ export function StudioRankingPreview({
               >
                 {showSubtitle ? "副标题：显" : "副标题：隐"}
               </button>
+              {previewTab !== "compare" && previewTab !== "cost" && (
+                <button type="button" id="studio-edit-direct-title" className={styles.chipBtn}
+                  onClick={event => direct.openTitle(event.currentTarget)}>编辑标题</button>
+              )}
               {previewTab !== "compare" && (
                 <button type="button" id="studio-edit-subtitle" className={styles.chipBtn} onClick={openSubtitleEditor}>
                   编辑副标题
@@ -194,7 +203,7 @@ export function StudioRankingPreview({
           {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={`${styles.chartBody} ${paper.body}`}>
             {blank ? <div className={styles.cardHeader}>
               <div className={styles.cardTitleGroup}>
-                <RankingArtworkTitle title={dataset.title} />
+                {direct.titleNode(<RankingArtworkTitle title={dataset.title} />)}
                 <p className={styles.scoreCaption}>录入或粘贴模型后即可预览和导出。双模型 PK 需要至少两项。</p>
                 <div className={styles.toolRow}>
                   <button type="button" id="studio-empty-add-row" className={styles.presetApplyBtn} onClick={addModelRow}><Plus size={14} /> 添加第一条模型</button>
@@ -204,7 +213,7 @@ export function StudioRankingPreview({
             </div> : <p className={styles.empty}>暂无可见模型</p>}
           </div> : <>
           <StudioRankingPlot editor={editor} appearance={appearance} publication={publication}
-            figureStyle={rawStyle} movePreviewRows={movePreviewRows} />
+            figureStyle={rawStyle} movePreviewRows={movePreviewRows} direct={direct} />
           </>}
           {frame?.watermark === "bottom" && <ChartSubBar styleOptions={publication.watermarkOptions} />}
           {frame?.source !== "top" && sourceBlock}
@@ -225,6 +234,7 @@ export function StudioRankingPreview({
         aria-label={frame && !remember ? "横向滚动查看外框画布" : undefined} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
         {wrapArtwork(artwork)}
       </div>
+      {direct.dialog}
     </div>
     </MatrixArtworkContext.Provider>
   );
@@ -236,9 +246,9 @@ function rankingChartSubtitle(publication: StudioPublication, presentation: Rank
     ? publication.subtitleWithPrintedSource : publication.subtitle;
 }
 
-function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false }:
+function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false, direct }:
   Pick<PreviewProps, "editor" | "appearance" | "publication"> & {
-    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean;
+    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean; direct?: DirectEdits;
   }) {
   const { dataset } = editor;
   const { orientation, labelPosition, barRadius, showGrid, showSubtitle, theme } = appearance.presentation;
@@ -251,7 +261,7 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
   return <div className={sample ? undefined : motion.panelSwitch}>
     <div className={styles.cardHeader}>
       <div key={editor.activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
-        <RankingArtworkTitle title={dataset.title} />
+        {direct?.titleNode(<RankingArtworkTitle title={dataset.title} />) ?? <RankingArtworkTitle title={dataset.title} />}
         {showSubtitle && subtitle && <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption} data-frame-role="subtitle">{sizedCaption(subtitle, rawStyle)}</p>}
         <p id={sample ? undefined : "studio-metric-direction"} className={styles.scoreCaption}>
           {metricDirectionCaption(dataset)}{preserveOrder && " · 按手动顺序展示"}
@@ -262,6 +272,7 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
       <ScoreChart models={models} metric={dataset.metric} costLabel={dataset.costLabel}
         selectedProvider={null} sample={sample} plotId={sample ? "figure-index-plot" : "studio-score-plot"}
         sortDirection={sortDirection} onMoveModel={models.length > 1 ? movePreviewRows : undefined}
+        onActivateModel={sample ? undefined : direct?.openRow}
         formatLabel={formatStudioScore} customColors={providerColors}
         legend={models.some(model => model.publicApi === false) && (
           <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
@@ -276,9 +287,9 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
 /** A style draft is a read-only render of the very same plot, not a second
  * editor. Its props snapshot comes from opening the dialog; never bind a
  * later canvas selection or make the preview's controls save to the work. */
-export function StudioRankingPlot({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false }:
+export function StudioRankingPlot({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false, direct }:
   Pick<PreviewProps, "editor" | "appearance" | "publication"> & {
-    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean;
+    figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean; direct?: DirectEdits;
   }) {
   const { activeBoard, dataset } = editor;
   const { presentation, patch: style } = appearance;
@@ -301,7 +312,7 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
   const rankingProps = { figureStyle, models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark, highlightIds: visibleHighlights };
   return <StylePreview.Provider value={sample}>
     {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
-      <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><RankingArtworkTitle title={dataset.title} />{cardSubtitle}</div></div>
+      <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>{direct?.titleNode(<RankingArtworkTitle title={dataset.title} />) ?? <RankingArtworkTitle title={dataset.title} />}{cardSubtitle}</div></div>
       <div className={`${styles.chartBody} ${paper.body}`}>
         {placeWatermark && <ChartSubBar styleOptions={watermarkOptions} />}
         {previewTab === "tier" && <TierListRankingView {...rankingProps} mode={presentation.tierMode ?? "spread"} change={tierMode => style({ tierMode })} />}
@@ -324,7 +335,7 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
     </div>}
 
     {previewTab === "index" && <StudioIndex editor={editor} appearance={appearance} publication={publication} sample={sample}
-      figureStyle={rawStyle} movePreviewRows={movePreviewRows} />}
+      figureStyle={rawStyle} movePreviewRows={movePreviewRows} direct={direct} />}
 
     {previewTab === "cost" && (
       <div className={motion.panelSwitch}>

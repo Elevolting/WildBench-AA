@@ -32,6 +32,7 @@ export interface MatrixPresentation extends MatrixPlotOptions {
   showAverage: boolean;
   footerMode: "export-hide" | "hidden" | "show";
   showSubtitle: boolean;
+  showObservationMetadata?: true;
   sensitivity?: MatrixSensitivitySettings;
 }
 
@@ -46,9 +47,10 @@ export function defaultMatrixPresentation(viewMode: MatrixPresentation["viewMode
 }
 
 export function replacementPresentation(current: MatrixPresentation, viewMode: MatrixPresentation["viewMode"]): MatrixPresentation {
-  const { theme, cellStyle, showAverage, footerMode, showSubtitle } = current;
+  const { theme, cellStyle, showAverage, footerMode, showSubtitle, showObservationMetadata } = current;
   const global = activeFigure(current.figureStyle);
   return { viewMode, theme, cellStyle, showAverage, footerMode, showSubtitle,
+    ...(showObservationMetadata && { showObservationMetadata }),
     ...(global ? { figureStyle: reusableStyle(global) } : {}) };
 }
 
@@ -80,7 +82,12 @@ export function readMatrixPresentation(value: unknown): MatrixPresentation {
     throw new TypeError("作品的单元格、加权分、副标题或来源栏设置无效。");
   }
   const sensitivity = "sensitivity" in value && value.sensitivity !== undefined ? readSensitivity(value.sensitivity) : undefined;
+  const showObservationMetadata = "showObservationMetadata" in value ? value.showObservationMetadata : undefined;
+  if (showObservationMetadata !== undefined && showObservationMetadata !== true) {
+    throw new TypeError("作品的观测元数据显示设置无效。");
+  }
   return { viewMode, theme, cellStyle: value.cellStyle, footerMode: value.footerMode, showAverage: value.showAverage, showSubtitle: value.showSubtitle,
+    ...(showObservationMetadata && { showObservationMetadata }),
     ...figureFields(value), ...readPlotOptions(value), ...(sensitivity ? { sensitivity } : {}) };
 }
 

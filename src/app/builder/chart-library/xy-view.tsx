@@ -1,3 +1,4 @@
+import { linearDisplayTicks, makeLinearAxisTickFormatter, type LinearAxisDisplay } from "../../../shared/charts/chart-axis-display";
 import { createPortal } from "react-dom";
 import { useContext } from "react";
 import { TightPaperControls, useChartChoice, useLegendPosition } from "./chart-preview";
@@ -9,6 +10,9 @@ import { chartTheme } from "../chart-theme";
 import { markEdge } from "./metric-paint";
 import { modelBrand } from "../model-brand";
 import { PointLabels, type PlotGeometry } from "../point-labels";
+import { ChartAnnotationOverlay } from "./chart-annotation-overlay";
+import type { AuthorAnnotation } from "../../../shared/charts/author-annotations";
+import { pointLabelKey, type PointLabelOffset } from "../../../shared/charts/point-label-offsets";
 import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
 import { SeriesLegend } from "./series-legend";
 import { distinguishSeries, modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";
@@ -68,8 +72,13 @@ const monthTicks = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "s
 
 
 
-function axisTitle(measure: ChartMeasure): string {
-  return measure.scale === "log" && !/对数|log/i.test(measure.label) ? `${measure.label}（对数尺度）` : measure.label;
+function axisTitle(measure: ChartMeasure, showUnit: boolean): string {
+  const unit = showUnit ? measure.unit?.trim() : undefined;
+  const parts = measure.label.split(/[\s·（()）【】：:]+/u);
+  const stated = unit && (parts.includes(unit) || measure.label.includes(`（${unit}）`) ||
+    measure.label.includes(`(${unit})`) || measure.label.includes(`[${unit}]`) || measure.label.endsWith(` ${unit}`));
+  const title = unit && !stated ? `${measure.label}（${unit}）` : measure.label;
+  return measure.scale === "log" && !/对数|log/i.test(measure.label) ? `${title}（对数尺度）` : title;
 }
 
 function bounds(values: number[], measure: ChartMeasure): [number, number] {
@@ -179,7 +188,7 @@ export function xyGroups(spec: XYChartSpec) {
   return { entries, sortedLabels, groupKey, linked };
 }
 
-export function XYView({ spec, figureStyle, sample = false, authorProof = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; sample?: boolean; authorProof?: boolean }) {
+export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, yTickDecimals, pointLabelOffsets, annotations, sample = false, authorProof = false, authoredPlotGeometry = false, registeredUnits = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; xDisplay?: LinearAxisDisplay; xTickDecimals?: number; yDisplay?: LinearAxisDisplay; yTickDecimals?: number; pointLabelOffsets?: readonly PointLabelOffset[]; annotations?: readonly AuthorAnnotation[]; sample?: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean; registeredUnits?: boolean }) {
   const [highlight, setSelected] = useChartChoice("highlight", null);
   const { entries, sortedLabels, groupKey, linked } = xyGroups(spec);
   const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
@@ -228,11 +237,23 @@ export function XYView({ spec, figureStyle, sample = false, authorProof = false 
       color,
     };
   }), figureStyle, linked);
-  const visiblePoints = timeline ? series.flatMap((item) => item.points) : points;
+  function dateFormatterForX(value: number) {
+    return (end - start < 110 * 86400000 ? dayTicks : monthTicks).format(value);
+  }
+  const visiblePoints: RenderPoint[] = timeline ? series.flatMap((item) => item.points) : points;
   const domainPoints = visiblePoints.length ? visiblePoints : spec.points;
   const xDomain: [number, number] = calibration ? [0, 100]
+    : xDisplay ? [xDisplay.min, xDisplay.max]
     : timeline ? bounds([start, end], spec.x) : bounds(points.map((point) => point.x), spec.x);
-  const yDomain: [number, number] = calibration ? [0, 100] : bounds(domainPoints.map((point) => point.y), spec.y);
+  const yDomain: [number, number] = calibration ? [0, 100] : yDisplay ? [yDisplay.min,yDisplay.max] : bounds(domainPoints.map((point) => point.y), spec.y);
+  const xTicks = calibration ? percentageTicks : xDisplay ? linearDisplayTicks(xDisplay) : axisTicks(xDomain, spec.x);
+  const yTicks = calibration ? percentageTicks : yDisplay ? linearDisplayTicks(yDisplay) : axisTicks(yDomain, spec.y);
+  const formatYTick = yTickDecimals === undefined || spec.y.format === "date"
+    ? (value: number) => formatValue(value, spec.y.format)
+    : makeLinearAxisTickFormatter(yTickDecimals, spec.y.format, yTicks ?? []);
+  const formatXTick = spec.x.format === "date" ? dateFormatterForX : xTickDecimals === undefined
+    ? (value: number) => formatValue(value, spec.x.format) : makeLinearAxisTickFormatter(xTickDecimals, spec.x.format, xTicks ?? []);
+  const customScatterAxes = spec.kind === "scatter" && Boolean(xDisplay || yDisplay || xTickDecimals !== undefined || yTickDecimals !== undefined);
   const xMid = middle(xDomain, spec.x);
   const yMid = middle(yDomain, spec.y);
   const attractiveX: [number, number] = spec.x.better === "lower" ? [xDomain[0], xMid] : [xMid, xDomain[1]];
@@ -243,14 +264,31 @@ export function XYView({ spec, figureStyle, sample = false, authorProof = false 
   const endLabels = spec.kind === "step" ? series.flatMap((item) => item.points.slice(-1).map((point) => ({
     ...point, name: `${item.label} · ${formatValue(point.y, spec.y.format)}`,
   }))) : [];
-  const displayPoints = labelled ? points : endLabels;
-  const dateFormatter = end - start < 110 * 86400000 ? dayTicks : monthTicks;
-  const plotMinWidth = sample && !authorProof ? 380 : 600;
+  const outsideY = ({ y }: PlotPoint) => Boolean(yDisplay && (y < yDisplay.min || y > yDisplay.max));
+  const outsideX = ({ x }: PlotPoint) => Boolean(xDisplay && (x < xDisplay.min || x > xDisplay.max));
+  const displayPoints = (labelled ? points : endLabels).filter(point => !outsideX(point) && !outsideY(point));
+  // Date-step continuity adds synthetic clip-window endpoints for drawing,
+  // never count those endpoints as observed points in the exported disclosure.
+  const clippedX = xDisplay ? points.filter(outsideX).length : 0;
+  const clippedY = yDisplay ? points.filter(outsideY).length : 0;
+  const clippedCarry = yDisplay && spec.kind === "step" && visiblePoints.some(point => point.synthetic && outsideY(point));
+  const plotMinWidth = sample && !authorProof && !authoredPlotGeometry ? 380 : 600;
 
   return (
     <>
+      {annotations?.length ? <section aria-label="图中标注" className={styles.plotKey} data-author-annotation-notes="" style={{display:"block",lineHeight:1.45}}>
+        <strong>图中标注</strong>
+        <ol style={{ listStyle:"none", marginBlock: "0.25rem 0.6rem", paddingInlineStart: 0 }}>{annotations.map(({id, kind, text},index) => <li key={id}>
+          <span aria-hidden="true">{index + 1}. </span>
+          {kind === "rule" ? "参考线" : kind === "note" ? "文字注释" : kind === "arrow" ? "箭头" : "重点区域"}
+          {text ? `：${text}` : ""}
+        </li>)}</ol>
+      </section> : null}
       {legend === "top" && <SeriesLegend sample={sample} authorProof={authorProof} items={series} selected={selected} onSelect={setSelected} />}
       {tradeoff && <p className={styles.plotKey}><span className={styles.areaKey} /> 优势区域（轴范围中点划分） <span className={styles.lineKey} /> 当前全部数据的帕累托前沿{legend !== "hidden" && "；图例仅高亮"}</p>}
+      {clippedX > 0 && <p className={styles.plotKey} data-axis-x-range-note>横轴范围外：{clippedX} 个观测点未在图内显示；原始数据保留。</p>}
+      {clippedY > 0 && <p className={styles.plotKey} data-axis-range-note>纵轴范围外：{clippedY} 个观测点未在图内显示；原始数据保留。</p>}
+      {clippedCarry && <p className={styles.plotKey}>部分阶梯延续线超出纵轴范围。</p>}
       {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : "输入数据为已汇总的置信度分箱"}</p>}
       <div className={styles.scrollChart} data-frame-plot-min-width={plotMinWidth}>
         <div className={styles.plot} data-frame-aspect-plot="" style={{ minWidth: plotMinWidth, minHeight: "var(--frame-plot-height, 0px)" }}>
@@ -268,17 +306,17 @@ export function XYView({ spec, figureStyle, sample = false, authorProof = false 
               )}
               <XAxis
                 type="number" dataKey="x" scale={spec.x.scale} domain={xDomain} reversed={spec.x.reversed}
-                ticks={calibration ? percentageTicks : axisTicks(xDomain, spec.x)} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} minTickGap={17}
+                ticks={xTicks} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} minTickGap={17}
                 tickLine={false} axisLine={false}
-                tickFormatter={(value: number) => spec.x.format === "date" ? dateFormatter.format(value) : formatValue(value, spec.x.format)}
-                label={{ value: axisTitle(spec.x), position: "bottom", offset: 13, fill: "var(--ink-secondary)", fontSize: 12 }}
+                tickFormatter={formatXTick}
+                label={{ value: axisTitle(spec.x, customScatterAxes || registeredUnits), position: "bottom", offset: 13, fill: "var(--ink-secondary)", fontSize: 12 }}
               />
               <YAxis
                 type="number" dataKey="y" scale={spec.y.scale} domain={yDomain} reversed={spec.y.reversed}
-                ticks={calibration ? percentageTicks : axisTicks(yDomain, spec.y)} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={63}
+                ticks={yTicks} allowDataOverflow tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={63}
                 tickLine={false} axisLine={false}
-                tickFormatter={(value: number) => formatValue(value, spec.y.format)}
-                label={{ value: axisTitle(spec.y), angle: -90, position: "left", fill: "var(--ink-secondary)", fontSize: 12 }}
+                tickFormatter={formatYTick}
+                label={{ value: axisTitle(spec.y, customScatterAxes || registeredUnits), angle: -90, position: "left", fill: "var(--ink-secondary)", fontSize: 12 }}
               />
               {frontier.length > 0 && (
                 <Scatter data={frontier} line={{ stroke: "var(--ink-secondary)", strokeDasharray: "0.1 6", strokeLinecap: "round", strokeWidth: 2.5 }} shape={() => <g />} isAnimationActive={false} />
@@ -315,9 +353,11 @@ export function XYView({ spec, figureStyle, sample = false, authorProof = false 
               })}
               {displayPoints.length > 0 && (
                 <Customized component={(geometry: PlotGeometry) => (
-                  <PointLabels models={displayPoints.map((point) => ({ ...point, provider: groupKey(point) }))} selectedProvider={selected} geometry={geometry} />
+                  <PointLabels models={displayPoints.map((point) => ({ ...point, provider: groupKey(point), labelKey: labelled && pointLabelOffsets?.length ? pointLabelKey(point) : undefined }))} selectedProvider={selected} geometry={geometry} manual={labelled ? pointLabelOffsets : undefined} />
                 )} />
               )}
+              {annotations?.length ? <Customized component={(geometry: PlotGeometry) =>
+                <ChartAnnotationOverlay geometry={geometry} annotations={annotations} avoid={points} />} /> : null}
               {!sample && <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
                 const point: PlotPoint | undefined = payload?.[0]?.payload;
                 return active && point ? <PlotTooltip point={point} spec={spec} /> : null;

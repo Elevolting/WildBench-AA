@@ -17,7 +17,7 @@ function sameRanking(a: RankingDataset, b: RankingDataset): boolean {
     const ref: RankedModel = b.models[i];
     return row.name === ref.name && row.provider === ref.provider && row.score === ref.score && row.cost === ref.cost &&
       row.publicApi === ref.publicApi && row.ci === ref.ci && row.votes === ref.votes && row.featured === ref.featured &&
-      !row.hidden && row.customColor === ref.customColor && row.endpoint === ref.endpoint &&
+      !row.hidden && row.customColor === ref.customColor && row.visualLabel === ref.visualLabel && row.endpoint === ref.endpoint &&
       row.serviceTier === ref.serviceTier && row.taskMinutes === ref.taskMinutes &&
       JSON.stringify(row.originalIdentity) === JSON.stringify(ref.originalIdentity) &&
       JSON.stringify(row.originalMeasurement) === JSON.stringify(ref.originalMeasurement);

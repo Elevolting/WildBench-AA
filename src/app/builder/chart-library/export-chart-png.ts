@@ -71,7 +71,7 @@ async function embedChartFonts(card: HTMLElement): Promise<string> {
   });
 
   // Embed only the subsets covering visible chart text, including SVG labels.
-  const embedded = await Promise.all(rules.map(async rule => {
+  const embedOne = async (rule: CSSFontFaceRule) => {
     const family = rule.style.getPropertyValue("font-family").replace(/["']/g, "");
     const source = rule.style.getPropertyValue("src");
     const woff2 = source.match(/url\(["']?([^"')]+\.woff2)["']?\)/i)?.[1];
@@ -91,7 +91,12 @@ async function embedChartFonts(card: HTMLElement): Promise<string> {
     return rule.cssText
       .replace(/\bsrc:\s*[^;}]+/i, `src: ${embeddedSource}`)
       .replace(/font-display:\s*[^;}]+/i, "font-display: block");
-  }));
+  };
+  // Editing a title can introduce uncached CJK ranges mid-session. Keep
+  // fetches and decoded font probes bounded in the mobile browser; preserve
+  // the declaration order independent of completion order.
+  const embedded: string[] = [];
+  for (let i=0; i<rules.length; i+=4) embedded.push(...await Promise.all(rules.slice(i, i+4).map(embedOne)));
   return embedded.join("\n");
 }
 
@@ -163,7 +168,8 @@ function prepareClone(card: HTMLElement): HTMLElement {
     if (excluded && card.contains(excluded) || control && card.contains(control)) return;
     const size = measureScroll(element);
     const copy = clonedElements[index];
-    if (framed && element instanceof HTMLSelectElement && copy instanceof HTMLSelectElement) {
+    if (element instanceof HTMLSelectElement && copy instanceof HTMLSelectElement &&
+        (framed || element.dataset.exportSelectedLabel === "true")) {
       // cloneNode resets live selection. Preserve active metric labels as
       // text, not GTK/Windows widgets or the first (possibly stale) option.
       const label = document.createElement("span");
@@ -332,6 +338,35 @@ function preparePaintClone(card: HTMLElement): HTMLElement {
   }
 }
 
+/** A serialized HTML table can reflow after computed styles are copied into
+ * SVG, even though its live clone is settled. Measure the actual serialized
+ * table, not the browser's previous scrollHeight. Only authored detail tables
+ * opt in; this never touches the original interactive chart. */
+function serializedDetailOverflow(clone: HTMLElement, svg: string) {
+  const selector = "table[data-png-measure-table]";
+  const wrapper = clone.querySelector(selector)?.parentElement;
+  if (!wrapper) return undefined;
+  const separator = svg.indexOf(",");
+  if (separator < 0 || !svg.startsWith("data:image/svg+xml")) throw new Error("无法校验 PNG 中的组成明细。");
+  const parsed = new DOMParser().parseFromString(decodeURIComponent(svg.slice(separator + 1)), "image/svg+xml");
+  const table = parsed.querySelector(selector);
+  if (!table) throw new Error("PNG 排版时丢失了组成明细，未导出。");
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none";
+  probe.style.width = `${wrapper.getBoundingClientRect().width}px`;
+  const serialized = document.importNode(table, true);
+  probe.appendChild(serialized);
+  clone.parentElement?.appendChild(probe);
+  try {
+    const height = serialized.getBoundingClientRect().height;
+    if (!(height > 0) || !Number.isFinite(height)) throw new Error("无法测量 PNG 中的组成明细。");
+    const overflow = Math.ceil(height - wrapper.getBoundingClientRect().height);
+    return { wrapper, overflow };
+  } finally {
+    probe.remove();
+  }
+}
+
 async function renderCardBlob(card: HTMLElement, backgroundColor: string | undefined, ratio: PngQuality, aspect: PngAspect | null, prepare?: (clone: HTMLElement) => void): Promise<Blob> {
   requireFinalCard(card);
   const pendingWidth = pendingPreviewWidth(card);
@@ -352,26 +387,41 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string | undef
     const resolvedBackground = frame ? cardBackground(clone) : backgroundColor ?? cardBackground(clone);
     const [, fontEmbedCSS] = await Promise.all([inlineImages(clone), embedChartFonts(clone)]);
     await document.fonts.ready;
-    const { width, height } = await stableCardSize(clone);
-    const imageWidth = width * ratio;
-    const imageHeight = height * ratio;
-    const { width: pixelWidth, height: pixelHeight, x, y } = pngCanvasPlacement(imageWidth, imageHeight, frame ? frame.aspect : aspect);
-    const tooWideOrTall = pixelWidth > PNG_MAX_EDGE || pixelHeight > PNG_MAX_EDGE;
-    const tooManyPixels = pixelWidth * pixelHeight > 64_000_000;
-    if (tooWideOrTall || tooManyPixels) {
-      const limit = tooWideOrTall && tooManyPixels ? "单边 12,000 像素和总计 6,400 万像素" :
-        tooWideOrTall ? "单边 12,000 像素" : "总计 6,400 万像素";
-      const nextStep = ratio > 2 ? "先将 PNG 导出分辨率改为标准 2×，不改变作品或名单。" : "";
-      const start = ratio > 2 ? "若仍超限，请" : "请";
-      const alternatives = frame
-        ? start + "在“外框与画布”调整成品比例或纸张内边距，或减少显示的数据后重试。"
-        : start + "改用原始比例或减少显示的数据后重试。";
-      throw new Error(`${ratio}× 导出需要 ${pixelWidth} × ${pixelHeight} 像素，超出${limit}的上限。${nextStep}${alternatives}`);
-    }
-    const svg = await toSvg(clone, {
+    let { width, height } = await stableCardSize(clone);
+    const placement = () => {
+      const imageWidth = width * ratio, imageHeight = height * ratio;
+      const fitted = pngCanvasPlacement(imageWidth, imageHeight, frame ? frame.aspect : aspect);
+      const tooWideOrTall = fitted.width > PNG_MAX_EDGE || fitted.height > PNG_MAX_EDGE;
+      const tooManyPixels = fitted.width * fitted.height > 64_000_000;
+      if (tooWideOrTall || tooManyPixels) {
+        const limit = tooWideOrTall && tooManyPixels ? "单边 12,000 像素和总计 6,400 万像素" :
+          tooWideOrTall ? "单边 12,000 像素" : "总计 6,400 万像素";
+        const nextStep = ratio > 2 ? "先将 PNG 导出分辨率改为标准 2×，不改变作品或名单。" : "";
+        const start = ratio > 2 ? "若仍超限，请" : "请";
+        const alternatives = frame
+          ? start + "在“外框与画布”调整成品比例或纸张内边距，或减少显示的数据后重试。"
+          : start + "改用原始比例或减少显示的数据后重试。";
+        throw new Error(`${ratio}× 导出需要 ${fitted.width} × ${fitted.height} 像素，超出${limit}的上限。${nextStep}${alternatives}`);
+      }
+      return { ...fitted, imageWidth, imageHeight };
+    };
+    const encode = () => toSvg(clone, {
       backgroundColor: resolvedBackground, fontEmbedCSS, width, height,
       style: { position: "static", margin: "0" },
     });
+    let fitted = placement(), svg = await encode();
+    let need = serializedDetailOverflow(clone, svg);
+    for (let pass = 0; need && need.overflow > 0 && pass < 2; pass++) {
+      const { wrapper, overflow } = need;
+      wrapper.style.height = `${Math.ceil(wrapper.getBoundingClientRect().height) + overflow + 1}px`;
+      wrapper.style.maxHeight = "none";
+      ({ width, height } = await stableCardSize(clone));
+      fitted = placement();
+      svg = await encode();
+      need = serializedDetailOverflow(clone, svg);
+    }
+    if (need && need.overflow > 0) throw new Error("组成明细没有完整排入 PNG，未导出。请使用原始比例后重试。");
+    const { width: pixelWidth, height: pixelHeight, x, y, imageWidth, imageHeight } = fitted;
     const image = new Image();
     image.src = svg;
     await image.decode();

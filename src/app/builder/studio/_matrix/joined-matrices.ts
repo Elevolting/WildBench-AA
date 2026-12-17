@@ -65,32 +65,36 @@ function assertLibrary(library: string) {
 // Keep only directory summaries + one body in memory. No browser draft, localStorage
 // lookup, URL-supplied slot, or unselected matrix ever becomes a SQLite write target.
 export class JoinedMatrices {
-  private history?: JoinedChange;
+  private past: JoinedChange[] = [];
+  private future: JoinedChange[] = [];
+  private historyBusy = false;
   private constructor(readonly library: string, private menu: Menu, private item: Item) {}
 
-  static async open(library: string) {
+  static async open(library: string, confirmedId?: string) {
     const rows = await directory(library);
     const menu = menuOf(rows);
     const remembered = sessionStorage.getItem(matrixSelectionKey(library));
     const selected = menu.find(row => row.id === remembered) ?? menu[0];
     const shelf = new JoinedMatrices(library, menu, reserved());
-    if (selected) await shelf.load(selected.id, rows);
+    if (confirmedId !== undefined) await shelf.load(confirmedId, rows);
+    else if (selected) await shelf.load(selected.id, rows);
     return shelf;
   }
 
   get id() { return this.item.id; }
   get version() { return this.item.version; }
-  get canUndo() { return !!this.history; }
+  get canUndo() { return this.past.length > 0 && !this.historyBusy; }
+  get canRedo() { return this.future.length > 0 && !this.historyBusy; }
   get documents() { return this.menu; }
   get saved(): SavedMatrix {
     const raw = this.item.body.document;
     return { raw, draft: readMatrixFile(raw), issue: null };
   }
 
-  private accept(item: Item, draft: MatrixDraft, history?: JoinedChange) {
+  private accept(item: Item, draft: MatrixDraft, keepHistory = false) {
     assertLibrary(this.library);
     this.item = item;
-    this.history = history;
+    if (!keepHistory) { this.past = []; this.future = []; }
     const entry = { id: item.id, title: draft.spec.title };
     this.menu = this.menu.some(row => row.id === item.id)
       ? this.menu.map(row => row.id === item.id ? entry : row) : [entry, ...this.menu];
@@ -115,7 +119,8 @@ export class JoinedMatrices {
     if (exactVersion(latest, id) !== version || (this.id === id && this.version > version)) {
       throw new WorkConflict("读取期间矩阵版本已变化，未切换。请重新刷新。");
     }
-    this.accept(item, draft, this.history?.after.id === id ? this.history : undefined);
+    const keep = this.item.id === id && this.item.version === item.version && this.item.body.document === item.body.document;
+    this.accept(item, draft, keep);
   }
 
   async select(id: string) {
@@ -157,21 +162,61 @@ export class JoinedMatrices {
       // replace the newly opened body, undo or bookmark with a late receipt.
       if (this.item !== selected) throw new MatrixDraftConflict("已切换或重读矩阵，请在原表核对待稿。");
       const { before, after } = change;
-      const history = before === after ? this.history : before.version ? change : undefined;
+      if (before === after && (after.version !== selected.version || after.body.document !== selected.body.document)) {
+        this.past = []; this.future = [];
+      }
+      if (before !== after) {
+        if (before.version !== selected.version || before.body.document !== selected.body.document) this.past = [];
+        if (before.version) this.past = [...this.past.slice(-23), change];
+        this.future = [];
+      }
       const draft = after.body.document === normalizeDocument("matrix", next.raw)
         ? next.draft : readMatrixFile(after.body.document);
-      return this.accept(after, draft, history);
+      return this.accept(after, draft, true);
     } catch (error) {
       if (error instanceof WorkConflict) throw new MatrixDraftConflict(error.message);
       throw error;
     }
   }
 
-  async undo() {
+  private async replay(direction: "undo" | "redo") {
     assertLibrary(this.library);
-    const change = this.history;
-    if (!change || change.after.id !== this.id) throw new Error("没有可撤销的矩阵修改。");
-    const { after } = await saveJoinedChange(change.after, change.before.body.document);
-    this.accept(after, readMatrixFile(after.body.document));
+    const step = (direction === "undo" ? this.past : this.future).at(-1);
+    if (!step || step.after.id !== this.id || this.historyBusy) throw new Error("没有可用的这一段本会话修改。");
+    const selected = this.item;
+    const target = direction === "undo" ? step.before : step.after;
+    const same = (a: Item, b: Item) => a.id === b.id && a.body.id === b.body.id &&
+      a.body.kind === b.body.kind && a.version === b.version && a.body.document === b.body.document;
+    const check = () => {
+      assertLibrary(this.library);
+      if (this.item !== selected) throw new WorkConflict("已切换矩阵，请回原矩阵重新核对。");
+    };
+    this.historyBusy = true;
+    try {
+      const head = await workClient.read(selected.id);
+      check();
+      if (!same(head, selected)) {
+        this.past = []; this.future = [];
+        throw new WorkConflict("矩阵已被其他页面修改。历史动作未执行，请先刷新，再核对外部修改。");
+      }
+      // Restore a whole snapshot only via exact head CAS. Never use the
+      // ordinary field-merging/retrying path for a history operation.
+      const after = await workClient.save(head, target.body.document, {
+        operationId: crypto.randomUUID(), verify: check,
+      });
+      check();
+      const expected: Item = { ...head, version: head.version + 1,
+        body: {...head.body, document:normalizeDocument("matrix",target.body.document)} };
+      if (!same(after,expected)) throw new WorkConflict("矩阵历史回执不一致，请刷新核对，不自动重试。");
+      if (direction === "undo") {
+        this.past = this.past.slice(0,-1); this.future = [...this.future,step];
+      } else {
+        this.future = this.future.slice(0,-1); this.past = [...this.past,step];
+      }
+      this.accept(after,readMatrixFile(after.body.document),true);
+    } finally { this.historyBusy = false; }
   }
+
+  async undo() { await this.replay("undo"); }
+  async redo() { await this.replay("redo"); }
 }

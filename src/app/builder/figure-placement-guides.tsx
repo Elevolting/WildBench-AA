@@ -4,16 +4,26 @@ import type { FigureFrame } from "../../shared/figure-frame";
 import styles from "./figure-frame-editor.module.css";
 
 const sourceRole = [["source", "来源"]] as const;
-const roles = [["source", "来源"], ["watermark", "水印"], ["legend", "图例"]] as const;
+const paperRoles = [["source", "来源"], ["watermark", "水印"]] as const;
+const roles = [...paperRoles, ["legend", "图例"]] as const;
 type Role = typeof roles[number][0];
 type Slot = "top" | "bottom";
 type Drag = { id: number; role: Role; startX: number; startY: number; handle: HTMLButtonElement };
 
-export function FigurePlacementGuides({ children, frame, preview, enabled, sourceOnly, disabled, place }: {
+function elementAvailable(node: HTMLElement | null | undefined, role: Role) {
+  if (!node?.getClientRects().length) return false;
+  const style = getComputedStyle(node);
+  if (style.visibility === "hidden" || style.visibility === "collapse") return false;
+  // A chart may emit a legend wrapper without entries, or a color scale with
+  // icon-only markers. Don't offer to place an entirely empty wrapper.
+  return role !== "legend" || Boolean(node.childElementCount || node.textContent?.trim());
+}
+
+export function FigurePlacementGuides({ children, frame, preview, enabled, scope, disabled, place }: {
   children: ReactNode; frame: FigureFrame; preview: RefObject<HTMLDivElement | null>;
-  enabled: boolean; sourceOnly?: boolean; disabled?: boolean; place: (role: Role, slot: Slot) => void;
+  enabled: boolean; scope: "source" | "paper" | "all"; disabled?: boolean; place: (role: Role, slot: Slot) => void;
 }) {
-  const choices = sourceOnly ? sourceRole : roles;
+  const choices = scope === "source" ? sourceRole : scope === "paper" ? paperRoles : roles;
   const drag = useRef<Drag | null>(null);
   const [active, setActive] = useState<{ role: Role; slot: Slot | null }>();
   const [status, setStatus] = useState("");
@@ -24,7 +34,7 @@ export function FigurePlacementGuides({ children, frame, preview, enabled, sourc
     const ticket = requestAnimationFrame(() => {
       const present = choices.filter(([role]) => {
         const node = preview.current?.querySelector<HTMLElement>(`[data-frame-role="${role}"]`);
-        return frame[role] !== "hidden" && !!node?.getClientRects().length;
+        return frame[role] !== "hidden" && elementAvailable(node, role);
       }).map(([role]) => role).join(" ");
       setAvailableRoles(present);
     });
@@ -52,7 +62,7 @@ export function FigurePlacementGuides({ children, frame, preview, enabled, sourc
   function allowed(role: Role) {
     const node = preview.current?.querySelector<HTMLElement>(`[data-frame-role="${role}"]`);
     return enabled && !disabled && !frame.tableOnly && frame[role] !== "hidden" &&
-      !!node?.getClientRects().length && getComputedStyle(node).visibility !== "hidden";
+      elementAvailable(node, role);
   }
 
   function start(event: PointerEvent<HTMLButtonElement>, role: Role, title: string) {

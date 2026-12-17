@@ -60,6 +60,16 @@
 .editor summary { cursor: pointer; }
 .editor summary + * { margin-top: 12px; }
 .editor p, .dialog > footer > p, .preview > p, .dialog > header > span { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.dialog > header .styleTarget {
+  flex: 1 1 100%;
+  order: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.styleTarget > strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.styleTarget > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dialog > footer { border-top: 1px solid var(--line); }
 .dialog > footer > .actions { justify-content: flex-end; }
 .dialog > footer > p { margin-bottom: 8px; }
@@ -185,3 +195,21 @@
 :global(html[data-ui-theme-switching="true"]) .dialog :where(.editor, header, footer) :is(button, input[type="text"], input[type="color"]) {
   transition: none;
 }
+
+/* Keep a touch/keyboard pan affordance in view when artwork is wider than its viewport. */
+.plotPan {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+  background: var(--control);
+  color: var(--muted);
+  padding-block: 2px;
+  font-size: 12px;
+}
+.plotPan span { margin-inline-end: auto; }
+.dialog .plotPan button { min-inline-size: 44px; min-block-size: 44px; }
+.dialog .plotPan button[aria-disabled="true"] { opacity: .45; }

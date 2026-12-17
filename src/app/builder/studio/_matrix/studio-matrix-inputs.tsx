@@ -69,6 +69,7 @@ export function MatrixCellInput({
   value,
   format,
   partial,
+  onNavigate,
   onCommit,
 }: {
   id: string;
@@ -82,6 +83,7 @@ export function MatrixCellInput({
     cancel: (text: string) => void;
     blur: (text: string, parse: () => number | null) => Promise<void>;
   };
+  onNavigate?: (input: HTMLInputElement, rowDelta: number, columnDelta: number) => boolean;
   onCommit: (next: number | null) => void;
 }) {
   const normalized = value === undefined ? null : value;
@@ -107,10 +109,36 @@ export function MatrixCellInput({
         if (partial) partial.edit(event.currentTarget.value);
         else { setDraft(event.target.value); setIssue(""); }
       }}
-      onKeyDown={event => editKey(event, () => {
-        if (partial) partial.cancel(event.currentTarget.value);
-        else { setDraft(null); setIssue(""); }
-      })}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+        const input = event.currentTarget;
+        if (onNavigate && !event.altKey && !event.metaKey && !event.ctrlKey) {
+          let step: [number, number] | undefined;
+          if (!event.shiftKey && event.key === "Enter") step = [1, 0];
+          if (event.key === "Tab") step = [0, event.shiftKey ? -1 : 1];
+          // Leave native caret and text selection alone while typing.
+          if (!event.shiftKey && draft === null && input.selectionStart === input.selectionEnd) {
+            if (event.key === "ArrowUp") step = [-1, 0];
+            if (event.key === "ArrowDown") step = [1, 0];
+            if (event.key === "ArrowLeft" && input.selectionStart === 0) step = [0, -1];
+            if (event.key === "ArrowRight" && input.selectionEnd === input.value.length) step = [0, 1];
+          }
+          if (step) {
+            if (event.key === "Enter" && event.repeat) {
+              event.preventDefault();
+              return;
+            }
+            if (onNavigate(input, ...step)) {
+              event.preventDefault();
+              return;
+            }
+          }
+        }
+        editKey(event, () => {
+          if (partial) partial.cancel(input.value);
+          else { setDraft(null); setIssue(""); }
+        });
+      }}
       onBlur={event => {
         if (partial) {
           const text = event.currentTarget.value;

@@ -5,7 +5,7 @@ import { Database } from "lucide-react";
 import { apiPrefix } from "../../shared/import-api";
 import { sampleHeaders, validId, workRoute } from "../../shared/work-library";
 import type { SampleLibrary } from "./studio/sample-library";
-import { bindLibrary, matrixSelectionKey, type LibraryIdentity } from "./work-session-headers";
+import { bindLibrary, matrixHandoffKey, matrixSelectionKey, type LibraryIdentity } from "./work-session-headers";
 import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { openCatalog, closeCatalog } from "./joined-catalog";
 import ui from "./work-session.module.css";
@@ -67,7 +67,22 @@ export function WorkSession({ children }: { children: ReactNode }) {
       if (!raw) return change({});
       const previous = JSON.parse(raw);
       change({ loading: true, verifying: true });
-      change({ library: await load(previous, previous.ranking) });
+      const url = new URL(window.location.href);
+      const requested = url.pathname.replace(/\/$/, "") === "/builder/studio" ? url.searchParams.get("open") : null;
+      // A link cannot silently direct an already joined tab to another work.
+      // Only the explicit, same-tab Gallery handoff may authorize an exact open.
+      let ticket: string | null = null;
+      if (requested && validId(requested)) try { ticket = sessionStorage.getItem(matrixHandoffKey); } catch { /* keep normal restore */ }
+      if (!requested || !ticket || ticket !== JSON.stringify([previous.id, requested])) {
+        change({ library: await load(previous, previous.ranking) });
+        return;
+      }
+      sessionStorage.removeItem(matrixHandoffKey);
+      const library = await load(previous, requested, true);
+      if (library.startup?.current?.body.kind !== "matrix") throw new Error("未能核实图库副本，请回原工作库查找。");
+      url.searchParams.delete("open");
+      window.history.replaceState(window.history.state, "", url);
+      change({ library });
     };
     void restore().catch(error => change({ error: describe(error) }));
   }, []);

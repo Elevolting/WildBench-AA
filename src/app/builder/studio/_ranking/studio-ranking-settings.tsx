@@ -68,7 +68,7 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
     <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
       <section className={styles.editorSection}>
         <h3>颜色与样式</h3>
-        <FigureStyleEditor workKey={`ranking:${editor.activeBoard.id}`} libraryId={libraryId} rows={usage !== "aggregate" ? rows : undefined}
+        <FigureStyleEditor workKey={`ranking:${editor.activeBoard.id}`} workTitle={editor.dataset.title} libraryId={libraryId} rows={usage !== "aggregate" ? rows : undefined}
           onOpen={onStyleOpen} revision={scope?.version} confirmedUndo={appearance.figures.confirmedUndo}
           value={presentation.figureStyle} mode={mode}
           defaults={{ ...studioFigureDefaults(theme), ...(previewTab === "index" && { labelPosition, radius: barRadius }) }} onApply={next => appearance.applyFigure(next)}

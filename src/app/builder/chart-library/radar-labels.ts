@@ -21,6 +21,20 @@ function wrapped(text: string) {
   return lines;
 }
 
+const labelWidth = (text: string) => units(text).reduce((sum, ch) => sum + width(ch), 0);
+
+function wrappedMeasure(label: string, unit?: string) {
+  const lines = wrapped(label);
+  if (!unit) return lines;
+  const suffix = " · " + unit;
+  const last = lines.length - 1;
+  // A unit like USD/task is one token. Move it as a whole; a very long unit
+  // is sent to the numbered key instead of shrinking or losing the suffix.
+  if (labelWidth(lines[last]) + labelWidth(suffix) <= 124) lines[last] += suffix;
+  else lines.push(suffix);
+  return lines;
+}
+
 function labelBox(lines: string[], angle: number, radius: number, indexed: boolean, legacy: boolean) {
   const x = Math.sin(angle);
   const y = -Math.cos(angle);
@@ -41,8 +55,7 @@ export function radarLabels(measures: readonly Pick<ChartMeasure, "label" | "uni
   const count = measures.length;
   const angle = (i: number) => i * 2 * Math.PI / count;
   const boxes = (radius: number, numbered: boolean, legacy = false) => measures.map((m, i) => {
-    const text = m.unit ? m.label + " · " + m.unit : m.label;
-    return labelBox(numbered ? [String(i + 1)] : legacy ? [m.label] : wrapped(text), angle(i), radius, numbered, legacy);
+    return labelBox(numbered ? [String(i + 1)] : legacy ? [m.label] : wrappedMeasure(m.label, m.unit), angle(i), radius, numbered, legacy);
   });
   type Boxes = ReturnType<typeof boxes>;
   const overlaps = (ticks: Boxes) => ticks.some((t, i) => ticks.slice(0, i).some(o =>
@@ -54,7 +67,7 @@ export function radarLabels(measures: readonly Pick<ChartMeasure, "label" | "uni
   const crowded = overlaps(boxes(fittedRadius ?? 89, false, true));
   if (!crowded && (fitted || (!measures.some(m => m.unit) && !raw.some(t => t.left < -254 || t.right > 254)))) return;
   const labels = boxes(118, false);
-  const indexed = fitted || labels.some(t => t.lines.length > 3) || overlaps(labels);
+  const indexed = fitted || labels.some(t => t.lines.length > 3 || t.lines.some(line => labelWidth(line) > 124)) || overlaps(labels);
   const radius = indexed ? Math.max(118, Math.ceil(28 * count / (2 * Math.PI))) : 118;
   const ticks = indexed ? boxes(radius, true) : labels;
   const minWidth = Math.max(520, 2 * Math.ceil(Math.max(...ticks.map(t => Math.max(t.right, -t.left))) + 10));

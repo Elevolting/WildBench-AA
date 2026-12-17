@@ -29,14 +29,15 @@ export function readFigureAspectGeometry(card: HTMLElement | null): FigureAspect
 /** Fit a sheet around its content. Landscape reports use their own paper
  * width after respecting authored padding; other sheets keep the measured ink
  * column so increasing their height does not widen or reflow their content. */
-export function FrameContent({ frame, children, referenceWidth }: { frame?: FigureFrame; children: ReactNode; referenceWidth?: number }) {
+export function FrameContent({ frame, children, referenceWidth, naturalPlotPreview }: { frame?: FigureFrame; children: ReactNode; referenceWidth?: number; naturalPlotPreview?: boolean }) {
   const art = useRef<HTMLDivElement>(null);
+  const fit = Boolean(frame && (frame.ratio !== "auto" || frame.trimExtraPaper || frame.naturalPlotSize));
   useLayoutEffect(() => {
     const body = art.current;
     const card = body?.parentElement;
     const viewport = card?.closest<HTMLElement>("[data-author-canvas-viewport]") ?? card?.parentElement;
     const aspect = frame ? parsePngAspect(frame.ratio) : null;
-    if (!frame || (!aspect && !frame.trimExtraPaper) || !body || !card || !viewport) return;
+    if (!frame || !fit || !body || !card || !viewport) return;
     let alive = true;
     const limits = { aa: 1200, compact: 580, report: 768, poster: 540 } as const;
     const put = (element: HTMLElement, key: string, value: string) => {
@@ -99,6 +100,7 @@ export function FrameContent({ frame, children, referenceWidth }: { frame?: Figu
       card.style.removeProperty("--frame-fit-width");
       body.style.removeProperty("--frame-ink-width");
     };
-  }, [frame, referenceWidth]);
-  return frame && (frame.ratio !== "auto" || frame.trimExtraPaper) ? <div ref={art} className={paper.fitContent} data-frame-ink="">{children}</div> : children;
+  }, [fit, frame, referenceWidth]);
+  return fit || naturalPlotPreview ? <div ref={art} className={fit ? paper.fitContent : undefined}
+    style={fit ? undefined : { display: "contents" }} data-frame-ink={fit ? "" : undefined}>{children}</div> : children;
 }

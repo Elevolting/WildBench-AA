@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useState, useSyncExternalStore } from "react";
-import { Copy, PanelLeftClose, PanelLeftOpen, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Copy, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { onBoardAction } from "../../board-action";
 import { saveFeedback } from "../../save-feedback";
 import { RankingBoardOptions } from "../../_leaderboards/ranking-board-controls";
@@ -145,12 +145,16 @@ export function StudioRankingToolbar({
           type="button"
           id="studio-undo"
           className={styles.chipBtn}
-          disabled={!undo.count || boardBusy}
+          disabled={!undo.count || boardBusy || undo.redoVerify}
           onClick={undo.undo}
           title="撤销上一步数据修改"
         >
           <Undo2 size={13} /> 撤销{undo.count > 0 && <span className={toolbar.secondary}>({undo.count})</span>}
         </button>
+        <button type="button" id="studio-redo" className={styles.chipBtn}
+          disabled={!undo.redoCount || boardBusy || undo.conflict} onClick={undo.redo}
+          title="重做刚撤销的数据修改"><Redo2 size={13} /> {undo.redoVerify ? "核对重做" : "重做"}</button>
+        {undo.redoNotice && <small role="status">{undo.redoNotice}</small>}
         {undo.newer && <small role="status">已核实撤销，当前榜单还有更新，已保留最新版本。</small>}
         <button
           type="button"

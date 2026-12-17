@@ -1,0 +1,37 @@
+import { useEffect, useRef, useState } from "react";
+import styles from "./library.module.css";
+
+export type GalleryColumnDraft = {
+  library: string; work: string; version: number; target: string;
+  name: string; provider: string; sourcePosition: number; metric: string; value: string;
+  defaultColor: string; color?: string; label?: string;
+};
+
+export function GalleryColumnEditor({ draft, error, onClose, onApply }: {
+  draft: GalleryColumnDraft; error: string; onClose: () => void;
+  onApply: (options: { label?: string; color?: string }) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [label, setLabel] = useState(draft.label ?? "");
+  const [color, setColor] = useState(draft.color ?? draft.defaultColor);
+  const [useColor, setUseColor] = useState(Boolean(draft.color));
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className={styles.columnEditor} aria-label="编辑图库柱子"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <form onSubmit={(event) => { event.preventDefault(); onApply({
+      ...(label.trim() ? { label } : {}), ...(useColor ? { color } : {}),
+    }); }}>
+      <h2>编辑柱子外观</h2>
+      <p><strong>{draft.name}</strong> · {draft.provider} · 原表第 {draft.sourcePosition} 行</p>
+      <p>{draft.metric}：{draft.value}。这里不修改原名称、分数或来源。</p>
+      <label>显示标签<input autoFocus value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder="留空使用原模型名称" /></label>
+      <label><input type="checkbox" checked={useColor} onChange={(e) => setUseColor(e.target.checked)} /> 使用自定义柱色</label>
+      <label>柱色<input type="color" value={color} onChange={(e) => setColor(e.target.value)} disabled={!useColor} /></label>
+      {error && <p role="alert">{error}</p>}
+      <div className={styles.columnEditorActions}>
+        <button type="button" onClick={onClose}>取消</button>
+        <button type="submit">应用柱子样式</button>
+      </div>
+    </form>
+  </dialog>;
+}

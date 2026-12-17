@@ -1,3 +1,5 @@
+import { readMatrixUnitLabels } from "./matrix-column-unit";
+import { readMatrixCellDisplay, type CellDisplay } from "./matrix-cell-appearance";
 import { readPublicMeasurements, type PublicMeasurement } from "./matrix-public-sources";
 import { readDocumentJson } from "./document-json";
 import { readModelArtwork as readMatrixArtwork, type ModelArtwork as MatrixArtwork } from "./model-artwork";
@@ -59,6 +61,8 @@ export interface MatrixAppearance {
   protagonistIndex: number | null;
   comparisonIndex: number | null;
   rowColorOverrides: Record<string, string>;
+  cellDisplay?: CellDisplay[];
+  columnUnitLabels?: Record<string,string>;
   posterSettings: MatrixPosterSettings;
   participation: MatrixParticipation;
   overlayPair?: MatrixOverlayPair;
@@ -209,6 +213,8 @@ function readAppearance(value: unknown, spec: MetricChartSpec): MatrixAppearance
     participation: readParticipation("participation" in value ? value.participation : undefined, spec),
     ...(overlayPair === undefined ? {} : { overlayPair }),
     ...readChartRows(value, spec.rows.length),
+    ...("cellDisplay" in value && value.cellDisplay !== undefined && { cellDisplay: readMatrixCellDisplay(value.cellDisplay) }),
+    ...("columnUnitLabels" in value && value.columnUnitLabels !== undefined && { columnUnitLabels: readMatrixUnitLabels(value.columnUnitLabels) }),
   };
 }
 
@@ -233,6 +239,8 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
   }
   const rowIds = "rowIds" in stored ? ids(stored.rowIds, spec.rows.length) : undefined;
   const columnIds = "columnIds" in stored ? ids(stored.columnIds, spec.measures.length) : undefined;
+  validateCellDisplayReferences(appearance.cellDisplay, rowIds, columnIds);
+  validateUnitLabelReferences(appearance.columnUnitLabels, columnIds);
   // A legacy file must never opt into public disclosure via unknown metadata.
   if ((stored.version === 2) !== ("publicMeasurements" in stored)) throw new TypeError("矩阵公开出处与文件版本不符。");
   return { spec, ...(rowIds && { rowIds }), ...(columnIds && { columnIds }),
@@ -264,12 +272,24 @@ export function readMatrixFile(text: string): MatrixDraft {
   }));
 }
 
+// New stable-ID display fields have a fixed field order on disk and in a
+// live JSON download. Keep legacy JSON order unchanged when neither exists.
+function orderedUnitAndCellDisplay(draft: MatrixDraft): MatrixDraft {
+  if (!("cellDisplay" in draft.appearance) && !("columnUnitLabels" in draft.appearance)) return draft;
+  const { cellDisplay, columnUnitLabels, ...appearance } = draft.appearance;
+  return { ...draft, appearance: {
+    ...appearance,
+    ...(cellDisplay?.length ? {cellDisplay}:{}),
+    ...(columnUnitLabels && Object.keys(columnUnitLabels).length ? {columnUnitLabels}:{}),
+  } };
+}
+
 export function serializeMatrixFile(draft: MatrixDraft): string {
-  return JSON.stringify({ type: matrixFileType, version: draft.publicMeasurements ? 2 : 1, ...draft, completeOnly: draft.completeOnly ?? false }, null, 2);
+  return JSON.stringify({ type: matrixFileType, version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft), completeOnly: draft.completeOnly ?? false }, null, 2);
 }
 
 export function serializeMatrixDraft(draft: MatrixDraft): string {
-  return JSON.stringify({ version: draft.publicMeasurements ? 2 : 1, ...draft });
+  return JSON.stringify({ version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft) });
 }
 
 export interface MatrixWriteSnapshot {
@@ -277,11 +297,23 @@ export interface MatrixWriteSnapshot {
   raw: string;
 }
 
+function validateCellDisplayReferences(cells: readonly CellDisplay[] | undefined, rows?: readonly string[], columns?: readonly string[]) {
+  if (!cells?.length) return;
+  const r = new Set(rows), c = new Set(columns);
+  if (cells.some(cell => !r.has(cell.row) || !c.has(cell.column))) throw new TypeError("格外观引用了不在当前作品中的行列。");
+}
+
+function validateUnitLabelReferences(labels: Record<string,string> | undefined, columns?: readonly string[]) {
+  if (labels && Object.keys(labels).some(key => !columns?.includes(key))) throw new TypeError("展示单位注记引用了不存在的指标列。");
+}
+
 export function prepareMatrixWrite(draft: MatrixDraft): MatrixWriteSnapshot {
   validateMatrixColumnNames(draft.spec.measures.map((measure) => measure.label), 1);
   readDraftSpec(draft.spec);
   readWeights(draft.weights, draft.spec.measures);
   readAppearance(draft.appearance, draft.spec);
+  validateCellDisplayReferences(draft.appearance.cellDisplay, draft.rowIds, draft.columnIds);
+  validateUnitLabelReferences(draft.appearance.columnUnitLabels, draft.columnIds);
   if (draft.presentation) readMatrixPresentation(draft.presentation);
   if (draft.artwork) readMatrixArtwork(draft.artwork);
   if (draft.publicMeasurements) readPublicMeasurements(draft.publicMeasurements, draft.rowIds, draft.columnIds);

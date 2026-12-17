@@ -33,6 +33,23 @@ export function presetUse(mode: FigureMode, style: FigureStyle) {
   return { elsewhere, label };
 }
 
+export function figureBrushKey(libraryId?: string) {
+  return "wildbench.figure-brush.v1:" + JSON.stringify(libraryId ?? null);
+}
+
+export function figureBrushDestination(mode: FigureMode, source: FigureStyle, target?: FigureStyle) {
+  const portable = reusableStyle(source);
+  const all = portable.applied ?? Object.keys(channelNames) as FigureChannel[];
+  const available = all.filter(key => takesChannel(mode, key) &&
+    !(key === "background" && target?.frame?.background && target.frame.background !== "auto") &&
+    !(key === "legend" && target?.frame?.legend && target.frame.legend !== "auto"));
+  const skipped = all.filter(key => !available.includes(key));
+  if (!available.length) return { available, skipped, next: undefined };
+  const partial: FigureStyle = { ...figurePresets[0].style, applied: [...available].sort() };
+  for (const key of available) Object.assign(partial, { [key]: portable[key] });
+  return { available, skipped, next: readFigureStyle(partial) };
+}
+
 export function presetScope(style: FigureStyle) {
   return style.applied ? "只调：" + style.applied.map(key => channelNames[key]).join("、") : "";
 }

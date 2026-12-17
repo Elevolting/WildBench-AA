@@ -193,3 +193,27 @@
 .shareStage { max-inline-size: 390px; inline-size: 100%; margin-inline: auto; }
 .shareExtent { position: relative; overflow: clip; }
 .shareRail { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
+
+.plotResize {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: .45rem;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.plotResizeHandle { touch-action: none; user-select: none; cursor: nwse-resize; min-inline-size: 42px; }
+
+.preview :global([data-frame-aspect-plot]):has(> .plotResizeEdge) { position: relative; }
+.preview .plotResizeEdge {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 2px;
+  inset-block-end: 2px;
+  min-inline-size: 42px;
+  min-block-size: 42px;
+  padding: 0;
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+}

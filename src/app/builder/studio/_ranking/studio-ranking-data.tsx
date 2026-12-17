@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, MoreHorizontal, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { RankingPaste, useRankingPasteDraft } from "../../ranking-paste";
 import {
   type RankedModel,
@@ -18,7 +18,12 @@ import { StudioCoveredColor, StudioRowColorHint, StudioColumnHeader, StudioHidde
 import { RankingNumberInput } from "../../studio-number-drafts";
 import styles from "../../builder.module.css";
 import motion from "../../motion.module.css";
-import type { StudioRankingEditor } from "./studio-ranking-editor";
+import numericGrid from "../_matrix/matrix-rect-paste-control.module.css";
+import { RankingFillHandle, StudioRankingFill } from "./studio-ranking-fill";
+import { StudioRankingRectangleDialog } from "./studio-ranking-rectangle-dialog";
+import type { RankingRectangle } from "./studio-ranking-rectangle";
+import { StudioRankingRowActions } from "./studio-ranking-row-actions";
+import type { RankingRectangleWrite, RankingRelativeRowWrite, StudioRankingEditor } from "./studio-ranking-editor";
 import type { RankingAppearance } from "./use-ranking-appearance";
 import type { StudioRankingRows } from "./studio-ranking-rows";
 import type { StudioPublication } from "./use-studio-publication";
@@ -107,6 +112,131 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
   const { patch: style, presentation: { highlightIds } } = appearance;
   const overrides = new Map(appearance.presentation.figureStyle?.rowColors?.map(({ id, color }) => [id, color]));
   const { costLabel, scoreSuffix, hiddenCount, sortDirection, coloredRows, customEfforts } = publication;
+  const rectFocus = useRef<HTMLElement | undefined>(undefined);
+  const rowActionFocus = useRef<HTMLElement | undefined>(undefined);
+  const rowActionFallback = useRef<HTMLElement | undefined>(undefined);
+  const [rowAction, setRowAction] = useState<{ model: RankedModel; title: string; position: { index: number; count: number }; work: RankingRelativeRowWrite }>();
+  function openRowAction(model: RankedModel, trigger: HTMLElement | undefined) {
+    const scope=editor.numberScope();
+    if (!scope || !model.rowId || editor.hasPendingWrites() || editor.hasUnsavedData()) {
+      setNotice("请先完成当前保存，再打开稳定模型行的操作。");return;
+    }
+    const ar = activeBoard.dataset.models;
+    const index = ar.findIndex(row => row.rowId === model.rowId);
+    if (index < 0) { setNotice("该行已不在此榜单。"); return; }
+    const element = trigger?.closest("tr");
+    const adjacent = element?.nextElementSibling ?? element?.previousElementSibling;
+    rowActionFocus.current=trigger;
+    rowActionFallback.current=adjacent?.querySelector<HTMLElement>("[data-row-action-open]") ?? undefined;
+    setRowAction({model,title:activeBoard.dataset.title,position:{index,count:ar.length},work:{target:scope}});
+  }
+  function closeRowAction() {
+    const trigger=rowActionFocus.current;
+    setRowAction(undefined);
+    const fallback = rowActionFallback.current;
+    requestAnimationFrame(()=>{
+      const next = trigger?.isConnected ? trigger : fallback?.isConnected ? fallback : document.getElementById("studio-ranking-batch-table");
+      next?.focus({preventScroll:true});
+    });
+  }
+
+  const [rectOrigin, setRectOrigin] = useState<RankingRectangle["origin"] & { workId: string }>();
+  const [rectangle, setRectangle] = useState<{ origin: RankingRectangle["origin"]; seed: string;
+    work: RankingRectangleWrite; dataset: typeof dataset }>();
+  function startRectangle(origin: RankingRectangle["origin"], seed = "") {
+    const scope = editor.numberScope();
+    if (!scope || editor.hasPendingWrites() || editor.hasUnsavedData()) {
+      setNotice("请先完成当前保存，再从该数值格粘贴矩形。");
+      return;
+    }
+    const cell = Array.from(document.querySelectorAll<HTMLInputElement>("[data-rectangle-row][data-rectangle-field] input"))
+      .find(input => input.closest("[data-rectangle-row]")?.getAttribute("data-rectangle-row") === origin.rowId &&
+        input.closest("[data-rectangle-field]")?.getAttribute("data-rectangle-field") === origin.field);
+    rectFocus.current = cell ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+    setRectangle({ origin, seed, work: { target: scope }, dataset: activeBoard.dataset });
+  }
+  function pasteRectangle(event: ClipboardEvent<HTMLElement>, rowId: string | undefined, field: "score" | "cost") {
+    if (!rowId) return;
+    const text = event.clipboardData.getData("text/plain");
+    // Preserve browser/default editing for a single number, including a single trailing newline.
+    if (!/[\t]/.test(text) && !/\r?\n[\s\S]*\S/.test(text)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    startRectangle({ rowId, field }, text);
+  }
+  const fillFocus = useRef<HTMLElement | undefined>(undefined);
+  const [fill, setFill] = useState<{ origin: RankingRectangle["origin"]; through?: string;
+    work: RankingRectangleWrite; dataset: typeof dataset }>();
+  function startFill(origin: RankingRectangle["origin"], through?: string) {
+    const scope = editor.numberScope(), rows = activeBoard.dataset.models;
+    const from = rows.findIndex(row => row.rowId === origin.rowId);
+    if (!scope || editor.hasPendingWrites() || editor.hasUnsavedData() || from < 0) {
+      setNotice("请先完成当前保存，再从数值格向下填充。");return;
+    }
+    if (through && rows.findIndex(row => row.rowId === through) <= from) {
+      setNotice("请选择当前数值格同列下方的终点。");return;
+    }
+    const current = document.activeElement;
+    fillFocus.current = current instanceof HTMLElement ? current : undefined;
+    setFill({ origin, through, work: { target: scope }, dataset: activeBoard.dataset });
+  }
+  function closeFill() {
+    const anchor = fillFocus.current;
+    setFill(undefined);
+    requestAnimationFrame(() => { if (anchor?.isConnected) anchor.focus({ preventScroll: true }); });
+  }
+  function fillHandle(rowId: string | undefined, field: "score" | "cost") {
+    return rowId && rectOrigin?.rowId === rowId && rectOrigin.field === field && rectOrigin.workId === activeBoard.id
+      ? <RankingFillHandle origin={{ rowId, field }} begin={startFill} /> : null;
+  }
+
+  function navigateNumbers(event: KeyboardEvent<HTMLElement>) {
+    const field = event.currentTarget.dataset.rectangleField;
+    const rowId = event.currentTarget.dataset.rectangleRow;
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !rowId || (field !== "score" && field !== "cost") ||
+      event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key;
+    if (key === "Enter" && (event.repeat || input.getAttribute("aria-invalid") === "true")) {
+      event.preventDefault();event.stopPropagation();return;
+    }
+    const source = dataset.models.findIndex(row => row.rowId === rowId);
+    if (source < 0) return;
+    const fields = ["score", "cost"] as const;
+    const col = fields.indexOf(field);
+    let nextRow = source, nextCol = col;
+    if (key === "Enter" && !event.shiftKey) {
+      nextRow++;
+    } else if (key === "Tab") {
+      const next = source*2+col+(event.shiftKey ? -1 : 1);
+      if (next < 0) return;
+      nextRow = Math.floor(next/2);nextCol = next%2;
+    } else {
+      const editing = input.dataset.studioNumberDraft === "true" || input.selectionStart !== input.selectionEnd;
+      if (editing || event.shiftKey) return;
+      if (key === "ArrowLeft") nextCol--;
+      else if (key === "ArrowRight") nextCol++;
+      else if (key === "ArrowUp") nextRow--;
+      else if (key === "ArrowDown") nextRow++;
+      else return;
+    }
+    const nextId = dataset.models[nextRow]?.rowId, nextField = fields[nextCol];
+    if (!nextId || !nextField) return;
+    const table = event.currentTarget.closest("table");
+    const target = table && Array.from(table.querySelectorAll<HTMLElement>("[data-rectangle-row][data-rectangle-field]"))
+      .find(cell => cell.dataset.rectangleRow === nextId && cell.dataset.rectangleField === nextField)
+      ?.querySelector<HTMLInputElement>("input:not(:disabled)");
+    if (target) {
+      event.preventDefault();event.stopPropagation();target.focus();
+    }
+  }
+
+  function closeRectangle() {
+    const origin = rectFocus.current;
+    setRectangle(undefined);
+    requestAnimationFrame(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); });
+  }
+
 
   const failure = editor.activeSave?.status === "failed" && editor.activeSave.draft.boardId === activeBoard.id
     ? editor.activeSave.draft : undefined;
@@ -148,6 +278,28 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
 
   return (
     <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
+      {rowAction && <StudioRankingRowActions row={rowAction.model} title={rowAction.title} work={rowAction.work.target} position={rowAction.position}
+        close={closeRowAction} commit={async command => {
+          await editor.commitRelativeRow(command, rowAction.work);
+          setNotice(command.kind === "copy" ? "已复制为独立行，原件不变。" :
+            command.kind === "insert" ? "新行已插入所选位置，可撤销。" :
+            command.kind === "set-hidden" ? (command.hidden ? "已隐藏该行，可撤销。" : "已显示该行，可撤销。") :
+            command.kind === "move" ? "已移动该行，榜单使用手动顺序。可撤销。" : "已删除所选单行，可撤销。");
+        }} />}
+      {fill && <StudioRankingFill dataset={fill.dataset} origin={fill.origin} initialTarget={fill.through} work={fill.work.target}
+        close={closeFill}
+        commit={async step => {
+          const result = await editor.commitRectangle(step, fill.work);
+          setNotice(result === "saved" ? "已填充数值，可一次整体撤销。" : "数值未改变，没有写入。");
+        }} />}
+      {rectangle && <StudioRankingRectangleDialog dataset={rectangle.dataset} origin={rectangle.origin} initialText={rectangle.seed}
+        work={{ id: rectangle.work.target.id, version: rectangle.work.target.version }}
+        close={closeRectangle}
+        onCommit={async preview => {
+          const result = await editor.commitRectangle(preview, rectangle.work);
+          setNotice(result === "saved" ? "已覆盖矩形数值，可一次整体撤销。" : "数值未改变，没有写入。");
+          return true;
+        }} />}
       <RankingPaste key={activeBoard.id} prefix="studio" session={paste} dataset={dataset}
         savedDataset={activeBoard.dataset} draftSources={[rows.labels.drafts, rows.numericDrafts]}
         draftCount={dataset.models.length} scoreSuffix={scoreSuffix}
@@ -172,6 +324,18 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
               onClick={toggleBatch}>
               {batchRowsOpen ? "收起批量表格" : "打开批量表格"}
             </button>
+            {batchRowsOpen && <button type="button" id="studio-ranking-rect-open" className={styles.chipBtn}
+              onClick={() => {
+                if (rectOrigin?.workId === activeBoard.id && dataset.models.some(row => row.rowId === rectOrigin.rowId)) {
+                  startRectangle({ rowId: rectOrigin.rowId, field: rectOrigin.field });
+                }
+                else setNotice("请先选中批量表格中的分数或副轴数值格。");
+              }}>从当前格粘贴矩形…</button>}
+            {batchRowsOpen && <button type="button" id="studio-ranking-fill-open" className={styles.chipBtn}
+              onClick={() => {
+                if (rectOrigin?.workId === activeBoard.id) startFill({ rowId: rectOrigin.rowId, field: rectOrigin.field });
+                else setNotice("请先选中批量表格中的分数或副轴数值格。");
+              }}>向下填充…</button>}
             <button type="button" className={styles.chipBtn} onClick={sortModels}>
               <ArrowDownWideNarrow size={14} /> {sortDirection === "asc" ? "按分升序" : "按分降序"}
             </button>
@@ -188,11 +352,13 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
         {newRows.active &&
           <NewRankingRow key={activeBoard.id} metric={dataset.metric} draft={newRows.active} onChange={newRows.change}
             onAdd={commitNewModel} onCancel={() => newRows.discard(activeBoard.id)} />}
+        {batchRowsOpen && <small>数值格：Enter 下移，Tab 横移。未改值时可用方向键，改值时保留文本光标。</small>}
         {batchRowsOpen && dataset.models.some(row => row.rowId && overrides.has(row.rowId)) && <StudioRowColorHint />}
         {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
           <table className={styles.editorTable} data-ranking-drag-zone>
             <thead>
               <tr>
+                <th style={{ width: 52 }} scope="col">操作</th>
                 <th style={{ width: 28 }} title="点亮星标高亮主角模型">★</th>
                 <th style={{ width: 32 }} scope="col">显示</th>
                 <th style={{ width: 32 }}>色</th>
@@ -223,7 +389,18 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                 const override = row.rowId && overrides.get(row.rowId);
                 const isStarred = Boolean(row.rowId && highlightIds.includes(row.rowId));
                 return (
-                  <tr key={row.rowId ?? index} data-studio-row-hidden={row.hidden || undefined} {...batchDrag.rowProps(row.rowId)}>
+                  <tr key={row.rowId ?? index} data-studio-row-hidden={row.hidden || undefined} {...batchDrag.rowProps(row.rowId)}
+                    onContextMenu={event=>{
+                      if (!(event.target instanceof Element) || event.target.closest("input, textarea, button, select, a, [contenteditable=true]")) return;
+                      if (!row.rowId) return;
+                      event.preventDefault();
+                      openRowAction(row,event.currentTarget.querySelector<HTMLElement>("[data-row-action-open]") ?? undefined);
+                    }}>
+                    <td style={{ textAlign: "center" }}>
+                      <button type="button" className={styles.chipBtn} style={{minInlineSize:44,minBlockSize:44}} data-row-action-open=""
+                        id={`studio-ranking-row-actions-${index}`} aria-haspopup="dialog" aria-label={`行操作：${row.name} · ${row.provider}`}
+                        onClick={event=>openRowAction(row,event.currentTarget)}><MoreHorizontal size={14} aria-hidden /></button>
+                    </td>
                     <td style={{ textAlign: "center" }}>
                       <button
                         type="button"
@@ -271,15 +448,23 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                         field={rows.labels.field(row.rowId, row.provider)} compact
                         onCommit={provider => updateRow(row.rowId, { provider })} />
                     </td>
-                    <td>
+                    <td data-rectangle-row={row.rowId} data-rectangle-field="score" onKeyDownCapture={navigateNumbers}
+                      onFocusCapture={() => { if (row.rowId) setRectOrigin({ rowId: row.rowId, field: "score", workId: activeBoard.id }); }}
+                      onPasteCapture={event => pasteRectangle(event, row.rowId, "score")}>
+                      <div className={numericGrid.rankNumberWithFill}><div className={numericGrid.rankNumberInputSlot}>
                       <RankingNumberInput {...numberInputProps} row={row} field="score" inputId={`studio-model-score-${index}`}
                         ariaLabel={`第 ${index + 1} 行分数`} />
                       {failedCell && failedCell.rowId === row.rowId && failedCell.field === "score" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
+                      </div><div className={numericGrid.rankFillSlot}>{fillHandle(row.rowId, "score")}</div></div>
                     </td>
-                    <td>
+                    <td data-rectangle-row={row.rowId} data-rectangle-field="cost" onKeyDownCapture={navigateNumbers}
+                      onFocusCapture={() => { if (row.rowId) setRectOrigin({ rowId: row.rowId, field: "cost", workId: activeBoard.id }); }}
+                      onPasteCapture={event => pasteRectangle(event, row.rowId, "cost")}>
+                      <div className={numericGrid.rankNumberWithFill}><div className={numericGrid.rankNumberInputSlot}>
                       <RankingNumberInput {...numberInputProps} row={row} field="cost" inputId={`studio-model-cost-${index}`}
                         ariaLabel={`第 ${index + 1} 行${costLabel}`} />
                       {failedCell && failedCell.rowId === row.rowId && failedCell.field === "cost" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
+                      </div><div className={numericGrid.rankFillSlot}>{fillHandle(row.rowId, "cost")}</div></div>
                     </td>
                     <td>
                       <span style={{ display: "inline-flex", gap: 2 }}>

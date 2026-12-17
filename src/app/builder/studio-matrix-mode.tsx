@@ -22,6 +22,7 @@ import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
+import { MatrixGalleryCopyControl } from "./studio/_matrix/matrix-gallery-copy-control";
 import { MatrixSchemePanel } from "./studio/_matrix/matrix-scheme-panel";
 import { StudioMatrixPublish } from "./studio/_matrix/studio-matrix-publish";
 import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
@@ -36,6 +37,7 @@ import { ModelLibraryPicker } from "./model-library-picker";
 import { StudioHiddenRows } from "./studio-table-controls";
 import { MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
+import { MatrixRectPasteControl } from "./studio/_matrix/matrix-rect-paste-control";
 import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
 import { PendingFigureNotice } from "./studio/studio-figure-recovery";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
@@ -52,6 +54,7 @@ interface MatrixModeProps {
   modeSwitch: ReactNode;
   split: ReturnType<typeof useStudioSplitWidth>;
   initialView: "poster" | "table";
+  initialId?: string;
   writes: RefObject<Map<string | null, MatrixWrite>>;
   pasteDrafts: ReturnType<typeof useMatrixPasteDrafts>;
 }
@@ -64,16 +67,17 @@ export function StudioMatrixMode(props: MatrixModeProps) {
 
 function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: string }) {
   const [attempt, retry] = useState(0);
+  const initialId = props.initialId;
   const [result, setResult] = useState<{ joined?: JoinedMatrices; issue?: string }>({});
   useEffect(() => {
     let active = true;
-    void JoinedMatrices.open(library).then(joined => {
+    void JoinedMatrices.open(library, initialId).then(joined => {
       if (active) setResult({ joined });
     }, error => {
       if (active) setResult({ issue: error instanceof Error ? error.message : String(error) });
     });
     return () => { active = false; };
-  }, [library, attempt]);
+  }, [library, initialId, attempt]);
   if (result.joined) return <MatrixEditor joined={result.joined} {...props} />;
   return <div className={styles.boardSwitcherRow}>
     {props.modeSwitch}
@@ -110,7 +114,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const {
     commitSpec, updatePresentation, updateAppearance, selectHighlight,
     savePosterSettings, saveMetricParticipation, addMetricParticipant, setRowColor, updateRow, updateCellValue,
-    addRow, addPresetModel, removeRow,
+    addRow, addPresetModel, editStableRow,
   } = useMatrixEditing(session, visibleIndices);
   const { updateMeasure, editMeasureLabel, addMeasure, removeMeasure, updateWeight, resetWeights } = matrixColumnActions(session);
   const {
@@ -183,6 +187,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               className={styles.chipBtn} onClick={() => void changeJoined(() => joined.refresh())}>刷新矩阵</button>
             <button type="button" id="studio-matrix-undo" disabled={unpublished || !joined.canUndo}
               className={styles.chipBtn} onClick={() => void changeJoined(() => joined.undo())}>撤销</button>
+            <button type="button" id="studio-matrix-redo" disabled={unpublished || !joined.canRedo}
+              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.redo())}>重做</button>
           </>}
           <select
             id="studio-matrix-preset-select" disabled={switching || missing || Boolean(removed)}
@@ -209,11 +215,19 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           </button>
         </div>
         <div className={styles.toolRow}>
-          <StudioMatrixPublish key={session.sessionKey} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
+          {/* Keep the action hosts mounted when a new matrix session replaces the current draft. */}
+          <StudioMatrixPublish imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
             source={joined && { library: joined.library, kind: "matrix", id: joined.id, version: joined.version }}
             current={source => joined?.library === source.library && joined.id === source.id && draftId === source.id &&
               joined.version === source.version && currentDraft() === saved.draft}
             issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument} />
+          {joined && <MatrixGalleryCopyControl draft={saved.draft}
+            origin={{library:joined.library,id:joined.id,version:joined.version}}
+            disabled={Boolean(!joined.version || joined.id!==draftId || !saved.raw || saved.issue || missing || removed ||
+              unpublished || partials.hasDraft || cells.unmatched.length || cells.issue || review || directionReview ||
+              restoringDraft || pasteText || saveStatus.state!=="saved")}
+            matches={source=>joined.library===source.library&&joined.id===source.id&&draftId===source.id&&
+              joined.version===source.version&&currentDraft()===saved.draft} />}
         </div>
       </div>
 
@@ -407,10 +421,19 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别；无法判定时请先选择方向。计分列默认权重 50。</small>
                   </div>
                 )}
-                {batchTableOpen && <MatrixBatchTable key={session.sessionKey} partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
+                {batchTableOpen && <MatrixRectPasteControl key={session.sessionKey} draft={saved.draft}
+                  scope={{ library: joined?.library, work: draftId, version: joined?.version }}
+                  disabled={Boolean(switching || missing || removed || review || partials.hasDraft || saved.issue || saveStatus.state !== "saved")}
+                  commit={(next, expected) => {
+                    if (!joined || joined.library !== expected.library || joined.id !== expected.work ||
+                        joined.version !== expected.version || currentDraft() !== saved.draft) return Promise.resolve(false);
+                    return commitDraft(next);
+                  }}>
+                  <MatrixBatchTable partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
                   failedCell={failedCell}
-                  actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, removeRow,
-                    currentProvider: index => currentDraft().spec.rows[index]?.provider }} />}
+                  actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, editStableRow,
+                    currentProvider: index => currentDraft().spec.rows[index]?.provider }} />
+                </MatrixRectPasteControl>}
                 {noticesInTable && joined && (
                   <div role="region" aria-label="批量表格输入提示" tabIndex={0}
                     style={{ blockSize: "4.5em", minInlineSize: 0, overflow: "auto", overflowWrap: "anywhere",
@@ -451,7 +474,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                   }
                 }} />
               <MatrixStyleEditor onOpen={drawer.expand} groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
-                workKey={`matrix:${draftId ?? presetId}`} libraryId={joined?.library}
+                workKey={`matrix:${draftId ?? presetId}`} workTitle={saved.draft.spec.title} libraryId={joined?.library}
                 revision={joined?.version} confirmedUndo={session.figures.confirmedUndo}
                 {...figure} value={presentation.figureStyle}
                 mode={matrixFigureMode(presentation.viewMode, visuals.publication.rankedRows.length)}

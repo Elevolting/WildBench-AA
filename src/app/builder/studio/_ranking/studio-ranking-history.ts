@@ -1,17 +1,18 @@
 import type { RankingDataset } from "../../../../shared/ranking";
-import type { RankingEdit } from "../../leaderboard-undo";
+import type { RankingEdit, RankingRedo } from "../../leaderboard-undo";
 import { sameRankingValue } from "../../ranking-merge";
 
 export interface RankingHistory {
   edits: readonly RankingEdit[];
   available: number;
+  future: readonly RankingRedo[];
   group: string | null;
   writtenAt: number;
   conflict: readonly RankingEdit[] | null;
 }
 
 export const emptyRankingHistory: RankingHistory = {
-  edits: [], available: 0, group: null, writtenAt: 0, conflict: null,
+  edits: [], available: 0, future: [], group: null, writtenAt: 0, conflict: null,
 };
 
 /** Sharing a storage transaction does not combine separately committed cells into a single undo step. */
@@ -59,12 +60,12 @@ export function recordRankingHistory(history: RankingHistory, edit: RankingEdit,
       history.available > 0 && last?.after === edit.before) {
     if (sameRankingValue(last.before, edit.after)) return consumeRankingHistory(history, [last]);
     return {
-      ...history, writtenAt, conflict: null,
+      ...history, future: [], writtenAt, conflict: null,
       edits: [...history.edits.slice(0, -1), { before: last.before, after: edit.after }],
     };
   }
   return {
-    edits: [...history.edits, edit], available: Math.min(20, history.available + 1),
+    edits: [...history.edits, edit], future: [], available: Math.min(20, history.available + 1),
     group, writtenAt, conflict: null,
   };
 }
@@ -74,4 +75,15 @@ export function consumeRankingHistory(history: RankingHistory, completed: readon
   const retain = (edit: RankingEdit) => !removed.has(edit);
   const available = history.available ? history.edits.slice(-history.available).filter(retain).length : 0;
   return { ...emptyRankingHistory, edits: history.edits.filter(retain), available };
+}
+
+export function acknowledgeRankingUndo(history: RankingHistory, step: RankingRedo): RankingHistory {
+  const next = consumeRankingHistory(history, [step.edit]);
+  return { ...next, future: [...history.future.slice(-19), step] };
+}
+
+export function acknowledgeRankingRedo(history: RankingHistory, step: RankingRedo): RankingHistory {
+  if (history.future.at(-1) !== step) return history;
+  return { ...history, edits: [...history.edits, step.edit], available: Math.min(20, history.available + 1),
+    future: history.future.slice(0, -1), group: null, writtenAt: 0, conflict: null };
 }

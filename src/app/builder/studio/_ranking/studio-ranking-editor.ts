@@ -5,7 +5,23 @@ import type { RankingDataset } from "../../../../shared/ranking";
 import { browserLeaderboards, type LeaderboardStorage } from "../../leaderboard-storage";
 import { useBoardCommands, useRankingBoards, type StoreUpdate, type StoreWrite } from "../../_leaderboards/use-ranking-boards";
 import { useStudioRankingSaves } from "./studio-ranking-saves";
+import type { RankingUndo } from "../sample-library";
+import { captureRemovedEndpoints, type RankingEdit } from "../../leaderboard-undo";
+import { updateBoardDataset } from "../../leaderboard-store";
+import { sameDocumentValue } from "../../../../shared/document-json";
+import { applyRankingRectangle, type RankingRectangle } from "./studio-ranking-rectangle";
+import { applyRankingRelativeChange, type RankingRelativeRow } from "./studio-ranking-relative-row";
 import { useRankingUndo } from "../../use-ranking-undo";
+
+export interface ScopedRankingWrite<Proposal> {
+  target: { library: string; id: string; version: number };
+  preview?: Proposal;
+  receipt?: RankingUndo;
+  edit?: RankingEdit;
+}
+
+export type RankingRectangleWrite = ScopedRankingWrite<RankingRectangle>;
+export type RankingRelativeRowWrite = ScopedRankingWrite<RankingRelativeRow>;
 
 export function useStudioRankingEditor(example: RankingDataset, storage: LeaderboardStorage = browserLeaderboards) {
   const { store, activeBoard: storedBoard } = useRankingBoards(example, storage);
@@ -38,6 +54,53 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
       waiting.delete(result);
       if (!waiting.size) writes.current.delete(id);
     });
+  }
+
+  async function commitRows<Proposal>(step: Proposal, action: ScopedRankingWrite<Proposal>,
+    transform: (dataset: RankingDataset, proposal: Proposal) => RankingDataset) {
+    const session = numberScope(), wanted = action.target;
+    if (!session || session.library !== wanted.library || session.id !== wanted.id || boardId !== wanted.id) {
+      throw new Error("工作库或作品不同。请回到原榜单重新预览。");
+    }
+    if (action.receipt?.attempt && action.preview !== step) {
+      throw new Error("上次保存回执仍待核对。请核对原预览，不要在回执不明时另改目标。");
+    }
+    if (!action.receipt?.attempt && (session.version !== wanted.version || writesFor(boardId).length || hasUnsavedData())) {
+      throw new Error("榜单版本或待保存数据已变化。请先保存或放弃原编辑，再重新打开操作。");
+    }
+    if (!action.receipt?.attempt) {
+      const current = currentDataset();
+      if (sameDocumentValue(transform(current, step), current)) {
+        return "unchanged" as const;
+      }
+    }
+    action.preview = step;
+    const intent = action.receipt ??= { id: wanted.id, strictBaseVersion: wanted.version };
+    setError("");
+    let failed = "";
+    const result = await write(wanted.id, Object.assign((state: Parameters<StoreUpdate>[0]) => {
+      const current = state.boards.find(item => item.id === wanted.id);
+      if (state.activeId !== wanted.id || !current) throw new Error("只能批量覆盖已确认的原榜单。");
+      const next = transform(current.dataset, step);
+      const stateAfter = updateBoardDataset(state, wanted.id, next, new Date().toISOString());
+      const savedBoard = stateAfter.boards.find(item => item.id === wanted.id);
+      if (!savedBoard) throw new Error("原榜单已不可用，此操作没有写入。");
+      action.edit = captureRemovedEndpoints([{ before: current.dataset, after: savedBoard.dataset }], current.generationArrow)[0];
+      return stateAfter;
+    }, { rankingUndo: intent }), message => { failed = message; });
+    if (!result || intent.unproven || !action.edit) {
+      throw new Error(failed || "没有核实到本次覆盖回执，未登记新的历史动作。");
+    }
+    undo.record(wanted.id, [action.edit]);
+    return "saved" as const;
+  }
+
+  function commitRectangle(step: RankingRectangle, action: RankingRectangleWrite) {
+    return commitRows(step, action, (dataset, rectangle) => ({ ...dataset, models: applyRankingRectangle(dataset, rectangle) }));
+  }
+
+  function commitRelativeRow(step: RankingRelativeRow, action: RankingRelativeRowWrite) {
+    return commitRows(step, action, applyRankingRelativeChange);
   }
 
   function updateStore(update: StoreUpdate): StoreWrite {
@@ -78,7 +141,7 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   }
 
   return {
-    ...commands, numberScope, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
+    ...commands, numberScope, commitRectangle, commitRelativeRow, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
     hasPendingWrites: () => writes.current.size > 0 || logoWrites.pendingSaves().length > 0 ||
       commands.changingBoard || undo.pendingChange().length > 0,

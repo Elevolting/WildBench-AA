@@ -11,6 +11,7 @@ import type { FigureAspectGeometry } from "./figure-frame-content";
 import { verifyExportHead, type ExportHead } from "./studio/live-export-head";
 import { exportChartPng } from "./chart-library/export-chart-png";
 import { FigurePlacementGuides } from "./figure-placement-guides";
+import { FigurePlotResize, type PlotSize } from "./figure-plot-resize";
 
 type Props = {
   owner: string;
@@ -21,6 +22,9 @@ type Props = {
   nativeMatrixTable?: boolean;
   shareReader?: { denseVertical: boolean };
   sourcePlacement?: boolean;
+  watermarkPlacement?: boolean;
+  legendPlacement?: boolean;
+  plotResize?: boolean;
   readAspectInk?: () => FigureAspectGeometry | undefined;
   readAspectViewport?: () => number | undefined;
   tableRows?: readonly { key: string; label: string }[];
@@ -28,7 +32,7 @@ type Props = {
   slotExportHead?: ExportHead;
   readAppliedSlotCard?: () => HTMLElement | null;
   onApply: (frame: FigureFrame | undefined) => void;
-  renderPreview?: (frame: FigureFrame, paperPreview?: boolean, referenceWidth?: number, savedSlotProof?: boolean) => ReactNode;
+  renderPreview?: (frame: FigureFrame, paperPreview?: boolean, referenceWidth?: number, savedSlotProof?: boolean, naturalPlotPreview?: boolean) => ReactNode;
 };
 
 const ratios = [{ value: "auto", label: "原始画布" }, ...["16:9", "1:1", "9:16"].map(value => ({ value, label: value }))];
@@ -90,7 +94,7 @@ export function FigureFrameEditor(props: Props) {
   return <FrameInspector key={JSON.stringify([props.libraryId ?? null, props.owner])} {...props} />;
 }
 
-function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTable, shareReader, sourcePlacement, rankMeasures, tableRows, onApply, slotExportHead, readAppliedSlotCard, renderPreview, readAspectInk, readAspectViewport }: Props) {
+function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTable, shareReader, sourcePlacement, watermarkPlacement, legendPlacement, plotResize, rankMeasures, tableRows, onApply, slotExportHead, readAppliedSlotCard, renderPreview, readAspectInk, readAspectViewport }: Props) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -115,6 +119,9 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   const [freezeFirst, setFreezeFirst] = useState(false);
   const [resizeColumns, setResizeColumns] = useState(false);
   const [placement, setPlacement] = useState(false);
+  const [naturalPlotEdit, setNaturalPlotEdit] = useState(false);
+  const naturalPlotEligible = Boolean(plotResize && draft.ratio === "auto" && !draft.trimExtraPaper && !draft.tableOnly && !slot);
+  const showNaturalPlot = naturalPlotEligible && (naturalPlotEdit || Boolean(draft.naturalPlotSize));
   const [shareReading, setShareReading] = useState(false);
   const canReadShare = Boolean(shareReader && !slot && !draft.tableOnly && draft.ratio !== "auto" && !placement);
   const showShare = canReadShare && shareReading;
@@ -247,6 +254,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
     setFreezeFirst(false);
     setResizeColumns(false);
     setPlacement(false);
+    setNaturalPlotEdit(false);
     setShareReading(false);
     setAspectSource(readAspectInk?.());
     setAspectViewport(readAspectViewport?.());
@@ -273,6 +281,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
       if (field !== "rankTint") delete changed.tableOnly;
       if (field === "ratio") {
         delete changed.trimExtraPaper;
+        delete changed.naturalPlotSize;
         if (next === "auto") { delete changed.aspectInkWidth; delete changed.aspectPlotHeight; }
       }
       return changed;
@@ -280,11 +289,29 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
     setDeleting(false);
   }
 
+  function changePlotSize({ width, height }: PlotSize) {
+    if (stale || disabled) return;
+    setDraft(prior => {
+      const next = { ...prior };
+      if (width === undefined) delete next.aspectInkWidth;
+      else next.aspectInkWidth = width;
+      if (height === undefined || width === undefined) delete next.aspectPlotHeight;
+      else next.aspectPlotHeight = height;
+      if (prior.ratio === "auto" && !prior.trimExtraPaper) {
+        if (width !== undefined && height !== undefined) next.naturalPlotSize = true;
+        else delete next.naturalPlotSize;
+      }
+      return next;
+    });
+  }
+
   function tightenPaper() {
     if (!aspectSource || !draft || draft.tableOnly || stale || disabled) return;
     const geometry = aspectSource;
+    setNaturalPlotEdit(false);
     setDraft(prior => {
       const next: FigureFrame = { ...prior, ratio: "auto", trimExtraPaper: true, aspectInkWidth: geometry.width };
+      delete next.naturalPlotSize;
       if (geometry.plotHeight !== undefined) next.aspectPlotHeight = geometry.plotHeight;
       else delete next.aspectPlotHeight;
       return next;
@@ -499,6 +526,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
       frame.ratio = pick;
       delete frame.tableOnly;
       delete frame.trimExtraPaper;
+      delete frame.naturalPlotSize;
       delete frame.aspectInkWidth;
       delete frame.aspectPlotHeight;
     }
@@ -562,7 +590,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
                 // author's table decoration. Full presets can still supply it.
                 if (!layout.tableDecoration && prior.tableDecoration) layout.tableDecoration = prior.tableDecoration;
                 if (prior.rowEmphasis) layout.rowEmphasis = prior.rowEmphasis;
-                if (slot) { layout.ratio = slot; delete layout.trimExtraPaper; delete layout.aspectInkWidth; delete layout.aspectPlotHeight; }
+                if (slot) { layout.ratio = slot; delete layout.trimExtraPaper; delete layout.naturalPlotSize; delete layout.aspectInkWidth; delete layout.aspectPlotHeight; }
                 return { ...layout, ...(prior.rankColumns ? { rankColumns: prior.rankColumns } : {}), ...(prior.rankOrder ? { rankOrder: prior.rankOrder } : {}) };
               }); setNumberText({}); setTableText({}); setTypeText({}); setName(shelf?.items.some(entry => entry.id === item.id) ? item.name : ""); }
             }} />
@@ -607,6 +635,14 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
           {draft.trimExtraPaper ? <small role="status">已预览紧边画布，纸张内边距仍保留 {draft.padding} px。取消可回到原比例。</small> :
             <small>保留纸张内边距与内容，把额外留白收紧为原始比例；先预览，再应用。</small>}
         </div>}
+        {naturalPlotEligible && <div className={styles.actions}>
+          {!showNaturalPlot ? <button type="button" disabled={Boolean(disabled || stale || placement)} onClick={() => setNaturalPlotEdit(true)}>
+            调整绘图区尺寸
+          </button> : <button type="button" disabled={Boolean(disabled || stale || placement)} onClick={() => {
+            changePlotSize({}); setNaturalPlotEdit(false);
+          }}>恢复自动绘图区尺寸</button>}
+          <small>保留原始画布比例。改动只预览，应用后才保存。</small>
+        </div>}
         {draft.tableOnly && <p className={styles.full} role="status">未启用外框。调整表格不会添加水印、边距或纸张比例；如需外框，请选择上方预设或调整下方纸张参数。</p>}
         {rankMeasures && renderPreview && <div className={styles.full}>
           <button type="button" aria-pressed={freezeFirst} onClick={() => { setPlacement(false); setResizeColumns(false); setFreezeFirst(prior => !prior); }}>冻结模型列</button>
@@ -615,7 +651,22 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
           {resizeColumns && <small>拖边缘或按方向键调宽；双击适宽。先松手看草稿，再应用。表格其他区域仍可横滑。</small>}
         </div>}
         {canPlace && preview && <button type="button" className={styles.placementMode} aria-pressed={placement}
-          onClick={() => { setFreezeFirst(false); setResizeColumns(false); setPlacement(value => !value); }}>移动画布元素</button>}
+          onClick={event => {
+            const opener = event.currentTarget;
+            setFreezeFirst(false);
+            setResizeColumns(false);
+            setPlacement(!placement);
+            if (!placement && window.matchMedia("(max-width: 680px)").matches) {
+              // The sticky Apply bar can hide almost all of the lower drop half.
+              // Bring the opener and the drop well up together; keep native focus
+              // on the button that entered the mode.
+              requestAnimationFrame(() => {
+                if (opener.isConnected && opener.getAttribute("aria-pressed") === "true") {
+                  opener.scrollIntoView({ block: "start", inline: "nearest" });
+                }
+              });
+            }
+          }}>移动画布元素</button>}
         {canReadShare && <div className={styles.shareOptions} data-export-exclude>
           <button type="button" aria-pressed={showShare} aria-controls={id + "-preview"} onClick={event => {
             const section = event.currentTarget.parentElement;
@@ -634,7 +685,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
             这张纵向柱图的模型较多，小图里长名称可能读不清。可回到样式，把「柱图方向」改为横向，再用「裁掉多余留白」预览长图。
           </p>}
         </div>}
-        {renderPreview && preview && <FigurePlacementGuides key={placement ? JSON.stringify(["position", selected, Boolean(draft.tableOnly)]) : "preview"} frame={preview} preview={previewRoot} enabled={canPlace && placement} sourceOnly={!nativeMatrixTable} disabled={stale || disabled || resizeColumns || freezeFirst}
+        {renderPreview && preview && <FigurePlacementGuides key={placement ? JSON.stringify(["position", selected, Boolean(draft.tableOnly)]) : "preview"} frame={preview} preview={previewRoot} enabled={canPlace && placement} scope={nativeMatrixTable || legendPlacement ? "all" : watermarkPlacement ? "paper" : "source"} disabled={stale || disabled || resizeColumns || freezeFirst}
           place={(role, slot) => setDraft(prior => prior[role] === slot ? prior : { ...prior, [role]: slot })}>
           <div ref={previewRoot} id={id + "-preview"} className={styles.full + " " + styles.preview + (showShare ? " " + styles.shareReading : "")} tabIndex={0} role="region" aria-label="外框预览">
           <FrameTableFreezePreview.Provider value={freezeFirst}>
@@ -644,12 +695,15 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
                   {renderPreview(preview, false, aspectViewport)}
                 </ShareWidthSample> : renderPreview(preview, placement || (Boolean(slot) || aspectPreview) && !resizeColumns && !freezeFirst,
                   (Boolean(slot) || aspectPreview) && !resizeColumns && !freezeFirst ? aspectViewport : undefined,
-                  Boolean(slot && savedSlot) && !resizeColumns && !freezeFirst)}
+                  Boolean(slot && savedSlot) && !resizeColumns && !freezeFirst, showNaturalPlot)}
               </FrameTableFitPreview.Provider>
             </FrameTableResizePreview.Provider>
           </FrameTableFreezePreview.Provider>
           </div>
         </FigurePlacementGuides>}
+        {plotResize && preview && !draft.tableOnly && (draft.ratio !== "auto" || draft.trimExtraPaper || showNaturalPlot) &&
+          <FigurePlotResize preview={previewRoot} value={{ width: draft.aspectInkWidth, height: draft.aspectPlotHeight }}
+            disabled={Boolean(stale || disabled || placement || showShare)} change={changePlotSize} />}
         </div>
         {rankMeasures && <fieldset className={styles.full}>
           <legend>数值表排版</legend>

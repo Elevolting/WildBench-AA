@@ -1116,6 +1116,20 @@
   font-weight: 600;
 }
 
+/* Wrap tooltip names/metrics independently of a two-character fallback mark. */
+.tooltip .mark[data-mark-fallback] {
+  min-inline-size: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+}
+
+.tooltip .mark[data-mark-fallback] > span {
+  line-height: 1;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 .tooltip dl {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1908,6 +1922,21 @@
 .paperModelCell span {
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Two-character fallback marks are one ink token. The table row and logo's
+   authored block size stay unchanged; only the fallback's ink width may grow. */
+.paperModelCell .mark[data-mark-fallback] {
+  min-inline-size: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+}
+
+.paperModelCell .mark[data-mark-fallback] > span {
+  line-height: 1;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .paperBestCell {

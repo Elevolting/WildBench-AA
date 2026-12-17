@@ -218,6 +218,8 @@ export interface FigureFrame {
   aspectPlotHeight?: number;
   /** Intentional tight paper; preserve authored padding and do not crop to a fixed ratio. */
   trimExtraPaper?: true;
+  /** An authored single-plot size on the original canvas, without selecting tight paper. */
+  naturalPlotSize?: true;
   title: "normal" | "large" | "small" | "hidden";
   subtitle: "normal" | "small" | "hidden";
   watermark: "top" | "bottom" | "hidden";
@@ -427,7 +429,7 @@ export function updateFigureLayouts(
 
 export function readFigureFrame(value: unknown, allowLayouts = true): FigureFrame {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).length !== Object.keys(aa).length + ["table", "tableType", "tableDecoration", "rowEmphasis", "rankColumns", "rankOrder", "rankTint", "tableOnly", "aspectInkWidth", "aspectPlotHeight", "trimExtraPaper", ...(allowLayouts ? ["layouts"] : [])].filter(key => Object.prototype.hasOwnProperty.call(value, key)).length ||
+      Object.keys(value).length !== Object.keys(aa).length + ["table", "tableType", "tableDecoration", "rowEmphasis", "rankColumns", "rankOrder", "rankTint", "tableOnly", "aspectInkWidth", "aspectPlotHeight", "trimExtraPaper", "naturalPlotSize", ...(allowLayouts ? ["layouts"] : [])].filter(key => Object.prototype.hasOwnProperty.call(value, key)).length ||
       !Object.keys(aa).every(key => Object.prototype.hasOwnProperty.call(value, key))) invalid("字段");
   const v = value as Record<string, unknown>;
   if (v.version !== 1) invalid("版本");
@@ -436,8 +438,11 @@ export function readFigureFrame(value: unknown, allowLayouts = true): FigureFram
   const hasAspectInkWidth = Object.prototype.hasOwnProperty.call(v, "aspectInkWidth");
   const trimExtraPaper = Object.prototype.hasOwnProperty.call(v, "trimExtraPaper");
   if (trimExtraPaper && (v.trimExtraPaper !== true || tableOnly || v.ratio !== "auto" || !hasAspectInkWidth)) invalid("收紧画布");
+  const naturalPlotSize = Object.prototype.hasOwnProperty.call(v, "naturalPlotSize");
+  if (naturalPlotSize && (v.naturalPlotSize !== true || tableOnly || trimExtraPaper || v.ratio !== "auto" ||
+    !hasAspectInkWidth || !Object.prototype.hasOwnProperty.call(v, "aspectPlotHeight"))) invalid("原始画布绘图区");
   const ink = v.aspectInkWidth;
-  if (hasAspectInkWidth && (tableOnly || v.ratio === "auto" && !trimExtraPaper ||
+  if (hasAspectInkWidth && (tableOnly || v.ratio === "auto" && !trimExtraPaper && !naturalPlotSize ||
     typeof ink !== "number" || !Number.isInteger(ink) || ink < figureAspectInkRange[0] || ink > figureAspectInkRange[1])) invalid("画幅内容宽度");
   const hasAspectPlotHeight = Object.prototype.hasOwnProperty.call(v, "aspectPlotHeight");
   const aspectPlotHeight = v.aspectPlotHeight;
@@ -451,6 +456,7 @@ export function readFigureFrame(value: unknown, allowLayouts = true): FigureFram
     ...(hasAspectInkWidth ? { aspectInkWidth: ink as number } : {}),
     ...(hasAspectPlotHeight ? { aspectPlotHeight: aspectPlotHeight as number } : {}),
     ...(trimExtraPaper ? { trimExtraPaper: true as const } : {}),
+    ...(naturalPlotSize ? { naturalPlotSize: true as const } : {}),
     title: choice(v.title, ["normal", "large", "small", "hidden"], "标题"),
     subtitle: choice(v.subtitle, ["normal", "small", "hidden"], "副标题"),
     watermark: choice(v.watermark, ["top", "bottom", "hidden"], "水印"),

@@ -120,6 +120,7 @@ export interface RankingOperation {
 // to browser storage; the original edit owns its attempt across a retry.
 export interface RankingUndo {
   id: string;
+  strictBaseVersion?: number;
   attempt?: { op: RankingOperation; body: StoredLeaderboard };
   unproven?: boolean;
   newer?: boolean;
@@ -233,7 +234,7 @@ export class SampleLibrary implements LeaderboardStorage {
       explicit = !identity.id) {
     let directory = await list();
     const ranking = directory.find(item => item.id === requested);
-    const startup = explicit && requested && !ranking ? await workClient.directory(requested) : undefined;
+    const startup = explicit && requested && !ranking ? await workClient.directory(requested, identity.id ? "exact" : undefined) : undefined;
     if (explicit && requested && !ranking && startup?.current?.id !== requested) throw new Error("未找到指定作品，请检查工作库与回收站。");
     if (!directory.length) {
       await put(exampleBoard(example), 0);
@@ -382,8 +383,9 @@ export class SampleLibrary implements LeaderboardStorage {
 
   private async undo(target: string, update: Update, undo: RankingUndo) {
     const library = this.identity.id;
+    const action = undo.strictBaseVersion === undefined ? "撤销" : "批量覆盖";
     if (undo.id !== target || joinedHeaders()["X-WildBench-Library"] !== library) {
-      throw new Error("工作库或榜单已切换，请回到原库核对撤销。");
+      throw new Error(`工作库或榜单已切换，请回到原库核对${action}。`);
     }
     // An old replay is evidence of this operation, not proof of the current
     // head. Never run the updater again once its exact receipt is confirmed.
@@ -391,9 +393,9 @@ export class SampleLibrary implements LeaderboardStorage {
       await checkActive(op, library, head);
       const version = await acceptedVersion(op, library, head, op.operationId);
       if (version === null) return null;
-      if (version !== op.baseVersion + 1) throw new Error("撤销回执版本不符，请核对工作库。");
+      if (version !== op.baseVersion + 1) throw new Error(`${action}回执版本不符，请核对工作库。`);
       if (head.version === version && !sameDocumentValue(head.body, undo.attempt?.body)) {
-        throw new Error("撤销回执与当前内容不符，请核对工作库。");
+        throw new Error(`${action}回执与当前内容不符，请核对工作库。`);
       }
       undo.newer = head.version > version;
       return head;
@@ -407,11 +409,15 @@ export class SampleLibrary implements LeaderboardStorage {
         requireBinding(prior.op, library, target);
         if (confirmed) return this.publish(confirmed);
       }
+      if (undo.strictBaseVersion !== undefined && current.version !== undo.strictBaseVersion) {
+        this.publish(current);
+        throw new Error("榜单版本已变化，本次操作没有写入。请在原榜单重新打开操作。");
+      }
       const previous = stateFor(current, this.directory);
       const next = update(previous);
       const [body] = next.boards;
       if (next.activeId !== target || next.boards.length !== 1 || body?.id !== target) {
-        throw new Error("撤销目标不符，未另建或覆盖。");
+        throw new Error(`${action}目标不符，未另建或覆盖。`);
       }
       const sameBase = prior && current.version === prior.op.baseVersion;
       const op = sameBase ? prior.op : { id: target, library, baseVersion: current.version,
@@ -425,13 +431,14 @@ export class SampleLibrary implements LeaderboardStorage {
         return this.publish(current);
       }
       if (sameBase && !sameDocumentValue(body, { ...prior.body, updatedAt: body.updatedAt })) {
-        throw new Error("撤销内容已变化，请先核对原操作。");
+        throw new Error(`${action}内容已变化，请先核对原操作。`);
       }
       const request = sameBase ? prior.body : body;
       undo.attempt = { op, body: request };
       const saved = await put(request, current.version, op.operationId, async () => {
         const verified = await reconcile(op, await required(target));
-        if (!verified) throw new Error("未收到撤销回执，未能核实本次操作，请再次点击撤销核对。");
+        if (!verified) throw new Error(undo.strictBaseVersion === undefined
+          ? "未收到撤销回执，未能核实本次操作，请再次点击撤销核对。" : "未收到批量覆盖回执，请保留原预览并再次确认核对。");
         return verified;
       });
       if (saved) {
@@ -440,7 +447,7 @@ export class SampleLibrary implements LeaderboardStorage {
       }
       undo.attempt = undefined; // Explicit CAS conflict: recompute against a new active head.
     }
-    throw new Error("工作库连续发生修改，请核对后重新撤销。");
+    throw new Error(`工作库连续发生修改，请核对后重新${action}。`);
   }
 
   update = (_example: RankingDataset, updater: Update) => {

@@ -1,7 +1,7 @@
 import { measureFigureValues } from "./figure-bounds";
 import { modelBrand } from "./model-brand";
 import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
-import { useContext, useId, type CSSProperties, type ReactNode } from "react";
+import { useContext, useId, useRef, type CSSProperties, type PointerEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { paints, paintValue, type FigureStyle } from "../../shared/figure-style";
 import { figureDark, figureEdge, figureInk, insideLabelColor, insetEdge } from "./figure-paint";
 import { Bar, BarChart, CartesianGrid, Customized, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
@@ -11,7 +11,8 @@ import { ChartTooltip } from "./chart-tooltip";
 import { ColumnGenerationArrow, RowGenerationArrow, type GenerationEndpoints } from "./generation-arrow";
 import type { WatermarkPosition } from "./leaderboard-store";
 import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-axis-tick";
-import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
+import { chartLabelsForObservations, type ChartLabel } from "./_leaderboards/ranking-chart-labels";
+import { formatModelLabel, splitModelLabel } from "./model-label";
 import { competitionRanks, providerMonogram, signedScoreAxis, type RankedModel, type SortDirection } from "./model-ranking";
 import { useRankingDrag } from "./ranking-reorder";
 import { visibleBasePublishers } from "./model-attribution-mark";
@@ -27,7 +28,7 @@ interface ScoreRect {
   payload?: ColumnModel;
 }
 
-export type ColumnModel = RankedModel & { color?: string; faded?: boolean; scoreNote?: string };
+export type ColumnModel = RankedModel & { color?: string; faded?: boolean; scoreNote?: string; sourceObservation?: number; galleryLabel?: string; galleryEditLabel?: string; galleryTargetKey?: string; galleryRosterLabel?: ChartLabel };
 export interface ColumnAxis { maximum: number; ticks: number[] }
 
 export function ApiPattern({ id }: { id: string }) {
@@ -90,6 +91,7 @@ export function ScoreChart({
   styleOptions,
   legend,
   onMoveModel,
+  onActivateModel,
   sample = false,
 }: {
   sample?: boolean;
@@ -106,10 +108,64 @@ export function ScoreChart({
   styleOptions?: ScoreChartStyleOptions;
   legend?: ReactNode;
   onMoveModel?: (from: string, to: string) => void;
+  onActivateModel?: (id: string, trigger: Element, painted: string) => void;
 }) {
   const texture = useId();
   const artwork = useContext(MatrixArtworkContext);
   const drag = useRankingDrag(onMoveModel);
+  const press = useRef<{ pointer: number; id: string; x: number; y: number; moved: boolean } | null>(null);
+  function markMotion(event: PointerEvent<Element>) {
+    const start = press.current;
+    if (start?.pointer === event.pointerId &&
+      (Math.hypot(start.x - event.clientX, start.y - event.clientY) >= 5 ||
+       event.currentTarget.closest("[data-author-canvas-pinching], [data-panning]"))) start.moved = true;
+  }
+  function markProps(model: ColumnModel, painted: string) {
+    const grip = drag.handleProps(model.rowId);
+    const id = model.galleryTargetKey ?? model.rowId;
+    if (!onActivateModel || sample || !id) return grip;
+    return {
+      ...grip,
+      role: "button" as const,
+      tabIndex: 0,
+      "aria-label": model.galleryEditLabel ?? `编辑柱子：${model.name}`,
+      "aria-haspopup": "dialog" as const,
+      "data-studio-column-edit": model.galleryEditLabel ? undefined : id,
+      "data-gallery-column-edit": model.galleryEditLabel ? id : undefined,
+      onPointerDown(event: PointerEvent<Element>) {
+        if (event.isPrimary && event.button === 0) {
+          press.current = { pointer: event.pointerId, id, x: event.clientX, y: event.clientY, moved: false };
+        } else if (press.current) press.current.moved = true;
+        grip.onPointerDown?.(event);
+      },
+      onPointerMove(event: PointerEvent<Element>) {
+        markMotion(event);
+        grip.onPointerMove?.(event);
+      },
+      onPointerUp(event: PointerEvent<Element>) {
+        markMotion(event);
+        grip.onPointerUp?.(event);
+      },
+      onPointerCancel(event: PointerEvent<Element>) {
+        if (press.current?.pointer === event.pointerId) press.current.moved = true;
+        grip.onPointerCancel?.(event);
+      },
+      onClick(event: MouseEvent<Element>) {
+        const start = press.current;
+        press.current = null;
+        // Native assistive activation has detail 0; physical clicks require
+        // the same mark and no move, even if the pointer dragged and returned.
+        if (event.detail !== 0 && (start?.id !== id || start.moved)) return;
+        onActivateModel(id, event.currentTarget, painted);
+      },
+      onKeyDown(event: KeyboardEvent<Element>) {
+        if ((event.key !== "Enter" && event.key !== " ") || event.repeat ||
+          event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        onActivateModel(id, event.currentTarget, painted);
+      },
+    };
+  }
   const configuredArrow = styleOptions?.generationArrow;
   const arrow = configuredArrow && models.some(({ rowId }) => rowId === configuredArrow.from) &&
     models.some(({ rowId }) => rowId === configuredArrow.to) ? configuredArrow : undefined;
@@ -134,7 +190,17 @@ export function ScoreChart({
   const mutedColor = textPaint ? inkColor : isDark ? "#94a3b8" : chartTheme.tick.fill;
   const gridColor = grid ? grid : isDark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid;
 
-  const chartLabels = chartLabelsFor(models);
+  // Use the chart-only label while continuing to bind brands, source,
+  // tooltips' measures, and all interactions to the original model row.
+  const chartLabels = chartLabelsForObservations(models.map(model => model.visualLabel
+    ? { ...model, name: formatModelLabel(model.visualLabel, splitModelLabel(model.name).effort) }
+    : model)).map((item, index) => {
+      const label = models[index].galleryLabel;
+      if (!label) return models[index].galleryRosterLabel ?? item;
+      const detail = models[index].sourceObservation === undefined ? "" : "原点 " + models[index].sourceObservation;
+      const full = detail ? label + " · " + detail : label;
+      return { name: label, detail, effort: "", full, compact: full };
+    });
   const scores = models.map((model) => model.score);
   const minVal = scores.length ? Math.min(...scores, refLine?.value ?? Infinity) : 0;
   const maxVal = scores.length ? Math.max(...scores, refLine ? refLine.value : -Infinity) : 1;
@@ -197,7 +263,7 @@ export function ScoreChart({
           const rowProps = drag.rowProps(model.rowId);
           return (
             <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
-              {...rowProps} {...drag.handleProps(model.rowId)} className={styles.hbarRow}
+              {...rowProps} {...markProps(model, baseColor)} className={styles.hbarRow}
               style={{ ...rowProps.style, opacity: rowProps["data-ranking-dragging"] ? undefined : dimmed ? 0.45 : 1 }}>
               <span className={styles.hbarRank} style={{ color: mutedColor }} data-testid="score-horizontal-rank" aria-label={`第 ${ranks.get(model.score)} 名`}>
                 {String(ranks.get(model.score)).padStart(2, "0")}
@@ -345,8 +411,13 @@ export function ScoreChart({
                 const labelWidth = formatted.length * (labelFit ? labelSize * 0.84 : width >= 30 ? 8 : 7) + 6;
                 // A narrow custom bar cannot hold a complete number; put that label outside instead.
                 const fits = Math.abs(height) >= labelSize + 8 && width >= labelWidth;
-                const placeInside = labelFit ? (inBar || crossesBottom) && fits :
-                  inBar || (crossesBottom && Math.abs(height) >= 22 && width >= labelWidth);
+                // On dense observation tiles, keep labels at the plotted extremes from
+                // being clipped by the SVG's data area. Do not move the bar or its scale.
+                const nearTopForObservation = payload.sourceObservation !== undefined && !negative &&
+                  upper > lower && (upper - payload.score) / (upper - lower) < .12;
+                const placeInside = labelFit ? (inBar || crossesBottom || nearTopForObservation) && fits :
+                  inBar || ((crossesBottom || nearTopForObservation) && Math.abs(height) >= 22 && width >= labelWidth);
+
                 const labelY = placeInside ? y + height / 2 :
                   negative && !crossesBottom ? lowerEdge + (labelFit ? offset : 12) : Math.min(y, y + height) - offset;
                 const inMark = placeInside && height !== 0;
@@ -354,9 +425,9 @@ export function ScoreChart({
                 const labelFill = inMark ? insideLabelColor(fill, authored) : inkColor;
                 const rowProps = drag.rowProps(payload.rowId);
                 return (
-                  <g data-model-column={payload.provider} {...rowProps} {...drag.handleProps(payload.rowId)}
+                  <g data-model-column={payload.provider} {...rowProps} {...markProps(payload, rawFill)}
                     opacity={payload.faded || (selectedProvider && selectedProvider !== payload.provider) ? 0.28 : 1}>
-                    {rowProps["data-ranking-row-id"] && plot && (
+                    {(rowProps["data-ranking-row-id"] || (onActivateModel && !sample && (payload.galleryTargetKey || payload.rowId))) && plot && (
                       <rect data-ranking-column-hit-area x={x} y={plot.y} width={width} height={plotHeight} fill="transparent" />
                     )}
                     {rowProps["data-ranking-drop-target"] && plot && (
@@ -372,7 +443,7 @@ export function ScoreChart({
                     <text
                       x={x + width / 2} y={labelY}
                       textAnchor="middle" dominantBaseline="central" fontSize={labelSize} fontWeight={weight ?? 500}
-                      fill={labelFill} data-figure-in-mark={(authored && inMark) || undefined} pointerEvents="none"
+                      fill={labelFill} data-source-observation={payload.sourceObservation} data-figure-in-mark={(authored && inMark) || undefined} pointerEvents="none"
                     >
                       {formatted}
                     </text>
@@ -384,11 +455,11 @@ export function ScoreChart({
             {!sample && <Tooltip
               cursor={false} isAnimationActive={false}
               content={({ active, payload }) => {
-                const model: RankedModel | undefined = payload?.[0]?.payload;
+                const model: ColumnModel | undefined = payload?.[0]?.payload;
                 if (!active || !model) return null;
                 const label = chartLabels[models.indexOf(model)];
                 return <ChartTooltip model={model} metric={metric} costLabel={costLabel} formatLabel={formatLabel}
-                  displayName={label?.detail ? label.full : undefined} />;
+                  displayName={label?.detail || model.galleryLabel ? label?.full : undefined} />;
               }}
             />}
           </BarChart>

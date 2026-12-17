@@ -74,6 +74,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   const error = editor.error || (activeSave?.status === "failed" ? activeSave.message : "");
 
   const matrixLink = useSyncExternalStore(subscribeBrowserLocation, hasMatrixLink, noMatrixLink);
+  const [initialMatrixId, setInitialMatrixId] = useState(() => library?.identity.id && library.startup?.current?.body.kind === "matrix" ? library.startup.current.id : undefined);
   const [selectedStudioMode, setStudioMode] = useState<StudioMode | null>(() =>
     library?.identity.id && library.startup?.current?.body.kind === "matrix" ? "matrix" : null);
   useEffect(() => { library?.finishOpening(); }, [library]);
@@ -180,7 +181,10 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
     dialog.showModal();
   }
   const modeSwitch = useStudioModeSwitch(studioMode, next => {
-    if (!library || !hasUnsavedChanges()) setStudioMode(next);
+    if (!library || !hasUnsavedChanges()) {
+      if (next !== studioMode) setInitialMatrixId(undefined);
+      setStudioMode(next);
+    }
   });
 
   return (
@@ -225,7 +229,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
 
       <div className={styles.studioContent}>
         {studioMode === "matrix" ? (
-          <StudioMatrixMode pasteDrafts={matrixPaste} modeSwitch={modeSwitch} split={split} writes={matrixWrites} initialView={entry === "poster" && selectedStudioMode === null ? "poster" : "table"} />
+          <StudioMatrixMode pasteDrafts={matrixPaste} modeSwitch={modeSwitch} split={split} writes={matrixWrites} initialId={initialMatrixId} initialView={entry === "poster" && selectedStudioMode === null ? "poster" : "table"} />
         ) : (
         <>
         {viewingHistoricalExample && (

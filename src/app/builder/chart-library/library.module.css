@@ -452,3 +452,81 @@
 .rankReaderNote { margin: 4px 14px 8px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 
 .matrix thead th button { text-wrap: balance; }
+
+.editableCopyDialog {
+  width: min(31rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  margin: auto;
+  max-height: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 1rem;
+  color: var(--ink, CanvasText);
+  background: var(--surface, Canvas);
+}
+.editableCopyDialog::backdrop {
+  background: rgb(10 10 20 / 45%);
+}
+.editableCopyDialog h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.editableCopyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  justify-content: flex-end;
+}
+
+.editableCopyRoster {
+  max-height: 27vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: 1.65rem;
+}
+.editableCopyRoster small {
+  display: block;
+  color: var(--muted, CanvasText);
+}
+
+.titleQuickEdit {
+  margin-block-start: .35rem;
+  min-block-size: 44px;
+  padding: .25rem .6rem;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--ink);
+  border-radius: .45rem;
+}
+.titleQuickEdit:disabled { opacity: .55; }
+.inlineTitleForm { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.inlineTitleForm > textarea { min-inline-size: 10ch; flex: 1 1 100%; font: inherit; resize: vertical; }
+.inlineTitleForm > :where(textarea, button) {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding: .4rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--control);
+  color: var(--ink);
+}
+.inlineTitleForm .inlineTitleLabel { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+.inlineTitleForm > button:last-child:enabled { background: var(--accent); color: var(--accent-ink, white); }
+
+.inlineTitleHint { flex: 1 1 100%; color: var(--muted); }
+.authoredTitleBreaks { min-inline-size: 0; font: inherit; white-space: pre-line; overflow-wrap: anywhere; }
+
+.columnEditor {
+  width: min(420px, calc(100% - 24px)); box-sizing: border-box;
+  padding: 16px; border: 1px solid var(--control-border, #858394); border-radius: 14px;
+  background: var(--control-surface, Canvas); color: CanvasText; margin: auto;
+}
+.columnEditor::backdrop { background: #14111c7a; }
+.columnEditor form { display: grid; gap: 9px; }
+.columnEditor :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
+.columnEditor label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 42px; }
+.columnEditor label input:not([type]) { min-width: 0; min-height: 34px; flex: 1; }
+.columnEditorActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.columnEditorActions button { min-height: 44px; padding: 4px 10px; }

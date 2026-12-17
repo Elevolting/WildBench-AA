@@ -201,3 +201,30 @@ export function previewBoardUndo(edits: readonly RankingEdit[], board: StoredLea
   }, retained);
   return { value: { ...proposal, generationArrow }, conflict: conflict || removesSelection };
 }
+
+type RedoBody = Pick<StoredLeaderboard, "dataset" | "generationArrow">;
+export interface RankingRedo {
+  edit: RankingEdit;
+  from: RedoBody;
+  to: RedoBody;
+}
+
+export function captureRankingRedo(edit: RankingEdit, beforeUndo: StoredLeaderboard, afterUndo: StoredLeaderboard): RankingRedo {
+  const take = ({ dataset, generationArrow }: StoredLeaderboard): RedoBody => ({ dataset, generationArrow });
+  return { edit, from: take(afterUndo), to: take(beforeUndo) };
+}
+
+/** Redo cannot infer which concurrent changes are safe. An exact content match
+ * makes restoration scoped to data + the recorded arrow; all other artwork stays. */
+export function previewBoardRedo(step: RankingRedo, current: StoredLeaderboard): UndoResult<StoredLeaderboard> {
+  const { dataset, generationArrow } = current;
+  const targetRows = new Set(step.to.dataset.models.map(row => row.rowId));
+  const removesCovered = current.studioPresentation?.figureStyle?.rowColors?.some(item =>
+    !targetRows.has(item.id) && dataset.models.some(row => row.rowId === item.id));
+  if (removesCovered || !equal(dataset, step.from.dataset) || !equal(generationArrow, step.from.generationArrow) ||
+      changedCoveredRows(current, step.to.dataset).size > 0) return { value: current, conflict: true };
+  const value = { ...current, dataset: step.to.dataset };
+  if (step.to.generationArrow === undefined) delete value.generationArrow;
+  else value.generationArrow = step.to.generationArrow;
+  return { value, conflict: false };
+}

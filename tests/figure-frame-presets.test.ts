@@ -363,3 +363,18 @@ test("row emphasis is stable across visual order, ignores ambiguous Gallery iden
   assert.equal(portableFigureFrame(frame).rowEmphasis, undefined);
   assert.equal(parseFigureFrame({ ...frame, rowEmphasis: [entries[0], entries[0]] }), null);
 });
+
+test("natural plot size is explicit, bounded, and cannot silently pick trim or a fixed aspect", () => {
+  const old = framePresets[0].frame;
+  const original = { ...old, ratio: "auto" as const, naturalPlotSize: true as const, aspectInkWidth: 910, aspectPlotHeight: 390 };
+  assert.deepEqual(readFigureFrame(original), original);
+  assert.deepEqual(readFigureFrame(old), old);
+  assert.throws(() => readFigureFrame({ ...original, naturalPlotSize: false }), /原始画布绘图区/);
+  assert.throws(() => readFigureFrame({ ...original, ratio: "9:16" }), /原始画布绘图区/);
+  assert.throws(() => readFigureFrame({ ...original, trimExtraPaper: true }), /原始画布绘图区/);
+  assert.throws(() => readFigureFrame({ ...original, aspectInkWidth: 99999 }), /画幅内容宽度/);
+  assert.throws(() => readFigureFrame({ ...original, aspectPlotHeight: 99999 }), /画幅绘图区高度/);
+  assert.throws(() => readFigureFrame({ ...original, aspectPlotHeight: undefined }), /画幅绘图区高度/);
+  const bare = { ...original, aspectInkWidth: undefined, aspectPlotHeight: undefined };
+  assert.throws(() => readFigureFrame(bare), /画幅内容宽度/);
+});

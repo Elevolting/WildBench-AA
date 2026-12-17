@@ -1,3 +1,5 @@
+import { galleryColumnRosterLabels } from "./gallery-column-roster";
+import { galleryColumnEditorKey } from "../../../shared/charts/gallery-column-presentation";
 import { useChartChoice, useLegendPosition, useStylePreview } from "./chart-preview";
 import { useId, useState } from "react";
 import motion from "../motion.module.css";
@@ -6,6 +8,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
+import { figureHeaderUnit, nativeMatrixFigureUnit } from "../../../shared/figure-frame";
 import { activeFigure, paints as uses } from "../../../shared/figure-style";
 import { figureRows, figureInk } from "../figure-paint";
 import { barOutline, metricKey, metricPalette, radarSeries } from "./metric-paint";
@@ -19,6 +22,7 @@ import { ApiPattern, ScoreChart, type ColumnAxis } from "../score-chart";
 import { CenteredSvgModelAttribution } from "../svg-model-attribution";
 import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
 import type { ChartAppearance } from "./chart-document";
+import type { ChartLabel } from "../_leaderboards/ranking-chart-labels";
 import { chartBarFill } from "./chart-bar-fill";
 import { radarOutline, SeriesLegend } from "./series-legend";
 import { RankView } from "./rank-view";
@@ -32,6 +36,10 @@ export interface MetricAppearance {
   };
   figureStyle?: ChartAppearance["figureStyle"];
   authoredRows?: readonly boolean[];
+  onGalleryColumnActivate?: (id: string, trigger: Element, painted: string, metric: string) => void;
+  galleryColumnView?: boolean;
+  sourcePositions?: readonly number[];
+  galleryRosterLabels?: readonly ChartLabel[];
   paletteMode?: "provider" | "distinct";
   labelPosition?: "auto" | "top" | "inside";
   dark?: boolean;
@@ -42,7 +50,7 @@ interface MetricProps extends MetricAppearance {
   rowColors: readonly string[];
 }
 
-function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, labelPosition, dark, library }: MetricAppearance & {
+function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, labelPosition, dark, library, onGalleryColumnActivate, galleryColumnView, sourcePositions, galleryRosterLabels }: MetricAppearance & {
   rows: MetricRow[];
   rowColors: readonly string[];
   index: number;
@@ -50,14 +58,24 @@ function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, label
   plotId: string;
   valueAxis?: ColumnAxis;
 }) {
+  const rosterLabels = galleryRosterLabels ?? galleryColumnRosterLabels(rows, sourcePositions);
   const models = rows.flatMap((row, rowIndex) => {
     const score = row.values[index];
+    const mark = galleryColumnView && row.galleryRowId && library?.settings.columnMarks?.find(item => item.id === row.galleryRowId);
+    const edit = Boolean(onGalleryColumnActivate && galleryColumnView);
+    const sourcePosition = sourcePositions?.[rowIndex] ?? rowIndex;
     return score === null ? [] : [{
-      name: row.name, provider: row.provider, score, cost: null, publicApi: row.publicApi ?? null, color: rowColors[rowIndex],
+      name: row.name, provider: row.provider, score, cost: null, publicApi: row.publicApi ?? null,
+      galleryRosterLabel: rosterLabels[rowIndex],
+      color: (mark && mark.color) || rowColors[rowIndex],
+      ...(row.sourceObservation !== undefined && { sourceObservation: row.sourceObservation, rowId: `observation-${rowIndex}` }),
+      ...(mark && mark.label ? { galleryLabel: mark.label } : {}),
+      ...(edit ? { galleryTargetKey: galleryColumnEditorKey(row, sourcePosition) } : {}),
+      ...(edit ? { galleryEditLabel: `编辑柱子：${row.name} · ${row.provider} · 原表第 ${sourcePosition + 1} 行 · ${formatValue(score, measure.format)}` } : {}),
     }];
   }).sort((a, b) => measure.better === "higher" ? b.score - a.score : a.score - b.score);
   if (!models.length) return <p className={styles.empty}>这一指标没有可绘制的值。</p>;
-  return <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={plotId} valueAxis={valueAxis} formatLabel={(value) => formatValue(value, measure.format)} />;
+  return <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={plotId} valueAxis={valueAxis} onActivateModel={galleryColumnView && onGalleryColumnActivate ? (id, trigger, paint) => onGalleryColumnActivate(id, trigger, paint, measure.label) : undefined} formatLabel={(value) => formatValue(value, measure.format)} />;
 }
 
 function ColumnView({ spec, ...appearance }: MetricProps) {
@@ -77,13 +95,14 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
       {sample ? <p className={styles.inlineNote}>{measure.label} · {measure.better === "higher" ? "越高越好" : "越低越好"}</p> : <div className={styles.controls}>
         <label>
           指标
-          <select id="library-metric-select" value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
+          <select id="library-metric-select" data-export-selected-label="true" value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
             {spec.measures.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
           </select>
         </label>
         <span>{measure.better === "higher" ? "越高越好" : "越低越好"} · 显示全部有效项</span>
       </div>}
-      <LogoColumns {...appearance} rows={spec.rows} index={selected} measure={measure} plotId={sample ? "preview-column-plot" : "library-column-plot"} />
+      {appearance.onGalleryColumnActivate && <p className={styles.inlineNote} data-export-exclude="true">点柱子可改颜色和显示标签，不改分数。</p>}
+      <LogoColumns {...appearance} galleryColumnView rows={spec.rows} index={selected} measure={measure} plotId={sample ? "preview-column-plot" : "library-column-plot"} />
     </>
   );
 }
@@ -122,16 +141,18 @@ function BenchmarkTiles({ spec, ...appearance }: MetricProps) {
   const samePercentage = spec.measures.every((measure) => measure.format === "percent") &&
     spec.rows.every((row) => row.values.every((value) => value === null || (value >= 0 && value <= 100)));
   const valueAxis = samePercentage ? { maximum: 100, ticks: [0, 25, 50, 75, 100] } : undefined;
+  const observations = spec.rows.some(row => row.sourceObservation !== undefined);
   return (
     <>
-    <p className={styles.inlineNote}>{samePercentage ? "各基准共用 0%–100% 比例尺" : "各基准按自身单位绘制"} · 各图独立排名</p>
+    <p className={styles.inlineNote}>{samePercentage ? "各基准共用 0%–100% 比例尺" : "各基准按自身单位绘制"} · 各图独立排名{observations && " · 原点编号沿用观测序号"}</p>
     <div className={styles.tiles}>
-      {spec.measures.map((measure, index) => (
-        <section key={index} className={styles.tile}>
-          <h3>{measure.label}<small>越{measure.better === "higher" ? "高" : "低"}越好</small></h3>
+      {spec.measures.map((measure, index) => {
+        const unit = observations ? figureHeaderUnit(measure.label, nativeMatrixFigureUnit(measure)) : undefined;
+        return <section key={index} className={styles.tile}>
+          <h3>{measure.label}{unit && `（${unit}）`}<small>越{measure.better === "higher" ? "高" : "低"}越好</small></h3>
           <LogoColumns {...appearance} rows={spec.rows} index={index} measure={measure} plotId={`${sample ? "preview" : "library"}-multiple-${index}`} valueAxis={valueAxis} />
-        </section>
-      ))}
+        </section>;
+      })}
     </div>
     </>
   );
@@ -192,6 +213,7 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
   }
   const percentage = spec.kind === "share";
   const stacked = spec.kind !== "group";
+  const component = stacked && library?.settings.showRegisteredAxisUnits ? spec.measures[0] : undefined;
   const unit = percentage ? "percent" : spec.measures[0].format;
   const rows = spec.rows.map((row, index) => ({
     ...row,
@@ -236,6 +258,8 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
       {position === "top" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />}
       <p className={styles.inlineNote}>{stacked ? `柱色表示模型，成分按${readingOrder}顺序由浅到深。` : colorMode === "brand" ? `柱色表示模型；每组从左到右按${readingOrder}顺序由浅到深。` : "柱色表示基准；模型厂商由标志和名称识别。"}</p>
       {spec.source.includes("演示数据") && <p className={styles.inlineNote}>模拟数据 · 模型身份仅用于展示</p>}
+      {component?.componentOf && component.unit &&
+        <p className={styles.inlineNote}>组成总量：{component.componentOf} · {percentage ? "原值单位" : "单位"}：{component.unit}</p>}
       {rows.some((row) => row.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
       {percentage && rows.some((row) => row.total === 0 || row.total === null) && <p className={styles.inlineNote}>总量为零或成分缺失的项目没有可定义的占比。</p>}
       {stacked && !percentage && rows.some((row) => row.total === null) && <p className={styles.inlineNote}>成分缺失的项目不绘制总量。</p>}
@@ -247,7 +271,20 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
               <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
               <XAxis
                 dataKey="name" interval={0} height={axisHeight} tickLine={false} axisLine={false}
-                tick={(tick: AxisTickPosition) => <ModelAxisTick {...tick} model={rows[tick.index ?? 0]} />}
+                tick={(tick: AxisTickPosition) => {
+                  const row = rows[tick.index ?? 0];
+                  const mark = spec.kind === "stack" && row
+                    ? row.total === null ? "缺测" : row.total === 0 ? formatValue(0, unit) : null
+                    : null;
+                  return <g>
+                    <ModelAxisTick {...tick} model={row} />
+                    {mark !== null && tick.x !== undefined && tick.y !== undefined && <text x={tick.x} y={tick.y - 17} textAnchor="middle"
+                      fontSize={11} fontWeight={650} fill="var(--ink)" stroke="var(--surface)" strokeWidth={3}
+                      paintOrder="stroke" data-stack-total-state={row.total === null ? "missing" : "zero"}>
+                      {mark}
+                    </text>}
+                  </g>;
+                }}
               />
               <YAxis domain={axis.domain} ticks={axis.ticks} allowDataOverflow tickFormatter={(value: number) => formatValue(value, unit)} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={62} tickLine={false} axisLine={false} />
               <Tooltip
@@ -307,7 +344,7 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
         </div>
       </div>
       {percentage && <div className={styles.scrollChart} tabIndex={0} role="region" aria-label="各组成项的原值和占比">
-        <table className={styles.shareDetail} data-testid="library-share-details">
+        <table className={styles.shareDetail} data-testid="library-share-details" data-png-measure-table="">
           <caption>组成明细 · 原值及占比</caption>
           <thead><tr><th scope="col">对象</th>{spec.measures.map(item => <th scope="col" key={item.label}>{item.label}</th>)}<th scope="col">合计</th></tr></thead>
           <tbody>{rows.map((row, index) => <tr key={index}>
@@ -540,6 +577,7 @@ function RadarView({ spec, rowColors, library, source, sample, selection }: Metr
         </div>
       </div>
       {plan?.indexed && <RadarLabelKey measures={spec.measures} />}
+      <p className={styles.inlineNote}>原值 · 各轴共用 0–{formatValue(maximum, "number")} 刻度</p>
       {position === "bottom" && legend}
     </>
   );
@@ -553,7 +591,9 @@ export function MetricView({ spec: source, rowColors, selection, sample, ...appe
     : resolveModelColorList(source.rows, appearance.paletteMode ?? "provider", {}, {}, [], !!appearance.dark));
   const spec = selection ? { ...source, rows: selection.map(index => source.rows[index]) } : source;
   const colors = selection ? selection.map(index => palette[index]) : palette;
-  const props = { spec, rowColors: colors, ...appearance };
+  const fullRoster = source.kind === "column" || source.kind === "multiples" ? galleryColumnRosterLabels(source.rows) : undefined;
+  const rosterLabels = selection && fullRoster ? selection.map(index => fullRoster[index]) : fullRoster;
+  const props = { spec, rowColors: colors, ...appearance, sourcePositions: selection, galleryRosterLabels: rosterLabels };
   switch (spec.kind) {
     case "column": return <ColumnView {...props} />;
     case "category": return <CategoryView {...props} />;

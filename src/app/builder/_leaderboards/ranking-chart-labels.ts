@@ -83,3 +83,18 @@ export function chartLabelsFor(models: readonly RankedModel[]): readonly ChartLa
   }
   return labels;
 }
+
+
+/** Preserve a saved observation token across independent chart sorts. */
+export function chartLabelsForObservations<T extends RankedModel & { sourceObservation?: number }>(models: readonly T[]): readonly ChartLabel[] {
+  const labels = chartLabelsFor(models);
+  return labels.map((original, index) => {
+    const model = models[index];
+    if (model.sourceObservation === undefined) return original;
+    const token = "原点 " + model.sourceObservation;
+    const also = models.filter(peer => peer.sourceObservation === model.sourceObservation &&
+      peer.name === model.name && peer.provider === model.provider);
+    const detail = also.length > 1 ? joinDetails([token, original.detail]) : token;
+    return { ...splitModelLabel(model.name), detail, full: joinDetails([model.name, detail]), compact: compactName(model.name, detail) };
+  });
+}

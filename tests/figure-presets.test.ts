@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PresetNameError, presetColors, presetLabels, presetScope, presetSearchText, presetExamples, presetUse, readShelf, updateShelf } from "../src/app/builder/figure-presets";
-import { figurePresets, readFigureStyle } from "../src/shared/figure-style";
+import { figureBrushDestination, figureBrushKey, PresetNameError, presetColors, presetLabels, presetScope, presetSearchText, presetExamples, presetUse, readShelf, updateShelf } from "../src/app/builder/figure-presets";
+import { figurePresets, mergePreset, readFigureStyle } from "../src/shared/figure-style";
 
 function memoryShelf() {
   const values = new Map<string, string>();
@@ -137,4 +137,22 @@ test("sparse presets describe the current chart without losing fields for other 
   assert.equal(presetUse("series", shape).label, "只调：线型、点形");
   assert.equal(presetUse("scatter", shape).label, "本图：点形；其他视图：线型");
   assert.equal(presetUse("matrix", shape).elsewhere, true);
+});
+
+test("format brush copies only destination-visible globals, preserving target overrides", () => {
+  const a = readFigureStyle({ ...figurePresets[1].style,
+    rowColors: [{ id: "row-A", color: "#203040" }], series: [{ id: "series-A", lineStyle: "dotted" }] });
+  const b = readFigureStyle({ ...figurePresets[0].style,
+    rowColors: [{ id: "row-B", color: "#345678" }], series: [{ id: "series-B", lineStyle: "dashed" }] });
+  const brush = figureBrushDestination("bars", a, b);
+  assert.ok(brush.next && brush.available.includes("text"));
+  assert.ok(brush.skipped.includes("lineStyle"));
+  const next = mergePreset(b, brush.next);
+  assert.equal(next.text, a.text);
+  assert.equal(next.lineStyle, b.lineStyle);
+  assert.deepEqual(next.rowColors, b.rowColors);
+  assert.deepEqual(next.series, b.series);
+  assert.doesNotMatch(JSON.stringify(brush.next), /row-A|series-A/);
+  assert.notEqual(figureBrushKey("library-A"), figureBrushKey("library-B"));
+  assert.notEqual(figureBrushKey("library-A"), figureBrushKey());
 });

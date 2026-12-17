@@ -1,6 +1,7 @@
 import { modelBrand } from "../model-brand";
 import { type ReactNode, useState } from "react";
 
+import { figureHeaderUnit } from "../../../shared/figure-frame";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { markEdge, providerPalette } from "./metric-paint";
 import { ChartReadout } from "../chart-tooltip";
@@ -32,15 +33,21 @@ function scaleFor(measure: ChartMeasure, rows: { low: number; high: number }[]) 
   return { position, ticks, trackStyle: { backgroundSize: `${100 / divisions}% 100%` } };
 }
 
-function ScaleFrame({ children, measure, ticks }: {
+function authoredMeasureTitle(measure: ChartMeasure, registeredUnits: boolean): string {
+  const unit = registeredUnits ? figureHeaderUnit(measure.label, measure.unit) : undefined;
+  return unit ? `${measure.label}（${unit}）` : measure.label;
+}
+
+function ScaleFrame({ children, measure, ticks, registeredUnits }: {
   children: ReactNode;
   measure: ChartMeasure;
   ticks: number[];
+  registeredUnits: boolean;
 }) {
   return (
     <div className={styles.scrollChart}>
       <div className={styles.intervalTable}>
-        <div className={styles.intervalHeader}><span>模型</span><span>{measure.label} 区间</span><span>分数</span><span>名次范围</span><span>样本量</span></div>
+        <div className={styles.intervalHeader}><span>模型</span><span>{authoredMeasureTitle(measure, registeredUnits)} 区间</span><span>{registeredUnits ? "均值" : "分数"}</span><span>名次范围</span><span>样本量</span></div>
         {children}
         <div className={styles.intervalAxis}><span /><div>{ticks.map((value, idx) => <span key={idx}>{formatValue(value, measure.format)}</span>)}</div></div>
       </div>
@@ -48,13 +55,13 @@ function ScaleFrame({ children, measure, ticks }: {
   );
 }
 
-export function IntervalView({ spec, style }: { spec: IntervalChartSpec; style?: FigureStyle }) {
+export function IntervalView({ spec, style, registeredUnits = false }: { spec: IntervalChartSpec; style?: FigureStyle; registeredUnits?: boolean }) {
   const colors = providerPalette(style, spec.rows);
   const { measure } = spec;
   const { position, ticks, trackStyle } = scaleFor(measure, spec.rows);
   const rows = [...spec.rows].sort((a, b) => (b.value - a.value) * (measure.better === "higher" ? 1 : -1));
   return (
-    <ScaleFrame measure={measure} ticks={ticks}>
+    <ScaleFrame measure={measure} ticks={ticks} registeredUnits={registeredUnits}>
       {rows.map((row, i) => {
         const color = colors?.get(row.provider) ?? modelBrand(row).color;
         const value = formatValue(row.value, measure.format);
@@ -93,7 +100,7 @@ export function IntervalView({ spec, style }: { spec: IntervalChartSpec; style?:
   );
 }
 
-export function BoxView({ spec, style }: { spec: BoxChartSpec; style?: FigureStyle }) {
+export function BoxView({ spec, style, registeredUnits = false }: { spec: BoxChartSpec; style?: FigureStyle; registeredUnits?: boolean }) {
   const colors = providerPalette(style, spec.rows);
   const [active, setActive] = useState<number | null>(null);
   const { measure } = spec;
@@ -123,8 +130,8 @@ export function BoxView({ spec, style }: { spec: BoxChartSpec; style?: FigureSty
       </p>
       <div className={styles.scrollChart} ref={ref}>
         <div className={styles.rankPlot} style={{ minWidth: width }}>
-          <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} data-testid="vertical-box-plot" role="group" aria-label={`${measure.label} 的纵向分位箱线图`}>
-            <text x={12} y={22} fill="var(--ink)" fontSize={13}>{measure.label}</text>
+          <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} data-testid="vertical-box-plot" role="group" aria-label={`${authoredMeasureTitle(measure, registeredUnits)} 的纵向分位箱线图`}>
+            <text x={12} y={22} fill="var(--ink)" fontSize={13}>{authoredMeasureTitle(measure, registeredUnits)}</text>
             {ticks.map((value, index) => (
               <g key={index}>
                 <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />

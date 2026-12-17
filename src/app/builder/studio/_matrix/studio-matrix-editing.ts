@@ -3,7 +3,7 @@ import type { MatrixAppearance, MatrixDraft, MatrixPosterSettings, NewMatrixPart
 import type { MatrixPresentation } from "../../matrix-presentation";
 import type { MatrixSession } from "./studio-matrix-session";
 import type { ModelPreset } from "../../model-preset-entries";
-import { withoutRow } from "./matrix-edits";
+import { matrixRowAction, withoutRow, type MatrixRowAction } from "./matrix-edits";
 
 export function useMatrixEditing(session: MatrixSession, visibleIndices: readonly number[]) {
   const { saved, setError, commitDraft, currentDraft, presentationRef, replaceMatrix } = session;
@@ -179,7 +179,33 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
     await commitDraft(withoutRow(current, index));
   }
 
+  async function editStableRow(rowId: string, action: MatrixRowAction | "visibility" | "delete") {
+    const current=currentDraft();
+    const index=current.rowIds?.indexOf(rowId)??-1;
+    if(current!==saved.draft||index<0||saved.issue||session.saveStatus.state!=="saved") {
+      setError("当前作品或该行已改变，请重新打开行操作。");
+      return false;
+    }
+    setError("");
+    try{
+      if(action==="delete"){
+        if(current.spec.rows.length<=1)throw new Error("对比表至少需要保留 1 行模型。");
+        return await commitDraft(withoutRow(current,index));
+      }
+      if(action==="visibility"){
+        const rows=current.spec.rows.map((row,i)=>i===index?{...row,hidden:row.hidden?undefined:true}:row);
+        return await commitDraft({...current,spec:{...current.spec,rows}});
+      }
+      const next=matrixRowAction(current,rowId,action,action==="up"||action==="down"?undefined:crypto.randomUUID());
+      return next===current||await commitDraft(next);
+    }catch(issue){
+      setError(issue instanceof Error?issue.message:"行操作未保存。");
+      return false;
+    }
+  }
+
   return {
+    editStableRow,
     commitSpec, updatePresentation, updateAppearance, selectHighlight,
     savePosterSettings, saveMetricParticipation, addMetricParticipant, setRowColor, updateRow, updateCellValue,
     addRow, addPresetModel, removeRow,

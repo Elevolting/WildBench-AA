@@ -37,6 +37,7 @@ function DraftInput({ target, draft, inputId, ariaLabel, onChange, onDiscard, on
   return <>
     <input type="text" id={inputId} inputMode="decimal" aria-label={ariaLabel}
       placeholder={target.field === "score" ? "0" : "留空"} value={draft?.text ?? target.initial ?? ""}
+      data-studio-number-draft={draft ? "true" : undefined}
       aria-invalid={Boolean(error)} aria-describedby={draft ? `${inputId}-${error ? "error" : "hint"}` : undefined}
       onFocus={() => { focus.current = draft ?? target; }}
       onChange={event => onChange({ ...(draft ?? focus.current ?? target), text: event.currentTarget.value })}
@@ -47,7 +48,7 @@ function DraftInput({ target, draft, inputId, ariaLabel, onChange, onDiscard, on
         if (!draft.restored) onSubmit(draft, parsed.value);
       }}
       onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape" && draft) {
           event.preventDefault();

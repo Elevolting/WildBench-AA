@@ -1,3 +1,4 @@
+import { galleryColumnIdPattern } from "./gallery-column-presentation";
 import { readDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
 import { calibrationPoints, thresholdPoints } from "./aggregate-series";
 import { chartDefinitions, chartKinds, type personalityKinds, tracksEditedValues } from "./chart-definitions";
@@ -34,6 +35,8 @@ export interface MetricRow {
   group: string;
   values: (number | null)[];
   publicApi?: boolean | null;
+  sourceObservation?: number;
+  galleryRowId?: string;
   hidden?: boolean;
 }
 
@@ -377,7 +380,7 @@ export function readChartSpec(text: string): ChartSpec {
         const low = number(row.low, `${path}.low`);
         const middle = number(row.value, `${path}.value`);
         const high = number(row.high, `${path}.high`);
-        if (low > middle || middle > high) throw new RangeError(`${path} 须满足 low ≤ value ≤ high。`);
+        if (low > middle || middle > high) throw new RangeError(`${path} 须满足低值 ≤ 均值 ≤ 高值。`);
         if (axis.scale === "log" && low < 1e-15) throw new RangeError(`${path}.low 须至少为 10⁻¹⁵。`);
         const samples = row.samples === null ? null : number(row.samples, `${path}.samples`);
         if (samples !== null && (!Number.isInteger(samples) || samples < 0)) throw new RangeError(`${path}.samples 须为非负整数或 null。`);
@@ -439,9 +442,21 @@ export function readChartSpec(text: string): ChartSpec {
         }
         if (row.publicApi !== undefined && row.publicApi !== null && typeof row.publicApi !== "boolean") throw new TypeError(`${path}.publicApi 须是布尔值或 null。`);
         if (row.hidden !== undefined && typeof row.hidden !== "boolean") throw new TypeError(`${path}.hidden 须是布尔值。`);
+        if (row.sourceObservation !== undefined &&
+            (typeof row.sourceObservation !== "number" || !Number.isInteger(row.sourceObservation) ||
+              row.sourceObservation < 1 || row.sourceObservation > 500)) {
+          throw new TypeError(`${path}.sourceObservation 须为 1 至 500 的原观测序号。`);
+        }
+        if (row.galleryRowId !== undefined && (kind !== "column" || typeof row.galleryRowId !== "string" || !galleryColumnIdPattern.test(row.galleryRowId))) {
+          throw new TypeError(`${path}.galleryRowId 不是有效的柱子标识。`);
+        }
         return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi,
+          ...(row.galleryRowId === undefined ? {} : { galleryRowId: row.galleryRowId }),
+          ...(row.sourceObservation === undefined ? {} : { sourceObservation: row.sourceObservation }),
           ...(row.hidden === undefined ? {} : { hidden: row.hidden }) };
       });
+      const rowIds = rows.flatMap(row => row.galleryRowId === undefined ? [] : [row.galleryRowId]);
+      if (new Set(rowIds).size !== rowIds.length) throw new TypeError("同一图的柱子标识不能重复。");
       if (kind === "benchmark-editions") return { ...readBenchmarkEditions(info, raw, measures, rows), ...provenance };
       if (kind === "baseline") {
         const ref = object(raw.reference, "reference");

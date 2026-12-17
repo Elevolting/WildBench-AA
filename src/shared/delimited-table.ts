@@ -4,7 +4,7 @@ interface LocatedTableRow {
   lastLine: number;
 }
 
-function splitDelimited(text: string, delimiter: string): LocatedTableRow[] {
+function splitDelimited(text: string, delimiter: string, retainEmptyRows = false): LocatedTableRow[] {
   const rows: LocatedTableRow[] = [];
   let row: string[] = [];
   let cell = "";
@@ -22,7 +22,7 @@ function splitDelimited(text: string, delimiter: string): LocatedTableRow[] {
 
   function finishRow() {
     finishCell();
-    if (row.some(value => value !== "")) rows.push({ cells: row, firstLine, lastLine: line });
+    if (retainEmptyRows || row.some(value => value !== "")) rows.push({ cells: row, firstLine, lastLine: line });
     row = [];
     firstLine = line + 1;
   }
@@ -58,6 +58,15 @@ function splitDelimited(text: string, delimiter: string): LocatedTableRow[] {
   if (state === "quoted") throw new SyntaxError(`第 ${opening.line} 行第 ${opening.column} 列：外层引号未闭合，请检查粘贴内容。`);
   finishRow();
   return rows;
+}
+
+/** Excel clipboard rectangles use tabs and line-breaks, not CSV auto-detection.
+ * Preserve blank records so the next row cannot silently move into their place. */
+export function readExcelRectangle(raw: string): LocatedTableRow[] {
+  if (raw.length > 131072 || new TextEncoder().encode(raw).length > 131072) throw new RangeError("本次粘贴超过 128 KiB，请拆成较小的区域。");
+  if (!raw || raw === "\uFEFF") return [];
+  const text = raw.replace(/^\uFEFF/, "").replace(/(?:\r\n|\r|\n)$/, "");
+  return splitDelimited(text, "\t", true);
 }
 
 function inspectRecords(text: string) {

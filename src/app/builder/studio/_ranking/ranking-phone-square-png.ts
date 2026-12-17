@@ -58,8 +58,11 @@ async function phoneIdentityLabels(models: readonly RankedModel[]) {
     const input = model.serviceTier?.trim().toLowerCase();
     const tier = input && publicTierNames.has(input) ? input : "";
     const namedTier = model.name.match(/\(([^()]*)\)\s*$/u)?.[1]?.trim().toLowerCase();
-    const printTier = tier && namedTier !== tier ? "档位 " + tier : "";
-    return [model.name, byName.get(model.name)! > 1 ? model.provider : "", printTier].filter(Boolean).join(" · ");
+    const shownTier = model.visualLabel
+      ? (tier || (namedTier && publicTierNames.has(namedTier) ? namedTier : ""))
+      : (tier && namedTier !== tier ? tier : "");
+    const printTier = shownTier ? "档位 " + shownTier : "";
+    return [model.visualLabel ?? model.name, byName.get(model.name)! > 1 ? model.provider : "", printTier].filter(Boolean).join(" · ");
   });
   const labelCounts = new Map<string, number>();
   for (const label of labels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
@@ -210,7 +213,7 @@ async function renderPhoneSquareRanking(input: PhoneRanking, firstPageOnly: bool
         const strip = y + height - stripInset;
         ctx.fillStyle = "#eeeaf6";
         ctx.fillRect(track, strip, inner - 36, 6);
-        ctx.fillStyle = accent;
+        ctx.fillStyle = model.customColor ?? accent;
         if (delta === zero) ctx.fillRect(track + Math.min(inner - 38, zero), strip, 2, 6);
         else ctx.fillRect(track + Math.min(zero, delta), strip, Math.abs(delta - zero), 6);
         y += height;

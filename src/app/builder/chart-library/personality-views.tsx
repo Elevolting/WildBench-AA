@@ -223,7 +223,7 @@ function Dendrogram({ spec, style }: PersonalityProps) {
   const pool = useMemo(() => standardize(spec.measures, spec.rows), [spec.measures, spec.rows]);
   const tree = useMemo(() => createTree(spec, pool), [spec, pool]);
   if (!tree) return <p className={styles.empty}>聚类需要至少两个模型、恰好 30 个完整且有变化的特质，每个模型的标准分轮廓也不能为常数。</p>;
-  return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类；切换输入池会重算树。枝长表示距离，并非时间。</p><TreeGraphic tree={tree} style={style} /></>;
+  return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类。枝长表示距离，并非时间。<span data-export-exclude="true"> 切换输入池会重算树。</span></p><TreeGraphic tree={tree} style={style} /></>;
 }
 
 function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): ScoredRow[] {
