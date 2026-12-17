@@ -73,7 +73,7 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
     throw new WorkConflict("待保存操作与原图表或版本不符。");
   }
   const check = () => {
-    if (joinedHeaders()["X-WildBench-Library"] !== operation.library) throw new WorkConflict("工作库已切换，未写入新库。");
+    if (joinedHeaders()["X-WildBench-Library"] !== operation.library) throw new WorkConflict("工作库已切换，未写入新库。请回原工作库核对待稿。");
   };
   check();
   const original = readChartDocument(base.body.document);
@@ -101,19 +101,29 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
       allowAdvance = false): Promise<{ version: number; acceptedVersion: number | null }> {
     check();
     const message = "无法核对图表操作与活动版本，请保留待稿并检查工作库和回收站。";
+    let proof: { version: number; acceptedVersion: number | null };
     try {
       const response = await fetch(apiPrefix + itemsRoute + "/" + encodeURIComponent(head.id) + "/receipt", {
         headers: { ...joinedHeaders(), "X-WildBench-Operation": intent.operationId, "X-WildBench-Receipt-Kind": "chart" },
         cache: "no-store", signal: AbortSignal.timeout(8000),
       });
+      if (response.status === 404 && (await response.json())?.error === "NOT_FOUND") {
+        throw new WorkConflict("原图已不在活动工作库中，请保留待稿并检查回收站。");
+      }
       if (!response.ok) throw new Error(message);
-      const { version, acceptedVersion } = await response.json();
-      check();
+      proof = await response.json();
+      const { version, acceptedVersion } = proof;
       if (!Number.isSafeInteger(version) || version < head.version || (!allowAdvance && version !== head.version) ||
           (acceptedVersion !== null && (!Number.isSafeInteger(acceptedVersion) ||
           acceptedVersion <= intent.baseVersion || acceptedVersion > version))) throw new Error(message);
-      return { version, acceptedVersion };
-    } catch (cause) { throw new WorkConflict(message, { cause }); }
+    } catch (cause) {
+      check(); // A real library switch is still a conflict, even if the old reply failed too.
+      if (cause instanceof WorkConflict) throw cause;
+      // No response or usable proof is not evidence of a competing edit.
+      throw new Error(message, { cause });
+    }
+    check();
+    return proof;
   }
 
   async function accepted(head: Item, intent: Pick<ChartOperation, "operationId" | "baseVersion">) {

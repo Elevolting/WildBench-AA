@@ -87,7 +87,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font: 500 clamp(20px, 2vw, 24px)/1.333 var(--heading-face);
+  font: 500 var(--gallery-title-size, clamp(20px, 2vw, 24px))/1.333 var(--heading-face);
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
@@ -201,13 +201,21 @@
 .matrix :is(th, td) { padding: 8px; border-radius: 4px; }
 .matrix thead th { text-align: center; color: var(--ink); background: var(--control); font-weight: 600; }
 .matrix thead th:first-child { text-align: left; min-width: 150px; }
-.matrix thead button { min-width: 60px; cursor: pointer; color: inherit; }
+.matrix thead button { min-width: 60px; cursor: pointer; color: inherit; overflow-wrap: anywhere; white-space: normal; }
 .matrix thead button[aria-pressed="true"] { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 .matrix tbody th { overflow-wrap: anywhere; text-align: left; font-weight: 600; background: var(--control); }
 .matrix tbody th > span { display: inline-grid; margin-right: 5px; vertical-align: middle; }
 .matrix td { text-align: center; font-variant-numeric: tabular-nums; }
 .matrix td span { display: block; color: var(--muted); }
+.matrix[data-rank-tint] td :is(b, span) { color: var(--ink); }
+.rankColumnUnit { display: block; color: var(--muted); font-size: .9em; font-weight: 500; }
 .matrix td b { font-weight: 700; color: var(--ink-secondary); }
+.matrix[data-authored-density] { border-spacing: var(--table-gap); font-size: var(--table-font); line-height: var(--table-line); }
+.matrix[data-authored-density] :is(th, td) { padding: var(--table-pad-y) var(--table-pad-x); }
+.matrix[data-authored-density] tbody tr { height: var(--table-row); }
+.matrix[data-authored-density] thead tr { height: var(--table-header); }
+.matrix[data-authored-density] td b + span { margin-block-start: var(--table-rank-gap); }
+.matrix[data-authored-density] td span { overflow-wrap: anywhere; }
 .timeRange { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; align-items: center; gap: 12px; padding: 0 20px 13px; color: var(--muted); font-size: 12px; }
 .timeRange output { font-variant-numeric: tabular-nums; }
 .timeTrack { position: relative; height: 5px; margin-inline: 6px; border-radius: 4px; background: var(--line); }
@@ -272,6 +280,14 @@
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cardHead { padding-inline: 15px; }
   .plot { height: 350px; }
+}
+
+/* An authored aspect lock controls the plot, not the current browser width. */
+@media (min-width: 691px) {
+  .plot[data-frame-aspect-plot] { height: var(--frame-aspect-plot-height, 405px); }
+}
+@media (max-width: 690px) {
+  .plot[data-frame-aspect-plot] { height: var(--frame-aspect-plot-height, 350px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -352,7 +368,7 @@
   color: var(--ink);
   border-color: var(--line);
 }
-.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(thead th, tbody th, tbody td:first-child:not([style])) {
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(thead th, tbody th, tbody td:first-child:not([style])):not(:where(table[data-figure-table-group] th[scope="colgroup"], tr[data-figure-row-highlight] > th:first-child)) {
   background-color: var(--surface-subtle);
 }
 .card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody .seriesLegend button {
@@ -386,3 +402,53 @@
   white-space: nowrap;
   line-height: 1;
 }
+
+/* The authored paper uses its own typography, not the phone's viewport.
+   Keep explicit figure styles and table-specific title sizes as overrides. */
+.card[data-figure-frame][data-frame-title="normal"] { --gallery-title-size: 24px; }
+
+/* Keep the gallery's own actions outside the authored paper. */
+.frameTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.frameTools .cardHeadTools { flex: 1 1 24rem; min-width: 0; }
+.frameTools :is(button, select) { max-width: 100%; }
+.card[data-figure-frame] .cardHead { padding: 0 0 8px; }
+.card[data-figure-frame] .cardHead > div { min-width: 0; }
+.card[data-figure-frame] .cardBody { padding-inline: 0; }
+.card[data-figure-frame] .source { padding: 8px 0 0; }
+.card[data-figure-frame][data-frame-source="top"] .source { padding-block: 0 8px; border-top: 0; border-bottom: 1px solid var(--soft-line); }
+.card[data-figure-frame="poster"] .cardHead { justify-content: center; text-align: center; }
+.card[data-figure-frame] .timeRange:not(:has(.timeTrack)) { grid-template-columns: 1fr auto; }
+
+.scrollChart[data-editor-freeze-first] > .matrix > :is(thead, tbody) > tr > th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--figure-row-highlight-fill, var(--surface));
+  box-shadow: var(--figure-row-outline, inset 0 0 transparent), 2px 0 var(--line);
+}
+
+.scrollChart[data-editor-freeze-first]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.scrollChart[data-editor-freeze-first] { isolation: isolate; }
+.scrollChart[data-editor-freeze-first] :is(th, td):first-child { min-inline-size: 0; overflow-wrap: anywhere; }
+.scrollChart[data-editor-freeze-first] > .matrix > :is(thead, tbody) > tr > th:first-child { border-start-start-radius: 0; border-end-start-radius: 0; }
+
+.card:has(.matrix) [data-typed-title-size] { font-size: var(--typed-table-title-size); line-height: 1.3; }
+.card:has(.matrix) [data-typed-title-weight] { font-weight: var(--typed-table-title-weight); }
+
+
+.tightPaperControls:not(:empty) {
+  max-inline-size: min(100%, 640px);
+  padding-block: 6px;
+}
+.tightPaperDateRange {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.matrix thead th [data-rank-fit-text] { text-wrap: balance; word-break: normal; }
+.matrix td [data-figure-numeric-token] { white-space: nowrap; overflow-wrap: normal; }
+.rankReaderNote { margin: 4px 14px 8px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+
+.matrix thead th button { text-wrap: balance; }

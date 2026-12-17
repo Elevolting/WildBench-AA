@@ -95,6 +95,10 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
       if (drag.current?.pointer === event.pointerId) clearDragState();
     }
 
+    function ownedByCanvasPinch(start: DragStart, event: PointerEvent<Element>): boolean {
+      return event.pointerType === "touch" && start.zone.closest("[data-author-canvas-pinching]") !== null;
+    }
+
     function crossedThreshold(start: DragStart, event: PointerEvent<Element>): boolean {
       return Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 5;
     }
@@ -114,6 +118,10 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
         "data-ranking-grip": true,
         onPointerDown(event: PointerEvent<Element>) {
           if (!event.isPrimary || event.button !== 0) return;
+          // A finger on chart ink pans the framed sheet. Reordering by
+          // touch is reserved for the explicit controls outside the artwork.
+          if (event.pointerType === "touch" && !(event.currentTarget instanceof HTMLButtonElement) &&
+            event.currentTarget.closest("[data-author-canvas-viewport]")) return;
           const previous = drag.current;
           if (previous?.handle.isConnected && previous.handle.hasPointerCapture(previous.pointer)) return;
           const zone = event.currentTarget.closest<HTMLElement>(zoneSelector);
@@ -129,7 +137,9 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
         },
         onPointerMove(event: PointerEvent<Element>) {
           const start = drag.current;
-          if (start?.pointer !== event.pointerId || (!dragging && !crossedThreshold(start, event))) return;
+          if (start?.pointer !== event.pointerId) return;
+          if (ownedByCanvasPinch(start, event)) { clear(event); return; }
+          if (!dragging && !crossedThreshold(start, event)) return;
           setDragging({
             row: start.row,
             dx: start.axis === "x" ? event.clientX - start.x : 0,
@@ -140,7 +150,7 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
         onPointerUp(event: PointerEvent<Element>) {
           const start = drag.current;
           if (start?.pointer !== event.pointerId) return;
-          const target = dragging || crossedThreshold(start, event) ? dropRow(start, event) : null;
+          const target = !ownedByCanvasPinch(start, event) && (dragging || crossedThreshold(start, event)) ? dropRow(start, event) : null;
           clear(event);
           if (target) onMove(start.row, target);
         },

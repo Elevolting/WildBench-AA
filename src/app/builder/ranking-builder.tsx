@@ -13,6 +13,8 @@ import { LeaderboardEditor } from "./leaderboard-editor";
 import { useOverviewBoards } from "./_overview/use-overview-boards";
 import type { StoredLeaderboard } from "./leaderboard-store";
 import { type RankingDataset, formatSecondaryValue, formatScore } from "./model-ranking";
+import { datedIntelligencePreset } from "./leaderboard-presets";
+import { HISTORICAL_EXAMPLE_WORK } from "./ranking-snapshot-data";
 import { PresetGallery } from "./preset-gallery";
 import panel from "./ranking-overview.module.css";
 import { RankingFileInput } from "./_leaderboards/ranking-file-input";
@@ -32,7 +34,7 @@ import motion from "./motion.module.css";
 export function RankingBuilder({ example }: { example: RankingDataset }) {
   const query = useRankingQuery();
   const id = query.get("snapshot");
-  const dataset = id !== null ? builtinSnapshot(id, example) : undefined;
+  const dataset = id !== null ? builtinSnapshot(id) : undefined;
   const snapshot = useMemo(() => id && dataset ? { id, dataset, updatedAt: "", customColors: {} } : undefined, [id, dataset]);
   if (id !== null && !dataset) return (
     <WorkspaceMain className={styles.workspace}>
@@ -59,7 +61,7 @@ function RankingOverview({ example, query, snapshot }: {
     editorBoard, openEditor, closeEditor, handleSaveEditor, presetOpen, setPresetOpen,
     handleApplyPreset, handleCreateBlank, importFile, saveEditorCopy,
   } = boards;
-  const view = useOverviewPublication(example, localBoard, snapshot, query);
+  const view = useOverviewPublication(localBoard, snapshot, query);
   const { activeBoard, shared, dataset, sorted, providers, best, cheapest, setActiveTab, sortDirection, modelColorsError, blank } = view;
   const { sourceUrl } = publicationAttribution(dataset, sorted);
   const source = publicationSource(dataset, sorted);
@@ -82,6 +84,9 @@ function RankingOverview({ example, query, snapshot }: {
             <button id="builder-new-board" type="button" disabled={changingBoard} onClick={() => setPresetOpen(true)}>
               <LayoutGrid size={15} /> 预设模板 / 新建
             </button>
+            {!shared && (store.directory ?? store.boards).some(board => board.id === HISTORICAL_EXAMPLE_WORK) &&
+              <button id="builder-open-dated-copy" type="button" disabled={changingBoard}
+                onClick={() => void handleApplyPreset(datedIntelligencePreset)}>打开新版副本</button>}
             <button id="builder-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>

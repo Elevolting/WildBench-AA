@@ -1,4 +1,4 @@
-import { useChartChoice, useStylePreview } from "./chart-preview";
+import { useChartChoice, useLegendPosition, useStylePreview } from "./chart-preview";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { paints, paintValue, type FigureStyle } from "../../../shared/figure-style";
 import { heatMissingInk, nativeHeatInk } from "./chart-surface";
@@ -79,6 +79,8 @@ function heatmapRawValue(value: number, format: MetricChartSpec["measures"][numb
 }
 
 function Heatmap({ spec, style }: PersonalityProps) {
+  const position = useLegendPosition("bottom");
+  const scale = <div data-frame-role="legend" className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div>;
   const missingInk = heatMissingInk(style);
   const inkAt = nativeHeatInk(style);
   const customScale = paints(style, "negative") || paints(style, "neutral") || paints(style, "positive");
@@ -94,7 +96,9 @@ function Heatmap({ spec, style }: PersonalityProps) {
       <p className={styles.note}>逐指标对完整输入池做最小—最大归一化：(值 − 最小值) / (最大值 − 最小值)。一列的有效值全相等时记为 0.5；缺测不参与归一化。</p>
       <div className={styles.heatPalette} style={style ? {
         "--heat-low": paintValue(style, "negative"), "--heat-mid": paintValue(style, "neutral"), "--heat-high": paintValue(style, "positive"),
-      } as CSSProperties : undefined}><div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
+      } as CSSProperties : undefined}>
+      {position === "top" && scale}
+      <div className={`${styles.scroll} ${styles.heatScroll}`} tabIndex={0} role="region" aria-label="可横向浏览的热力图数值表" data-testid="heatmap-values">
         <table className={styles.heatmap}>
           <thead><tr><th scope="col">模型</th>{spec.measures.map((measure, index) => <th scope="col" key={index}>{measure.label}</th>)}</tr></thead>
           <tbody>{spec.rows.map((row, rowIndex) => (
@@ -121,9 +125,9 @@ function Heatmap({ spec, style }: PersonalityProps) {
           ))}</tbody>
         </table>
       </div>
-      <div className={styles.heatLegend}><span>低 0</span><span aria-hidden="true" /><span>0.5</span><span aria-hidden="true" /><span>高 1</span></div></div>
+      {position === "bottom" && scale}</div>
       <p className={styles.note}>每格上方为归一化值，下方为原值。{customScale
-        ? "图例从左到右对应列内数值从低到高，不表示优劣。"
+        ? position === "hidden" ? "色阶对应列内数值，不表示优劣。" : "图例从左到右对应列内数值从低到高，不表示优劣。"
         : "颜色从红到绿对应列内数值从低到高。"}</p>
     </>
   );
@@ -263,7 +267,7 @@ function Ranking({ spec, onWeightsChange, weightsDisabled, style }: PersonalityP
       <p className={styles.note}>特质 Elo 按完整输入池逐列转换为 z 分数，加权和除以权重绝对值之和。缺测或所选常量列的模型不参与排名。本工具将可计算池的升序中秩线性映射至 1–100：最低 1、最高 100，同分取中秩；仅一个可计算模型为 50.5。</p>
       {!sample && weightsDisabled && <p className={styles.note} id="library-weight-edit-notice" data-export-exclude="true">应用或取消编辑后可调整预览权重。</p>}
       {!sample && <>
-      <div className={styles.buttons}>
+      <div data-frame-control="true" className={styles.buttons}>
         <button id="personality-weights-all" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 1))}>全部设为 1</button>
         <button id="personality-weights-reset" disabled={weightsDisabled} type="button" onClick={() => updateWeights(spec.measures.map(() => 0))}>全部归零</button>
       </div>
@@ -311,7 +315,7 @@ function Fingerprint({ spec, style }: PersonalityProps) {
   return (
     <>
       <p className={styles.note}>相对完整输入池的特质均值和总体标准差，展示正向最高和负向最低各至多五项；正负只表示相对均值的方向。</p>
-      {!sample && <label className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>}
+      {!sample && <label data-frame-control="true" className={styles.select} htmlFor="personality-fingerprint-model">模型 <select id="personality-fingerprint-model" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>}
       <p className={styles.modelIdentity} style={{ borderInlineStart: "4px solid " + modelBrand(spec.rows[selected]).color, paddingInlineStart: 8 }}><ModelAttributionMark model={spec.rows[selected]} size={20} />{spec.rows[selected].name}</p>
       <div className={styles.fingerprints}><TraitList style={style} title="高于均值" items={top} /><TraitList style={style} title="低于均值" items={bottom} /></div>
       {pool.invalid.length > 0 && <p className={styles.note}>缺测或无方差的特质无法标准化：{pool.invalid.join("、")}</p>}
@@ -337,7 +341,7 @@ function TraitElo({ spec, style }: PersonalityProps) {
   return (
     <>
       <p className={styles.note}>各特质的预测胜率 = 1 / (1 + 10^((对手 Elo − 本方 Elo) / 400))。50% 表示双方相当；这不是全池百分位，也不能将各特质胜率相加。</p>
-      {!sample && <div className={styles.buttons}>
+      {!sample && <div data-frame-control="true" className={styles.buttons}>
         <label htmlFor="personality-elo-first">模型 A <select id="personality-elo-first" value={first} onChange={(event) => chooseFirst(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
         <label htmlFor="personality-elo-second">模型 B <select id="personality-elo-second" value={second} onChange={(event) => chooseSecond(Number(event.target.value))}>{spec.rows.map((row, index) => <option key={index} value={index}>{row.name}</option>)}</select></label>
       </div>}

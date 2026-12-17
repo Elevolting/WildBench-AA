@@ -1,0 +1,195 @@
+/* Keep the artwork legend in its own typography and spacing system.
+   The preview uses the same labels as the card; only editor controls get
+   the dialog's hit target and padding. */
+.trigger, .dialog button:not(:where([data-frame-role="legend"] *)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  gap: .35rem;
+  padding: .4rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--control);
+}
+.dialog button:disabled { opacity: .55; }
+.dialog .primary { background: #6d28d9; color: white; }
+.dialog {
+  margin: auto;
+  width: min(100% - 24px, 640px);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.dialog[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+.dialog > * { min-width: 0; max-width: 100%; }
+.dialog::backdrop { background: rgb(0 0 0 / .45); backdrop-filter: blur(4px); }
+.dialog :is(header, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .75rem;
+  border-block-end: 1px solid var(--line);
+}
+.dialog footer { justify-content: flex-end; border-block-start: 1px solid var(--line); border-block-end: 0; }
+/* Footer actions are taps, not double-tap zoom targets after a drag. */
+.dialog footer button { touch-action: manipulation; }
+.fields {
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: end;
+  gap: .55rem;
+  padding: .75rem;
+}
+.fields > * { min-width: 0; max-width: 100%; }
+.fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+.fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: .25rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--control);
+}
+.full { grid-column: 1 / -1; }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+@media (max-width: 360px) {
+  .fields { padding-inline: .55rem; gap: .45rem; }
+  .dialog footer { gap: .3rem; padding-inline: .5rem; padding-bottom: max(.6rem, env(safe-area-inset-bottom)); }
+  .dialog button:not(:where([data-frame-role="legend"] *)) { min-height: 42px; overflow-wrap: anywhere; }
+}
+@media (max-height: 300px) {
+  .dialog :is(header, footer) { padding-block: .4rem; }
+  .dialog footer { padding-block-end: max(.4rem, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 360px) and (max-height: 300px) {
+  .dialog footer button { padding-inline: .3rem; }
+}
+
+/* Only extraordinarily short viewports need the whole dialog to scroll. In
+   ordinary phone landscape the fields scroll without taking the actions away. */
+@media (max-height: 170px) {
+  .dialog[open] { display: block; overflow-y: auto; }
+}
+
+/* Keep the chooser, focusable preview and its reading tools in one
+   vertically ordered block, even when the dialog's own grid is scrollable. */
+.previewGroup { display: flex; flex-direction: column; align-items: stretch; gap: .55rem; }
+.preview { isolation: isolate; background: var(--surface); max-height: min(34dvh, 280px); overflow: auto; overscroll-behavior: contain; }
+.trigger[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+
+.fields fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; min-inline-size: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.fields fieldset > label { display: grid; align-content: start; gap: 4px; }
+.fields fieldset button { justify-self: start; }
+
+.rankOrderList { padding: 0; margin-block: .5rem; list-style: none; display: grid; gap: .25rem; }
+.rankOrderList li { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; min-height: 32px;
+  background: var(--control); border-radius: 6px; overflow-wrap: anywhere; }
+.rankDragGrip { cursor: grab; width: 100%; padding: .35rem; font-weight: 700; color: var(--ink); text-align: center; }
+.rankDragGrip:active { cursor: grabbing; }
+
+.typeRow { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .45rem; align-items: end; margin-block: .45rem; }
+.typeRow > small { grid-column: 1 / -1; }
+
+.dialog .columnWidthGrip {
+  position: absolute; inset-inline-end: 1px; inset-block-start: 0; z-index: 2;
+  min-height: 22px; height: 22px; min-width: 22px; width: 22px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--accent);
+  touch-action: none; cursor: col-resize; user-select: none;
+}
+.columnWidthGrip:focus-visible { outline: 2px solid var(--accent); }
+.columnWidthMark { width: 4px; height: 13px; border-inline: 1px solid currentColor; }
+.columnWidthGrip[data-dragging]::after {
+  position: absolute; content: ""; top: 22px; inset-inline-start: 10px; height: 180px;
+  border-inline-start: 1px dashed currentColor; pointer-events: none;
+}
+.columnWidthBadge {
+  position: absolute; inset-block-start: 22px; inset-inline-end: 4px; background: var(--surface);
+  padding: 2px 5px; border: 1px solid var(--line); color: var(--ink); white-space: nowrap; font-size: 11px;
+}
+
+.placementMode { align-self: flex-start; }
+.placementMode[aria-pressed="true"] { outline: 2px solid #944cf0; outline-offset: -2px; }
+.placementBar { min-inline-size: 0; display: grid; gap: 4px; }
+.placementHandles { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.placementHandle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 32px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-size: .78rem;
+}
+.placementHandle:active { cursor: grabbing; }
+.placementHandle[aria-disabled="true"] { cursor: default; opacity: .62; }
+.placementHandle > span { font-size: .69rem; opacity: .73; }
+.placementStatus:empty { display: none; }
+.placementStatus { font-size: .75rem; }
+.placementWell { position: relative; min-inline-size: 0; }
+.placementGuide {
+  pointer-events: none;
+  z-index: 4;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border: 1px dashed #aa78f2;
+}
+.placementAxis {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  border-inline-start: 1px dashed #ad77f5;
+  filter: drop-shadow(0 0 1px #fff);
+}
+.placementUpper, .placementLower {
+  position: absolute;
+  inset-inline: 3%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font-size: .71rem;
+  font-weight: 700;
+}
+.placementUpper > b, .placementLower > b { padding: 2px 6px; border-radius: 4px; background: #403651; }
+.placementUpper { top: 12%; }
+.placementLower { bottom: 12%; }
+.placementUpper::after, .placementLower::after { content: ""; flex: 1; border-top: 2px dashed #ab76f4; filter: drop-shadow(0 0 1px #fff); }
+.placementUpper[data-snapped="true"]::after, .placementLower[data-snapped="true"]::after { border-top: 3px solid #8b45ec; }
+.placementUpper[data-snapped="true"] > b, .placementLower[data-snapped="true"] > b { background: #452279; }
+
+
+.aspectControls {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+}
+.aspectControls > label { display: grid; gap: 4px; min-inline-size: 0; }
+
+.shareOptions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.shareOptions p { flex-basis: 100%; margin: 0; font-size: .8rem; line-height: 1.5; }
+.shareOptions .shareWarning { border-inline-start: 3px solid var(--accent); padding-inline-start: .55rem; }
+.shareReading { max-height: min(55dvh, 440px); }
+.shareStage { max-inline-size: 390px; inline-size: 100%; margin-inline: auto; }
+.shareExtent { position: relative; overflow: clip; }
+.shareRail { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }

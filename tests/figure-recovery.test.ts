@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ownedFigureUndo } from "../src/app/builder/figure-undo";
-import { figurePresets, readFigureStyle } from "../src/shared/figure-style";
+import { framePresets } from "../src/shared/figure-frame";
+import { figurePresets, readFigureStyle, withFigureFrame } from "../src/shared/figure-style";
 import {
   stageFigure, pendingFigures, figureHints, verifyFigure, figureStatus, forgetFigure, type FigureScope,
 } from "../src/app/builder/studio/figure-recovery";
@@ -148,4 +149,22 @@ test("pending summaries distinguish the changed slot from the first color and om
     assert.doesNotMatch(label(item), /private_|#7540da|#bb2233|#571923/);
     verifyFigure(item, store);
   }
+});
+
+
+test("two pending paper edits are identifiable; recovery only belongs to the original library and work", () => {
+  const store = storage();
+  const [,, report, poster] = framePresets;
+  const dark = withFigureFrame(undefined, { ...report.frame, background: "#14182a", radius: 40 });
+  const light = withFigureFrame(undefined, { ...poster.frame, background: "#faf0e2", radius: 0 });
+  const first = stageFigure(scope, undefined, dark, store);
+  const second = stageFigure(scope, undefined, light, store);
+  const reset = stageFigure(scope, dark, undefined, store);
+  const hints = figureHints([second, first, reset]);
+  assert.match(hints.get(first)!.label, /横屏报告 16:9 · #14182a · 圆角 40$/);
+  assert.match(hints.get(second)!.label, /竖版海报 9:16 · #faf0e2 · 圆角 0$/);
+  assert.match(hints.get(reset)!.label, /恢复原外框$/);
+  assert.deepEqual(pendingFigures({ ...scope, library: "B" }, store).items, []);
+  assert.deepEqual(pendingFigures(scope, store).items.map(item => item.intent.after), [dark, light, null]);
+  assert.equal(figureStatus(first, { ...scope, version: 8 }, light), "stale");
 });

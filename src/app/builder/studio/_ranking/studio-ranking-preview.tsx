@@ -1,3 +1,9 @@
+import type { ReactNode } from "react";
+import type { FigureFrame } from "../../../../shared/figure-frame";
+import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { FrameContent } from "../../figure-frame-content";
+import { frameData, framePaint, framePaperStyle } from "../../figure-frame-render";
+import paper from "../../figure-frame-layout.module.css";
 import { paints, type FigureStyle } from "../../../../shared/figure-style";
 import { scopedFigure } from "../../figure-scope";
 import { figureCardStyle, figureDark, rankingFigureMode, studioFigure } from "../../figure-paint";
@@ -33,6 +39,23 @@ import type { RankingAppearance } from "./use-ranking-appearance";
 import type { StudioRankingRows } from "./studio-ranking-rows";
 import type { StudioPublication } from "./use-studio-publication";
 
+// Keep spaced title segments together when they fit the line. Long segments
+// can still wrap naturally; compact numeric values and dates stay intact.
+function RankingArtworkTitle({ title }: { title: string }) {
+  const lines = title.split(/(\r\n|\r|\n)/u);
+  return <h2 className={styles.scoreTitle} data-frame-role="title"><span aria-hidden="true" />
+    <span className={styles.rankingTitleText}>{lines.map((line, n) => {
+      if (n % 2) return line;
+      const parts = line.split(/([ \t]+·[ \t]+)/u);
+      return parts.filter((_, i) => i % 2 === 0).map((phrase, i) =>
+        <span key={`${n}:${i}`} className={styles.rankingTitleSegment}>
+          {(phrase + (parts[i * 2 + 1] ?? "")).split(/([+−-]?[0-9]+(?:[.,:/-][0-9]+)*(?:[%％])?)/u)
+            .map((part, k) => k % 2 ? <span key={k} className={styles.rankingTitleNumber}>{part}</span> : part)}
+        </span>);
+    })}</span>
+  </h2>;
+}
+
 function sizedCaption(text: string, style: FigureStyle | undefined) {
   if (!paints(style, "fontSize")) return text;
   return text.split(/(共 \d+ 项|\d+ entr(?:y|ies))/u).map((part, i) => i % 2
@@ -50,6 +73,21 @@ interface PreviewProps {
   openPaste: () => void;
 }
 
+export function RankingArtworkSource({ source, footerMode, frame, sample = false }: {
+  source: string; footerMode: RankingAppearance["presentation"]["footerMode"]; frame?: FigureFrame; sample?: boolean;
+}) {
+  if (footerMode === "hidden" || frame?.source === "hidden") return null;
+  return <div id={sample ? undefined : "studio-publication-source"} data-frame-role="source"
+    className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
+    <span>来源：{source}</span>
+    {/* Fixed sheets already account for the live badge when measuring paper.
+        Match those dimensions in samples without showing or capturing it. */}
+    {!frame?.trimExtraPaper && (!sample || (frame && frame.ratio !== "auto")) &&
+      <span data-export-exclude="true" aria-hidden={sample || undefined}
+        style={sample ? { visibility: "hidden" } : undefined}>实时预览</span>}
+  </div>;
+}
+
 export function StudioRankingPreview({
   editor, appearance, publication, previewCardRef, movePreviewRows, openSubtitleEditor, addModelRow, openPaste,
 }: PreviewProps) {
@@ -65,19 +103,11 @@ export function StudioRankingPreview({
   const [reorderBoard, setReorderBoard] = useState<string | null>(null);
   const reorderOpen = reorderBoard === activeBoard.id;
   const rawStyle = scopedFigure(rankingFigureMode(previewTab, orientation), presentation.figureStyle, publication.figureTargets);
-  const figureStyle = studioFigure(rawStyle, theme);
+  const frame = presentation.figureStyle?.frame;
+  const figureStyle = studioFigure(framePaint(rawStyle, frame), theme);
   const dark = figureDark(figureStyle, theme === "dark");
-  return (
-    <MatrixArtworkContext.Provider value={activeBoard.artwork}>
-    <div className={styles.studioPreviewPane}>
-      {(displayModels.length !== dataset.models.length || chartCount !== displayModels.length) && (
-        <small id="studio-ranking-publication-count" className={styles.scoreCaption}>
-          图表 {chartCount} 项 · CSV / Markdown {displayModels.length} 项 · 完整 JSON {dataset.models.length} 项
-        </small>
-      )}
-      <div className={styles.canvasFrame} data-export-settle-width style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
-        <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={styles.aaCard} data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
-          data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={figureCardStyle(figureStyle)} aria-label="实时预览图卡">
+  const sourceBlock = <RankingArtworkSource source={source} footerMode={footerMode} frame={frame} />;
+  const controls = <>
           <div className={styles.previewHeader} data-export-exclude="true">
             <StudioChartTabs label="单榜图表类型" view={previewTab}>
               {rankingViews.map(([id, label]) => (
@@ -148,11 +178,23 @@ export function StudioRankingPreview({
             </div>
           </div>
           {reorderOpen && <RankingReorderList id="studio-ranking-reorder-list" models={visibleRows} onMove={movePreviewRows} />}
+  </>;
+  const remember = frame && !frame.tableOnly
+    ? canvasRememberKey("studio-ranking", editor.numberScope()?.library, activeBoard.id) : undefined;
+  function wrapArtwork(content: ReactNode) {
+    return remember ? <FigureCanvasViewport key={remember} rememberKey={remember} label="单榜画布">{content}</FigureCanvasViewport> : content;
+  }
+  const artwork = (
+        <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={frame ? `${styles.aaCard} ${paper.paper}` : styles.aaCard} {...frameData(frame)} data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
+          data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={frame ? { ...figureCardStyle(figureStyle), ...framePaperStyle(frame) } : figureCardStyle(figureStyle)} aria-label="实时预览图卡">
+          {!frame && controls}
+          <FrameContent frame={frame}>
+          {frame?.source === "top" && sourceBlock}
 
-          {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={styles.chartBody}>
+          {visibleRows.length === 0 ? <div id="studio-ranking-empty" className={`${styles.chartBody} ${paper.body}`}>
             {blank ? <div className={styles.cardHeader}>
               <div className={styles.cardTitleGroup}>
-                <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
+                <RankingArtworkTitle title={dataset.title} />
                 <p className={styles.scoreCaption}>录入或粘贴模型后即可预览和导出。双模型 PK 需要至少两项。</p>
                 <div className={styles.toolRow}>
                   <button type="button" id="studio-empty-add-row" className={styles.presetApplyBtn} onClick={addModelRow}><Plus size={14} /> 添加第一条模型</button>
@@ -164,13 +206,24 @@ export function StudioRankingPreview({
           <StudioRankingPlot editor={editor} appearance={appearance} publication={publication}
             figureStyle={rawStyle} movePreviewRows={movePreviewRows} />
           </>}
-          {footerMode !== "hidden" && (
-            <div id="studio-publication-source" className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
-              <span>来源：{source}</span>
-              <span data-export-exclude="true">实时预览</span>
-            </div>
-          )}
+          {frame?.watermark === "bottom" && <ChartSubBar styleOptions={publication.watermarkOptions} />}
+          {frame?.source !== "top" && sourceBlock}
+          </FrameContent>
         </section>
+  );
+  return (
+    <MatrixArtworkContext.Provider value={activeBoard.artwork}>
+    <div className={styles.studioPreviewPane}>
+      {(displayModels.length !== dataset.models.length || chartCount !== displayModels.length) && (
+        <small id="studio-ranking-publication-count" className={styles.scoreCaption}>
+          图表 {chartCount} 项 · CSV / Markdown {displayModels.length} 项 · 完整 JSON {dataset.models.length} 项
+        </small>
+      )}
+      {frame && controls}
+      <div className={frame && !remember ? paper.viewport : styles.canvasFrame} data-export-settle-width
+        tabIndex={frame && !remember ? 0 : undefined} role={frame && !remember ? "region" : undefined}
+        aria-label={frame && !remember ? "横向滚动查看外框画布" : undefined} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
+        {wrapArtwork(artwork)}
       </div>
     </div>
     </MatrixArtworkContext.Provider>
@@ -178,6 +231,11 @@ export function StudioRankingPreview({
 }
 
 /** One plot and caption for both the canvas and the work-local appearance preview. */
+function rankingChartSubtitle(publication: StudioPublication, presentation: RankingAppearance["presentation"]) {
+  return presentation.footerMode === "show" && presentation.figureStyle?.frame?.source !== "hidden"
+    ? publication.subtitleWithPrintedSource : publication.subtitle;
+}
+
 function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, movePreviewRows, sample = false }:
   Pick<PreviewProps, "editor" | "appearance" | "publication"> & {
     figureStyle?: FigureStyle; movePreviewRows?: PreviewProps["movePreviewRows"]; sample?: boolean;
@@ -185,21 +243,22 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
   const { dataset } = editor;
   const { orientation, labelPosition, barRadius, showGrid, showSubtitle, theme } = appearance.presentation;
   const { sortDirection, formatStudioScore, watermarkOptions, visibleHighlights, arrowEndpoints,
-    subtitle, preserveOrder, activeRefLine, providerColors } = publication;
+    preserveOrder, activeRefLine, providerColors } = publication;
+  const subtitle = rankingChartSubtitle(publication, appearance.presentation);
   const models = sample ? publication.paintSelection(rawStyle) : publication.displayModels;
-  const figureStyle = studioFigure(rawStyle, theme);
+  const figureStyle = studioFigure(framePaint(rawStyle, appearance.presentation.figureStyle?.frame), theme);
   const dark = figureDark(figureStyle, theme === "dark");
   return <div className={sample ? undefined : motion.panelSwitch}>
     <div className={styles.cardHeader}>
       <div key={editor.activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
-        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>
-        {showSubtitle && subtitle && <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption}>{sizedCaption(subtitle, rawStyle)}</p>}
+        <RankingArtworkTitle title={dataset.title} />
+        {showSubtitle && subtitle && <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption} data-frame-role="subtitle">{sizedCaption(subtitle, rawStyle)}</p>}
         <p id={sample ? undefined : "studio-metric-direction"} className={styles.scoreCaption}>
           {metricDirectionCaption(dataset)}{preserveOrder && " · 按手动顺序展示"}
         </p>
       </div>
     </div>
-    <div className={styles.chartBody}>
+    <div className={`${styles.chartBody} ${paper.body}`}>
       <ScoreChart models={models} metric={dataset.metric} costLabel={dataset.costLabel}
         selectedProvider={null} sample={sample} plotId={sample ? "figure-index-plot" : "studio-score-plot"}
         sortDirection={sortDirection} onMoveModel={models.length > 1 ? movePreviewRows : undefined}
@@ -208,7 +267,7 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
           <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
         )}
         styleOptions={{ figureStyle, localOverrides: rawStyle?.localOnly, orientation, labelPosition, barRadius, dark, showGrid,
-          ...watermarkOptions, referenceLine: activeRefLine, highlightIds: visibleHighlights, generationArrow: arrowEndpoints }}
+          ...watermarkOptions, ...(appearance.presentation.figureStyle?.frame?.watermark === "bottom" || appearance.presentation.figureStyle?.frame?.watermark === "hidden" ? { showWatermark: false } : {}), referenceLine: activeRefLine, highlightIds: visibleHighlights, generationArrow: arrowEndpoints }}
       />
     </div>
   </div>;
@@ -224,7 +283,7 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
   const { activeBoard, dataset } = editor;
   const { presentation, patch: style } = appearance;
   const { theme, showSubtitle, showWatermark, connectEfforts, yBaselineMode } = presentation;
-  const { previewTab, subtitle, activeRefLine, watermarkOptions, formatStudioScore, formatStudioScoreDifference,
+  const { previewTab, activeRefLine, watermarkOptions, formatStudioScore, formatStudioScoreDifference,
     visibleHighlights, costLabel, scoreSuffix, budget, labelMode, comparison, multi, sortDirection,
     providerColors: customColors } = publication;
   const displayModels = sample && previewTab !== "index" ? publication.paintSelection(rawStyle) : publication.displayModels;
@@ -232,17 +291,19 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
     view: previewTab, models: displayModels, costed: knownCostModels(displayModels), comparison, multi,
     gapAnchorId: presentation.gapAnchorId, scale: presentation.xScaleMode, costLabel,
   }).plot : publication.costPlot;
+  const placeWatermark = !["bottom", "hidden"].includes(appearance.presentation.figureStyle?.frame?.watermark ?? "top");
+  const subtitle = rankingChartSubtitle(publication, appearance.presentation);
   const cardSubtitle = showSubtitle && subtitle
-    ? <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption}>{sizedCaption(subtitle, rawStyle)}</p>
+    ? <p id={sample ? undefined : "studio-card-subtitle"} className={styles.scoreCaption} data-frame-role="subtitle">{sizedCaption(subtitle, rawStyle)}</p>
     : null;
-  const figureStyle = studioFigure(rawStyle, theme);
+  const figureStyle = studioFigure(framePaint(rawStyle, appearance.presentation.figureStyle?.frame), theme);
   const dark = figureDark(figureStyle, theme === "dark");
   const rankingProps = { figureStyle, models: displayModels, metric: dataset.metric, sortDirection, formatLabel: formatStudioScore, customColors, dark, highlightIds: visibleHighlights };
   return <StylePreview.Provider value={sample}>
     {previewTab !== "index" && previewTab !== "cost" && previewTab !== "compare" && <div key={previewTab} className={motion.panelSwitch}>
-      <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.title}</h2>{cardSubtitle}</div></div>
-      <div className={styles.chartBody}>
-        <ChartSubBar styleOptions={watermarkOptions} />
+      <div className={styles.cardHeader}><div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}><RankingArtworkTitle title={dataset.title} />{cardSubtitle}</div></div>
+      <div className={`${styles.chartBody} ${paper.body}`}>
+        {placeWatermark && <ChartSubBar styleOptions={watermarkOptions} />}
         {previewTab === "tier" && <TierListRankingView {...rankingProps} mode={presentation.tierMode ?? "spread"} change={tierMode => style({ tierMode })} />}
         {previewTab === "podium" && <PodiumLeaderboardView {...rankingProps} />}
         {previewTab === "gap" && <GapToLeaderRankingView {...rankingProps} sample={sample} formatDifference={formatStudioScoreDifference}
@@ -251,7 +312,7 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
         {previewTab === "ci" && <SingleCiWhiskerView {...rankingProps} formatDifference={formatStudioScoreDifference} />}
         {previewTab === "quadrant" && <SingleQuadrantMatrixView sortDirection={sortDirection} costPlot={costPlot} setScale={xScaleMode => style({ xScaleMode })} metric={dataset.metric} costLabel={dataset.costLabel ?? "每任务成本（USD）"} formatLabel={formatStudioScore} customColors={customColors} dark={dark} figureStyle={figureStyle} />}
         {previewTab === "distribution" && <StudioScoreDistribution sample={sample} figureStyle={figureStyle} models={displayModels} metric={dataset.metric} scoreUnit={scoreSuffix.trim()} sortDirection={sortDirection} dark={dark} />}
-        {previewTab === "budget" && <StudioBudgetCoverage key={activeBoard.id} field={appearance.budget} commit={appearance.commitBudget} budget={budget} costLabel={dataset.costLabel ?? "每任务成本（USD）"} dark={dark} figureStyle={figureStyle} />}
+        {previewTab === "budget" && <StudioBudgetCoverage key={activeBoard.id} field={appearance.budget} commit={appearance.commitBudget} budget={budget} costLabel={dataset.costLabel ?? "每任务成本（USD）"} dark={dark} figureStyle={figureStyle} framePlotHeight={appearance.presentation.figureStyle?.frame?.plotHeight} />}
         {previewTab === "lollipop" && <LollipopRankingChart sortDirection={sortDirection} models={displayModels} metric={dataset.metric} formatLabel={formatStudioScore} dark={dark} figureStyle={figureStyle} highlightIds={visibleHighlights} referenceLine={activeRefLine ?? null} />}
         {previewTab === "provider" && <ProviderAggregateView sort={presentation.providerSort ?? "bestScore"} setSort={providerSort => style({ providerSort })} sortDirection={sortDirection} models={displayModels} metric={dataset.metric} costLabel={dataset.costLabel} formatLabel={formatStudioScore} customColors={customColors} dark={dark} figureStyle={figureStyle} />}
         {previewTab === "provider-distribution" && <StudioProviderDistribution key={activeBoard.id} selection={publication.strip} models={displayModels}
@@ -269,11 +330,11 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
       <div className={motion.panelSwitch}>
         <div className={styles.cardHeader}>
           <div key={activeBoard.id} className={`${styles.cardTitleGroup} ${motion.gridSwitch}`}>
-            <h2 className={styles.scoreTitle}><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
+            <h2 className={styles.scoreTitle} data-frame-role="title"><span aria-hidden="true" />{dataset.metric} vs. {costLabel}</h2>
             {cardSubtitle}
           </div>
         </div>
-        <div className={styles.chartBody}>
+        <div className={`${styles.chartBody} ${paper.body}`}>
           <CostChart
             sortDirection={sortDirection}
             plot={costPlot}
@@ -286,7 +347,7 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
             costLabel={dataset.costLabel}
             yBaselineMode={yBaselineMode}
             dark={dark}
-            styleOptions={watermarkOptions}
+            styleOptions={placeWatermark ? watermarkOptions : { ...watermarkOptions, showWatermark: false }}
           />
         </div>
       </div>
@@ -296,10 +357,10 @@ export function StudioRankingPlot({ editor, appearance, publication, figureStyle
       <div className={motion.panelSwitch}>
         <div className={styles.cardHeader}>
           <div className={styles.cardTitleGroup}>
-            <h2 className={styles.scoreTitle}><span aria-hidden="true" />双模型正面 PK 对比</h2>
+            <h2 className={styles.scoreTitle} data-frame-role="title"><span aria-hidden="true" />双模型正面 PK 对比</h2>
           </div>
         </div>
-        {showWatermark && (
+        {showWatermark && placeWatermark && (
           <div className={styles.chartWatermarkBody}><ChartSubBar styleOptions={watermarkOptions} /></div>
         )}
         {!sample && comparison.hasPicks && !comparison.canCompare && displayModels.length >= 2 && (

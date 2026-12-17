@@ -222,10 +222,15 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     setUnresolved("");
   }
 
-  async function openItem(target: WorkSummary, failed?: () => void) {
+  async function openItem(target: WorkSummary, failed?: () => void, purpose?: "phone-share") {
     if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
     const { id, title } = target;
+    const locationUrl = window.location.href;
+    const openingDialog = modal.current;
     const verifyLibrary = () => {
+      if (purpose === "phone-share" && (!openingDialog?.open || modal.current !== openingDialog)) {
+        throw new WorkConflict("作品中心已关闭，请重新选择要分享的榜单。");
+      }
       if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library.identity.id) {
         throw new WorkConflict("工作库已切换，请回到原库。");
       }
@@ -249,7 +254,55 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
         if (state.activeId !== id || current.id !== id || current.body.id !== id) {
           throw new WorkConflict("打开的单榜标识不一致。");
         }
-        close();
+        const requestedView = current.body.dataset.studioPreview?.view ?? "index";
+        const closingDialog = modal.current;
+        const keepDirectory = purpose === "phone-share" && requestedView === "index" && Boolean(openingDialog?.open);
+        if (!keepDirectory) close();
+        if (purpose === "phone-share") {
+          const started = performance.now();
+          const hasTime = () => performance.now() - started < 480;
+          const revealShare = () => {
+            // The Studio can commit after the directory dialog closes. Wait
+            // briefly for its exact board and saved view, not the prior DOM.
+            const section = parent.querySelector<HTMLElement>("#studio-ranking-image-export");
+            const square = section?.querySelector<HTMLButtonElement>("#studio-ranking-export-phone-square");
+            const focused = document.activeElement;
+            if (!document.hasFocus() || !parent.isConnected || locationUrl !== window.location.href ||
+                joinedHeaders()["X-WildBench-Library"] !== library.identity.id) return;
+            const activeDialog = document.querySelector("dialog:modal");
+            if (keepDirectory) {
+              if (!openingDialog?.open || modal.current !== openingDialog || activeDialog !== openingDialog ||
+                  (focused !== document.body && focused?.id !== "center-share-ranking")) return;
+            } else {
+              if (activeDialog) {
+                if (activeDialog === closingDialog && hasTime()) requestAnimationFrame(revealShare);
+                return;
+              }
+              if (focused !== document.body && focused?.id !== "sample-library" && focused !== section && focused !== square) return;
+            }
+            const latest = library.snapshot();
+            if (latest.id !== id || latest.body.id !== id || latest.version !== current.version) return;
+            if (!section || section.dataset.shareBoard !== id || section.dataset.shareView !== requestedView) {
+              if (hasTime()) requestAnimationFrame(revealShare);
+              return;
+            }
+            const ready = square && !square.disabled && square.getClientRects().length ? square : null;
+            if (keepDirectory && openingDialog) {
+              const action = openingDialog.querySelector<HTMLButtonElement>("#center-share-ranking:enabled");
+              if (!ready || !action) {
+                if (hasTime()) requestAnimationFrame(revealShare);
+                else setFeedback("这份榜暂时没有可预览的方形分页。请核对当前选择。");
+                return;
+              }
+              action.focus({ preventScroll: true });
+              ready.dispatchEvent(new CustomEvent("wildbench-phone-review", { bubbles: true,
+                detail: { origin: openingDialog, boardId: id, library: library.identity.id, version: current.version } }));
+              return;
+            }
+            section.focus();
+          };
+          requestAnimationFrame(revealShare);
+        }
         return "已打开 " + current.body.dataset.title;
       }
       const result = await workClient.directory(id, "exact");
@@ -270,6 +323,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
       return "已打开 " + name;
     } catch (error) {
       if (target.kind === "ranking") {
+        if (purpose === "phone-share") failed?.();
         throw new WorkConflict(`未打开单榜「${title}」（${id}）。${error instanceof Error ? error.message : String(error)}请在作品中心重新选择。`);
       }
       failed?.();
@@ -387,6 +441,56 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
         <button type="button" id="work-close" aria-label="关闭工作库" disabled={busy} onClick={dismiss}><X size={16} /></button>
       </header>
       <div className={styles.layout}>
+        <section className={styles.main}>
+          {pendingCopy ? <p id="work-copy-status" role="status">
+            {copy.status === "unverified" ? "副本回执待核对，请下载未保存稿。" :
+              copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
+            {" "}{copy.id}
+          </p> : <WorkCenter acceptCenterChart={acceptCenterChart} key={JSON.stringify([library.identity.id, copy?.id])}
+            acceptMatrix={acceptMatrix} acceptRankings={setRankings}
+            library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
+            list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}
+          <h3>矩阵、图表与素材</h3>
+          {active ? <>
+            <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
+              onChange={e => {
+                const id = e.target.value;
+                setActive(null);
+                void run(async () => {
+                  const item = items.find(it => it.id === id)!;
+                  const next = await workClient.read(id);
+                  await workClient.recent(item);
+                  setActive(next);
+                  return "";
+                });
+              }}>
+              {pendingCopy && active.id === copy.id ? <option value={active.id}>
+                {kinds[active.body.kind]} · {workTitle(active)} · v{active.version} · {active.id.slice(-6)}（副本 · 目录待核对）
+              </option> : items.filter(item => !item.trashed).map(item => <option value={item.id} key={item.id}>
+                {item.kind === "ranking" ? "单榜" : kinds[item.kind]} · {item.title} · v{item.version} · {item.id.slice(-6)}
+              </option>)}
+            </select>
+            <WorkEditor key={active.id + ":" + active.version} figureLibrary={library.identity.id} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
+              assetLibrary={active.body.kind === "asset" && copy?.id !== active.id ? library.identity.id : ""} acceptEdit={acceptEdit}
+              locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
+              save={text => run(async () => {
+                if (locked) throw new WorkConflict("请先核对副本。");
+                let saved: Item;
+                if (copy?.id === active.id) {
+                  const commit = prepareCopyVersion(library.identity.id, active, text);
+                  try {
+                    saved = await commit();
+                  } catch (error) {
+                    setCopy({ id: active.id, status: "blocked" });
+                    throw new WorkConflict(`未能确认副本修改，请先下载待稿，核对工作库。${String(error)}`);
+                  }
+                } else saved = await workClient.save(active, text);
+                return acceptEdit(saved);
+              })} />
+          </> : unresolved !== "" ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
+            : <p>选择迁移包，预览并确认迁入后，即可编辑作品。</p>}
+        </section>
         <div className={styles.side}>
           <fieldset disabled={busy || dirty || pendingCopy} className={styles.fields}>
             <h3>迁入旧版作品</h3>
@@ -463,56 +567,6 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
           </fieldset>}
           <PackPanel disabled={dirty || busy || pendingCopy} onImport={createFromPack} />
         </div>
-        <section className={styles.main}>
-          {pendingCopy ? <p id="work-copy-status" role="status">
-            {copy.status === "unverified" ? "副本回执待核对，请下载未保存稿。" :
-              copy.status === "blocked" ? "副本已写入，目录待核对，暂停保存。" : "当前编辑副本，目录尚未刷新。"}
-            {" "}{copy.id}
-          </p> : <WorkCenter acceptCenterChart={acceptCenterChart} key={JSON.stringify([library.identity.id, copy?.id])}
-            acceptMatrix={acceptMatrix} acceptRankings={setRankings}
-            library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
-            list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}
-          <h3>矩阵、图表与素材</h3>
-          {active ? <>
-            <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
-              onChange={e => {
-                const id = e.target.value;
-                setActive(null);
-                void run(async () => {
-                  const item = items.find(it => it.id === id)!;
-                  const next = await workClient.read(id);
-                  await workClient.recent(item);
-                  setActive(next);
-                  return "";
-                });
-              }}>
-              {pendingCopy && active.id === copy.id ? <option value={active.id}>
-                {kinds[active.body.kind]} · {workTitle(active)} · v{active.version} · {active.id.slice(-6)}（副本 · 目录待核对）
-              </option> : items.filter(item => !item.trashed).map(item => <option value={item.id} key={item.id}>
-                {item.kind === "ranking" ? "单榜" : kinds[item.kind]} · {item.title} · v{item.version} · {item.id.slice(-6)}
-              </option>)}
-            </select>
-            <WorkEditor key={active.id + ":" + active.version} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
-              assetLibrary={active.body.kind === "asset" && copy?.id !== active.id ? library.identity.id : ""} acceptEdit={acceptEdit}
-              locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
-              save={text => run(async () => {
-                if (locked) throw new WorkConflict("请先核对副本。");
-                let saved: Item;
-                if (copy?.id === active.id) {
-                  const commit = prepareCopyVersion(library.identity.id, active, text);
-                  try {
-                    saved = await commit();
-                  } catch (error) {
-                    setCopy({ id: active.id, status: "blocked" });
-                    throw new WorkConflict(`未能确认副本修改，请先下载待稿，核对工作库。${String(error)}`);
-                  }
-                } else saved = await workClient.save(active, text);
-                return acceptEdit(saved);
-              })} />
-          </> : unresolved !== "" ? <p id="work-open-empty">当前未打开作品。请在作品中心选择作品，再点「打开」。</p>
-            : <p>选择左侧的迁移包，预览并确认迁入后，即可编辑作品。</p>}
-        </section>
       </div>
       <footer id="work-feedback" role="status">{busy ? progress ?
         <span>{progress} <button type="button" id="legacy-pause" onClick={() => abort.current?.abort()}>暂停</button></span>

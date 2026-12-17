@@ -1,3 +1,4 @@
+import { framePresets } from "../../../shared/figure-frame";
 import { sameDocumentValue } from "../../../shared/document-json";
 import { figurePresets, paints, readFigureStyle, type FigureChannel, type FigureStyle } from "../../../shared/figure-style";
 import { channelNames } from "../figure-presets";
@@ -123,8 +124,16 @@ function paletteHint(previous: FigureStyle | null, colors: readonly string[]) {
 }
 
 function describe({ before, after }: Intent) {
-  if (!after) return "恢复默认样式";
+  if (!after) return before?.frame && before.applied?.length === 0 ? "恢复原外框" : "恢复默认样式";
   const parts: string[] = [];
+  if (!sameDocumentValue(before?.frame ?? null, after.frame ?? null)) {
+    const frame = after.frame;
+    if (frame) {
+      const name = framePresets.find(item => item.id === frame.layout)?.name ?? "外框";
+      const paper = frame.background === "auto" ? "沿用底色" : frame.background;
+      parts.push(`${name} ${frame.ratio === "auto" ? "原比例" : frame.ratio} · ${paper} · 圆角 ${frame.radius}`);
+    } else parts.push("恢复原外框");
+  }
   const old = new Map(before?.rowColors?.map(row => [row.id, row.color]));
   const changed = after.rowColors?.filter(row => {
     const color = old.get(row.id);

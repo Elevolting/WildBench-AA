@@ -220,7 +220,9 @@ for (const mode of ["peer-data", "peer-theme", "trash", "unavailable", "wrong-op
       assert.equal(undo.after.version, 4);
       assert.equal(undo.after.body.document, document("aa", true));
     } else {
-      await assert.rejects(submit(), /其他页面|核对|待稿/);
+      await assert.rejects(submit(), mode === "switch"
+        ? /工作库已切换，未写入新库。请回原工作库核对待稿/
+        : /其他页面|核对|待稿/);
       assert.equal(db.get(id)?.version, mode === "peer-theme" || mode === "trash" ? 3 : 2);
       assert.equal(receipts, mode === "peer-theme" ? 2 : 1);
       if (mode === "unavailable") {

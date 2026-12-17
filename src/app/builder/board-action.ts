@@ -17,7 +17,8 @@ export function preventRepeatedBoardAction(event: KeyboardEvent<HTMLElement>) {
 // a physical double click/tap. Only suppress the short, same-point pointer
 // continuation. Keyboard actions, wheel or different points are independent.
 export function guardPointerContinuation(event: MouseEvent, view: Window | null) {
-  if (!view || !event.isTrusted || event.detail === 0 || event.button !== 0) return;
+  const touchRelease = event.type === "pointerup" && (event as PointerEvent).pointerType === "touch";
+  if (!view || !event.isTrusted || (!touchRelease && event.detail === 0) || event.button !== 0) return;
   const device = (event as PointerEvent).pointerType || "mouse";
   const tolerance = device === "touch" ? 12 : 5;
   const { clientX, clientY } = event;

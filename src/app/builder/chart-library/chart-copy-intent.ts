@@ -1,3 +1,4 @@
+import { asStaticChartTemplate } from "./template-captions";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
@@ -75,13 +76,18 @@ export async function templatePreview(file: CopyIntent, template: LibraryCard) {
       template.source !== null || file.library !== joinedHeaders()["X-WildBench-Library"]) {
     throw new WorkConflict(changed);
   }
-  const draft = withFigure(template, file.templateStyle);
-  const document = normalizeDocument("chart", serializeChartDocument(draft));
-  if (await digest(file, document) !== file.digest || file.library !== joinedHeaders()["X-WildBench-Library"] ||
-      JSON.stringify(read(key(file), file.library)) !== JSON.stringify(file)) {
-    throw new WorkConflict("模板内容或保存记录已变化，未套用待保存样式。");
+  const legacy = withFigure(template, file.templateStyle);
+  const staticDraft = { ...legacy, spec: asStaticChartTemplate(template.id, legacy.spec) };
+  // Strong receipt equality selects the exact old or new document. Legacy
+  // requests must not become retries of a rewritten template.
+  const candidates = staticDraft.spec === legacy.spec ? [legacy] : [staticDraft, legacy];
+  for (const draft of candidates) {
+    const document = normalizeDocument("chart", serializeChartDocument(draft));
+    const matches = await digest(file, document) === file.digest;
+    if (file.library !== joinedHeaders()["X-WildBench-Library"] || JSON.stringify(read(key(file), file.library)) !== JSON.stringify(file)) break;
+    if (matches) return draft;
   }
-  return draft;
+  throw new WorkConflict("模板内容或保存记录已变化，未套用待保存样式。");
 }
 
 // GET detail alone can return a trashed work. The receipt reads its *active*

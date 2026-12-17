@@ -1,5 +1,9 @@
 "use client";
 
+import { nativeFigureTableRowKey, nativeMatrixFigureColumnKey, nativeMatrixFigureUnit } from "../../shared/figure-frame";
+import { withFigureFrame } from "../../shared/figure-style";
+import { FigureFrameEditor } from "./figure-frame-editor";
+import { readFigureAspectGeometry, readFigureViewport } from "./figure-frame-content";
 import { MatrixChartChoices, MatrixStyleEditor } from "./studio/_matrix/matrix-chart-choices";
 import { matrixFigureMode, matrixFigureOptions, matrixMarkerRows } from "./studio/_matrix/matrix-figure-roles";
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -422,6 +426,30 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                 updatePresentation, setError, updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
             {inspectorTab === "style" && <section className={styles.editorSection}>
               <h3>颜色与样式</h3>
+              <FigureFrameEditor owner={`matrix:${draftId ?? presetId}`} libraryId={joined?.library} revision={joined?.version}
+                value={presentation.figureStyle?.frame}
+                slotExportHead={joined?.version && joined.id === draftId ? {
+                  library: joined.library, kind: "matrix", id: joined.id, version: joined.version,
+                } : undefined}
+                nativeMatrixTable={presentation.viewMode === "table"}
+                readAspectInk={presentation.viewMode === "table" ? () => readFigureAspectGeometry(previewRef.current) : undefined}
+                readAspectViewport={presentation.viewMode === "table" ? () => readFigureViewport(previewRef.current) : undefined}
+                tableRows={presentation.viewMode === "table" ? saved.draft.spec.rows.flatMap((row, index) => {
+                  const key = nativeFigureTableRowKey(saved.draft.rowIds?.[index]);
+                  return key ? [{ key, label: row.name + " · " + row.provider }] : [];
+                }) : undefined}
+                rankMeasures={presentation.viewMode === "table" ? saved.draft.spec.measures.flatMap((m, i) => {
+                  const key = nativeMatrixFigureColumnKey(saved.draft.columnIds?.[i], m);
+                  return key ? [{ key, label: m.label, unit: nativeMatrixFigureUnit(m), numeric: m.format !== "date" }] : [];
+                }) : undefined}
+                renderPreview={presentation.viewMode === "table" ?
+                  (frame, placement, referenceWidth) => <MatrixFigurePreview source={visuals} style={withFigureFrame(presentation.figureStyle, frame)} placement={placement} referenceWidth={referenceWidth} /> : undefined}
+                disabled={Boolean(unpublished || missing || removed || conflict || saved.issue || partials.hasDraft)}
+                onApply={frame => {
+                  if (session.applyFigure(withFigureFrame(presentation.figureStyle, frame)) === false) {
+                    throw new Error("矩阵仍有未完成的保存，请确认后再应用外框。");
+                  }
+                }} />
               <MatrixStyleEditor onOpen={drawer.expand} groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
                 workKey={`matrix:${draftId ?? presetId}`} libraryId={joined?.library}
                 revision={joined?.version} confirmedUndo={session.figures.confirmedUndo}
@@ -469,7 +497,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           />
         )}
         <MatrixImageNoticeRef.Provider value={reportImageNotice}>
-          <StudioMatrixPreview visuals={visuals} previewRef={previewRef}
+          <StudioMatrixPreview visuals={visuals} previewRef={previewRef} library={joined?.library} work={draftId}
             actions={{ updatePresentation, updateAppearance, savePosterSettings, saveMetricParticipation,
               addMetricParticipant, updateCellValue }} />
         </MatrixImageNoticeRef.Provider>

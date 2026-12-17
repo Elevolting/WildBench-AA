@@ -1,3 +1,4 @@
+import { CURRENT_EXAMPLE_WORK, HISTORICAL_EXAMPLE_WORK } from "../ranking-snapshot-data";
 import { joinedHeaders, type LibraryIdentity } from "../work-session-headers";
 import { mergeLeaderboardColors, mergeLeaderboardDataset } from "../ranking-merge";
 import { confirmRankingCreate, rankingCreatePending, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
@@ -240,7 +241,8 @@ export class SampleLibrary implements LeaderboardStorage {
     }
     // Never implicitly adopt an unconfirmed copy as "the first board" on
     // cold join. Explicit opens and the known built-in retain precedence.
-    const preferred = ranking?.id ?? directory.find(d => d.id === "default-example")?.id;
+    const preferred = ranking?.id ?? directory.find(d => d.id === HISTORICAL_EXAMPLE_WORK)?.id ??
+      directory.find(d => d.id === CURRENT_EXAMPLE_WORK)?.id;
     const pending = !preferred && identity.id && typeof window !== "undefined"
       ? new Set(rankingCreatePending(identity.id).map(item => item.id)) : undefined;
     const id = preferred ?? directory.find(row => !pending?.has(row.id))?.id;

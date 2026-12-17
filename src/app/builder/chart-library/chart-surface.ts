@@ -65,6 +65,8 @@ export function nativeHeatInk(style?: FigureStyle) {
 
 /** The exported image must use the same background as the visible card. */
 export function chartBackground(appearance: ChartAppearance) {
+  const paper = appearance.figureStyle?.frame?.background;
+  if (paper && paper !== "auto") return paper;
   return paintValue(appearance.figureStyle, "background") ?? skins[appearance.theme].background;
 }
 

@@ -1,3 +1,4 @@
+import { pagedMatrixPng } from "./matrix-paged-png";
 import { paintValue } from "../../../../shared/figure-style";
 import { type MouseEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ImageDown } from "lucide-react";
@@ -125,6 +126,11 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     return exportChartPng(imageTarget(), `comparison-table-${theme}-${viewMode}.png`, themeBg, verify);
   }
 
+  function savePagedPng() {
+    return pagedMatrixPng(imageTarget(), themeBg, { explicitInkWidth: presentation.figureStyle?.frame?.aspectInkWidth,
+      sortByWeighted: draft.sortByWeighted }, verify);
+  }
+
   async function handleExportCsv() {
     if (verify) await verify();
     const csv = exportMatrixCsv(publication.previewSpec, publication.effectiveWeights, publication.publishedRows);
@@ -152,5 +158,10 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     <button type="button" id="studio-matrix-export-png" className={styles.presetApplyBtn} onClick={event => void publish(event, savePng)} disabled={!canPublishImage || exporting}>
       <ImageDown size={14} /> {pending === "studio-matrix-export-png" ? "导出中…" : "导出 PNG"}
     </button>
+    {viewMode === "table" && publication.visibleIndices.length > 12 && <button type="button" id="studio-matrix-export-pages"
+      className={styles.iconBtn} title="每 12 行分一张 PNG，保留表头和当前排序"
+      onClick={event => void publish(event, savePagedPng)} disabled={!canPublishImage || exporting}>
+      <ImageDown size={14} /> {pending === "studio-matrix-export-pages" ? "分页中…" : "分页 PNG"}
+    </button>}
   </>;
 }

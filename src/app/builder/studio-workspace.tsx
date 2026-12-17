@@ -10,7 +10,8 @@ import { RankingFileInput } from "./_leaderboards/ranking-file-input";
 import { StudioRankingToolbar } from "./studio/_ranking/studio-ranking-toolbar";
 import { RankingRemovalNotice } from "./_leaderboards/ranking-board-controls";
 import { LeaderboardRecovery } from "./_leaderboards/leaderboard-recovery";
-import type { LeaderboardPreset } from "./leaderboard-presets";
+import { datedIntelligencePreset, type LeaderboardPreset } from "./leaderboard-presets";
+import { HISTORICAL_EXAMPLE_WORK } from "./ranking-snapshot-data";
 import { createBlankDataset } from "./leaderboard-store";
 import { useStudioRankingEditor } from "./studio/_ranking/studio-ranking-editor";
 import { useStudioRankingRows } from "./studio/_ranking/studio-ranking-rows";
@@ -33,6 +34,7 @@ import { WorkspaceHeader, WorkspaceMain } from "./workspace-header";
 import { RankingNumberInput } from "./studio-number-drafts";
 import { MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
+import dialogs from "./editor-dialog.module.css";
 import motion from "./motion.module.css";
 import { useStudioPublication } from "./studio/_ranking/use-studio-publication";
 import { StudioRankingPreview } from "./studio/_ranking/studio-ranking-preview";
@@ -151,6 +153,32 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
     paste.change({ open: true });
     requestAnimationFrame(() => document.getElementById("studio-paste-input")?.focus());
   }
+  const viewingHistoricalExample = !legacy && activeBoard.id === HISTORICAL_EXAMPLE_WORK;
+  const hasOtherRankings = (store.directory ?? store.boards).some(board => board.id !== HISTORICAL_EXAMPLE_WORK);
+  const datedCopyDialog = useRef<HTMLDialogElement>(null);
+  const datedCopyInFlight = useRef(false);
+
+  function chooseExistingRanking() {
+    const picker = document.querySelector<HTMLSelectElement>("#studio-board-select");
+    if (!picker || picker.disabled) return;
+    picker.focus();
+    try { picker.showPicker?.(); } catch { /* The focused native picker remains operable. */ }
+  }
+
+  async function saveNewDatedCopy() {
+    if (datedCopyInFlight.current || changingView) return;
+    datedCopyInFlight.current = true;
+    datedCopyDialog.current?.close();
+    try { await handleApplyPreset(datedIntelligencePreset); }
+    finally { datedCopyInFlight.current = false; }
+  }
+
+  function requestDatedCopy(clickCount: number) {
+    if (clickCount > 1 || datedCopyInFlight.current || changingView) return;
+    const dialog = datedCopyDialog.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+  }
   const modeSwitch = useStudioModeSwitch(studioMode, next => {
     if (!library || !hasUnsavedChanges()) setStudioMode(next);
   });
@@ -177,6 +205,10 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
             <button id="studio-preset-btn" type="button" disabled={changingView} onClick={() => setPresetOpen(true)}>
               <LayoutGrid size={15} /> 预设模板 / 新建
             </button>
+            {studioMode === "ranking" && !viewingHistoricalExample &&
+              (store.directory ?? store.boards).some(board => board.id === HISTORICAL_EXAMPLE_WORK) &&
+              <button id="studio-open-dated-copy" type="button" disabled={changingView}
+                onClick={event => requestDatedCopy(event.detail)}>另存新版副本…</button>}
             {studioMode === "ranking" && <RankingFileInput buttonId="studio-ranking-import" inputId="studio-ranking-file"
               boardId={activeBoard.id} disabled={boardBusy} saveError={editor.error} onError={setError}
               onImport={async (project, candidate) => {
@@ -196,6 +228,35 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
           <StudioMatrixMode pasteDrafts={matrixPaste} modeSwitch={modeSwitch} split={split} writes={matrixWrites} initialView={entry === "poster" && selectedStudioMode === null ? "poster" : "table"} />
         ) : (
         <>
+        {viewingHistoricalExample && (
+          <aside className={`${styles.notice} ${styles.historicalRankingNotice}`} aria-label="历史快照说明">
+            <div>
+              <strong>历史快照 · 2026-11-29</strong>
+              <span>新版（2026-12-16）另存为新榜，不会覆盖此榜。</span>
+            </div>
+            <div className={styles.historicalRankingActions}>
+              {hasOtherRankings && <button id="studio-choose-existing-ranking" className={styles.chipBtn} type="button"
+                disabled={changingView} onClick={chooseExistingRanking}>选择已有榜单</button>}
+              <button id="studio-open-dated-copy" className={styles.chipBtn} type="button" disabled={changingView}
+                onClick={event => {
+                  if (hasOtherRankings) requestDatedCopy(event.detail);
+                  else if (event.detail <= 1) void saveNewDatedCopy();
+                }}>{hasOtherRankings ? "另存新版副本…" : "另存新版副本"}</button>
+            </div>
+          </aside>
+        )}
+        {!legacy && <dialog className={dialogs.confirm} ref={datedCopyDialog}
+          aria-labelledby="studio-dated-copy-title" aria-describedby="studio-dated-copy-description"
+          onCancel={event => event.stopPropagation()}>
+          <h2 id="studio-dated-copy-title">另存一份新的榜单？</h2>
+          <p id="studio-dated-copy-description">会创建一份独立的 2026-12-16 榜单，不会打开或覆盖已有副本。要继续上次的编辑，请回到榜单选择器选原来的作品。</p>
+          <div className={`${styles.actions} ${dialogs.actions}`}>
+            <button type="button" autoFocus onClick={() => datedCopyDialog.current?.close()}>取消</button>
+            <button type="button" className={styles.darkBtn}
+              onKeyDown={event => { if (event.repeat) event.preventDefault(); }}
+              onClick={event => { if (event.detail <= 1) void saveNewDatedCopy(); }}>确认另存新榜</button>
+          </div>
+        </dialog>}
         <StudioRankingToolbar editor={editor} appearance={appearance} publication={publication} rows={rows}
           paste={paste} drawer={drawer} previewCardRef={previewCardRef} sample={Boolean(library)}
           modeSwitch={legacy && library ? <small id="sample-version">共享样例 · v{library.snapshot().version}</small> : modeSwitch} boardBusy={boardBusy} />

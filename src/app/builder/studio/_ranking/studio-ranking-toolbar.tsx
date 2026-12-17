@@ -3,6 +3,7 @@ import { Copy, PanelLeftClose, PanelLeftOpen, RotateCcw, Trash2, Undo2 } from "l
 import { onBoardAction } from "../../board-action";
 import { saveFeedback } from "../../save-feedback";
 import { RankingBoardOptions } from "../../_leaderboards/ranking-board-controls";
+import { HISTORICAL_EXAMPLE_WORK } from "../../ranking-snapshot-data";
 import { hasNewRowInput } from "../../new-ranking-row";
 import type { useRankingPasteDraft } from "../../ranking-paste";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
@@ -82,6 +83,14 @@ export function StudioRankingToolbar({
   editor, appearance, publication, rows, paste, drawer, previewCardRef, modeSwitch, boardBusy, sample,
 }: Props) {
   const { store, activeBoard, activeSave, undo } = editor;
+  const directory = store.directory;
+  function shortWorkId(id: string) {
+    let length = 6;
+    while (length < id.length && directory?.some(
+      work => work.id !== id && work.id.slice(-length) === id.slice(-length),
+    )) length++;
+    return id.slice(-length);
+  }
   const { newRows, invalidRow } = rows;
   const { displayModels, comparison, themeBg, previewTab, canExportImage } = publication;
   const theme = appearance.presentation.theme;
@@ -126,8 +135,10 @@ export function StudioRankingToolbar({
             void editor.switchRanking(boardId);
           }}
         >
-          {store.directory ? store.directory.map(item =>
-            <option key={item.id} value={item.id}>{item.title}（{item.count} 项） · {item.id.slice(-6)}</option>)
+          {directory ? directory.map(item =>
+            <option key={item.id} value={item.id}>
+              {item.id === HISTORICAL_EXAMPLE_WORK ? "历史" : shortWorkId(item.id)} · {item.title}
+            </option>)
             : <RankingBoardOptions boards={store.boards} />}
         </select>
         <button
@@ -178,7 +189,8 @@ export function StudioRankingToolbar({
       </div>
       <StudioRankingExport editor={editor} previewCardRef={previewCardRef} displayModels={displayModels}
         comparison={comparison} appearance={appearance}
-        theme={theme} themeBg={themeBg} previewTab={previewTab} canExportImage={canExportImage} blocked={exportBlocked} />
+        theme={theme} themeBg={themeBg} previewTab={previewTab} canExportImage={canExportImage} blocked={exportBlocked}
+        formatScore={publication.formatStudioScore} source={publication.source} direction={publication.sortDirection} />
     </div>
   );
 }

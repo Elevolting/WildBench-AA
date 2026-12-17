@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { RankingPaste, useRankingPasteDraft } from "../../ranking-paste";
 import {
+  type RankedModel,
   type StudioSubtitle,
   type StudioSubtitlePosition,
   STUDIO_SUBTITLE_PRESETS,
   STUDIO_SUBTITLE_TEXT_LIMIT,
 } from "../../model-ranking";
 import { ModelLabelEditor } from "../../model-label-editor";
+import { splitModelLabel } from "../../model-label";
 import { NewRankingRow } from "../../new-ranking-row";
 import { StudioRowProvider } from "./studio-row-provider";
 import { onBoardAction } from "../../board-action";
@@ -32,6 +34,35 @@ interface Props {
   toggleBatch: () => void;
   openCapsules: () => void;
   openModels: () => void;
+}
+
+// Use identity, not row order: sorting or reopening the same records should
+// not change the hint. Prefer short original ID fragments over invented names.
+function repeatedLabelHints(models: readonly RankedModel[]): Map<string, string> {
+  const groups = new Map<string, string[]>();
+  for (const row of models) {
+    if (!row.rowId) continue;
+    const label = splitModelLabel(row.name);
+    const key = JSON.stringify([label.name.normalize("NFKC").toLowerCase(), label.effort.toLowerCase()]);
+    const ids = groups.get(key);
+    if (ids) ids.push(row.rowId);
+    else groups.set(key, [row.rowId]);
+  }
+  const hints = new Map<string, string>();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    for (const width of [6, 8, 12]) {
+      for (const end of [false, true]) {
+        const parts = ids.map(id => end ? id.slice(-width) : id.slice(0, width));
+        if (new Set(parts).size !== ids.length) continue;
+        ids.forEach((id, i) => hints.set(id, parts[i]));
+        break;
+      }
+      if (hints.has(ids[0])) break;
+    }
+    if (!hints.has(ids[0])) ids.forEach(id => hints.set(id, id));
+  }
+  return hints;
 }
 
 // At phone widths the workspace header scrolls away. Expose the existing
@@ -105,6 +136,8 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
   function subtitlePatch(position: StudioSubtitlePosition, part: NonNullable<StudioSubtitle[StudioSubtitlePosition]>) {
     return { studioSubtitle: { ...editor.currentDataset().studioSubtitle, [position]: part } };
   }
+
+  const labelHints = batchRowsOpen ? repeatedLabelHints(dataset.models) : undefined;
 
   function toggleHighlight(rowId: string | undefined) {
     if (!rowId) throw new Error("模型行缺少行 ID，无法高亮。");
@@ -223,6 +256,8 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                     <td>
                       <ModelLabelEditor
                         customEfforts={customEfforts}
+                        phoneTierLayout
+                        recordHint={row.rowId ? labelHints?.get(row.rowId) : undefined}
                         key={activeBoard.id}
                         field={rows.labels.field(row.rowId, row.name)}
                         rowNumber={index + 1}

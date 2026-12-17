@@ -1,3 +1,4 @@
+import { exampleWorkId } from "./ranking-snapshot-data";
 import { readDocumentJson, type JsonValue } from "../../shared/document-json";
 import {
   readDatasetFields, readLeaderboardColors, readRankingProjectFields, withRankingDirection, type RankingDataset, type RankingProject,
@@ -65,9 +66,10 @@ function readStoredDataset(raw: JsonValue | undefined): RankingDataset {
 }
 
 export function defaultLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
+  const id = exampleWorkId(example);
   return {
-    activeId: "default-example",
-    boards: [{ id: "default-example", updatedAt: nowIso, dataset: assignLegacyRowIds(withRankingDirection(example)), customColors: {} }],
+    activeId: id,
+    boards: [{ id, updatedAt: nowIso, dataset: assignLegacyRowIds(withRankingDirection(example)), customColors: {} }],
   };
 }
 

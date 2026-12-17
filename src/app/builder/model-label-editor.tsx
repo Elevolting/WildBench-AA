@@ -1,7 +1,9 @@
 import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   formatModelLabel,
+  isAstra63Family,
   isPresetModelEffort,
+  modelReasoningOptions,
   PRIMARY_MODEL_EFFORT_OPTIONS,
   splitModelLabel,
 } from "./model-label";
@@ -9,10 +11,7 @@ import { labelIssue, type LabelField, useLabelField } from "./_leaderboards/mode
 import styles from "./model-label-editor.module.css";
 import motion from "./motion.module.css";
 
-const effortGroups = [
-  { title: "推理档位", choices: PRIMARY_MODEL_EFFORT_OPTIONS.slice(0, 6) },
-  { title: "思考模式", choices: PRIMARY_MODEL_EFFORT_OPTIONS.slice(6) },
-];
+const thoughtOptions = PRIMARY_MODEL_EFFORT_OPTIONS.slice(6);
 
 function positionPopover(popover: HTMLDivElement, trigger: HTMLButtonElement): void {
   const anchor = trigger.getBoundingClientRect();
@@ -47,6 +46,8 @@ export function ModelLabelEditor({
   nameTestId,
   effortTestId,
   customEfforts,
+  phoneTierLayout,
+  recordHint,
   onCommit,
 }: {
   field: LabelField;
@@ -54,6 +55,8 @@ export function ModelLabelEditor({
   nameTestId: string;
   effortTestId: string;
   customEfforts?: readonly string[];
+  phoneTierLayout?: boolean;
+  recordHint?: string;
   onCommit: (value: string) => void;
 }) {
   const { value, draft, original, change, discard } = useLabelField(field, "name");
@@ -65,10 +68,16 @@ export function ModelLabelEditor({
   const popover = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const errorId = useId();
+  const recordId = useId();
   const displayedName = draft?.text ?? name;
   const error = effortError || (draft ? labelIssue(displayedName, effort, original, value) : "");
   const effortLabel = `第 ${rowNumber} 行思考档位`;
-  const groups = customEfforts?.length ? [...effortGroups, { title: "本榜常用", choices: customEfforts }] : effortGroups;
+  const extraEfforts = customEfforts?.filter(choice => !isPresetModelEffort(choice, displayedName) && choice.trim().toLowerCase() !== "persistent");
+  const groups = [
+    { title: "推理档位", choices: modelReasoningOptions(displayedName) },
+    ...(isAstra63Family(displayedName) ? [] : [{ title: "思考模式", choices: thoughtOptions }]),
+    ...(extraEfforts?.length ? [{ title: "本榜常用", choices: extraEfforts }] : []),
+  ];
 
   useLayoutEffect(() => {
     const panel = popover.current;
@@ -103,7 +112,7 @@ export function ModelLabelEditor({
       if (nextEffort !== effort || !draft) setError(issue);
       return false;
     }
-    const nextValue = formatModelLabel(normalizedName, nextEffort);
+    const nextValue = formatModelLabel(normalizedName, nextEffort, original);
     if ((normalizedName !== name || nextEffort !== effort) && nextValue !== value) onCommit(nextValue);
     discard();
     setError("");
@@ -135,7 +144,7 @@ export function ModelLabelEditor({
   }
 
   return (
-    <div className={styles.editor}
+    <div className={styles.editor} data-phone-tier-layout={phoneTierLayout || undefined}
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && draft) commit(draft.text, effort);
       }}
@@ -151,6 +160,7 @@ export function ModelLabelEditor({
           setError("");
         }
       }}>
+      {recordHint && <small id={recordId} className={styles.recordIdentity} data-tier-record>记录 {recordHint}</small>}
       <div className={styles.row}>
         <input
           type="text"
@@ -178,6 +188,7 @@ export function ModelLabelEditor({
             type="button"
             className={styles.trigger}
             aria-label={effort ? `${effortLabel}，当前 ${effort}` : effortLabel}
+            aria-describedby={recordHint ? recordId : undefined}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={panelId}
@@ -187,7 +198,7 @@ export function ModelLabelEditor({
             title={effort || undefined}
             onClick={() => {
               if (popover.current?.matches(":popover-open")) return;
-              setCustomDraft(isPresetModelEffort(effort) ? "" : effort);
+              setCustomDraft(isPresetModelEffort(effort, name) ? "" : effort);
               setError("");
             }}
           >

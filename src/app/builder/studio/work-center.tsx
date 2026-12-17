@@ -133,7 +133,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   afterRecovery: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   afterBatch: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
-  openItem: (target: WorkSummary, failed?: () => void) => Promise<string>;
+  openItem: (target: WorkSummary, failed?: () => void, purpose?: "phone-share") => Promise<string>;
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
@@ -224,14 +224,14 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     if (!dirty && !trash) resume?.();
   });
 
-  function open(event: MouseEvent<HTMLButtonElement>) {
+  function open(event: MouseEvent<HTMLButtonElement>, purpose?: "phone-share") {
     if (!target) return;
     resumeSearch.current = null;
     const field = searchInput.current;
     const dialog = event.currentTarget.closest("dialog:modal");
     const library = joinedHeaders()["X-WildBench-Library"];
-    if (target.kind === "ranking" || event.detail !== 0 || document.activeElement !== event.currentTarget ||
-        !document.hasFocus() || !field || !dialog || !library) return run(() => openItem(target));
+    if ((!purpose && target.kind === "ranking") || event.detail !== 0 || document.activeElement !== event.currentTarget ||
+        !document.hasFocus() || !field || !dialog || !library) return run(() => openItem(target, undefined, purpose));
     const { value, selectionStart, selectionEnd, selectionDirection } = field;
     return run(() => openItem(target, () => {
       resumeSearch.current = () => {
@@ -244,7 +244,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
           field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? "none");
         }
       };
-    }));
+    }, purpose));
   }
 
   function verifyLibrary() {
@@ -539,14 +539,12 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
       !rows ? "未读取到标记和编辑时间，请刷新工作库。" :
       target && target.kind !== "asset" && !record ? "作品已变化，请刷新工作库后重新选择。" :
       receipt || (target ? "当前选择：" + target.id : "请选择作品，搜索和排序不会自动打开。")}</p>}
-    {library && <EvaluationImportPanel key={"evaluation-" + library} library={library} list={list}
-      locked={busy || dirty || metadataLocked} afterRecovery={afterBatch} />}
-    {library && <WorkMaintenance key={"usage-" + library} library={library} />}
-    {library && <WorkPublicationBatch key={library} library={library} works={list} />}
     {target && <>
       <div className={styles.inline}>
         {!trash && <>
           <button type="button" id="center-open" onClick={open}>打开</button>
+          {library && target.kind === "ranking" && <button type="button" id="center-share-ranking"
+            onClick={event => open(event, "phone-share")}>打开手机分享</button>}
           <button type="button" id="center-copy" onClick={() => run(async () => {
             if (library && target.kind === "matrix") {
               verifyMatrix();
@@ -606,6 +604,10 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
           恢复 v{v.version} · {v.bytes} B</button>)}
       </div>}
     </>}
+    {library && <EvaluationImportPanel key={"evaluation-" + library} library={library} list={list}
+      locked={busy || dirty || metadataLocked} afterRecovery={afterBatch} />}
+    {library && <WorkMaintenance key={"usage-" + library} library={library} />}
+    {library && <WorkPublicationBatch key={library} library={library} works={list} />}
   </fieldset>
   {library && record && <fieldset className={styles.fields} disabled={disabled}>
     <WorkMetadataPanel key={JSON.stringify([library, record.kind, record.id, record.version, record.metadataVersion])}

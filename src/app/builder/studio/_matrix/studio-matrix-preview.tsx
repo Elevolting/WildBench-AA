@@ -1,5 +1,11 @@
+import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { activeFigurePaper } from "../../../../shared/figure-frame";
+import { FrameContent } from "../../figure-frame-content";
 import { paints } from "../../../../shared/figure-style";
 import { memo, type RefObject } from "react";
+import { figureTypeStyle, frameData, framePaperStyle } from "../../figure-frame-render";
+import paper from "../../figure-frame-layout.module.css";
+import { ChartSubBar } from "../../score-chart";
 import { MatrixArtworkContext } from "../../matrix-artwork";
 import { matrixViews as MATRIX_TABS, type MatrixPresentation } from "../../matrix-presentation";
 import { isMatrixEvaluationMeasure, type MatrixAppearance, type MatrixPosterSettings, type NewMatrixParticipant } from "../../matrix-store";
@@ -100,16 +106,41 @@ interface PreviewActions {
   updateCellValue: (metric: number, row: number, score: number | null) => Promise<boolean>;
 }
 
-export function StudioMatrixPreview({ visuals, previewRef, actions }: {
+export function StudioMatrixPreview({ visuals, previewRef, actions, library, work }: {
+  library?: string;
+  work: string | null;
   visuals: MatrixVisuals;
   previewRef: RefObject<HTMLElement | null>;
   actions: PreviewActions;
 }) {
+  const remember = canvasRememberKey("matrix", library, work);
   const { draft, presentation, publication, comparisonProps, hiddenCount } = visuals;
   const { spec, artwork } = draft;
   const { visibleIndices, publishedRows } = publication;
-  const { viewMode, theme, footerMode } = presentation;
+  const { viewMode, theme } = presentation;
   const { updatePresentation } = actions;
+  const frame = activeFigurePaper(presentation.figureStyle?.frame);
+  const tabs = (
+    <StudioChartTabs label="矩阵图表类型" view={viewMode}>
+      {MATRIX_TABS.map(([id, label]) => (
+        <button key={id} type="button" role="tab" id={`studio-matrix-tab-${id === "weighted-bar" ? "weighted" : id}`}
+          className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={viewMode === id ? 0 : -1} aria-selected={viewMode === id} onClick={() => updatePresentation({ viewMode: id })}>{label}</button>
+      ))}
+    </StudioChartTabs>
+  );
+  const paint = figureCardStyle(comparisonProps.figureStyle);
+  const card = (
+    <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} aria-label="多基准对比表预览"
+      className={frame ? `${styles.aaCard} ${paper.paper}` : styles.aaCard}
+      {...frameData(frame)} data-theme={comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
+      data-applied-figure={visuals.displayStyle?.version} data-figure-style={comparisonProps.figureStyle?.version}
+      data-figure-channels={comparisonProps.figureStyle?.applied?.join(" ")}
+      style={frame ? { ...paint, ...framePaperStyle(frame) } : paint}>
+      <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>
+      {!frame && tabs}
+      <MatrixPaperContents visuals={visuals} actions={actions} />
+    </section>
+  );
 
   return (
     <div className={styles.studioPreviewPane}>
@@ -123,24 +154,12 @@ export function StudioMatrixPreview({ visuals, previewRef, actions }: {
         </small>
       </MatrixScorePanel>
       <MatrixArtworkContext.Provider value={artwork}>
-        <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} className={styles.aaCard} data-theme={comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
-          data-applied-figure={visuals.displayStyle?.version} data-figure-style={comparisonProps.figureStyle?.version} data-figure-channels={comparisonProps.figureStyle?.applied?.join(" ")} style={figureCardStyle(comparisonProps.figureStyle)} aria-label="多基准对比表预览">
-          <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>
-          <StudioChartTabs label="矩阵图表类型" view={viewMode}>
-            {MATRIX_TABS.map(([id, label]) => (
-              <button key={id} type="button" role="tab" id={`studio-matrix-tab-${id === "weighted-bar" ? "weighted" : id}`}
-                className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={viewMode === id ? 0 : -1} aria-selected={viewMode === id} onClick={() => updatePresentation({ viewMode: id })}>{label}</button>
-            ))}
-          </StudioChartTabs>
-
-          <MatrixHeading visuals={visuals} />
-          <MatrixPlot visuals={visuals} actions={actions} />
-
-          {footerMode !== "hidden" && <div className={styles.cardFooter} data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
-            <span>来源：{spec.source}</span>
-            <span>{footerLabel(visuals)}</span>
-          </div>}
-        </section>
+        {frame ? <>
+          {tabs}
+          <FigureCanvasViewport key={remember} rememberKey={remember} label="矩阵画布">
+            {card}
+          </FigureCanvasViewport>
+        </> : card}
       </MatrixArtworkContext.Provider>
     </div>
   );
@@ -214,22 +233,30 @@ function MatrixPlot({ visuals, actions }: { visuals: MatrixVisuals; actions?: Pr
   </StylePreview.Provider>;
 }
 
-function MatrixHeading({ visuals, sample = false }: { visuals: MatrixVisuals; sample?: boolean }) {
-  const { draft, presentation, comparisonProps, previewLabels } = visuals;
-  const { presetId, spec, appearance: { paletteMode } } = draft;
-  const { viewMode, showSubtitle } = presentation;
-  const { protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison, rowColors: previewRowColors } = comparisonProps;
-  return <>
+function MatrixHeading({ visuals }: { visuals: MatrixVisuals }) {
+  const { draft: { presetId, spec }, presentation: { showSubtitle, figureStyle, viewMode } } = visuals;
+  const frame = activeFigurePaper(figureStyle?.frame);
+  const titleType = viewMode === "table" ? figureTypeStyle(figureStyle?.frame?.tableType, "title") : undefined;
+  const subtitle = showSubtitle && frame?.subtitle !== "hidden" && (!frame || spec.description);
+  if (frame?.title === "hidden" && !subtitle) return null;
+  return (
     <div key={presetId} className={`${styles.cardHeader} ${motion.gridSwitch}`}>
       <div className={styles.cardTitleGroup}>
-        <h2 className={styles.scoreTitle}><span aria-hidden="true" />{spec.title}</h2>
-        {showSubtitle && <p className={styles.scoreCaption}>{spec.description}</p>}
+        {frame?.title !== "hidden" && <h2 className={styles.scoreTitle} data-frame-role="title" style={titleType} data-figure-type={titleType ? "title" : undefined}><span aria-hidden="true" />{spec.title}</h2>}
+        {subtitle && <p className={styles.scoreCaption} data-frame-role="subtitle">{spec.description}</p>}
       </div>
     </div>
+  );
+}
 
-    {(paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
+function MatrixLegend({ visuals, sample = false }: { visuals: MatrixVisuals; sample?: boolean }) {
+  const { draft, presentation, comparisonProps, previewLabels } = visuals;
+  const { paletteMode } = draft.appearance;
+  const { viewMode } = presentation;
+  const { protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison, rowColors: previewRowColors } = comparisonProps;
+  return (paletteMode === "duo" || paletteMode === "protagonist-brand") && (viewMode === "table" || viewMode === "weighted-bar") &&
       (visibleProtagonist !== null || visibleComparison !== null) && (
-      <ul id={sample ? undefined : "studio-matrix-highlight-legend"} aria-label="模型高亮图例" className={styles.legend} style={{ listStyle: "none" }}>
+      <ul id={sample ? undefined : "studio-matrix-highlight-legend"} aria-label="模型高亮图例" data-frame-role="legend" className={styles.legend} style={{ listStyle: "none" }}>
         {([
           [visibleProtagonist, "主模型"],
           [visibleComparison, "对照版本"],
@@ -239,19 +266,53 @@ function MatrixHeading({ visuals, sample = false }: { visuals: MatrixVisuals; sa
           </li>
         ))}
       </ul>
-    )}
-  </>;
+    );
 }
 
-export function MatrixFigurePreview({ source, style }: {
-  source: MatrixVisuals; style?: MatrixPresentation["figureStyle"];
+function MatrixPaperContents({ visuals, actions, referenceWidth }: { visuals: MatrixVisuals; actions?: PreviewActions; referenceWidth?: number }) {
+  const { draft: { spec }, presentation: { figureStyle, footerMode } } = visuals;
+  const frame = activeFigurePaper(figureStyle?.frame);
+  const order = visuals.presentation.viewMode === "table"
+    ? (visuals.draft.sortByWeighted ? "排序：按加权综合分从高到低；并列分值同等，— 为缺测。" : "排序：按原始录入顺序；— 为缺测。") : null;
+  const source = footerMode !== "hidden" && frame?.source !== "hidden" && (
+    <div className={styles.cardFooter} data-frame-role="source" data-export-exclude={footerMode === "export-hide" ? "true" : undefined}>
+      <span>来源：{spec.source}</span>
+      <span>{footerLabel(visuals)}</span>
+      {order && <span data-frame-role="sort">{order}</span>}
+    </div>
+  );
+  const mark = frame && frame.watermark !== "hidden" && <ChartSubBar styleOptions={{ showWatermark: true }} />;
+  const plot = <MatrixPlot visuals={visuals} actions={actions} />;
+  return <FrameContent frame={frame} referenceWidth={referenceWidth}>
+    {frame?.source === "top" && source}
+    <MatrixHeading visuals={visuals} />
+    {frame?.watermark === "top" && mark}
+    {frame?.legend !== "bottom" && frame?.legend !== "hidden" && <MatrixLegend visuals={visuals} sample={!actions} />}
+    {frame ? <div className={paper.body}>{plot}</div> : plot}
+    {frame?.legend === "bottom" && <MatrixLegend visuals={visuals} sample={!actions} />}
+    {frame?.watermark === "bottom" && mark}
+    {frame?.source !== "top" && source}
+  </FrameContent>;
+}
+
+export function MatrixFigurePreview({ source, style, placement, referenceWidth }: {
+  source: MatrixVisuals; style?: MatrixPresentation["figureStyle"]; placement?: boolean; referenceWidth?: number;
 }) {
   const visuals = repaintMatrix(source, style);
   const { theme, viewMode } = visuals.presentation;
+  const frame = placement ? activeFigurePaper(visuals.presentation.figureStyle?.frame) : undefined;
+  if (frame) return <MatrixArtworkContext.Provider value={visuals.draft.artwork}>
+    <section className={`${styles.aaCard} ${paper.paper}`} {...frameData(frame)}
+      data-theme={visuals.comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
+      style={{ ...figureCardStyle(visuals.comparisonProps.figureStyle), ...framePaperStyle(frame) }}>
+      <MatrixPaperContents visuals={visuals} referenceWidth={referenceWidth} />
+    </section>
+  </MatrixArtworkContext.Provider>;
   return <MatrixArtworkContext.Provider value={visuals.draft.artwork}>
     <div className={styles.aaCard} data-figure-thumbnail={viewMode === "table" || viewMode === "weighted-bar" ? viewMode : undefined} data-theme={visuals.comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
       data-applied-figure={visuals.displayStyle?.version} data-figure-style={visuals.comparisonProps.figureStyle?.version} data-figure-channels={visuals.comparisonProps.figureStyle?.applied?.join(" ")} style={figureCardStyle(visuals.comparisonProps.figureStyle)}>
-      <MatrixHeading visuals={visuals} sample />
+      <MatrixHeading visuals={visuals} />
+      {visuals.presentation.figureStyle?.frame?.legend !== "hidden" && <MatrixLegend visuals={visuals} sample />}
       <MatrixPlot visuals={visuals} />
     </div>
   </MatrixArtworkContext.Provider>;

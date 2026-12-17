@@ -493,9 +493,14 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
     {family && <div className={styles.efforts} role="group" aria-label="思考强度">
       <strong>思考强度</strong>
       {family.base && <button type="button" className={motion.interactivePill} aria-pressed={!variant} onClick={() => { if (variant) guard.leave(() => onVariant("")); }}>基础卡</button>}
-      {family.variants.map(item => <button type="button" key={item.id} data-testid={`model-effort-${item.id}`}
+      {family.variants.map(item => {
+        const effort = splitModelLabel(item.name).effort;
+        const sameTier = family.variants.filter(other => splitModelLabel(other.name).effort.toLowerCase() === effort.toLowerCase());
+        const label = sameTier.length > 1 ? `${effort} · ${sameTier.indexOf(item) + 1}` : effort;
+        return <button title={item.name} type="button" key={item.id} data-testid={`model-effort-${item.id}`}
         className={motion.interactivePill}
-        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{splitModelLabel(item.name).effort}</button>)}
+        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{label}</button>;
+      })}
     </div>}
     {removed && <p role="alert" id={`${prefix}-removed`} className={styles.error}>此卡已更名或移除。请复制需要的内容后返回列表。</p>}
     <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}

@@ -1,5 +1,10 @@
-import { paintValue } from "../../../../shared/figure-style";
-import { StudioRankingPlot } from "./studio-ranking-preview";
+import { frameData, framePaint, framePaperStyle } from "../../figure-frame-render";
+import paper from "../../figure-frame-layout.module.css";
+import { FigureFrameEditor } from "../../figure-frame-editor";
+import { paintValue, withFigureFrame } from "../../../../shared/figure-style";
+import { FrameContent, readFigureAspectGeometry, readFigureViewport } from "../../figure-frame-content";
+import { ChartSubBar } from "../../score-chart";
+import { RankingArtworkSource, StudioRankingPlot } from "./studio-ranking-preview";
 import { MatrixArtworkContext } from "../../matrix-artwork";
 import { FigureStyleEditor } from "../../figure-style-editor";
 import { chartLabelsFor } from "../../_leaderboards/ranking-chart-labels";
@@ -110,6 +115,34 @@ export function StudioRankingStyle({ editor, appearance, publication, resetRowCo
 
       <section className={styles.editorSection}>
         <h3>图表布局与社媒画布比例</h3>
+        <FigureFrameEditor sourcePlacement owner={editor.activeBoard.id} libraryId={libraryId} revision={scope?.version}
+          value={presentation.figureStyle?.frame}
+          shareReader={{ denseVertical: previewTab === "index" && orientation === "vertical" && displayModels.length >= 18 }}
+          slotExportHead={scope?.version ? scope : undefined}
+          readAspectInk={() => displayModels.length ? readFigureAspectGeometry(document.getElementById("studio-ranking-preview")) : undefined}
+          readAspectViewport={() => readFigureViewport(document.getElementById("studio-ranking-preview"))}
+          disabled={appearance.saving || appearance.failed || appearance.activeNumberDraft || Boolean(editor.activeSave)}
+          onApply={frame => appearance.applyFigure(withFigureFrame(presentation.figureStyle, frame))}
+          renderPreview={(frame, _paperPreview, referenceWidth) => {
+            if (!displayModels.length) return <p>名单为空。添加或显示模型后即可预览。</p>;
+            const authored = withFigureFrame(presentation.figureStyle, frame);
+            const rawStyle = scopedFigure(mode, authored, publication.figureTargets);
+            const previewStyle = studioFigure(framePaint(rawStyle, frame), theme);
+            const sourceBlock = <RankingArtworkSource source={publication.source} footerMode={footerMode} frame={frame} sample />;
+            return <MatrixArtworkContext.Provider value={editor.activeBoard.artwork}>
+              <section className={`${styles.aaCard} ${paper.paper}`} {...frameData(frame)} inert
+                data-theme={figureDark(previewStyle, theme === "dark") ? "dark" : theme === "dark" ? "aa" : theme}
+                style={{ ...figureCardStyle(previewStyle), ...framePaperStyle(frame) }}>
+                <FrameContent frame={frame} referenceWidth={referenceWidth}>
+                  {frame.source === "top" && sourceBlock}
+                  <StudioRankingPlot sample editor={editor} appearance={{ ...appearance, presentation: { ...presentation, figureStyle: authored } }}
+                    publication={publication} figureStyle={rawStyle} />
+                  {frame.watermark === "bottom" && <ChartSubBar styleOptions={publication.watermarkOptions} />}
+                  {frame.source !== "top" && sourceBlock}
+                </FrameContent>
+              </section>
+            </MatrixArtworkContext.Provider>;
+          }} />
         <div className={styles.metaGrid}>
           <label className={styles.field}>
             配色模式

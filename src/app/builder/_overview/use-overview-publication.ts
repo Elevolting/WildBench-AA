@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { resolveModelColor } from "../color-palette";
 import type { StoredLeaderboard } from "../leaderboard-store";
 import { useModelColors } from "../model-colors";
-import { scoreScale, serializeRankingProject, type RankingDataset } from "../model-ranking";
+import { scoreScale, serializeRankingProject } from "../model-ranking";
 import { rankingColorSource, rankingProviderColors } from "../_leaderboards/ranking-artwork";
 import { useRankingFile } from "../_leaderboards/ranking-project-file";
 import { changeRankingQuery, currentTab, type BrowserTab } from "../ranking-browser-state";
@@ -12,7 +12,7 @@ import { overviewChartOptions, overviewData } from "./ranking-overview-data";
 import { snapshotId, snapshotKeys } from "../_leaderboards/ranking-snapshot";
 
 export function useOverviewPublication(
-  example: RankingDataset, localBoard: StoredLeaderboard, snapshot: StoredLeaderboard | undefined, query: URLSearchParams,
+  localBoard: StoredLeaderboard, snapshot: StoredLeaderboard | undefined, query: URLSearchParams,
 ) {
   const activeTab = currentTab(query);
   const options = overviewChartOptions(query);
@@ -25,8 +25,8 @@ export function useOverviewPublication(
   const modelColorsError = colorSource.error;
 
   const sortDirection = dataset.sortDirection ?? "desc";
-  const shareable = useMemo(() => Object.keys(customColors).length ? undefined : snapshotId(dataset, example),
-    [customColors, dataset, example]);
+  const shareable = useMemo(() => Object.keys(customColors).length ? undefined : snapshotId(dataset),
+    [customColors, dataset]);
   const pickPrefix = shared ? `snapshot-${activeBoard.id}` : activeBoard.id;
   const identities = useMemo(() => shared ? snapshotKeys(shared.models) : [], [shared]);
   const coloredRows = useMemo(() => dataset.models.map((model, index) => ({

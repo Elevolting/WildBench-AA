@@ -1,12 +1,22 @@
 "use client";
 
-import { type ChangeEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { asStaticChartTemplate, builtInChartCaption } from "./template-captions";
+import { activeFigurePaper } from "../../../shared/figure-frame";
+import { FrameContent, readFigureAspectGeometry, readFigureViewport } from "../figure-frame-content";
+import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
+import { figureRankColumnKey, galleryFigureTableRowKey } from "../../../shared/figure-frame";
+
+import { useContext, type ChangeEvent, type MouseEvent, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
 import { onBoardAction, preventRepeatedBoardAction } from "../board-action";
-import { paints, paintValue, resolveFigure } from "../../../shared/figure-style";
+import { paints, paintValue, resolveFigure, withFigureFrame } from "../../../shared/figure-style";
 import { chartArtwork, chartDefaults, chartPaintScope, chartPalette, liveSeries } from "./chart-surface";
 import { presetScope } from "../figure-presets";
+import { FigureFrameEditor } from "../figure-frame-editor";
+import { figureTableTitleProps, frameData, framePaint, framePaperStyle } from "../figure-frame-render";
+import paper from "../figure-frame-layout.module.css";
+import { ChartSubBar } from "../score-chart";
 import { FigureStyleEditor } from "../figure-style-editor";
 import { figureCardStyle, figureDark } from "../figure-paint";
 import { saveFeedback } from "../save-feedback";
@@ -26,7 +36,7 @@ import { BaselineView, PairedView, QuarterView } from "./comparison-views";
 import { PersonalityView } from "./personality-views";
 import { appearanceForSpec, readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
 import { useChartLibrarySession, type LibraryCard } from "./chart-library-session";
-import { styleValue } from "./figure-field";
+import { styleKey, styleValue } from "./figure-field";
 import { useChartImage } from "./use-chart-image";
 import { useJoinedLibrary } from "../work-session";
 import { useUnsavedWarning } from "../use-unsaved-warning";
@@ -35,7 +45,7 @@ import motion from "../motion.module.css";
 import { chartDefinitions, chartFamilies, supportsModelSelection } from "../../../shared/charts/chart-definitions";
 import type { ChartSpec } from "./chart-spec";
 import { BoxView, IntervalView } from "./interval-views";
-import { ChartChoiceNotice, ChartChoices, StylePreview, useChartChoices } from "./chart-preview";
+import { ChartChoiceNotice, ChartChoices, FrameLegend, FrameTable, FrameTableFreezePreview, FrameTableResizePreview, StylePreview, TightPaperControls, useChartChoices, useStylePreview } from "./chart-preview";
 import { chartStyleMode, metricKey, metricLabel, metricSlots, nominalSlots } from "./metric-paint";
 import { MetricView, type MetricAppearance } from "./metric-views";
 import { ModelSelection } from "./model-selection";
@@ -58,9 +68,8 @@ function changesLine(style?: ChartAppearance["figureStyle"]) {
   return paints(style, "lineStyle") || !!style?.series?.some(item => item.lineStyle);
 }
 
-function chartCaption(spec: ChartSpec) {
-  const original = chartExamples.find(item => item.spec.kind === spec.kind && item.spec.description === spec.description);
-  const hint = original && templatePaintHints.get(original.id);
+function chartCaption(spec: ChartSpec, builtInId: string | undefined) {
+  const hint = builtInId && templatePaintHints.get(builtInId);
   return hint ? spec.description.replace(hint[0], hint[1]) : spec.description;
 }
 
@@ -101,7 +110,9 @@ export function chartDrawing(spec: ChartSpec, appearance: ChartAppearance) {
   const radar = spec.kind === "radar" ? spec : undefined;
   const groups = xy && xyGroups(xy).entries;
   const roster = groups?.map(item => item.label) ?? radar?.rows.map(row => metricKey(row));
-  const projected = liveSeries(figureStyle, roster);
+  const visible = liveSeries(figureStyle, roster);
+  // A renamed series can hide the last local color. That must not hide the paper as well.
+  const projected = framePaint(visible ?? withFigureFrame(undefined, figureStyle?.frame), figureStyle?.frame);
   const whole = resolveFigure(chartPaintScope(spec.kind, projected), defaults);
   const customSkin = paints(whole, "background");
   // Only when the column itself represents a benchmark can its color be
@@ -117,7 +128,16 @@ export function chartDrawing(spec: ChartSpec, appearance: ChartAppearance) {
   return { defaults, xy, radar, groups, roster, projected, whole, customSkin, customMarks, position, dark, mode, customPalette, theme, byMeasure } as const;
 }
 
-export function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, ...appearance }: MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean }) {
+type ChartViewProps = MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean; authorProof?: boolean };
+
+export function ChartView(props: ChartViewProps) {
+  return <FrameLegend.Provider value={props.library?.settings.figureStyle?.frame?.legend ?? "auto"}>
+    <ChartArtwork {...props} />
+  </FrameLegend.Provider>;
+}
+
+function ChartArtwork({ spec, onWeightsChange, onSelect, selectionVisible, authorProof, ...appearance }: ChartViewProps) {
+  const sample = useStylePreview();
   const style = chartArtwork(spec.kind, appearance.library?.settings);
   const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
   if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} style={style} /></>;
@@ -135,11 +155,101 @@ export function ChartView({ spec, onWeightsChange, onSelect, selectionVisible, .
   }
   if (spec.kind === "box") return <BoxView spec={spec} style={style} />;
   if (spec.kind === "interval") return <IntervalView spec={spec} style={style} />;
-  if ("points" in spec) return <XYView spec={spec} figureStyle={style} />;
+  if ("points" in spec) return <XYView spec={spec} figureStyle={style} sample={sample} authorProof={authorProof} />;
   const library = appearance.library;
   const view = library && style !== library.settings.figureStyle ?
     { ...library, settings: { ...library.settings, figureStyle: style } } : library;
-  return <>{selection}<MetricView {...appearance} library={view} spec={spec} selection={spec.selection} /></>;
+  return <>{selection}<MetricView {...appearance} library={view} spec={spec} selection={spec.selection} sample={sample} /></>;
+}
+
+/** Match the normal chart card's displayed provenance in Work Center.
+ * This is the chart's existing caption, not a lookup of private measurements
+ * or a change to the separate public snapshot/export boundary. */
+export function ChartSourceNote({ spec, gallery = false, inert = false }: { spec: ChartSpec; gallery?: boolean; inert?: boolean }) {
+  const Foot = gallery ? "footer" : "div";
+  return <Foot inert={inert} className={styles.source} data-frame-role="source">
+    <span>{spec.source}
+      {"measures" in spec && spec.kind !== "benchmark-editions" && spec.valuesEdited &&
+        <> · <strong id={gallery ? "library-values-edited" : undefined}>数据已编辑</strong></>}
+    </span>
+    {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}
+  </Foot>;
+}
+
+/** One authored gallery sheet in the library, its inspector and Studio. The
+ * editor chrome stays outside framed art. Legacy unframed cards keep their
+ * in-card controls. The caller supplies a read-only projection, never a save. */
+export function ChartPaper({ spec, drawing, frame: documentFrame, place, children, cardRef, locked, pending, origin, controls, editing, referenceWidth, builtInId, rangeControlHost }: {
+  spec: ChartSpec;
+  drawing: ReturnType<typeof chartDrawing>;
+  frame: NonNullable<ChartAppearance["figureStyle"]>["frame"];
+  place: "gallery" | "studio" | "sample";
+  children: ReactNode;
+  cardRef?: Ref<HTMLElement>;
+  locked?: boolean;
+  pending?: boolean;
+  origin?: string;
+  controls?: ReactNode;
+  editing?: ReactNode;
+  referenceWidth?: number;
+  rangeControlHost?: HTMLDivElement | null;
+  builtInId?: string;
+}) {
+  const { whole, theme, customMarks, projected } = drawing;
+  const readingPreview = useContext(FrameTableFreezePreview);
+  const sizingPreview = Boolean(useContext(FrameTableResizePreview));
+  const frame = place === "sample" && (readingPreview || sizingPreview) ? undefined : activeFigurePaper(documentFrame);
+  const gallery = place === "gallery";
+  const sample = place === "sample";
+  const tightGallery = Boolean(frame?.trimExtraPaper && (gallery || sample));
+  const [tightControls, setTightControls] = useState<HTMLDivElement | null>(null);
+  const titleType = figureTableTitleProps(spec.kind === "matrix" ? documentFrame?.tableType : undefined);
+  const useTitle = frame?.title !== "hidden";
+  const useCaption = frame?.subtitle !== "hidden" && !!spec.description;
+  const titleId = !useTitle || sample ? undefined : gallery ? "library-chart-title" : "work-chart-title";
+  // The host dialogs also have header/footer rules. Keep these slots plain in
+  // the two nested previews so dialog-specific backgrounds cannot affect PNG.
+  const Head = gallery ? "header" : "div";
+  const watermark = frame && <ChartSubBar styleOptions={{ showWatermark: true }} />;
+  const source = <ChartSourceNote spec={spec} gallery={gallery} inert={locked || sample} />;
+  const artwork = <section id={place === "studio" ? "work-chart" : undefined} ref={cardRef} inert={sample && !readingPreview && !sizingPreview}
+    className={`${styles.card} ${builderStyles.aaCard}${frame ? " " + paper.paper : ""}`} data-theme={theme}
+    {...frameData(frame)} data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")}
+    style={frame ? { ...figureCardStyle(whole), ...framePaperStyle(frame) } : figureCardStyle(whole)}
+    aria-label={titleId ? undefined : spec.title} aria-labelledby={titleId} data-chart-kind={spec.kind}>
+    <FrameContent frame={frame} referenceWidth={referenceWidth}>
+    {frame?.watermark === "top" && watermark}
+    {(useTitle || useCaption) && <Head className={styles.cardHead}>
+      <div inert={locked}>
+        {useTitle && <h2 data-frame-role="title" id={titleId} {...titleType}><span aria-hidden="true" />{spec.title}</h2>}
+        {useCaption && <p data-frame-role="subtitle">{customMarks || (spec.kind === "linked" && changesLine(projected))
+          ? chartCaption(spec, builtInId) : spec.description}</p>}
+      </div>
+      {!frame && controls}
+    </Head>}
+    {!frame && editing}
+    {frame?.source === "top" && source}
+    <div className={`${styles.cardBody}${gallery ? " " + motion.panelSwitch : ""}${frame ? " " + paper.body : ""}`}
+      key={origin} id={gallery ? "library-chart-body" : undefined} inert={locked || pending}>
+      <FrameTable.Provider value={documentFrame}>{children}</FrameTable.Provider>
+    </div>
+    {(!frame || frame.source === "bottom") && source}
+    {frame?.watermark === "bottom" && watermark}
+    </FrameContent>
+  </section>;
+  return tightGallery ? <TightPaperControls.Provider value={sample ? null : rangeControlHost === undefined ? tightControls : rangeControlHost}>
+    {artwork}
+    {!sample && rangeControlHost === undefined && <div ref={setTightControls} data-export-exclude="true"
+      className={styles.tightPaperControls} inert={locked || pending} />}
+  </TightPaperControls.Provider> : artwork;
+}
+
+function GalleryCanvas({ framed, library, work, children }: {
+  framed: boolean; library?: string; work: string; children: ReactNode;
+}) {
+  if (!framed) return <div>{children}</div>;
+  const remember = canvasRememberKey("gallery-chart", library, work);
+  return <FigureCanvasViewport key={remember} rememberKey={remember} label="图表画布">{children}</FigureCanvasViewport>;
 }
 
 function newChartId() {
@@ -209,6 +319,7 @@ export function ChartLibrary() {
     return true;
   }, [setEditor, setError, pendingSaves, shared]);
   const [providerLibOpen, setProviderLibOpen] = useState(false);
+  const [galleryRangeControls, setGalleryRangeControls] = useState<HTMLDivElement | null>(null);
   const { theme: cardTheme, paletteMode, labelPosition, figureStyle } = current.appearance;
   useUnsavedWarning(editorDirty || unsaved.size > 0 || !!work?.dirty);
   // Subscribe so chart colors and logos follow provider edits.
@@ -329,9 +440,12 @@ export function ChartLibrary() {
     editorToggle.current?.focus();
   }
 
-  const spec = current.spec;
+  const builtInId = current.source === null ? current.id : undefined;
+  const builtInGuide = builtInId ? builtInChartCaption(builtInId)?.guide : undefined;
+  const spec = builtInGuide ? asStaticChartTemplate(current.id, current.spec) : current.spec;
+  const drawing = chartDrawing(spec, current.appearance);
   const { defaults, xy, radar, groups, roster, projected, whole, customSkin, customMarks, position, dark, mode,
-    customPalette, theme, byMeasure } = chartDrawing(spec, current.appearance);
+    customPalette, byMeasure } = drawing;
   // Model paint also depends on the live provider library, not just the spec.
   const colors = radar && resolveModelColorList(radar.rows, paletteMode, {}, {}, [], dark);
   const entries = groups ? groups.map(({ label, originalColor }) => ({ id: label, label, originalColor })) :
@@ -343,7 +457,9 @@ export function ChartLibrary() {
     ...item, paletteOnly: !item.id || item.id.trim() !== item.id || item.id.length > 240 || Array.from(item.id).some(c => c.charCodeAt(0) < 32),
   }));
   const paletteAvailable = chartDefinitions[spec.kind].palette && !(figureStyle && byMeasure);
-  const customThemeHint = customMarks || customSkin ? "已使用自定样式，可在图表样式中恢复默认。" : undefined;
+  const frame = figureStyle?.frame;
+  const activePaper = activeFigurePaper(frame);
+  const customThemeHint = frame && frame.background !== "auto" ? "已指定画布底色，恢复自动底色后可修改图卡皮肤。" : customMarks || customSkin ? "已使用自定样式，可在图表样式中恢复默认。" : undefined;
   const isReleaseActive = releasePresets.some((item) => item.id === current.id);
   const activeRelease = releaseFamilies.find((family) => family.examples.some((item) => item.id === current.id));
   const activeCollection =
@@ -352,6 +468,100 @@ export function ChartLibrary() {
       : isReleaseActive
         ? "release"
         : collections.findIndex((family) => family.examples.some((item) => item.spec.kind === spec.kind));
+  const blocked = locked || pendingEdit || !!work?.dirty || editorDirty || exporting || logoWrites.pending || (!work?.base && !!retryCopy);
+  const editing = <>
+    {editor && (
+      <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen} data-export-exclude="true">
+        <ChartVisualEditor logoWrites={logoWrites} spec={spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />
+      </div>
+    )}
+    {(xy || ["trait-elo", "fingerprint", "matrix"].includes(spec.kind) || choices.mismatch ||
+      !!(choices.values.measureHighlight || choices.values.modelHighlight || choices.values.categoryHighlight)) &&
+      <ChartChoiceNotice className={styles.inlineNote} disabled={locked || pendingEdit} />}
+  </>;
+  const cardControls = <>
+    <div className={styles.cardHeadTools} data-export-exclude="true">
+      <FigureStyleEditor workKey={current.id} libraryId={library?.identity.id} value={figureStyle}
+        revision={work?.base?.version} confirmedUndo={work?.confirmedUndo}
+        mode={mode} series={series} defaults={defaults}
+        disabled={blocked}
+        renderPreview={draft => {
+          const next = framePaint(liveSeries(draft, roster), frame);
+          const canvas = resolveFigure(chartPaintScope(spec.kind, next), defaults);
+          const settings = { ...current.appearance, figureStyle: next };
+          return <StylePreview.Provider value={true}><FrameLegend.Provider value={frame?.legend ?? "auto"}><div className={`${styles.card} ${styles.styleSample} ${builderStyles.aaCard}`}
+            data-theme={paints(canvas, "background") ? figureDark(canvas) ? "dark" : "aa" : cardTheme} data-figure-style={canvas?.version}
+            data-figure-channels={canvas?.applied?.join(" ")}
+            style={figureCardStyle(canvas)}>
+            <div className={styles.cardHead}><div><h2><span aria-hidden="true" />{spec.title}</h2>
+              <p>{chartPalette(spec.kind, next) || (spec.kind === "linked" && changesLine(next)) ? chartCaption(spec, builtInId) : spec.description}</p></div></div>
+            <div className={styles.cardBody}>
+            {xy && <XYView sample spec={xy} figureStyle={chartArtwork(xy.kind, settings)} />}
+            {radar && <MetricView sample spec={radar} selection={radar.selection}
+              library={{ settings: { ...settings, figureStyle: chartArtwork(radar.kind, settings) }, update: () => {} }}
+              paletteMode={paletteMode} dark={figureDark(canvas, cardTheme === "dark")} />}
+            {!xy && !radar && <ChartView spec={spec} selectionVisible={false}
+              library={{ settings, update: () => {} }}
+              labelPosition={paintValue(next, "labelPosition") ?? labelPosition} paletteMode={paletteMode} dark={figureDark(canvas, cardTheme === "dark")}
+              onSelect={() => {}} onWeightsChange={() => {}} />}
+            </div>
+          </div></FrameLegend.Provider></StylePreview.Provider>;
+        }}
+        onApply={(next, intent) => {
+          if (!shared) return updateAppearance({ figureStyle: next });
+          if (shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return false;
+          latestImport.current++;
+          return shared.setFigure(current, next, intent);
+        }} />
+      <select inert={locked}
+        id="library-theme-select" title={customThemeHint} disabled={customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
+        aria-label="图卡皮肤"
+        className={builderStyles.toolSelect}
+        value={customSkin ? "custom" : cardTheme}
+        onChange={event => {
+          const theme = event.target.value as ChartAppearance["theme"];
+          if (!shared) return updateAppearance({ theme });
+          latestImport.current++;
+          shared.setTheme(current, theme);
+        }}
+      >
+        {customSkin && <option value="custom">已用自定样式</option>}
+        <option value="aa">AA 经典白</option>
+        <option value="dark">极客暗黑</option>
+        <option value="warm">暖纸编辑</option>
+        <option value="academic">学术极简</option>
+      </select>
+      <select inert={locked} id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={customMarks ? "custom" : paletteAvailable ? paletteMode : "provider"}
+        title={customThemeHint} disabled={customMarks || pendingEdit || !paletteAvailable}
+        onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
+        {customMarks && <option value="custom">配色：{customPalette}</option>}
+        <option value="provider">{paletteAvailable ? "配色：按厂商色" : byMeasure ? "配色：按基准" : "配色：图型默认"}</option>
+        <option value="distinct">配色：高区分度多彩</option>
+      </select>
+      {(spec.kind === "column" || spec.kind === "category") && <select inert={locked} id="library-label-pos-select" title={customThemeHint} disabled={paints(whole, "labelPosition") || pendingEdit} aria-label="柱值位置" className={builderStyles.toolSelect} value={position}
+        onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
+        <option value="auto">柱值：自动</option>
+        <option value="top">柱值：全部柱顶</option>
+        <option value="inside">柱值：全部柱内</option>
+      </select>}
+      <button inert={locked} ref={editorToggle} type="button" id="library-toggle-editor" disabled={logoWrites.pending || (pendingEdit && !editorOpen && work?.review?.entry.field !== "title")} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
+        aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
+        onClick={() => {
+          if (editorOpen) collapseEditor();
+          else setEditor("open");
+        }}>
+        <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : "可视化编辑 / 坐标轴"}
+      </button>
+      <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={copyingPng || undefined} onClick={handleCopyPng}>
+        {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copyingPng ? "复制中…" : imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
+      </button>
+      <button inert={locked} id="library-card-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={downloadingPng || undefined} onClick={saveCardPng}>
+        <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
+      </button>
+    </div>
+    {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
+      data-export-exclude="true" role="alert">{cardImageError}</div>}
+  </>;
   return (
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
       <WorkspaceHeader current="charts" pendingWritesAction={() => [...pendingSaves(), ...shared?.pending() ?? []]} hasUnsavedChangesAction={() => hasPendingDraft.current || unsaved.size > 0 || !!work?.dirty} actions={<>
@@ -480,6 +690,7 @@ export function ChartLibrary() {
           const detail = field === "title" ? `图表标题：${original} → ${target}`
             : field === "figure" ? "图表样式：" + (!appearance ? "恢复默认"
               : appearance.localOnly ? `仅覆盖 ${appearance.series?.length ?? 0} 个系列，保留原图皮肤`
+              : appearance.frame && appearance.applied?.length === 0 && !appearance.series?.length && !appearance.rowColors?.length ? "画布外框 · " + appearance.frame.ratio
               : appearance.applied ? presetScope(appearance) + (appearance.series?.length ? ` · 另有 ${appearance.series.length} 个系列覆盖` : "")
               : `背景 ${appearance.background} · ${appearance.fontSize}px · ${appearance.palette.length} 色`)
             : `图卡皮肤：${names[original]} → ${names[target]}`;
@@ -595,119 +806,57 @@ export function ChartLibrary() {
                     aria-current={current.id === item.id ? "true" : undefined}
                     onClick={() => selectChart(item)}
                   >
-                    {chartDefinitions[item.spec.kind].label}
+                    {chartDefinitions[item.spec.kind].label}{item.id === "capability" ? " · 11-29/30 历史快照" : ""}
                   </button>
                 ))}
               </div>
             )}
           </nav>
           <ChartChoices.Provider value={choices}>
-          <section ref={card} className={`${styles.card} ${builderStyles.aaCard}`} data-theme={theme}
-            data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")} style={figureCardStyle(whole)} aria-labelledby="library-chart-title" data-chart-kind={spec.kind}>
-            <header className={styles.cardHead}>
-              <div inert={locked}>
-                <h2 id="library-chart-title"><span aria-hidden="true" />{spec.title}</h2>
-                <p>{customMarks || (spec.kind === "linked" && changesLine(projected)) ? chartCaption(spec) : spec.description}</p>
-              </div>
-              <div className={styles.cardHeadTools} data-export-exclude="true">
-                <FigureStyleEditor workKey={current.id} libraryId={library?.identity.id} value={figureStyle}
-                  revision={work?.base?.version} confirmedUndo={work?.confirmedUndo}
-                  mode={mode} series={series} defaults={defaults}
-                  disabled={locked || pendingEdit || !!work?.dirty || editorDirty || exporting || logoWrites.pending || (!work?.base && !!retryCopy)}
-                  renderPreview={draft => {
-                    const next = liveSeries(draft, roster);
-                    const canvas = resolveFigure(chartPaintScope(spec.kind, next), defaults);
-                    const settings = { ...current.appearance, figureStyle: next };
-                    return <StylePreview.Provider value={true}><div className={`${styles.card} ${styles.styleSample} ${builderStyles.aaCard}`}
-                      data-theme={paints(canvas, "background") ? figureDark(canvas) ? "dark" : "aa" : cardTheme} data-figure-style={canvas?.version}
-                      data-figure-channels={canvas?.applied?.join(" ")}
-                      style={figureCardStyle(canvas)}>
-                      <div className={styles.cardHead}><div><h2><span aria-hidden="true" />{spec.title}</h2>
-                        <p>{chartPalette(spec.kind, next) || (spec.kind === "linked" && changesLine(next)) ? chartCaption(spec) : spec.description}</p></div></div>
-                      <div className={styles.cardBody}>
-                      {xy && <XYView sample spec={xy} figureStyle={chartArtwork(xy.kind, settings)} />}
-                      {radar && <MetricView sample spec={radar} selection={radar.selection}
-                        library={{ settings: { ...settings, figureStyle: chartArtwork(radar.kind, settings) }, update: () => {} }}
-                        paletteMode={paletteMode} dark={figureDark(canvas, cardTheme === "dark")} />}
-                      {!xy && !radar && <ChartView spec={spec} selectionVisible={false}
-                        library={{ settings, update: () => {} }}
-                        labelPosition={paintValue(next, "labelPosition") ?? labelPosition} paletteMode={paletteMode} dark={figureDark(canvas, cardTheme === "dark")}
-                        onSelect={() => {}} onWeightsChange={() => {}} />}
-                      </div>
-                    </div></StylePreview.Provider>;
-                  }}
-                  onApply={(next, intent) => {
-                    if (!shared) return updateAppearance({ figureStyle: next });
-                    if (shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return false;
-                    latestImport.current++;
-                    return shared.setFigure(current, next, intent);
-                  }} />
-                <select inert={locked}
-                  id="library-theme-select" title={customThemeHint} disabled={customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
-                  aria-label="图卡皮肤"
-                  className={builderStyles.toolSelect}
-                  value={customSkin ? "custom" : cardTheme}
-                  onChange={event => {
-                    const theme = event.target.value as ChartAppearance["theme"];
-                    if (!shared) return updateAppearance({ theme });
-                    latestImport.current++;
-                    shared.setTheme(current, theme);
-                  }}
-                >
-                  {customSkin && <option value="custom">已用自定样式</option>}
-                  <option value="aa">AA 经典白</option>
-                  <option value="dark">极客暗黑</option>
-                  <option value="warm">暖纸编辑</option>
-                  <option value="academic">学术极简</option>
-                </select>
-                <select inert={locked} id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={customMarks ? "custom" : paletteAvailable ? paletteMode : "provider"}
-                  title={customThemeHint} disabled={customMarks || pendingEdit || !paletteAvailable}
-                  onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
-                  {customMarks && <option value="custom">配色：{customPalette}</option>}
-                  <option value="provider">{paletteAvailable ? "配色：按厂商色" : byMeasure ? "配色：按基准" : "配色：图型默认"}</option>
-                  <option value="distinct">配色：高区分度多彩</option>
-                </select>
-                {(spec.kind === "column" || spec.kind === "category") && <select inert={locked} id="library-label-pos-select" title={customThemeHint} disabled={paints(whole, "labelPosition") || pendingEdit} aria-label="柱值位置" className={builderStyles.toolSelect} value={position}
-                  onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
-                  <option value="auto">柱值：自动</option>
-                  <option value="top">柱值：全部柱顶</option>
-                  <option value="inside">柱值：全部柱内</option>
-                </select>}
-                <button inert={locked} ref={editorToggle} type="button" id="library-toggle-editor" disabled={logoWrites.pending || (pendingEdit && !editorOpen && work?.review?.entry.field !== "title")} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
-                  aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
-                  onClick={() => {
-                    if (editorOpen) collapseEditor();
-                    else setEditor("open");
-                  }}>
-                  <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : "可视化编辑 / 坐标轴"}
-                </button>
-                <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={copyingPng || undefined} onClick={handleCopyPng}>
-                  {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copyingPng ? "复制中…" : imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
-                </button>
-                <button inert={locked} id="library-card-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={downloadingPng || undefined} onClick={saveCardPng}>
-                  <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
-                </button>
-              </div>
-              {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
-                data-export-exclude="true" role="alert">{cardImageError}</div>}
-            </header>
-            {editor && (
-              <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen} data-export-exclude="true">
-                <ChartVisualEditor logoWrites={logoWrites} spec={spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />
-              </div>
-            )}
-            {(xy || ["trait-elo", "fingerprint", "matrix"].includes(spec.kind) || choices.mismatch ||
-              !!(choices.values.measureHighlight || choices.values.modelHighlight || choices.values.categoryHighlight)) &&
-              <ChartChoiceNotice className={styles.inlineNote} disabled={locked || pendingEdit} />}
-            <div className={`${styles.cardBody} ${motion.panelSwitch}`} key={current.id} id="library-chart-body" inert={locked || pendingEdit}><ChartView library={{ settings: { ...current.appearance, figureStyle: projected }, update: updateAppearance }} selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={position} dark={dark} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} /></div>
-            <footer inert={locked} className={styles.source}>
-              <span>{spec.source}
-                {"measures" in spec && spec.kind !== "benchmark-editions" && spec.valuesEdited &&
-                  <> · <strong id="library-values-edited">数据已编辑</strong></>}
-              </span>
-              {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}
-            </footer>
-          </section>
+          <div className={styles.frameTools} data-export-exclude="true">
+            <FigureFrameEditor sourcePlacement tableRows={spec.kind === "matrix" ? spec.rows.map(row => ({
+                key: galleryFigureTableRowKey(row), label: row.name + " · " + row.provider,
+              })) : undefined} rankMeasures={spec.kind === "matrix" ? spec.measures.map(m => ({ key: figureRankColumnKey(m), label: m.label, unit: m.unit, numeric: m.format !== "date" })) : undefined} owner={current.id} libraryId={library?.identity.id} value={frame}
+              revision={work?.base?.version} disabled={blocked}
+              slotExportHead={!choices.mismatch && library && work?.base?.version && work.base.id === current.id ? {
+                library: library.identity.id, kind: "chart", id: work.base.id, version: work.base.version,
+              } : undefined} readAppliedSlotCard={() => shared?.read() === work && !choices.mismatch ? card.current : null}
+              readAspectInk={() => readFigureAspectGeometry(card.current)} readAspectViewport={() => readFigureViewport(card.current)}
+              renderPreview={(sheet, _paperPreview, referenceWidth, savedSlotProof) => {
+                const appearance = { ...current.appearance, figureStyle: withFigureFrame(figureStyle, sheet) };
+                const sample = chartDrawing(spec, appearance);
+                return <StylePreview.Provider value={true}>
+                  <ChartPaper spec={spec} drawing={sample} frame={sheet} place="sample" referenceWidth={referenceWidth} builtInId={builtInId}>
+                    <ChartView library={{ settings: { ...appearance, figureStyle: sample.projected }, update: () => {} }}
+                      selectionVisible={false} authorProof={savedSlotProof} paletteMode={paletteMode} labelPosition={sample.position}
+                      dark={sample.dark} spec={spec} onWeightsChange={() => {}} onSelect={() => {}} />
+                  </ChartPaper>
+                </StylePreview.Provider>;
+              }}
+              onApply={value => {
+                const next = withFigureFrame(figureStyle, value);
+                if (styleKey(next) === styleKey(figureStyle)) return;
+                if (!shared) return updateAppearance({ figureStyle: next });
+                if (shared.read() !== work || (work?.base && work.base.id !== current.id) ||
+                  hasPendingDraft.current || pendingSaves().length) throw new Error("作品或待稿已变更，请核对后再应用。");
+                latestImport.current++;
+                if (!shared.setFigure(current, next)) throw new Error("未能应用外框，请先核对当前作品。");
+              }} />
+            {activePaper && cardControls}
+            {builtInGuide && <small className={styles.inlineNote} data-export-exclude="true">{builtInGuide}</small>}
+          </div>
+          {activePaper && editing}
+          <GalleryCanvas framed={Boolean(activePaper)} library={library?.identity.id} work={current.id}>
+            <ChartPaper spec={spec} drawing={drawing} frame={frame} place="gallery" cardRef={card} builtInId={builtInId}
+              rangeControlHost={activePaper ? galleryRangeControls : undefined}
+              locked={locked} pending={pendingEdit} origin={current.id} controls={cardControls} editing={editing}>
+              <ChartView library={{ settings: { ...current.appearance, figureStyle: projected }, update: updateAppearance }}
+                selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={position}
+                dark={dark} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} />
+            </ChartPaper>
+          </GalleryCanvas>
+          {activePaper?.trimExtraPaper && <div ref={setGalleryRangeControls} data-export-exclude="true"
+            className={styles.tightPaperControls} inert={locked || pendingEdit} />}
           </ChartChoices.Provider>
         </div>
       </div>

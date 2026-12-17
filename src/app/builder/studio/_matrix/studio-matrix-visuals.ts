@@ -1,5 +1,6 @@
 import { paints, type FigureStyle } from "../../../../shared/figure-style";
 import { figureDark, figureRows, studioFigure } from "../../figure-paint";
+import { framePaint } from "../../figure-frame-render";
 import { matrixDisplayStyle } from "./matrix-figure-roles";
 import { useMemo } from "react";
 import { resolveModelColorList } from "../../color-palette";
@@ -52,7 +53,7 @@ export function useMatrixVisuals(draft: MatrixDraft, presentation: MatrixPresent
     const rowColors = matrixRowPaint(draft, baseRowColors, figureStyle);
     const previewRowColors = visibleIndices.map(index => rowColors[index]);
     const displayStyle = matrixDisplayStyle(presentation, publication.rankedRows.length);
-    const globalStyle = studioFigure(displayStyle, theme);
+    const globalStyle = studioFigure(framePaint(displayStyle, figureStyle?.frame), theme);
     const comparisonProps = { spec: previewSpec, figureStyle: globalStyle, dark: figureDark(globalStyle, theme === "dark"), rowColors: previewRowColors,
       protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison };
     return {
@@ -77,7 +78,7 @@ export function repaintMatrix(view: MatrixVisuals, figureStyle?: FigureStyle): M
   const rowColors = matrixRowPaint(view.draft, view.baseRowColors, figureStyle);
   const presentation = { ...view.presentation, figureStyle };
   const displayStyle = matrixDisplayStyle(presentation, view.publication.rankedRows.length);
-  const globalStyle = studioFigure(displayStyle, view.presentation.theme);
+  const globalStyle = studioFigure(framePaint(displayStyle, figureStyle?.frame), view.presentation.theme);
   return {
     ...view, rowColors, presentation, displayStyle,
     comparisonProps: { ...view.comparisonProps, figureStyle: globalStyle,

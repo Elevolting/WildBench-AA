@@ -278,7 +278,7 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
                 <span aria-hidden="true" />
                 双模型正面 PK 对比
               </h2>
-              <p className={styles.scoreCaption}>
+              <p className={styles.scoreCaption} data-export-exclude="true">
                 从当前发布名单选两项，比较指标和成本
               </p>
             </div>

@@ -194,3 +194,33 @@
     grid-column: 1 / -1;
   }
 }
+
+.rankingExport, .rankingExportImages, .rankingExportData {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  .bar[data-format="ranking"] > .rankingExport {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 5px;
+  }
+
+  .rankingExportImages, .rankingExportData { gap: 5px 4px; }
+  .rankingExportData {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rankingExport :is(button, a) {
+    min-width: 0;
+    white-space: normal;
+  }
+}

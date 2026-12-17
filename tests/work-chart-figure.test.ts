@@ -51,7 +51,7 @@ function fixture(t: TestContext) {
   const head = chart(a, 4), other = chart(b, 7);
   const puts: string[] = [];
   const receipts = new Map<string, number>();
-  const fault = { before: false, after: false, unreadable: false };
+  const fault = { before: false, after: false, unreadable: false, removed: false };
   globalThis.fetch = async (url, init) => {
     const path = String(url);
     const headers = new Headers(init?.headers);
@@ -64,6 +64,7 @@ function fixture(t: TestContext) {
     }
     if (path.endsWith("/" + a + "/receipt")) {
       if (fault.unreadable) return new Response(null, { status: 503 });
+      if (fault.removed && puts.length) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
       return Response.json({ version: head.version, acceptedVersion: receipts.get(headers.get("X-WildBench-Operation")!) ?? null });
     }
     assert.ok(path.endsWith("/" + a));
@@ -135,6 +136,10 @@ for (const mode of ["before", "after", "unreadable", "peer-data", "peer-style", 
       assert.equal(first.state.read().dirty, false);
       return;
     }
+    if (mode === "unreadable") {
+      assert.equal(first.state.read().status, "failed");
+      assert.match(first.state.read().error, /无法核对图表操作/);
+    }
     assert.equal(storage.size, 1);
     assert.equal(isFigureDraft(first.state.read()), true);
     const op = first.state.read().review!.entry.operation.operationId;
@@ -178,6 +183,20 @@ for (const mode of ["before", "after", "unreadable", "peer-data", "peer-style", 
     assert.deepEqual({ ...read.spec, title: initial.spec.title }, initial.spec);
   });
 }
+
+test("chart receipt explicitly reporting removal remains a conflict", async t => {
+  const { open, head, storage, puts, fault } = fixture(t);
+  const { state, current } = await open();
+  fault.removed = true;
+  assert.equal(state.setFigure(current(), custom), true);
+  await Promise.all(state.pending());
+  assert.equal(state.read().status, "conflict");
+  assert.match(state.read().error, /原图已不在活动工作库/);
+  assert.equal(state.read().undo, undefined);
+  assert.equal(head.version, 5);
+  assert.equal(puts.length, 1);
+  assert.equal(storage.size, 1);
+});
 
 test("an explicitly abandoned chart style cannot claim a peer's identical style on refresh", async t => {
   const { open, head, fault, puts } = fixture(t);

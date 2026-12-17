@@ -1,12 +1,12 @@
 import type { RankedModel, RankingDataset } from "../../../shared/ranking";
-import defaultExample from "../example.json";
+import { historicalExample } from "../ranking-snapshot-data";
 import { LEADERBOARD_PRESETS } from "../leaderboard-presets";
 import type { RankingPair } from "./ranking-pair";
 
-export const rankingPresets = [defaultExample, ...LEADERBOARD_PRESETS.map(item => item.dataset)];
+export const rankingPresets = [historicalExample, ...LEADERBOARD_PRESETS.map(item => item.dataset)];
 
-export function builtinSnapshot(id: string, example: RankingDataset): RankingDataset | undefined {
-  return id === "default" ? example : LEADERBOARD_PRESETS.find(preset => preset.id === id)?.dataset;
+export function builtinSnapshot(id: string): RankingDataset | undefined {
+  return id === "default" ? historicalExample : LEADERBOARD_PRESETS.find(preset => preset.id === id)?.dataset;
 }
 
 function sameRanking(a: RankingDataset, b: RankingDataset): boolean {
@@ -24,8 +24,8 @@ function sameRanking(a: RankingDataset, b: RankingDataset): boolean {
   });
 }
 
-export function snapshotId(dataset: RankingDataset, example: RankingDataset): string | undefined {
-  if (sameRanking(dataset, example)) return "default";
+export function snapshotId(dataset: RankingDataset): string | undefined {
+  if (sameRanking(dataset, historicalExample)) return "default";
   return LEADERBOARD_PRESETS.find(preset => sameRanking(dataset, preset.dataset))?.id;
 }
 

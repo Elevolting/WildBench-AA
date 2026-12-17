@@ -1,4 +1,6 @@
-/** Work-local paint and typography only. Never attach a preset name or mutable library reference to a work. */
+import { readFigureFrame, type FigureFrame } from "./figure-frame";
+
+/** Work-local paint, typography and paper. Never attach a preset name or mutable library reference to a work. */
 export type FigureFont = "aa" | "editorial" | "sans";
 export type FigureLine = "auto" | "solid" | "dashed" | "dotted";
 export type FigurePoint = "auto" | "circle" | "square" | "diamond";
@@ -14,6 +16,8 @@ export interface FigureSeries {
 }
 export interface FigureStyle {
   version: 1;
+  /** An independent paper snapshot, never a color-preset channel. */
+  frame?: FigureFrame;
   /** Only these per-ID overrides are active. Do not replace the existing
    * theme, palette, type, geometry or other series with a preset. */
   localOnly?: true;
@@ -43,7 +47,7 @@ export interface FigureStyle {
   series?: readonly FigureSeries[];
 }
 
-export type FigureChannel = Exclude<keyof FigureStyle, "version" | "rowColors" | "series" | "localOnly" | "applied">;
+export type FigureChannel = Exclude<keyof FigureStyle, "version" | "rowColors" | "series" | "localOnly" | "applied" | "frame">;
 
 export const figureLimits = {
   fontSize: [10, 32], barWidth: [4, 48], radius: [0, 24], spacing: [0, 32],
@@ -127,7 +131,7 @@ function overrides<T>(value: unknown, key: "rowColors" | "series", parse: (data:
 
 /** Validate and copy. Absent style is represented by an omitted optional field, never by default injection. */
 export function readFigureStyle(value: unknown): FigureStyle {
-  const v = record(value, [...Object.keys(classic), "rowColors", "series", "localOnly", "applied"]);
+  const v = record(value, [...Object.keys(classic), "rowColors", "series", "localOnly", "applied", "frame"]);
   if ("localOnly" in v && v.localOnly !== undefined && v.localOnly !== true) invalid("覆盖范围");
   if (v.version !== 1) invalid("版本");
   if (!Array.isArray(v.palette)) invalid("色板");
@@ -141,6 +145,7 @@ export function readFigureStyle(value: unknown): FigureStyle {
     lineStyle: line(v.lineStyle), pointShape: point(v.pointShape),
     labelPosition: choice(v.labelPosition, ["auto", "top", "inside"], "标签位置"),
     legend: choice(v.legend, ["top", "bottom", "hidden"], "图例"),
+    ...(v.frame === undefined ? {} : { frame: readFigureFrame(v.frame) }),
     ...(v.rowColors === undefined ? {} : { rowColors: overrides(v.rowColors, "rowColors", (r, id) => ({ id, color: color(r.color) })) }),
     ...(v.series === undefined ? {} : { series: overrides(v.series, "series", (r, id) => {
       if (r.color === undefined && r.lineStyle === undefined && r.pointShape === undefined) invalid("系列");
@@ -152,7 +157,7 @@ export function readFigureStyle(value: unknown): FigureStyle {
     }) }),
   };
   if (v.applied !== undefined) {
-    if (v.localOnly || !Array.isArray(v.applied) || !v.applied.length || v.applied.length > channels.length) invalid("指定字段");
+    if (v.localOnly || !Array.isArray(v.applied) || (!v.applied.length && !result.frame) || v.applied.length > channels.length) invalid("指定字段");
     const fields = Array.from(v.applied, key => choice(key, channels, "指定字段"));
     if (new Set(fields).size !== fields.length) invalid("指定字段");
     result.applied = fields.sort();
@@ -173,6 +178,24 @@ export function readFigureStyle(value: unknown): FigureStyle {
   return result;
 }
 
+/** A work with a frame but no global paint uses the canonical inert AA
+ * placeholders and an explicit empty channel list, never an AA recolor.
+ * Removing the frame returns to the prior style shape, including absence. */
+export function withFigureFrame(style: FigureStyle | undefined, frame: FigureFrame | undefined): FigureStyle | undefined {
+  if (frame !== undefined) {
+    return readFigureStyle({ ...(style ?? { ...classic, applied: [] }), frame });
+  }
+  if (!style?.frame) return style;
+  const next = readFigureStyle(style);
+  delete next.frame;
+  if (next.applied?.length === 0) {
+    if (!next.rowColors?.length && !next.series?.length) return;
+    delete next.applied;
+    next.localOnly = true;
+  }
+  return next;
+}
+
 /** Do not read an inert placeholder as an authored value. */
 export function paints(style: FigureStyle | undefined, key: FigureChannel): boolean {
   return Boolean(style && !style.localOnly && (!style.applied || style.applied.includes(key)));
@@ -191,7 +214,7 @@ export function resetFigureChannel(style: FigureStyle | undefined, key: FigureCh
   const applied = (style.applied ?? channels).filter(field => field !== key).sort();
   const next: FigureStyle = { ...style, [key]: classic[key] };
   if (applied.length) return { ...next, applied };
-  if (!style.rowColors?.length && !style.series?.length) return;
+  if (!style.rowColors?.length && !style.series?.length) return withFigureFrame(undefined, style.frame);
   delete next.applied;
   return { ...next, localOnly: true };
 }
@@ -199,7 +222,7 @@ export function resetFigureChannel(style: FigureStyle | undefined, key: FigureCh
 /** Rendering copy only. Derive defaults from the current work, never save
  * the resolved view back into the document or the browser's preset list. */
 export function resolveFigure(style: FigureStyle | undefined, defaults: Partial<FigureStyle>): FigureStyle | undefined {
-  if (!style?.applied) return activeFigure(style);
+  if (!style?.applied?.length) return activeFigure(style);
   const view = { ...style };
   for (const key of channels) {
     if (paints(style, key) || defaults[key] === undefined) continue;
@@ -211,7 +234,7 @@ export function resolveFigure(style: FigureStyle | undefined, defaults: Partial<
 /** Use this only for global rendering and the controls governing it. The full
  * style, including local-only overrides, remains in each work and receipt. */
 export function activeFigure(style?: FigureStyle): FigureStyle | undefined {
-  return style?.localOnly ? undefined : style;
+  return style?.localOnly || style?.applied?.length === 0 ? undefined : style;
 }
 
 export function figureFields(value: object): { figureStyle?: FigureStyle } {
@@ -221,7 +244,9 @@ export function figureFields(value: object): { figureStyle?: FigureStyle } {
 /** Named presets may be reused on unrelated works: never cross-apply a coincident row ID. */
 export function reusableStyle(style: FigureStyle): FigureStyle {
   const snapshot = readFigureStyle(style);
+  if (snapshot.applied?.length === 0) throw new TypeError("仅调整了外框，请在外框面板另存。");
   if (snapshot.localOnly) throw new TypeError("当前只有单项覆盖。调整整图样式后再另存为预设。");
+  delete snapshot.frame;
   delete snapshot.rowColors;
   delete snapshot.series;
   return snapshot;

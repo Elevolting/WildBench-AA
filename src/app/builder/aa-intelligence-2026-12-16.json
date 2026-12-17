@@ -1,0 +1,474 @@
+{
+  "title": "语言模型智能指数 · 12 月精选",
+  "metric": "Intelligence Index",
+  "source": "Artificial Analysis · 2026-12-16 选取 · 模型榜前 21 行与 OpenAI 两代 Astra 标准服务配置去重合并 · 31 项",
+  "sourceUrl": "https://artificialanalysis.ai/leaderboards/models",
+  "costLabel": "每任务成本（USD）",
+  "sortDirection": "desc",
+  "models": [
+    {
+      "rowId": "aa-20261216-claude-fable-5-2-max-default-fallback",
+      "name": "Claude Fable 5.2 (max, Default Fallback)",
+      "provider": "Anthropic",
+      "score": 65,
+      "cost": 26.54,
+      "publicApi": null,
+      "taskMinutes": 41.9,
+      "originalMeasurement": {
+        "score": 65,
+        "cost": 26.54,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-max",
+      "name": "GPT-6.3 Astra (max)",
+      "provider": "OpenAI",
+      "score": 64,
+      "cost": 6.13,
+      "publicApi": true,
+      "taskMinutes": 12.2,
+      "originalMeasurement": {
+        "score": 64,
+        "cost": 6.13,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-persistent",
+      "name": "GPT-6.3 Astra (persistent)",
+      "provider": "OpenAI",
+      "score": 63,
+      "cost": 18.53,
+      "publicApi": true,
+      "taskMinutes": 23.3,
+      "originalMeasurement": {
+        "score": 63,
+        "cost": 18.53,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gemini-4-neon-xhigh",
+      "name": "Gemini 4 Neon (xhigh)",
+      "provider": "Google",
+      "score": 62,
+      "cost": 6.44,
+      "publicApi": null,
+      "taskMinutes": 20.7,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 6.44,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-max",
+      "name": "GPT-6.2 Astra (max)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 4,
+      "publicApi": true,
+      "taskMinutes": 13.8,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 4,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-xhigh",
+      "name": "GPT-6.3 Astra (xhigh)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 2.74,
+      "publicApi": true,
+      "taskMinutes": 5.5,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 2.74,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-xhigh",
+      "name": "GPT-6.2 Astra (xhigh)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 2.52,
+      "publicApi": true,
+      "taskMinutes": 7.6,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 2.52,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-high",
+      "name": "GPT-6.3 Astra (high)",
+      "provider": "OpenAI",
+      "score": 61,
+      "cost": 1.95,
+      "publicApi": true,
+      "taskMinutes": 3.8,
+      "originalMeasurement": {
+        "score": 61,
+        "cost": 1.95,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gemini-4-carbon-high",
+      "name": "Gemini 4 Carbon (high)",
+      "provider": "Google",
+      "score": 60,
+      "cost": 7.76,
+      "publicApi": null,
+      "taskMinutes": 26.1,
+      "originalMeasurement": {
+        "score": 60,
+        "cost": 7.76,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-high",
+      "name": "GPT-6.2 Astra (high)",
+      "provider": "OpenAI",
+      "score": 60,
+      "cost": 2.07,
+      "publicApi": true,
+      "taskMinutes": 6.2,
+      "originalMeasurement": {
+        "score": 60,
+        "cost": 2.07,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-claude-opus-5-5-max-default-fallback",
+      "name": "Claude Opus 5.5 (max, Default Fallback)",
+      "provider": "Anthropic",
+      "score": 59,
+      "cost": 10.04,
+      "publicApi": null,
+      "taskMinutes": 25.5,
+      "originalMeasurement": {
+        "score": 59,
+        "cost": 10.04,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-sol-max",
+      "name": "GPT-6.2 Sol (max)",
+      "provider": "OpenAI",
+      "score": 57,
+      "cost": 1.01,
+      "publicApi": null,
+      "taskMinutes": 9.8,
+      "originalMeasurement": {
+        "score": 57,
+        "cost": 1.01,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-medium",
+      "name": "GPT-6.3 Astra (medium)",
+      "provider": "OpenAI",
+      "score": 57,
+      "cost": 1.01,
+      "publicApi": true,
+      "taskMinutes": 2.2,
+      "originalMeasurement": {
+        "score": 57,
+        "cost": 1.01,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-medium",
+      "name": "GPT-6.2 Astra (medium)",
+      "provider": "OpenAI",
+      "score": 57,
+      "cost": 1.62,
+      "publicApi": true,
+      "taskMinutes": 4,
+      "originalMeasurement": {
+        "score": 57,
+        "cost": 1.62,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-claude-sonnet-5-5-max-default-fallback",
+      "name": "Claude Sonnet 5.5 (max, Default Fallback)",
+      "provider": "Anthropic",
+      "score": 55,
+      "cost": 10.02,
+      "publicApi": null,
+      "taskMinutes": 31.9,
+      "originalMeasurement": {
+        "score": 55,
+        "cost": 10.02,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gemini-4-hydrogen-xhigh",
+      "name": "Gemini 4 Hydrogen (xhigh)",
+      "provider": "Google",
+      "score": 54,
+      "cost": 3.16,
+      "publicApi": null,
+      "taskMinutes": 12.8,
+      "originalMeasurement": {
+        "score": 54,
+        "cost": 3.16,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-1-terra-max",
+      "name": "GPT-6.1 Terra (max)",
+      "provider": "OpenAI",
+      "score": 51,
+      "cost": 0.96,
+      "publicApi": null,
+      "taskMinutes": 15.8,
+      "originalMeasurement": {
+        "score": 51,
+        "cost": 0.96,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gemini-4-argon-high",
+      "name": "Gemini 4 Argon (high)",
+      "provider": "Google",
+      "score": 51,
+      "cost": 7.06,
+      "publicApi": null,
+      "taskMinutes": 27,
+      "originalMeasurement": {
+        "score": 51,
+        "cost": 7.06,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-muse-wonder-full-max",
+      "name": "Muse Wonder Full (max)",
+      "provider": "Meta",
+      "score": 50,
+      "cost": null,
+      "publicApi": null,
+      "originalMeasurement": {
+        "score": 50,
+        "cost": null,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-minimax-m4-max",
+      "name": "MiniMax-M4 (max)",
+      "provider": "MiniMax",
+      "score": 47,
+      "cost": 1.74,
+      "publicApi": null,
+      "taskMinutes": 30.5,
+      "originalMeasurement": {
+        "score": 47,
+        "cost": 1.74,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-kimi-k3-1-pro",
+      "name": "Kimi K3.1 Pro",
+      "provider": "Kimi",
+      "score": 47,
+      "cost": 3.68,
+      "publicApi": null,
+      "taskMinutes": 38,
+      "originalMeasurement": {
+        "score": 47,
+        "cost": 3.68,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-low",
+      "name": "GPT-6.2 Astra (low)",
+      "provider": "OpenAI",
+      "score": 46,
+      "cost": 0.66,
+      "publicApi": true,
+      "taskMinutes": 1.8,
+      "originalMeasurement": {
+        "score": 46,
+        "cost": 0.66,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-muse-wonder-max",
+      "name": "Muse Wonder (max)",
+      "provider": "Meta",
+      "score": 44,
+      "cost": 6.95,
+      "publicApi": null,
+      "taskMinutes": 12.3,
+      "originalMeasurement": {
+        "score": 44,
+        "cost": 6.95,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-qwen4-max",
+      "name": "Qwen4 Max",
+      "provider": "Alibaba",
+      "score": 43,
+      "cost": 3.27,
+      "publicApi": null,
+      "taskMinutes": 18.9,
+      "originalMeasurement": {
+        "score": 43,
+        "cost": 3.27,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-low",
+      "name": "GPT-6.3 Astra (low)",
+      "provider": "OpenAI",
+      "score": 43,
+      "cost": 0.39,
+      "publicApi": true,
+      "taskMinutes": 0.9,
+      "originalMeasurement": {
+        "score": 43,
+        "cost": 0.39,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-glm-5-4-max",
+      "name": "GLM-5.4 (max)",
+      "provider": "Z AI",
+      "score": 42,
+      "cost": 5.08,
+      "publicApi": null,
+      "taskMinutes": 13.3,
+      "originalMeasurement": {
+        "score": 42,
+        "cost": 5.08,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-muse-ember-1-1-max",
+      "name": "Muse Ember 1.1 (max)",
+      "provider": "Meta",
+      "score": 41,
+      "cost": 0.0773,
+      "publicApi": null,
+      "taskMinutes": 10.1,
+      "originalMeasurement": {
+        "score": 41,
+        "cost": 0.0773,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-deepseek-v4-1-flash-1214-max",
+      "name": "DeepSeek V4.1 Flash 1214 (max)",
+      "provider": "DeepSeek",
+      "score": 41,
+      "cost": 0.86,
+      "publicApi": null,
+      "taskMinutes": 14.9,
+      "originalMeasurement": {
+        "score": 41,
+        "cost": 0.86,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-step-5",
+      "name": "Step 5",
+      "provider": "StepFun",
+      "score": 40,
+      "cost": 1.48,
+      "publicApi": null,
+      "taskMinutes": 7.2,
+      "originalMeasurement": {
+        "score": 40,
+        "cost": 1.48,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-amazon-ergo",
+      "name": "Amazon Ergo",
+      "provider": "Amazon",
+      "score": 38,
+      "cost": 1.67,
+      "publicApi": null,
+      "taskMinutes": 7,
+      "originalMeasurement": {
+        "score": 38,
+        "cost": 1.67,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    },
+    {
+      "rowId": "aa-20261216-claude-haiku-5-5-max",
+      "name": "Claude Haiku 5.5 (max)",
+      "provider": "Anthropic",
+      "score": 37,
+      "cost": 1.87,
+      "publicApi": null,
+      "taskMinutes": 14.8,
+      "originalMeasurement": {
+        "score": 37,
+        "cost": 1.87,
+        "source": "Artificial Analysis · Models · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/leaderboards/models"
+      }
+    }
+  ]
+}

@@ -27,16 +27,17 @@ export function radarOutline({ edge, color }: Pick<SeriesItem, "edge" | "color">
   };
 }
 
-export function SeriesLegend({ items, selected, onSelect, sample = false }: {
+export function SeriesLegend({ items, selected, onSelect, sample = false, authorProof = false }: {
+  authorProof?: boolean;
   sample?: boolean;
   items: SeriesItem[];
   selected: string | null;
   onSelect: (label: string | null) => void;
 }) {
   return (
-    <div className={styles.seriesLegend} aria-label={sample ? "系列预览" : "系列高亮"} inert={sample}>
-      {!sample && items.length > 1 && (
-        <button type="button" aria-pressed={selected === null} onClick={() => onSelect(null)}>全部</button>
+    <div data-frame-role="legend" className={styles.seriesLegend} aria-label={sample && !authorProof ? "系列预览" : "系列高亮"} inert={sample}>
+      {(!sample || authorProof) && items.length > 1 && (
+        <button data-frame-control="true" type="button" aria-pressed={selected === null} onClick={() => onSelect(null)}>全部</button>
       )}
       {items.map((item, index) => (
         <button

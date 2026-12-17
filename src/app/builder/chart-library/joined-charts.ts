@@ -1,3 +1,4 @@
+import { asStaticChartTemplate } from "./template-captions";
 import type { Item } from "../../../shared/work-items";
 import type { WorkSummary } from "../../../shared/work-library";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../joined-item";
@@ -210,8 +211,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
         // Preserve the in-page downloadable document even if the browser
         // rejects the marker before the first request can leave the machine.
         state = { ...state, templateDraft: current, dirty: true, dirtyBeforeCopy: false };
-        show(draft);
-        forkChart(draft);
+        const staticDraft = { ...draft, spec: asStaticChartTemplate(current.id, draft.spec) };
+        show(staticDraft);
+        forkChart(staticDraft);
         return true;
       }
       const src = source(state.base, current);
@@ -304,7 +306,8 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
         checkLibrary();
         if (view !== state || (card && base && card.id !== base.id)) throw new WorkConflict("图表已切换，请核对副本。");
       };
-      const input = card && { source: card.id, version: base?.version ?? 0, document: serializeChartDocument(card),
+      const input = card && { source: card.id, version: base?.version ?? 0, document: serializeChartDocument(!prior && card.source === null ?
+          { ...card, spec: asStaticChartTemplate(card.id, card.spec) } : card),
         templateStyle: state.templateDraft ? styleKey(card.appearance.figureStyle) : undefined };
       const saved = await chartCopy(library, prior, input, verify, intent => {
         change({ dirty: true, dirtyBeforeCopy: state.dirtyBeforeCopy ?? state.dirty, copying: intent, copies: pendingCopies(library) });

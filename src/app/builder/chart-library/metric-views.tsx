@@ -1,4 +1,4 @@
-import { useChartChoice, useStylePreview } from "./chart-preview";
+import { useChartChoice, useLegendPosition, useStylePreview } from "./chart-preview";
 import { useId, useState } from "react";
 import motion from "../motion.module.css";
 import {
@@ -90,7 +90,9 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
 
 function CategoryView({ spec, rowColors, labelPosition, dark, library }: MetricProps) {
   const sample = useStylePreview();
-  const [selected, setSelected] = useChartChoice("categoryHighlight", null);
+  const [highlight, setSelected] = useChartChoice("categoryHighlight", null);
+  const position = useLegendPosition();
+  const selected = position === "hidden" ? null : highlight;
   const measure = spec.measures[0];
   const groups = [...new Set(spec.rows.filter(row => row.values[0] !== null).map(row => row.group))];
   const categories = groups.map((label, index) => ({
@@ -106,10 +108,11 @@ function CategoryView({ spec, rowColors, labelPosition, dark, library }: MetricP
   if (!models.length) return <p className={styles.empty}>这一指标没有可绘制的值。</p>;
   return (
     <>
-      <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={categories} />
-      <p className={styles.inlineNote}>全部入选项按分数混排{!sample && " · 点击国家图例可高亮对应模型"}</p>
+      {position === "top" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={categories} />}
+      <p className={styles.inlineNote}>全部入选项按分数混排{!sample && position !== "hidden" && <span data-frame-control="true"> · 点击国家图例可高亮对应模型</span>}</p>
       {models.some((model) => model.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
       <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={sample ? "preview-category-plot" : "library-category-plot"} layout="category" formatLabel={(value) => formatValue(value, measure.format)} />
+      {position === "bottom" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={categories} />}
     </>
   );
 }
@@ -177,7 +180,9 @@ const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B453
 
 function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
   const sample = useStylePreview();
-  const [selected, setSelected] = useChartChoice("measureHighlight", null);
+  const [highlight, setSelected] = useChartChoice("measureHighlight", null);
+  const position = useLegendPosition();
+  const selected = position === "hidden" ? null : highlight;
   const texture = useId();
   const [localColor, setLocalColor] = useChartChoice("groupColor", "brand");
   const colorMode = library?.settings.groupColor ?? localColor;
@@ -215,6 +220,7 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
     swatchEdge: byMeasure ? barOutline(benchmarkColor(item.label), surface, ink) : undefined,
     color: stacked || colorMode === "brand" ? `color-mix(in srgb, var(--ink) ${tones[index] * 100}%, transparent)` : benchmarkColor(item.label),
   }));
+  const readingOrder = position === "hidden" ? "指标" : "图例";
   const axis = segmentAxis(spec, rows.map((row) => row.total));
   const valueFor = (row: MetricRow & { total: number | null }, index: number) => {
     const value = row.values[index];
@@ -227,13 +233,13 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
         <select id="group-color-mode" value={colorMode} onChange={(event) => setColorMode(event.target.value as "brand" | "benchmark")}>
           <option value="brand">按模型配色</option><option value="benchmark">按基准</option>
         </select></label></div>}
-      <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />
-      <p className={styles.inlineNote}>{stacked ? "柱色表示模型，成分按图例顺序由浅到深。" : colorMode === "brand" ? "柱色表示模型；每组从左到右按图例顺序由浅到深。" : "柱色表示基准；模型厂商由标志和名称识别。"}</p>
+      {position === "top" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />}
+      <p className={styles.inlineNote}>{stacked ? `柱色表示模型，成分按${readingOrder}顺序由浅到深。` : colorMode === "brand" ? `柱色表示模型；每组从左到右按${readingOrder}顺序由浅到深。` : "柱色表示基准；模型厂商由标志和名称识别。"}</p>
       {spec.source.includes("演示数据") && <p className={styles.inlineNote}>模拟数据 · 模型身份仅用于展示</p>}
       {rows.some((row) => row.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
       {percentage && rows.some((row) => row.total === 0 || row.total === null) && <p className={styles.inlineNote}>总量为零或成分缺失的项目没有可定义的占比。</p>}
       {stacked && !percentage && rows.some((row) => row.total === null) && <p className={styles.inlineNote}>成分缺失的项目不绘制总量。</p>}
-      <div className={styles.scrollChart}>
+      <div className={styles.scrollChart} data-frame-plot-min-width={minPlotWidth}>
         <div className={styles.plot} style={{ minWidth: minPlotWidth, minHeight: 235 + axisHeight }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap={stacked ? "22%" : "10%"} barGap={3}>
@@ -316,6 +322,7 @@ function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authore
           </tr>)}</tbody>
         </table>
       </div>}
+      {position === "bottom" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />}
     </>
   );
 }
@@ -346,7 +353,9 @@ function BenchmarkGroups({ spec, rowColors, dark, library, figureStyle, authored
   const style = library?.settings.figureStyle ?? figureStyle;
   const { surface, ink } = style ? { surface: style.background, ink: figureInk(style, style.text) } : chartSurfaceTokens(dark === true);
   const sample = useStylePreview();
-  const [selected, setSelected] = useChartChoice("modelHighlight", null);
+  const [highlight, setSelected] = useChartChoice("modelHighlight", null);
+  const position = useLegendPosition();
+  const selected = position === "hidden" ? null : highlight;
   const axis = segmentAxis(spec, []);
   const measures = spec.measures.map((measure, index) => ({ ...measure, index, values: spec.rows.map(row => row.values[index]) }));
   const legend = spec.rows.map((row, index) => ({
@@ -361,7 +370,7 @@ function BenchmarkGroups({ spec, rowColors, dark, library, figureStyle, authored
     return Math.max(measure.label.length * 10, (labelWidth + 4) * spec.rows.length / 0.82);
   }));
   return <>
-    <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />
+    {position === "top" && <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />}
     <div className={styles.scrollChart}>
       <div className={styles.plot} style={{ minWidth: Math.max(490, groupWidth * measures.length + 110), minHeight: 410 }}>
         <ResponsiveContainer width="100%" height="100%">
@@ -446,6 +455,7 @@ function BenchmarkGroups({ spec, rowColors, dark, library, figureStyle, authored
         </ResponsiveContainer>
       </div>
     </div>
+    {position === "bottom" && <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />}
   </>;
 }
 
@@ -461,7 +471,7 @@ export function RadarLabelKey({ measures }: { measures: readonly Pick<ChartMeasu
 function RadarView({ spec, rowColors, library, source, sample, selection }: MetricProps & { source: MetricChartSpec; sample?: boolean; selection?: readonly number[] }) {
   const [highlight, setSelected] = useChartChoice("modelHighlight", null);
   const style = library?.settings.figureStyle;
-  const position = style?.legend ?? "top";
+  const position = useLegendPosition(style?.legend);
   const selected = position === "hidden" ? null : highlight;
   const rows = spec.rows;
   const maximumValue = Math.max(0, ...rows.flatMap((row) => row.values.filter((value): value is number => value !== null)));
@@ -471,6 +481,7 @@ function RadarView({ spec, rowColors, library, source, sample, selection }: Metr
   if (rows.every(row => row.values.every(value => value === null))) return <p className={styles.empty}>没有可绘制的指标值。</p>;
   const paints = radarSeries(source.rows, rowColors, selection, style);
   const plan = radarLabels(spec.measures);
+  const plotMinWidth = plan?.minWidth ?? 520;
   const foreground = !!plan || uses(style, "fontSize");
   const scale = <PolarRadiusAxis domain={[0, maximum]} tickCount={5}
     tickFormatter={(value: number) => value === 0 ? "" : formatValue(value, "number")}
@@ -481,8 +492,8 @@ function RadarView({ spec, rowColors, library, source, sample, selection }: Metr
   return (
     <>
       {position === "top" && legend}
-      <div className={styles.scrollChart}>
-        <div className={styles.plot} style={{ minWidth: plan?.minWidth ?? 520, height: plan?.height }}>
+      <div className={styles.scrollChart} data-frame-plot-min-width={plotMinWidth}>
+        <div className={styles.plot} style={{ minWidth: plotMinWidth, height: plan?.height }}>
           <ResponsiveContainer width="100%" height="100%">
             <RadarChart data={axes} outerRadius={plan?.radius ?? "70%"}>
               <PolarGrid stroke="var(--line)" />

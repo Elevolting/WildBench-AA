@@ -23,6 +23,29 @@ import {
 } from "./model-preset-entries";
 import { AGENT_PROJECT_CARDS, DOCUMENT_MODEL_CARDS, LANGUAGE_MODEL_CARDS, VIDEO_MODEL_CARDS } from "./published-model-details";
 
+import { astraComparison } from "./ranking-snapshot-data";
+import { isAstra63Family, modelReasoningOptions, splitModelLabel } from "./model-label";
+
+// Expose only the six observed Astra 6.3 entries, not fabricated variants or
+// an asserted API catalog. Their IDs and provenance come from the dated source.
+const datedAstraCards: ModelPreset[] = astraComparison.models.flatMap(row => {
+  const label = splitModelLabel(row.name);
+  const source = row.originalMeasurement;
+  return row.provider === "OpenAI" && isAstra63Family(label.name) && row.rowId && source?.sourceUrl &&
+    modelReasoningOptions(label.name).includes(label.effort.toLowerCase()) ? [{
+      id: row.rowId, name: row.name, provider: row.provider,
+      note: "AA · 2026-12-16 选取",
+      details: {
+        sourceKind: "reference", sourceUrl: source.sourceUrl,
+        facts: [
+          { label: "Intelligence Index", value: String(row.score) },
+          { label: "快照选取日期", value: "2026-12-16" },
+          { label: "评测出处", value: source.source },
+        ],
+      },
+    }] : [];
+});
+
 function leaderboardModels(ids: readonly string[]): ModelIdentity[] {
   return LEADERBOARD_PRESETS.filter(({ id }) => ids.includes(id)).flatMap(({ dataset }) => dataset.models);
 }
@@ -94,6 +117,7 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
     id: "language",
     label: "语言与多模态模型",
     models: modelNames([
+      ...datedAstraCards,
       ...OFFICIAL_QWEN_MODELS,
       ...COMPANY_POSTTRAINED_LANGUAGE_MODELS,
       ...withOfficialModelFacts(LANGUAGE_MODEL_CARDS, OFFICIAL_MODEL_LIBRARY.language),

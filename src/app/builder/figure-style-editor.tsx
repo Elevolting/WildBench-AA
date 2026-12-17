@@ -5,7 +5,7 @@ import { heatDefaults } from "./chart-library/chart-surface";
 import { figureCardStyle, figureEdge, figureInk } from "./figure-paint";
 import { Palette, RotateCcw } from "lucide-react";
 import { sameDocumentValue } from "../../shared/document-json";
-import { activeFigure, resetFigureChannel, paints, resolveFigure, type FigureChannel, figureLimits, figurePresets, mergePreset, readFigureStyle, seriesPaint, type FigureStyle } from "../../shared/figure-style";
+import { activeFigure, resetFigureChannel, paints, resolveFigure, type FigureChannel, figureLimits, figurePresets, mergePreset, readFigureStyle, seriesPaint, withFigureFrame, type FigureStyle } from "../../shared/figure-style";
 import { downloadJson } from "./download-json";
 import { PresetNameError, presetLabels, presetExamples, presetScope, presetUse, readShelf, updateShelf, type Shelf } from "./figure-presets";
 import { FigurePresetPicker, allPresets, presetSwatches, visiblePresets } from "./figure-preset-picker";
@@ -142,9 +142,10 @@ function Presets({ mode, libraryId, draft, apply, valid }: {
   const current = visible.find(item => item.id === selected);
   const elsewhere = current && presetUse(mode, current.style).elsewhere;
   // Rename changes the shelf label only. Do not imply that edited colors were saved too.
-  const globalStyle = { ...style, rowColors: undefined, series: undefined };
+  const globalStyle = { ...style, frame: undefined, rowColors: undefined, series: undefined };
   // Single-object overrides do not define a reusable chart theme.
-  const onlyLocal = style.localOnly === true;
+  const frameOnly = style.applied?.length === 0;
+  const onlyLocal = style.localOnly === true || frameOnly;
   const copyOriginal = onlyLocal || !!current?.style.applied;
   const copyStyle = copyOriginal ? current?.style : style;
   const modified = current && !elsewhere && !onlyLocal && (current.style.applied
@@ -234,9 +235,10 @@ function Presets({ mode, libraryId, draft, apply, valid }: {
         if (typeof notice !== "string") setNotice("");
       }} />
     {!draft && <p>未调整图表样式。直接另存以 AA 经典为起点，不会提取原图主题。</p>}
-    {style.applied && <p role="status">另存时{presetScope(style)}。</p>}
+    {frameOnly && <p role="status">当前只调整了外框。请在「外框与画布」另存外框，或先调整图表样式再另存配色。</p>}
+    {style.applied && !frameOnly && <p role="status">另存时{presetScope(style)}。</p>}
     {current?.style.applied && !onlyLocal && <p>复制所选预设只复制已保存的原版，不包含本作品的其他设置。</p>}
-    {onlyLocal && <p role="status">仅覆盖本作品行或系列，不能作为整套预设另存。先选择预设或调整整图设置，再单独保存。
+    {style.localOnly && <p role="status">仅覆盖本作品行或系列，不能作为整套预设另存。先选择预设或调整整图设置，再单独保存。
       {current && "复制所选预设只复制已保存的原版。"}
     </p>}
     <div className={ui.actions}>
@@ -360,6 +362,12 @@ function StyleDialog({ source, live, previous, close }: {
   // Keep Fields mounted: it owns the selected row/series, not the global style.
   // Each replacement path checks incomplete color input before changing the draft.
   function change(next: Snapshot, intent?: FigureIntent) {
+    // Color controls cannot silently discard an independently authored sheet.
+    // Confirmed undo still replays the complete versioned before-image.
+    if (!intent?.undoOf && !next?.frame && draft?.frame) {
+      next = withFigureFrame(next, draft.frame);
+      if (intent?.reset) intent = undefined;
+    }
     for (const key of ["rowColors", "series"] as const) {
       const limit = figureLimits[key][1];
       if ((next?.[key]?.length ?? 0) > limit) {
@@ -447,6 +455,7 @@ function StyleDialog({ source, live, previous, close }: {
           plot.scrollLeft += (event.key === "ArrowRight" ? 1 : -1) * Math.max(44, Math.round(plot.clientWidth / 5));
         }}>
         {source.renderPreview ? source.renderPreview(draft) : <Sample mode={source.mode} style={fields} series={source.series} />}
+        {draft?.frame && <p>外框独立保存。恢复图表默认样式不会重置外框。{draft.frame.background !== "auto" && "当前底色由外框指定。"}{draft.frame.legend !== "auto" && "当前图例由外框指定。"}</p>}
         <p>{draft?.localOnly || draft?.applied ? "仅覆盖已调整的项目，其余沿用原图。单项覆盖优先。" :
           whole ? "应用整图样式，单项覆盖优先。确认应用后才更新作品。" :
           source.renderPreview ? "沿用原图，手动调整只会覆盖选定的项目。" : "跟随作品原有外观，示意图使用 AA 经典。"}</p>

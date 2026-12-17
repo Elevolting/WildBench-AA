@@ -1,4 +1,6 @@
-import { useChartChoice } from "./chart-preview";
+import { createPortal } from "react-dom";
+import { useContext } from "react";
+import { TightPaperControls, useChartChoice, useLegendPosition } from "./chart-preview";
 import { CartesianGrid, Curve, type CurveProps, Customized, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { paints, seriesPaint, type FigureStyle } from "../../../shared/figure-style";
@@ -119,24 +121,24 @@ function PlotTooltip({ point, spec }: { point: PlotPoint; spec: XYChartSpec }) {
   return <ChartReadout name={point.name} provider={point.provider} values={values} note={point.series !== point.name && spec.kind === "linked" ? point.series : null} />;
 }
 
-function TimeRange({ dates, start, end, setStart, setEnd }: {
-  dates: number[]; start: number; end: number; setStart: (v: number) => void; setEnd: (v: number) => void;
+function TimeRange({ dates, start, end, setStart, setEnd, proof = false }: {
+  proof?: boolean; dates: number[]; start: number; end: number; setStart: (v: number) => void; setEnd: (v: number) => void;
 }) {
   const minimum = dates[0];
   const maximum = dates[dates.length - 1];
   const from = (start - minimum) / (maximum - minimum) * 100;
   const to = (end - minimum) / (maximum - minimum) * 100;
   return (
-    <div className={styles.timeRange}>
-      <output htmlFor="chart-range-start">{formatValue(start, "date")}</output>
-      <div className={styles.timeTrack}>
+    <div className={styles.timeRange} data-export-exclude="true">
+      <output htmlFor={proof ? undefined : "chart-range-start"}>{formatValue(start, "date")}</output>
+      <div data-frame-control="true" className={styles.timeTrack}>
         <span style={{ left: `${from}%`, right: `${100 - to}%` }} />
-        <input id="chart-range-start" data-testid="chart-range-start" type="range" min={minimum} max={maximum} step="any" value={start} aria-label="开始日期"
+        <input id={proof ? undefined : "chart-range-start"} data-testid={proof ? undefined : "chart-range-start"} type="range" min={minimum} max={maximum} step="any" value={start} aria-label="开始日期"
           aria-valuetext={formatValue(start, "date")} onChange={(event) => setStart(Math.min(end, Number(event.target.value)))} />
-        <input id="chart-range-end" data-testid="chart-range-end" type="range" min={minimum} max={maximum} step="any" value={end} aria-label="结束日期"
+        <input id={proof ? undefined : "chart-range-end"} data-testid={proof ? undefined : "chart-range-end"} type="range" min={minimum} max={maximum} step="any" value={end} aria-label="结束日期"
           aria-valuetext={formatValue(end, "date")} onChange={(event) => setEnd(Math.max(start, Number(event.target.value)))} />
       </div>
-      <output htmlFor="chart-range-end">{formatValue(end, "date")}</output>
+      <output htmlFor={proof ? undefined : "chart-range-end"}>{formatValue(end, "date")}</output>
     </div>
   );
 }
@@ -177,11 +179,13 @@ export function xyGroups(spec: XYChartSpec) {
   return { entries, sortedLabels, groupKey, linked };
 }
 
-export function XYView({ spec, figureStyle, sample = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; sample?: boolean }) {
+export function XYView({ spec, figureStyle, sample = false, authorProof = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; sample?: boolean; authorProof?: boolean }) {
   const [highlight, setSelected] = useChartChoice("highlight", null);
   const { entries, sortedLabels, groupKey, linked } = xyGroups(spec);
   const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
+  const legend = useLegendPosition(figureStyle?.legend);
   const [range, setRange] = useChartChoice("range", null);
+  const tightControls = useContext(TightPaperControls);
   if (!spec.points.length) return <p className={styles.empty}>没有可显示的数据点。</p>;
   const dateKey = dates.join(",");
   const start = range?.dates === dateKey ? range.start : dates[0];
@@ -189,7 +193,6 @@ export function XYView({ spec, figureStyle, sample = false }: { spec: XYChartSpe
   const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
   const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
   const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
-  const legend = figureStyle?.legend ?? "top";
   const selected = legend === "hidden" ? null : highlight;
   const labelled = ["scatter", "frontier", "linked"].includes(spec.kind);
   const calibration = spec.kind === "calibration";
@@ -242,16 +245,21 @@ export function XYView({ spec, figureStyle, sample = false }: { spec: XYChartSpe
   }))) : [];
   const displayPoints = labelled ? points : endLabels;
   const dateFormatter = end - start < 110 * 86400000 ? dayTicks : monthTicks;
+  const plotMinWidth = sample && !authorProof ? 380 : 600;
 
   return (
     <>
-      {legend === "top" && <SeriesLegend sample={sample} items={series} selected={selected} onSelect={setSelected} />}
+      {legend === "top" && <SeriesLegend sample={sample} authorProof={authorProof} items={series} selected={selected} onSelect={setSelected} />}
       {tradeoff && <p className={styles.plotKey}><span className={styles.areaKey} /> 优势区域（轴范围中点划分） <span className={styles.lineKey} /> 当前全部数据的帕累托前沿{legend !== "hidden" && "；图例仅高亮"}</p>}
       {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : "输入数据为已汇总的置信度分箱"}</p>}
-      <div className={styles.scrollChart}>
-        <div className={styles.plot} style={{ minWidth: sample ? 380 : 600 }}>
+      <div className={styles.scrollChart} data-frame-plot-min-width={plotMinWidth}>
+        <div className={styles.plot} data-frame-aspect-plot="" style={{ minWidth: plotMinWidth, minHeight: "var(--frame-plot-height, 0px)" }}>
           <ResponsiveContainer width="100%" height="100%">
-            <ScatterChart margin={{ top: 16, bottom: 35, right: 28, left: 36 }}>
+            {/* A zero-width date domain uses different ticks. Reset its Recharts
+                state at the boundary rather than leaving stale duplicate dates
+                in the restored full-range paper and PNG. */}
+            <ScatterChart key={timeline ? (start === end ? "single-date" : "date-span") : undefined}
+              margin={{ top: 16, bottom: 35, right: 28, left: 36 }}>
               <CartesianGrid vertical={calibration} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
               {tradeoff && <ReferenceArea x1={attractiveX[0]} x2={attractiveX[1]} y1={attractiveY[0]} y2={attractiveY[1]} fill={chartTheme.focusArea} fillOpacity={1} ifOverflow="hidden" stroke="none" />}
               {tradeoff && <ReferenceArea x1={opposedX[0]} x2={opposedX[1]} y1={opposedY[0]} y2={opposedY[1]} fill="var(--control)" ifOverflow="hidden" stroke="none" />}
@@ -318,8 +326,17 @@ export function XYView({ spec, figureStyle, sample = false }: { spec: XYChartSpe
           </ResponsiveContainer>
         </div>
       </div>
-      {legend === "bottom" && <SeriesLegend sample={sample} items={series} selected={selected} onSelect={setSelected} />}
-      {!sample && timeline && dates.length > 1 && <TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />}
+      {legend === "bottom" && <SeriesLegend sample={sample} authorProof={authorProof} items={series} selected={selected} onSelect={setSelected} />}
+      {timeline && dates.length > 1 && <>
+        <p className={styles.tightPaperDateRange} data-frame-role="date-range">
+          日期范围：{formatValue(start, "date")} 至 {formatValue(end, "date")}
+        </p>
+        {authorProof && tightControls === undefined &&
+          <TimeRange proof dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />}
+        {!sample && (tightControls === undefined ?
+          <TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} /> :
+          tightControls && createPortal(<TimeRange dates={dates} start={start} end={end} setStart={setStart} setEnd={setEnd} />, tightControls))}
+      </>}
     </>
   );
 }

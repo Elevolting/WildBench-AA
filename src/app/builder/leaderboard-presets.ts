@@ -1,5 +1,6 @@
 import { imageArenaDataset } from "../../shared/image-arena";
 import { aaTaskSnapshot } from "./aa-task-snapshot";
+import { ASTRA_COMPARISON_SNAPSHOT, CURRENT_EXAMPLE_SNAPSHOT, astraComparison, currentExample } from "./ranking-snapshot-data";
 import type { RankingDataset } from "./model-ranking";
 
 export type PresetCategory = "aa-multimodal" | "lmarena" | "benchmarks" | "creative" | "general";
@@ -41,7 +42,18 @@ const webDevModels: RankingDataset["models"] = [
   { name: "Claude Opus 5 (Max)", provider: "Anthropic", score: 1691.6, cost: null, publicApi: null, featured: true, ci: 6.09, votes: 19435 },
 ];
 
+export const datedIntelligencePreset: LeaderboardPreset = {
+  id: CURRENT_EXAMPLE_SNAPSHOT, category: "aa-multimodal", badge: "AA · 2026-12-16", accent: "#6D28D9",
+  summary: "模型榜前 21 行与两代 Astra 11 种服务配置去重，精选 31 项；不是全榜或 Top 31。",
+  dataset: currentExample, customColors: {},
+};
 export const LEADERBOARD_PRESETS: readonly LeaderboardPreset[] = [
+  datedIntelligencePreset,
+  {
+    id: ASTRA_COMPARISON_SNAPSHOT, category: "aa-multimodal", badge: "AA · Astra 两代", accent: "#147D6C",
+    summary: "2026-12-16，6.3 六种配置与 6.2 五档；排除 Fast、Ultrafast。",
+    dataset: astraComparison, customColors: {},
+  },
   {
     id: "aa-time-per-task-202611", category: "aa-multimodal", badge: "AA 任务耗时", accent: "#1D4ED8",
     summary: "27 个模型完成智能指数任务的加权平均耗时",

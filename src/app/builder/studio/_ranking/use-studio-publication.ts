@@ -13,6 +13,7 @@ import { publicationSource, selectRankingPublication } from "../../ranking-publi
 import { useRankingQuery } from "../../ranking-browser-state";
 import { studioComparison } from "../../_leaderboards/ranking-comparison";
 import { multiModelSelection } from "../../_leaderboards/multi-model-selection";
+import { currentExample, datedSubtitleWithoutPrintedSource } from "../../ranking-snapshot-data";
 import { formatStudioSubtitle } from "../../studio-subtitle";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
 import type { RankingAppearance } from "./use-ranking-appearance";
@@ -97,12 +98,34 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
     displayModels.some(({ rowId }) => rowId === arrowEndpoints.to);
   const highlightSummary = highlighted.length ? `高亮 ${highlighted.map(serviceLabel).join(" / ")}` : "";
   const source = publicationSource(dataset, publicationSourceRows);
-  const subtitle = formatStudioSubtitle(
-    { metric: dataset.metric, studioSubtitle: dataset.studioSubtitle, source }, publicationSourceRows.length,
-    previewTab === "cost" ? [costPlotCount(costPlot), costLabel] :
-      [dataset.metric, previewTab === "index" ? `共 ${displayModels.length} 项` : "", previewTab === "index" ? highlightSummary : ""],
-    highlightSummary,
-  );
+  const datedIndexSubset = previewTab === "index" &&
+    dataset.source === currentExample.source && dataset.sourceUrl === currentExample.sourceUrl &&
+    dataset.models.length === currentExample.models.length &&
+    displayModels.length > 0 && displayModels.length < dataset.models.length;
+  function subtitleText(studioSubtitle: typeof dataset.studioSubtitle) {
+    // The built-in source already describes its selection size. Suppress only
+    // a generated second count for that exact rendered scope, not authored text.
+    const sourceAlreadyCounts = studioSubtitle?.primary?.preset === "source" &&
+      studioSubtitle.primary.text === undefined &&
+      dataset.sourceUrl === currentExample.sourceUrl && source === currentExample.source &&
+      displayModels.length === currentExample.models.length;
+    const caption = formatStudioSubtitle(
+      { metric: dataset.metric, studioSubtitle, source }, publicationSourceRows.length,
+      previewTab === "cost" ? [costPlotCount(costPlot), costLabel] :
+        [dataset.metric, previewTab === "index" && !sourceAlreadyCounts && !datedIndexSubset ? `共 ${displayModels.length} 项` : "", previewTab === "index" ? highlightSummary : ""],
+      highlightSummary,
+    );
+    return datedIndexSubset ? [`本次上图 ${displayModels.length} 项`, caption].filter(Boolean).join(" · ") : caption;
+  }
+  const subtitle = subtitleText(dataset.studioSubtitle);
+  const originalSubtitle = dataset.studioSubtitle;
+  // Even a renamed copy keeps the dated origin. When the source is printed,
+  // omit its generated subtitle duplicate without touching authored segments.
+  const subsetPrintedSubtitle = datedIndexSubset && originalSubtitle?.primary?.preset === "source" &&
+    originalSubtitle.primary.text === undefined ?
+    { ...originalSubtitle, primary: { preset: "hidden" as const } } : undefined;
+  const projectedSubtitle = datedSubtitleWithoutPrintedSource(dataset) ?? subsetPrintedSubtitle;
+  const subtitleWithPrintedSource = projectedSubtitle === undefined ? subtitle : subtitleText(projectedSubtitle);
   const labelMode = labelPreference ?? (costed.length <= 12 ? "all" : "frontier");
   const themeBg = paintValue(figureStyle, "background") ?? rankingThemes.find((item) => item.id === theme)?.bg ?? "#ffffff";
   const parsedRefValue = appearance.reference.value;
@@ -126,7 +149,7 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
     visibleHighlights, coloredRows, visibleRows, displayModels, paintSelection, hiddenCount, blank, comparison, multi, source, costPlot, budget,
     chartCount: publicationSourceRows.length,
     figureTargets: new Set(publicationSourceRows.flatMap(row => row.rowId ? [row.rowId] : [])),
-    arrowEndpoints, arrowEndpointsVisible, costed, canExportImage, costLabel, subtitle, labelMode, themeBg, activeRefLine,
+    arrowEndpoints, arrowEndpointsVisible, costed, canExportImage, costLabel, subtitle, subtitleWithPrintedSource, labelMode, themeBg, activeRefLine,
     formatStudioScore, formatStudioScoreDifference,
   };
 }

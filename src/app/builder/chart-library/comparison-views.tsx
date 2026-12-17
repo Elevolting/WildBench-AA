@@ -4,11 +4,16 @@ import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveConta
 import { paints, type FigureStyle } from "../../../shared/figure-style";
 import { figureRows } from "../figure-paint";
 import { markEdge, markRing, providerPalette } from "./metric-paint";
+import { useLegendPosition } from "./chart-preview";
 import { chartTheme } from "../chart-theme";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { formatValue, type MetricChartSpec, type XYChartSpec } from "./chart-spec";
 import { modelSeriesStyle, statisticalColor } from "./series-identity";
 import styles from "./comparison.module.css";
+
+// Share the same intrinsic width with the live scrollport and FrameContent.
+const comparisonTableWidth = 650;
+const quarterPlotWidth = 600;
 
 function extent(values: number[]): [number, number] {
   const low = Math.min(...values);
@@ -18,16 +23,18 @@ function extent(values: number[]): [number, number] {
 }
 
 export function PairedView({ spec, style }: { spec: MetricChartSpec; style?: FigureStyle }) {
+  const legendPosition = useLegendPosition();
   const colors = providerPalette(style, spec.rows);
   const values = spec.rows.flatMap((row) => row.values.filter((value): value is number => value !== null));
   if (!values.length) return <p className={styles.empty}>没有可显示的数值。</p>;
   const [min, max] = extent(values);
   const position = (value: number) => 100 * (spec.measures[0].reversed ? max - value : value - min) / (max - min);
-  return <div className={styles.scroll} tabIndex={style ? 0 : undefined}
+  const legend = <div data-frame-role="legend" className={styles.legend}><span><i className={styles.hollowKey} />{spec.measures[0].label}</span><span><i className={styles.filledKey} />{spec.measures[1].label}</span><span>{colors ? "同一厂商使用相同色位" : "颜色表示厂商"}</span></div>;
+  return <div className={styles.scroll} data-frame-plot-min-width={comparisonTableWidth} tabIndex={style ? 0 : undefined}
     role={style ? "region" : undefined} aria-label={style && "版本配对，含原值和缺测"}>
     {style && <p className={styles.scrollHint} data-export-exclude="true">左右滑动或用方向键查看全部标记和数值</p>}
-    <div className={styles.table}>
-      <div className={styles.legend}><span><i className={styles.hollowKey} />{spec.measures[0].label}</span><span><i className={styles.filledKey} />{spec.measures[1].label}</span><span>{colors ? "同一厂商使用相同色位" : "颜色表示厂商"}</span></div>
+    <div className={styles.table} style={{ minWidth: comparisonTableWidth }}>
+      {legendPosition === "top" && legend}
       {spec.rows.map((row, index) => {
         const [first, second] = row.values;
         const color = colors?.get(row.provider) ?? modelBrand(row).color;
@@ -53,6 +60,7 @@ export function PairedView({ spec, style }: { spec: MetricChartSpec; style?: Fig
         </div>;
       })}
       <div className={styles.axis}><span /> <div><span>{formatValue(spec.measures[0].reversed ? max : min, spec.measures[0].format)}</span><span>{formatValue(spec.measures[0].reversed ? min : max, spec.measures[0].format)}</span></div></div>
+      {legendPosition === "bottom" && legend}
     </div>
   </div>;
 }
@@ -66,10 +74,10 @@ export function BaselineView({ spec, style }: { spec: MetricChartSpec; style?: F
   const [min, max] = extent([...values, reference.value, 0]);
   const position = (value: number) => 100 * (measure.reversed ? max - value : value - min) / (max - min);
   const zero = position(0);
-  return <div className={styles.scroll} tabIndex={style ? 0 : undefined}
+  return <div className={styles.scroll} data-frame-plot-min-width={comparisonTableWidth} tabIndex={style ? 0 : undefined}
     role={style ? "region" : undefined} aria-label={style && "参考线对照，含原值和缺测"}>
     {style && <p className={styles.scrollHint} data-export-exclude="true">左右滑动或用方向键查看全部标记和数值</p>}
-    <div className={styles.table}>
+    <div className={styles.table} style={{ minWidth: comparisonTableWidth }}>
       <p className={styles.reference}>虚线：{reference.label} · {formatValue(reference.value, measure.format)}；柱从零开始</p>
       {spec.rows.map((row, index) => {
         const value = row.values[0];
@@ -102,6 +110,7 @@ function quarterLabel(timestamp: number): string {
 
 
 export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: FigureStyle }) {
+  const legendPosition = useLegendPosition();
   const groups = [...new Set(spec.points.map((point) => point.series))].sort();
   const colors = style && paints(style, "palette") ? figureRows(style, groups).colors : undefined;
   const series = groups.map((name) => {
@@ -146,15 +155,17 @@ export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: Figure
     time = date.setUTCMonth(date.getUTCMonth() + 3, 1);
   }
   const isSum = spec.quarterAggregation === "sum";
-  return <>
-    <p className={styles.reference}>按 UTC 自然季度汇总 · {spec.quarterAggregation === "sum" ? "求和" : "中位数"} · 缺失季度留空</p>
-    <div className={styles.legend}>{styledSeries.map((item) => <span key={item.name}>
+  const legend = <div data-frame-role="legend" className={styles.legend}>{styledSeries.map((item) => <span key={item.name}>
       {item.provider && <ModelAttributionMark model={{ name: item.name, provider: item.provider }} size={18} />}
       <svg width="24" height="12" aria-hidden="true">
         {item.edge && <line x1="0" y1="6" x2="24" y2="6" stroke={item.edge} strokeWidth="5" strokeDasharray={item.dash === "solid" ? undefined : item.dash} />}
         <line x1="0" y1="6" x2="24" y2="6" stroke={item.edge ? "currentColor" : item.color} color={item.edge && item.color} strokeWidth="3" strokeDasharray={item.dash === "solid" ? undefined : item.dash} /></svg>{item.name}
-    </span>)}</div>
-    <div className={styles.scroll}><div className={styles.quarterPlot} data-testid="quarter-plot">
+    </span>)}</div>;
+  return <>
+    <p className={styles.reference}>按 UTC 自然季度汇总 · {spec.quarterAggregation === "sum" ? "求和" : "中位数"} · 缺失季度留空</p>
+    {legendPosition === "top" && legend}
+    <div className={styles.scroll} data-frame-plot-min-width={quarterPlotWidth}>
+      <div className={styles.quarterPlot} style={{ minWidth: quarterPlotWidth }} data-testid="quarter-plot">
       <ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 15, right: 28, bottom: 22, left: 25 }}>
         <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
         <XAxis dataKey="quarter" tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} />
@@ -173,5 +184,6 @@ export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: Figure
         ))}
       </ComposedChart></ResponsiveContainer>
     </div></div>
+    {legendPosition === "bottom" && legend}
   </>;
 }

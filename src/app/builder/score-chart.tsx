@@ -50,10 +50,10 @@ export function ChartSubBar({ styleOptions, legend, minWidth }: {
   if (!showWatermark && !legend) return null;
 
   return (
-    <div className={styles.chartSubBar} style={minWidth === undefined ? undefined : { minWidth }}>
-      {legend && <div className={styles.chartSubBarLegend}>{legend}</div>}
+    <div className={styles.chartSubBar} data-frame-role="subbar" style={minWidth === undefined ? undefined : { minWidth }}>
+      {legend && <div className={styles.chartSubBarLegend} data-frame-role="legend">{legend}</div>}
       {showWatermark && (
-        <span className={styles.watermark} data-testid="studio-chart-watermark"
+        <span className={styles.watermark} data-testid="studio-chart-watermark" data-frame-role="watermark"
           data-watermark-position={styleOptions?.watermarkPosition ?? "right"}>
           <span className={styles.watermarkDot} aria-hidden="true" />
           {styleOptions?.watermarkText?.trim() || "WildBench-AA"}
@@ -266,16 +266,19 @@ export function ScoreChart({
     top: (arrow ? 58 : 34) + Math.max(0, (size ?? 13) - 13), left: Math.max(isCategory ? 48 : 46, labels.left),
     right: Math.max(isCategory ? 26 : 24, labels.right), bottom: 0,
   };
+  const naturalPlotHeight = (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0);
   const minPlotWidth = Math.max(320, models.length * Math.max(isCategory ? 38 : 40, labels.pitch, labelPitch, (barWidth ?? (spacing ? (isCategory ? 26 : 36) : 0)) + (spacing ?? 0)) + margin.left + margin.right);
   return (
-    <div className={styles.chartScroll} data-figure-pan={sample || undefined}>
-      <ChartSubBar styleOptions={styleOptions} legend={legend} minWidth={minPlotWidth} />
+    <>
+    <ChartSubBar styleOptions={styleOptions} legend={legend} />
+    <div className={styles.chartScroll} data-figure-pan={sample || undefined} data-frame-plot-min-width={minPlotWidth}>
       <div
         id={plotId}
         data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
         data-ranking-drag-axis="x"
         className={styles.scorePlot}
-        style={{ minWidth: minPlotWidth, height: (isCategory ? 222 : 250) + axisHeight + (arrow ? 24 : 0) }}
+        // An authored height must grow the chart, not just the surrounding paper.
+        style={{ minWidth: minPlotWidth, height: `max(${naturalPlotHeight}px, var(--frame-plot-height, 0px))` }}
         aria-label={`${metric} 模型排名柱状图`}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -392,5 +395,6 @@ export function ScoreChart({
         </ResponsiveContainer>
       </div>
     </div>
+    </>
   );
 }

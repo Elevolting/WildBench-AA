@@ -1,0 +1,167 @@
+.viewport {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.paper[data-figure-frame] {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--frame-pad);
+  border: var(--frame-border) solid var(--frame-border-color);
+  border-radius: var(--frame-radius);
+  aspect-ratio: var(--frame-ratio, auto);
+  display: flex;
+  flex-direction: column;
+  gap: var(--frame-gap);
+  box-shadow: none;
+}
+
+.paper[data-figure-frame="report"]:not([data-frame-aspect-width]) { min-inline-size: 768px; }
+.paper[data-figure-frame="compact"] { max-inline-size: 580px; margin-inline: auto; }
+.paper[data-figure-frame="poster"] { max-inline-size: 540px; margin-inline: auto; }
+
+.paper :is([data-frame-role="title"], [data-frame-role="subtitle"], [data-frame-role="source"]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.paper[data-frame-title="hidden"] [data-frame-role="title"],
+.paper[data-frame-subtitle="hidden"] [data-frame-role="subtitle"],
+.paper[data-frame-watermark="hidden"] [data-frame-role="watermark"],
+.paper[data-frame-legend="hidden"] [data-frame-role="legend"],
+.paper[data-frame-source="hidden"] [data-frame-role="source"] { display: none; }
+.paper[data-frame-title="large"] [data-frame-role="title"] { font-size: 1.7rem; }
+.paper[data-frame-title="small"] [data-frame-role="title"] { font-size: 1.12rem; }
+.paper[data-frame-subtitle="small"] [data-frame-role="subtitle"] { font-size: .72rem; }
+
+.body { min-width: 0; min-height: var(--frame-plot-height, auto); }
+.paper[data-figure-frame="poster"] .body { margin-block: auto; }
+.paper[data-figure-frame="compact"] .body { font-variant-numeric: tabular-nums; }
+.paper [data-frame-role="watermark"] { color: var(--muted); }
+
+/* The author controls the paper color. Frame the scrolling viewport,
+   not the artwork, with two contrasting colors so neither can disappear
+   into the active theme or the paper. */
+.viewport:focus-visible {
+  outline: 2px solid #f8f8fc;
+  outline-offset: 0;
+  box-shadow: 0 0 0 4px #17171f;
+}
+
+@media (forced-colors: active) {
+  .viewport:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}
+
+.paper[data-figure-frame] > * { flex-shrink: 0; }
+.paper[data-figure-frame][data-theme] [data-frame-role="watermark"] { color: var(--muted); }
+
+.paper[data-figure-frame="compact"] .body { padding-block: 2px 7px; }
+.paper[data-figure-frame="poster"] [data-frame-role="title"] { justify-content: center; text-align: center; }
+.paper[data-frame-legend="bottom"] .body { display: flex; flex-direction: column; }
+.paper[data-frame-legend="bottom"] .body > :has(> [data-frame-role="legend"]) { order: 1; }
+.paper [data-frame-role="source"] > span { min-width: 0; overflow-wrap: anywhere; }
+
+.paper[data-figure-frame] { min-block-size: max-content; }
+.paper[data-figure-frame="report"] { inline-size: 768px; }
+.paper[data-frame-legend="hidden"] [data-frame-role="subbar"]:not(:has([data-frame-role="watermark"])),
+.paper[data-frame-watermark="hidden"] [data-frame-role="subbar"]:not(:has([data-frame-role="legend"])),
+.paper[data-frame-watermark="hidden"][data-frame-legend="hidden"] [data-frame-role="subbar"] { display: none; }
+
+.paper[data-figure-frame]:has(> .fitContent) {
+  inline-size: var(--frame-fit-width, 100%);
+  max-inline-size: none;
+  aspect-ratio: var(--frame-live-ratio, var(--frame-ratio, auto));
+  margin-inline-start: 0;
+}
+
+.fitContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--frame-gap);
+  inline-size: var(--frame-ink-width, 100%);
+  margin-inline: auto;
+  margin-block: auto;
+}
+
+.authorCanvas { min-width: 0; max-width: 100%; }
+.canvasTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block: 0 6px;
+  font-size: .75rem;
+}
+.canvasTools > button {
+  min-block-size: 32px;
+  border: 1px solid currentColor;
+  border-radius: 7px;
+  padding: 2px 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+.canvasTools > button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 700;
+}
+.canvasTools > output { min-inline-size: 4ch; font-variant-numeric: tabular-nums; }
+.authorScroll { overflow: auto; max-block-size: max(180px, 65vh); scrollbar-width: thin; scrollbar-gutter: stable; touch-action: pan-x pan-y; scroll-margin-block: 72px 12px; }
+.authorScroll[data-panning="ready"] { cursor: grab; }
+.authorScroll[data-panning="active"] { cursor: grabbing; user-select: none; }
+.canvasExtent { position: relative; overflow: clip; margin-inline: auto; }
+.canvasRail { position: relative; transform-origin: 0 0; }
+.canvasRail[style] { position: absolute; inset: 0 auto auto 0; }
+
+/* Optional author table style only. No attribute means legacy appearance. */
+table.tableDecoration[data-figure-table-rules] > :is(thead, tbody) > tr > :is(th, td) {
+  border-block: 0;
+  border-inline-end: 0;
+}
+table.tableDecoration:is([data-figure-table-rules="rows"], [data-figure-table-rules="both"]) > :is(thead, tbody) > tr > :is(th, td) {
+  border-block-end: var(--table-rule-width) var(--table-rule-dash) color-mix(in srgb, var(--ink) 32%, var(--surface));
+}
+table.tableDecoration:is([data-figure-table-rules="columns"], [data-figure-table-rules="both"]) > :is(thead, tbody) > tr > :is(th, td):not(:last-child) {
+  border-inline-end: var(--table-rule-width) var(--table-rule-dash) color-mix(in srgb, var(--ink) 32%, var(--surface));
+}
+table.tableDecoration[data-figure-table-radius] {
+  border-collapse: separate;
+}
+table.tableDecoration[data-figure-table-radius] > :is(thead, tbody) > tr > :is(th, td) { border-radius: var(--table-cell-radius); }
+table.tableDecoration[data-figure-table-striped] > tbody > tr:nth-child(even):where(:not([data-figure-row-highlight])) {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+table.tableDecoration[data-figure-table-group] > thead > [data-figure-column-groups] > th[scope="colgroup"] {
+  background: color-mix(in srgb, var(--table-group-fill) 16%, var(--surface));
+}
+
+/* Row styles follow the saved stable key, not visual row position. Paint a
+   background beneath rank colors and an inset edge without changing geometry. */
+table.tableDecoration > tbody > tr[data-figure-row-highlight] {
+  --figure-row-highlight-fill: color-mix(in srgb, color-mix(in srgb, var(--accent) 72%, var(--ink)) 24%, var(--surface));
+  background: var(--figure-row-highlight-fill);
+}
+table.tableDecoration > tbody > tr[data-figure-row-highlight] > :is(th, td):first-child {
+  background: var(--figure-row-highlight-fill);
+}
+table.tableDecoration > tbody > tr[data-figure-row-outline] > :is(th, td) {
+  --row-start-outline: 0px;
+  --row-end-outline: 0px;
+  --figure-row-outline-ink: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --figure-row-outline: inset var(--row-start-outline) 0 var(--figure-row-outline-ink),
+    inset var(--row-end-outline) 0 var(--figure-row-outline-ink),
+    inset 0 2px var(--figure-row-outline-ink), inset 0 -2px var(--figure-row-outline-ink);
+  box-shadow: var(--figure-row-outline);
+}
+table.tableDecoration > tbody > tr[data-figure-row-outline] > :is(th, td):first-child { --row-start-outline: 2px; }
+table.tableDecoration > tbody > tr[data-figure-row-outline] > :is(th, td):last-child { --row-end-outline: -2px; }
+table.tableDecoration > tbody > tr[data-figure-row-bold] > :is(th, td),
+table.tableDecoration > tbody > tr[data-figure-row-bold] [data-figure-numeric-token] {
+  font-weight: 700;
+}

@@ -16,9 +16,9 @@ const prefix = "studio-model-library-detail";
 
 async function loadRankingActions() {
   const [store, storage, example] = await Promise.all([
-    import("./leaderboard-store"), import("./leaderboard-storage"), import("./example.json"),
+    import("./leaderboard-store"), import("./leaderboard-storage"), import("./ranking-snapshot-data"),
   ]);
-  return { ...store, ...storage, example: example.default };
+  return { ...store, ...storage, example: example.currentExample };
 }
 
 export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leaveScore } }: {

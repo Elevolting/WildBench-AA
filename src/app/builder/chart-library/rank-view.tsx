@@ -1,8 +1,11 @@
-import { useChartChoice, useStylePreview } from "./chart-preview";
+import { FigureColumnGroups, FigureGroupedColumns } from "../figure-column-groups";
+import { FrameTable, FrameTableFitPreview, FrameTableFreezePreview, FrameTableResizePreview, FigureColumnGrip, useChartChoice, useStylePreview } from "./chart-preview";
+import { figureDecimalTail, figureColumnVisualOrder, figureHeaderUnit, figureEmphasisForRows, galleryFigureTableRowKey, figureRankColumnKey, figureRankColumnOptions, figureVisibleColumnIndices, type FigureRankColumn, type FigureRankTint, type FigureRowEmphasis, type FigureTable, type FigureTableDecoration, type FigureTypeScale } from "../../../shared/figure-frame";
 import type { FigureStyle } from "../../../shared/figure-style";
+import { figureDecimalLabel, figureNumberAlign, figureNumericMinWidth, figureRowEmphasisData, figureTableDecorationData, figureTableDecorationStyle, figureTypeStyle } from "../figure-frame-render";
 import { figureInk } from "../figure-paint";
 import { markEdge } from "./metric-paint";
-import { useState } from "react";
+import { useContext, useState, type CSSProperties } from "react";
 
 import { wrapModelLabel } from "../model-axis-tick";
 import { matrixRowLabels } from "../matrix-row-labels";
@@ -14,6 +17,7 @@ import { formatValue, type MetricChartSpec } from "./chart-spec";
 import { modelSeriesStyle } from "./series-identity";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./library.module.css";
+import paper from "../figure-frame-layout.module.css";
 
 interface Rank {
   rank: number;
@@ -52,29 +56,119 @@ function orderedBy(ranks: Map<number, Rank>, count: number): number[] {
   );
 }
 
-function RankTable({ spec, ranks, rowColors, figureStyle }: { figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
+// Percent inputs are already in percentage points; rounding must not multiply them.
+const displayPrecision = Array.from({ length: 9 }, (_, digits) => new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: digits, maximumFractionDigits: digits,
+}));
+function rankDisplay(value: number, format: MetricChartSpec["measures"][number]["format"], digits?: number) {
+  if (digits === undefined || format === "date") return formatValue(value, format);
+  const number = displayPrecision[digits].format(value);
+  return format === "percent" ? number + "%" : format === "usd" ? "$" + number : number;
+}
+
+function rankBackground(rank: number | undefined, count: number, tint?: FigureRankTint) {
+  const offset = rank === undefined ? 0 : 1 - (rank - 1) / Math.max(1, count - 1);
+  if (!tint) return `rgba(105, 71, 149, ${rank === undefined ? 0 : 0.06 + 0.22 * offset})`;
+  if (rank === undefined || tint.mode === "off" || (tint.mode === "top" && rank > 3)) return "transparent";
+  const components = [1, 3, 5].map(index => parseInt(tint.color.slice(index, index + 2), 16)).join(", ");
+  // Keep type legible on light and dark paper even for very bright colors.
+  return `rgba(${components}, ${tint.mode === "top" ? 0.17 : (0.04 + 0.13 * offset).toFixed(3)})`;
+}
+
+function RankTable({ spec, ranks, rowColors, figureStyle, density, formats, tint, decoration, rowEmphasis, columnOrder, typeScale }: { typeScale?: FigureTypeScale; columnOrder?: readonly string[]; tint?: FigureRankTint; density?: FigureTable; formats?: FigureRankColumn[]; decoration?: FigureTableDecoration; rowEmphasis?: FigureRowEmphasis[]; figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[]; ranks: Map<number, Rank>[] }) {
   const [order, setOrder] = useChartChoice("order", 0);
   const sample = useStylePreview();
+  const freezeFirst = useContext(FrameTableFreezePreview) && sample;
+  const resizing = Boolean(useContext(FrameTableResizePreview)) && sample;
+  // Match the table's minimum geometry: model column, metric button plus cell
+  // padding, border spacing (including both edges), and the two outer margins.
+  const pad = density?.paddingX ?? 8;
+  const cellGap = density?.gap ?? 3;
+  const keys = spec.measures.map(figureRankColumnKey);
+  const options = figureRankColumnOptions(keys, formats);
+  const included = new Set(figureVisibleColumnIndices(options));
+  const visible = figureColumnVisualOrder(keys, columnOrder).filter(index => included.has(index));
+  const effectiveOrder = visible.includes(order) ? order : visible[0] ?? 0;
+  const tailWidths = new Map(visible.flatMap(index => {
+    const prefs = options[index], measure = spec.measures[index];
+    if (prefs?.align !== "decimal" || prefs.content === "rank" || measure.format === "date") return [];
+    const numericLabels = spec.rows.flatMap(row => row.values[index] === null ? [] : [rankDisplay(row.values[index], measure.format, prefs.digits)]);
+    return [[index, figureDecimalTail(numericLabels)] as const];
+  }));
+  const rowKeys = spec.rows.map(galleryFigureTableRowKey);
+  const marks = figureEmphasisForRows(rowKeys, rowEmphasis);
+  const columns = visible.length;
+  const customWidth = visible.some(index => options[index]?.width !== undefined);
+  const modelWidth = freezeFirst ? 124 : 150;
+  const widths = visible.map(index => {
+    const config = options[index];
+    const measure = spec.measures[index];
+    const values = config?.content !== "rank" ? spec.rows.flatMap(row => row.values[index] === null ? [] :
+      [rankDisplay(row.values[index], measure.format, config?.digits)]) : [];
+    const fonts = typeScale?.value?.size ?? density?.fontSize ?? 12;
+    return Math.max(60 + 2 * pad, config?.width ?? 0, figureNumericMinWidth(values, fonts, pad, tailWidths.get(index)));
+  });
+  const tableWidth = modelWidth + widths.reduce((sum, width) => sum + width, 0) + cellGap * (columns + 2);
+  const tableMinWidth = Math.max(595, tableWidth) + 28;
+  const type = { header: figureTypeStyle(typeScale, "header"), model: figureTypeStyle(typeScale, "model"),
+    rank: figureTypeStyle(typeScale, "rank"), value: figureTypeStyle(typeScale, "value") };
+  const vars = {
+    ...figureTableDecorationStyle(decoration),
+    ...(density ? {
+    "--table-row": density.rowHeight + "px", "--table-header": density.headerHeight + "px",
+    "--table-font": density.fontSize + "px", "--table-line": density.lineHeight + "px",
+    "--table-pad-y": density.paddingY + "px", "--table-pad-x": pad + "px",
+    "--table-gap": cellGap + "px", "--table-rank-gap": density.rankGap + "px",
+    } : {}),
+  } as CSSProperties;
   return (
-    <div className={styles.scrollChart}>
-      <table className={styles.matrix} aria-label="各能力指数的排名和分数">
+    <div className={styles.scrollChart} data-frame-plot-min-width={tableMinWidth} data-editor-freeze-first={freezeFirst || undefined}
+      tabIndex={freezeFirst || resizing ? 0 : undefined} role={freezeFirst || resizing ? "region" : undefined}
+      aria-label={freezeFirst ? "冻结模型列后的横向表格" : resizing ? "可拖列边的横向表格" : undefined}>
+      <p className={styles.rankReaderNote} data-frame-role="sort">
+        排序：{spec.measures[effectiveOrder]?.label} · {spec.measures[effectiveOrder]?.better === "lower" ? "越低越好" : "越高越好"}；并列同名次，— 为缺测。
+      </p>
+      <table className={styles.matrix + (decoration || marks.size ? " " + paper.tableDecoration : "")} {...figureTableDecorationData(decoration)} style={freezeFirst || resizing ? { ...vars, tableLayout: "fixed", width: tableWidth, minWidth: tableWidth } : customWidth ? { ...vars, tableLayout: "fixed" } : vars} data-authored-density={density?.density} data-rank-tint={tint?.mode} aria-label="各能力指数的排名和分数">
+        {visible.some(i => options[i]?.headerGroup)
+          ? <FigureGroupedColumns columns={visible.map(i => options[i])}
+            widths={freezeFirst || resizing || customWidth ? widths : undefined}
+            headWidth={freezeFirst || resizing || customWidth ? modelWidth : undefined} />
+          : (freezeFirst || resizing || customWidth) && <colgroup><col style={{ width: modelWidth }} />{widths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>}
         <thead>
+          <FigureColumnGroups columns={visible.map(index => options[index])} style={type.header} />
           <tr>
-            <th scope="col">模型</th>
-            {spec.measures.map((measure, index) => <th key={index} scope="col">{sample ? measure.label : <button aria-pressed={order === index} onClick={() => setOrder(index)} data-testid={`matrix-metric-${index}`}>{measure.label}</button>}</th>)}
+            <th scope="col" style={type.header} data-figure-type={type.header ? "header" : undefined}>模型</th>
+            {visible.map(index => {
+              const measure = spec.measures[index];
+              const alias = options[index]?.alias;
+              const label = alias ?? measure.label;
+              const units = figureHeaderUnit(label, options[index]?.showUnit ? measure.unit : undefined);
+              const text = <><span data-rank-fit-text>{label}</span>{units && <small data-rank-fit-text className={styles.rankColumnUnit}>（{units}）</small>}</>;
+              const accessible = alias ? `${alias}（原指标：${measure.label}）` : label;
+              return <th key={index} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), textAlign: figureNumberAlign(options[index]?.align), verticalAlign: options[index]?.vertical }} data-figure-type={type.header ? "header" : undefined} data-rank-fit-key={sample ? figureRankColumnKey(measure) : undefined} scope="col" title={measure.label}>
+                {sample ? text : <button title={measure.label}
+                  aria-label={alias || units ? accessible + (units ? `，单位：${units}` : "") : undefined} aria-pressed={effectiveOrder === index} style={type.header}
+                  onClick={() => setOrder(index)} data-testid={`matrix-metric-${index}`}>{text}</button>}
+                {resizing && <FigureColumnGrip column={keys[index]} label={measure.label} width={widths[visible.indexOf(index)]} />}
+              </th>;
+            })}
           </tr>
         </thead>
         <tbody>
-          {orderedBy(ranks[order], spec.rows.length).map((index) => {
+          {orderedBy(ranks[effectiveOrder], spec.rows.length).map((index) => {
             const row = spec.rows[index];
             const edge = markEdge(figureStyle, rowColors[index]);
             return (
-              <tr key={index}>
-                <th scope="row"><ModelAttributionMark model={row} size={20} /><span style={{ color: rowColors[index], WebkitTextStroke: edge && `1px ${edge}` }}>●</span> {row.name}</th>
-                {row.values.map((value, column) => {
+              <tr key={index} {...figureRowEmphasisData(marks.get(rowKeys[index]))}>
+                <th scope="row" style={type.model} data-figure-type={type.model ? "model" : undefined}><ModelAttributionMark model={row} size={density?.logo ?? 20} /><span style={{ color: rowColors[index], WebkitTextStroke: edge && `1px ${edge}` }}>●</span> {row.name}</th>
+                {visible.map(column => {
+                  const value = row.values[column];
                   const rank = ranks[column].get(index)?.rank;
-                  const strength = rank === undefined ? 0 : 0.06 + 0.22 * (1 - (rank - 1) / Math.max(1, ranks[column].size - 1));
-                  return <td key={column} style={{ backgroundColor: `rgba(105, 71, 149, ${strength})` }}>{value === null ? "—" : <><b>#{rank}</b><span>{formatValue(value, spec.measures[column].format)}</span></>}</td>;
+                  const prefs = options[column];
+                  return <td key={column} data-rank-fit-key={sample ? figureRankColumnKey(spec.measures[column]) : undefined} style={{ backgroundColor: rankBackground(rank, ranks[column].size, tint), textAlign: figureNumberAlign(prefs?.align), verticalAlign: prefs?.vertical }}>{value === null ? "—" : <>
+                    {prefs?.content !== "score" && <b data-figure-numeric-token="" style={type.rank} data-figure-type={type.rank ? "rank" : undefined}>#{rank}</b>}
+                    {prefs?.content !== "rank" && <span data-rank-fit-value="" data-figure-numeric-token="" style={type.value} data-figure-type={type.value ? "value" : undefined}>{figureDecimalLabel(rankDisplay(value, spec.measures[column].format, prefs?.digits), tailWidths.get(column))}</span>}
+                  </>}</td>;
                 })}
               </tr>
             );
@@ -93,7 +187,8 @@ function RankLines({ spec, ranks, rowColors, figureStyle }: { figureStyle?: Figu
   const [active, setActive] = useState<number | null>(null);
   const basePublishers = spec.rows.map(visibleBasePublishers);
   const extraMarkSpace = Math.max(0, ...basePublishers.map(items => svgAttributionWidth(items.length, 12) - 12));
-  const { ref, width } = usePlotWidth(Math.max(720, 366 + (spec.measures.length - 1) * 93) + extraMarkSpace * 2);
+  const plotMinWidth = Math.max(720, 366 + (spec.measures.length - 1) * 93) + extraMarkSpace * 2;
+  const { ref, width } = usePlotWidth(plotMinWidth);
   const shown = orderedBy(ranks[0], spec.rows.length)
     .filter((index) => ranks.some((column) => column.has(index)));
   if (!shown.length) return <p className={styles.empty}>没有可绘制的排名。</p>;
@@ -120,7 +215,7 @@ function RankLines({ spec, ranks, rowColors, figureStyle }: { figureStyle?: Figu
 
   return (
     <>
-      <div className={styles.scrollChart} ref={ref}>
+      <div className={styles.scrollChart} ref={ref} data-frame-plot-min-width={plotMinWidth}>
         <div className={styles.rankPlot} style={{ minWidth: width }}>
           <svg data-testid="rank-lines" width="100%" height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label="模型在各项能力中的名次">
             {spec.measures.map((measure, index) => (
@@ -203,16 +298,20 @@ function RankLines({ spec, ranks, rowColors, figureStyle }: { figureStyle?: Figu
 }
 
 export function RankView({ spec, rowColors, figureStyle }: { figureStyle?: FigureStyle; spec: MetricChartSpec; rowColors: readonly string[] }) {
-  const [mode, setMode] = useChartChoice("mode", "lines");
+  const paper = useContext(FrameTable);
+  const fits = useContext(FrameTableFitPreview);
+  const density = paper?.table;
+  const [view, setMode] = useChartChoice("mode", density || paper?.tableType || paper?.rankColumns?.length || paper?.rankOrder || paper?.rankTint || paper?.tableDecoration || paper?.rowEmphasis ? "table" : "lines");
   const sample = useStylePreview();
+  const mode = sample && (fits || density || paper?.tableType || paper?.rankColumns?.length || paper?.rankOrder || paper?.rankTint || paper?.tableDecoration || paper?.rowEmphasis) ? "table" : view;
   const ranks = ranksFor(spec);
   return (
     <>
-      {!sample && <div className={styles.viewChoices} aria-label="能力排名显示方式">
+      {!sample && <div data-frame-control="true" className={styles.viewChoices} aria-label="能力排名显示方式">
         <button id="rank-lines-view" aria-pressed={mode === "lines"} onClick={() => setMode("lines")}>排名连线</button>
         <button id="rank-table-view" aria-pressed={mode === "table"} onClick={() => setMode("table")}>数值表</button>
       </div>}
-      {mode === "lines" ? <RankLines figureStyle={figureStyle} spec={spec} ranks={ranks} rowColors={rowColors} /> : <RankTable spec={spec} ranks={ranks} rowColors={rowColors} figureStyle={figureStyle} />}
+      {mode === "lines" ? <RankLines figureStyle={figureStyle} spec={spec} ranks={ranks} rowColors={rowColors} /> : <RankTable typeScale={paper?.tableType} columnOrder={paper?.rankOrder} tint={paper?.rankTint} decoration={paper?.tableDecoration} rowEmphasis={paper?.rowEmphasis} formats={paper?.rankColumns} density={density} spec={spec} ranks={ranks} rowColors={rowColors} figureStyle={figureStyle} />}
     </>
   );
 }

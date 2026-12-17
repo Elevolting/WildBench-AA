@@ -490,6 +490,28 @@
   gap: 12px;
 }
 
+.historicalRankingNotice {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.historicalRankingNotice > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.historicalRankingNotice > .historicalRankingActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.historicalRankingActions > .chipBtn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
 /* Keep every pending action inside its own hit target, even in a narrow rail. */
 .notice.recoverFigures {
   flex-wrap: wrap;
@@ -606,13 +628,30 @@
   color: var(--ink);
 }
 
-.scoreTitle > span {
+/* An authored sheet does not inherit screen-width typography. */
+.aaCard[data-figure-frame][data-frame-title="normal"] .scoreTitle { font-size: 24px; }
+
+.scoreTitle > span:first-child {
   flex-shrink: 0;
   width: 11px;
   height: 11px;
   border-radius: 1px;
   background: var(--accent);
 }
+
+.rankingTitleText {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rankingTitleSegment {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.rankingTitleNumber { white-space: nowrap; }
 
 .scoreCaption {
   margin: 5px 0 0;
@@ -1799,24 +1838,24 @@
 
 /* Keep mobile matrix headings readable inside the existing horizontal scroller. */
 @media (max-width: 760px) {
-  .paperTable thead th:first-child {
+  .paperTable:not([data-native-paper-fit]) thead th:first-child {
     min-width: 9rem;
   }
 
-  .paperTable thead th:not(:first-child) {
+  .paperTable:not([data-native-paper-fit]) thead th:not(:first-child) {
     min-width: 5.75rem;
   }
 
-  .paperTable thead th > div,
-  .paperModelCell > div {
+  .paperTable:not([data-native-paper-fit]) thead th > div,
+  .paperTable:not([data-native-paper-fit]) .paperModelCell > div {
     overflow-wrap: anywhere;
   }
 
-  .paperTable thead th small {
+  .paperTable:not([data-native-paper-fit]) thead th small {
     white-space: nowrap;
   }
 
-  .paperModelCell .mark[data-mark-fallback] {
+  .paperTable:not([data-native-paper-fit]) .paperModelCell .mark[data-mark-fallback] {
     min-width: 2em;
     white-space: nowrap;
   }
@@ -2245,7 +2284,7 @@
   font-size: 11px;
 }
 
-@media (max-width: 520px) {
+@container (max-width: 520px) {
   .hbarRow {
     grid-template-columns: 18px var(--hbar-logo-column, 18px) minmax(0, 3fr) minmax(0, 2fr) var(--hbar-value-column, 54px);
     gap: 5px;
@@ -2497,6 +2536,7 @@
 
 .studioTopBar :global(#studio-board-select) {
   max-width: 220px;
+  text-overflow: ellipsis;
 }
 
 .studioTopBar button {
@@ -3034,7 +3074,7 @@
   .metaGrid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .cardHeader {
+  .aaCard:not([data-figure-frame]) .cardHeader {
     padding: 16px 14px 8px;
   }
   .plot {
@@ -3388,6 +3428,12 @@
   transition: opacity 140ms ease, filter 140ms ease, transform 140ms ease;
 }
 
+@media (any-pointer: coarse) {
+  [data-author-canvas-viewport] :is(.scorePlot, .hbarList) [data-ranking-grip]:not(button) {
+    touch-action: pan-x pan-y;
+  }
+}
+
 :is(.scorePlot, .hbarList, .rankingReorderList, .editorTable) [data-ranking-row-id] {
   transition: opacity 140ms ease, filter 140ms ease, transform 140ms ease, background-color 140ms ease;
 }
@@ -3514,3 +3560,30 @@
     padding: 4px;
   }
 }
+
+.paperTable[data-native-paper-density] { font-size: var(--native-paper-font); line-height: var(--native-paper-line); }
+.paperTable[data-native-paper-density] :is(thead th, tbody td) { padding: var(--native-paper-py) var(--native-paper-px); }
+.paperTable[data-native-paper-density] thead tr { height: var(--native-paper-heading); }
+.paperTable[data-native-paper-density] tbody tr { height: var(--native-paper-row); }
+.paperTable[data-native-paper-columns] :is(thead th, tbody td, thead th small) { overflow-wrap: anywhere; white-space: normal; }
+
+.paperTableWrap[data-editor-freeze-first] > .paperTable > :is(thead, tbody) > tr > :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--figure-row-highlight-fill, var(--surface));
+  box-shadow: var(--figure-row-outline, inset 0 0 transparent), 2px 0 var(--line);
+}
+
+.paperTableWrap[data-editor-freeze-first]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.paperTableWrap[data-editor-freeze-first] { isolation: isolate; }
+.paperTableWrap[data-editor-freeze-first] :is(th, td):first-child { min-inline-size: 0; overflow-wrap: anywhere; }
+
+.paperTableWrap[data-editor-freeze-first] .paperModelCell > div { min-inline-size: 0; }
+/* The reading scroller owns the left edge. Do not reveal old metric cells
+   in a decorative gutter ahead of the frozen model identity. */
+.paperTableWrap[data-editor-freeze-first] { padding-inline: 0; }
+
+.paperTable thead [data-rank-fit-text] { text-wrap: balance; word-break: normal; }
+.paperTable [data-figure-numeric-token] { display: inline-block; white-space: nowrap; overflow-wrap: normal; }

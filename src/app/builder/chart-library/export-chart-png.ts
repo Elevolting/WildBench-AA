@@ -1,4 +1,6 @@
+import { authoredCanvasRect } from "../figure-canvas-viewport";
 import { toSvg } from "html-to-image";
+import { pngFrame, pngFramePixels } from "./png-frame";
 import { getPngAspectSetting, parsePngAspect, pngCanvasPlacement, PNG_MAX_EDGE, type PngAspect } from "./png-aspect";
 
 type PngQuality = 2 | 3 | 4;
@@ -150,12 +152,26 @@ function prepareClone(card: HTMLElement): HTMLElement {
   const originalElements = [card, ...Array.from(card.querySelectorAll("*"))];
   const clone = card.cloneNode(true);
   if (!(clone instanceof HTMLElement)) throw new Error("无法复制图表卡片。");
+  const framed = card.hasAttribute("data-figure-frame");
   const clonedElements = [clone, ...Array.from(clone.querySelectorAll("*"))];
   let extraWidth = 0;
   originalElements.forEach((element, index) => {
-    if (element.closest('[data-export-exclude="true"], .recharts-tooltip-wrapper')) return;
+    const excluded = element.closest('[data-export-exclude="true"], .recharts-tooltip-wrapper');
+    const control = framed ? element.closest('[data-frame-control="true"]') : null;
+    // A chart may be rendered inside an excluded inspector. Only exclude
+    // controls that belong to the explicitly captured artwork.
+    if (excluded && card.contains(excluded) || control && card.contains(control)) return;
     const size = measureScroll(element);
     const copy = clonedElements[index];
+    if (framed && element instanceof HTMLSelectElement && copy instanceof HTMLSelectElement) {
+      // cloneNode resets live selection. Preserve active metric labels as
+      // text, not GTK/Windows widgets or the first (possibly stale) option.
+      const label = document.createElement("span");
+      label.textContent = Array.from(element.selectedOptions, option => option.label).join("、");
+      label.style.overflowWrap = "anywhere";
+      copy.replaceWith(label);
+      return;
+    }
     // html-to-image deep-clones SVG trees without copying descendant CSS.
     if (element.closest("svg") && (copy instanceof SVGElement || copy instanceof HTMLElement)) {
       const computed = getComputedStyle(element);
@@ -179,11 +195,37 @@ function prepareClone(card: HTMLElement): HTMLElement {
     }
   });
   clone.style.position = "static";
-  clone.style.width = `${Math.ceil(card.getBoundingClientRect().width + extraWidth)}px`;
+  clone.style.width = `${Math.ceil(authoredCanvasRect(card).width + extraWidth)}px`;
   clone.style.maxWidth = "none";
   clone.style.height = "auto";
   clone.style.margin = "0";
   clone.querySelectorAll('[data-export-exclude="true"], .recharts-tooltip-wrapper').forEach((node) => node.remove());
+  if (framed) {
+    // Never leave a second border around the unpadded art. Preserve its box
+    // dimensions; the real edge is painted once, around the final bitmap.
+    Object.assign(clone.style, {
+      borderColor: "transparent", borderRadius: "0", maxInlineSize: "none",
+      overflow: "visible", minHeight: "max-content",
+    });
+    clone.querySelectorAll('[data-frame-control="true"]').forEach(node => node.remove());
+    for (const role of ["title", "subtitle", "watermark", "legend", "source"]) {
+      if (clone.getAttribute("data-frame-" + role) === "hidden") {
+        clone.querySelectorAll('[data-frame-role="' + role + '"]').forEach(node => node.remove());
+      }
+    }
+    clone.querySelectorAll<HTMLButtonElement>('[aria-label="系列高亮"] button').forEach(button => {
+      button.style.background = "transparent";
+      button.style.borderColor = "transparent";
+      // Export can start inside a temporarily disabled editor fieldset.
+      // Its resting labels are artwork, not dimmed busy controls.
+      button.style.opacity = "1";
+    });
+  }
+  // Rank-table headers keep their visible label, alignment and selected
+  // accent, but not Live UI button chrome in the downloaded bitmap.
+  clone.querySelectorAll<HTMLButtonElement>('table button[data-testid^="matrix-metric-"]').forEach(button => {
+    Object.assign(button.style, { background: "transparent", borderColor: "transparent", boxShadow: "none", outline: "none", opacity: "1" });
+  });
   clone.querySelectorAll("button").forEach((button) => {
     if (!button.closest('[aria-label="系列高亮"], table')) button.remove();
   });
@@ -216,7 +258,7 @@ async function stableCardSize(card: HTMLElement): Promise<{ width: number; heigh
   let lastHeight = 0;
   for (let frame = 0; frame < 30; frame++) {
     await nextFrame();
-    const bounds = card.getBoundingClientRect();
+    const bounds = authoredCanvasRect(card);
     const width = Math.ceil(Math.max(card.scrollWidth, bounds.width));
     const height = Math.ceil(Math.max(card.scrollHeight, bounds.height));
     if (bounds.width > 0 && bounds.height > 0 && width === lastWidth && height === lastHeight) {
@@ -290,12 +332,13 @@ function preparePaintClone(card: HTMLElement): HTMLElement {
   }
 }
 
-async function renderCardBlob(card: HTMLElement, backgroundColor: string | undefined, ratio: PngQuality, aspect: PngAspect | null): Promise<Blob> {
+async function renderCardBlob(card: HTMLElement, backgroundColor: string | undefined, ratio: PngQuality, aspect: PngAspect | null, prepare?: (clone: HTMLElement) => void): Promise<Blob> {
   requireFinalCard(card);
   const pendingWidth = pendingPreviewWidth(card);
   if (pendingWidth) await pendingWidth;
   // Freeze the settled card before embedding resources or waiting on the clone.
   const clone = preparePaintClone(card);
+  prepare?.(clone);
   const parent = card.parentElement;
   if (!parent) throw new Error("找不到图表容器，无法导出。");
   const staging = document.createElement("div");
@@ -305,15 +348,25 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string | undef
   staging.appendChild(clone);
   parent.appendChild(staging);
   try {
-    const resolvedBackground = backgroundColor ?? cardBackground(clone);
+    const frame = pngFrame(clone.dataset);
+    const resolvedBackground = frame ? cardBackground(clone) : backgroundColor ?? cardBackground(clone);
     const [, fontEmbedCSS] = await Promise.all([inlineImages(clone), embedChartFonts(clone)]);
     await document.fonts.ready;
     const { width, height } = await stableCardSize(clone);
     const imageWidth = width * ratio;
     const imageHeight = height * ratio;
-    const { width: pixelWidth, height: pixelHeight, x, y } = pngCanvasPlacement(imageWidth, imageHeight, aspect);
-    if (pixelWidth > PNG_MAX_EDGE || pixelHeight > PNG_MAX_EDGE || pixelWidth * pixelHeight > 64_000_000) {
-      throw new Error(`${ratio}× 导出需要 ${pixelWidth} × ${pixelHeight} 像素，超出单边 12,000 像素或总计 6,400 万像素的上限。请改用原始比例、降低 PNG 分辨率或减少显示的数据后重试。`);
+    const { width: pixelWidth, height: pixelHeight, x, y } = pngCanvasPlacement(imageWidth, imageHeight, frame ? frame.aspect : aspect);
+    const tooWideOrTall = pixelWidth > PNG_MAX_EDGE || pixelHeight > PNG_MAX_EDGE;
+    const tooManyPixels = pixelWidth * pixelHeight > 64_000_000;
+    if (tooWideOrTall || tooManyPixels) {
+      const limit = tooWideOrTall && tooManyPixels ? "单边 12,000 像素和总计 6,400 万像素" :
+        tooWideOrTall ? "单边 12,000 像素" : "总计 6,400 万像素";
+      const nextStep = ratio > 2 ? "先将 PNG 导出分辨率改为标准 2×，不改变作品或名单。" : "";
+      const start = ratio > 2 ? "若仍超限，请" : "请";
+      const alternatives = frame
+        ? start + "在“外框与画布”调整成品比例或纸张内边距，或减少显示的数据后重试。"
+        : start + "改用原始比例或减少显示的数据后重试。";
+      throw new Error(`${ratio}× 导出需要 ${pixelWidth} × ${pixelHeight} 像素，超出${limit}的上限。${nextStep}${alternatives}`);
     }
     const svg = await toSvg(clone, {
       backgroundColor: resolvedBackground, fontEmbedCSS, width, height,
@@ -328,6 +381,23 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string | undef
     try {
       const context = canvas.getContext("2d");
       if (!context) throw new Error(`浏览器无法创建 ${pixelWidth} × ${pixelHeight} 的 PNG 画布。`);
+      if (frame) {
+        const { border, radius, innerRadius } = pngFramePixels(frame, ratio, pixelWidth, pixelHeight);
+        // Match CSS border-box radii. A centered stroke would lose half of
+        // the border, and outlining before aspect fitting would frame the plot
+        // instead of the whole sheet. Only authored rounded corners are clear.
+        if (border) {
+          context.beginPath();
+          context.roundRect(0, 0, pixelWidth, pixelHeight, radius);
+          context.fillStyle = frame.color;
+          context.fill();
+        }
+        if (border || radius) {
+          context.beginPath();
+          context.roundRect(border, border, pixelWidth - 2 * border, pixelHeight - 2 * border, innerRadius);
+          context.clip();
+        }
+      }
       context.fillStyle = resolvedBackground;
       context.fillRect(0, 0, pixelWidth, pixelHeight);
       context.drawImage(image, x, y, imageWidth, imageHeight);
@@ -352,6 +422,11 @@ export function publicationPngBlob(card: HTMLElement) {
 }
 
 /** Export a chart card after expanding scroll regions and embedding its images. */
+/** Export-only projection of a chart card, without changing the live card. */
+export function renderPagedChartPng(card: HTMLElement, backgroundColor: string | undefined, prepare: (clone: HTMLElement) => void) {
+  return renderCardBlob(card, backgroundColor, selectedPngQuality(), null, prepare);
+}
+
 export async function exportChartPng(
   card: HTMLElement,
   fileName: string,

@@ -13,23 +13,24 @@
 .dialog h2 { font-size: 18px; flex: 1; }
 .dialog h3 { font-size: 15px; }
 .dialog h2, .dialog h3 { font-weight: 650; margin: 0; }
-.layout { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); overflow: auto; }
-.side { background: var(--surface-subtle); border-right: 1px solid var(--line); }
+.layout { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); grid-template-areas: "tools works"; overflow: auto; }
+.side { grid-area: tools; background: var(--surface-subtle); border-right: 1px solid var(--line); }
+.main { grid-area: works; }
 .fields, .main { display: flex; flex-direction: column; align-items: stretch; gap: 14px; min-width: 0; border: 0; }
 .side .fields, .main { padding: 20px; }
 .side .fields + .fields { border-top: 1px solid var(--line); }
 .fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fields label > input:not([type=checkbox]) { flex: 1; }
-.dialog :is(button,select,input:not([type=checkbox])), .upload {
+.dialog :is(button,select,input:not([type=checkbox])):not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload {
   padding: 7px 10px; color: var(--ink); background: var(--control); border: 1px solid var(--line); border-radius: 9px;
   min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.4;
 }
-.dialog button, .upload { display: inline-flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
+.dialog button:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload { display: inline-flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
 .dialog :disabled { cursor: default; }
-.dialog :is(button,select):disabled { opacity: .5; }
-.dialog button:hover:enabled, .upload:hover { background: var(--control-hover); }
+.dialog :is(button,select):disabled:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])) { opacity: .5; }
+.dialog button:hover:enabled:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload:hover { background: var(--control-hover); }
 .dialog :global(#legacy-commit):enabled, .dialog :global(#work-save):enabled { background: #6d28d9; color: #fff; }
-.dialog li, .dialog p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.dialog li, .dialog p:not(:where([data-figure-frame] *)) { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .dialog li { padding: 5px 0; border-top: 1px solid var(--line); }
 .dialog li strong { color: var(--ink); }
 .scroll { max-width: 100%; overflow: auto; }

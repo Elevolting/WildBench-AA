@@ -6,7 +6,11 @@ import { readAsset, type Item } from "../../../shared/work-items";
 import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 import { exportChartPng } from "../chart-library/export-chart-png";
-import { chartDrawing, ChartView } from "../chart-library/chart-library";
+import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
+import { figureTableTitleProps } from "../figure-frame-render";
+import { activeFigurePaper } from "../../../shared/figure-frame";
+import { FrameTable } from "../chart-library/chart-preview";
+import { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "../chart-library/chart-library";
 import { chartBackground } from "../chart-library/chart-surface";
 import { paints } from "../../../shared/figure-style";
 import { figureCardStyle } from "../figure-paint";
@@ -140,10 +144,14 @@ function MatrixFields({ data, update, invalid, mark }: {
   </>;
 }
 
-function ChartFields({ data, update }: { data: ChartDocument; update: (draft: ChartDocument) => void }) {
+function ChartFields({ data, update, remember }: { data: ChartDocument; update: (draft: ChartDocument) => void; remember?: string }) {
   const { appearance, spec } = data;
   const definition = chartDefinitions[spec.kind];
-  const { projected, whole, customSkin, customMarks, position, dark, customPalette, theme, mode, byMeasure } = chartDrawing(spec, appearance);
+  const documentFrame = appearance.figureStyle?.frame;
+  const frame = activeFigurePaper(documentFrame);
+  const titleType = figureTableTitleProps(spec.kind === "matrix" ? documentFrame?.tableType : undefined);
+  const drawing = chartDrawing(spec, appearance);
+  const { projected, whole, customSkin, customMarks, position, dark, customPalette, theme, mode, byMeasure } = drawing;
   // Keep dormant settings in the document. The legacy provider palette
   // and column labels must not accept edits a styled chart cannot draw.
   const fixedPalette = !!appearance.figureStyle && !customMarks && (!definition.palette || byMeasure);
@@ -182,20 +190,26 @@ function ChartFields({ data, update }: { data: ChartDocument; update: (draft: Ch
       <option value="aa">AA 经典白</option><option value="dark">深色</option>
       <option value="warm">暖色</option><option value="academic">学术</option>
     </select></label>
-    {(customSkin || customMarks || customPosition) && <p>已锁定自定样式覆盖的选项。要修改或复位，请在图表库打开本图的「图表样式」。</p>}
-    <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={theme}
+    {documentFrame && <p>要调整外框，请在图表库打开本图的「外框与画布」。</p>}
+    {(customMarks || customPosition || (customSkin && (!frame || frame.background === "auto"))) &&
+      <p>已锁定自定样式覆盖的选项。要修改或复位，请在图表库打开本图的「图表样式」。</p>}
+    {frame ? <FigureCanvasViewport key={remember} rememberKey={remember} label="图表画布">
+      <ChartPaper spec={spec} drawing={drawing} frame={frame} place="studio">{view}</ChartPaper>
+    </FigureCanvasViewport> : <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={theme}
       data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")} style={figureCardStyle(whole)}>
-      <h3 style={whole && {
+      <h3 {...titleType} style={{ ...(whole && {
         ...(paints(whole, "font") && { fontFamily: "var(--heading-face)" }),
         ...(paints(whole, "fontSize") && { fontSize: "calc(var(--figure-size) + 8px)" }),
         ...(paints(whole, "fontWeight") && { fontWeight: whole.fontWeight }),
-      }}>{paints(whole, "accent") && <span aria-hidden="true" className={chart.titleMarker} />}{spec.title}</h3>
-      {whole ? <div className={chart.cardBody} style={{ padding: 0 }}>{view}</div> : view}
-    </div>
+      }), ...titleType.style }}>{paints(whole, "accent") && <span aria-hidden="true" className={chart.titleMarker} />}{spec.title}</h3>
+      <FrameTable.Provider value={documentFrame}>{whole ? <div className={chart.cardBody} style={{ padding: 0 }}>{view}</div> : view}</FrameTable.Provider>
+      {spec.kind === "matrix" && <ChartSourceNote spec={spec} />}
+    </div>}
   </>;
 }
 
-export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, acceptEdit }: {
+export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, acceptEdit }: {
+  figureLibrary: string;
   assetLibrary: string;
   acceptEdit: (saved: Item) => string;
   run: (action: () => Promise<string>) => Promise<void>;
@@ -288,7 +302,7 @@ export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked,
         onChange={e => rename(e.target.value)} />
     </label>
     {draft.kind === "matrix" && <MatrixFields key={reset} data={draft.data} invalid={invalid} mark={mark} update={data => update({ kind: "matrix", data })} />}
-    {draft.kind === "chart" && <ChartFields data={draft.data} update={data => update({ kind: "chart", data })} />}
+    {draft.kind === "chart" && <ChartFields data={draft.data} remember={canvasRememberKey("work-chart", figureLibrary, item.id)} update={data => update({ kind: "chart", data })} />}
     {draft.kind === "asset" && <div className={styles.inline}>
       {draft.data.modelLibrary && <button type="button" onClick={() =>
         downloadJson(draft.data.modelLibrary!, "custom-models.json")}>下载自建卡、模型配色与说明</button>}
