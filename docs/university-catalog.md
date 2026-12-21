@@ -23,4 +23,4 @@
 
 147 份本地图像为 192 × 192 像素的透明 WebP。校徽保持原比例，图表默认色取自对应图像。中央美术学院和中央戏剧学院使用校方发布的横式组合标志。上海体育大学的图样按更名后的校方手册核对。各校的图源入口见卡片详情。[中央美术学院视觉形象](https://www.cafa.edu.cn/st/2018/10519466.htm) · [中央戏剧学院章程](https://www.chntheatre.edu.cn/uploads/allimg/2023/04/06/1680742732201363.pdf#page=21)
 
-142 份图像采用中国大学矢量校徽大全的逐校条目，另外五份取自校方公开资料或可追溯的校徽合集。校徽权益归各校，项目代码的 MIT 许可不涵盖这些标识。本版素材用于本机开发和制图。[校徽大全使用说明](https://www.urongda.com/policy) · [校徽合集来源说明](https://github.com/Magicdover/China-Universities-2026)
+142 份图像采用中国大学矢量校徽大全的逐校条目，另外五份取自校方公开资料或可追溯的校徽合集。校徽权益归各校，项目代码的 MITNC-1.0 许可不涵盖这些标识。本版素材用于本机开发和制图。[校徽大全使用说明](https://www.urongda.com/policy) · [校徽合集来源说明](https://github.com/Magicdover/China-Universities-2026)
