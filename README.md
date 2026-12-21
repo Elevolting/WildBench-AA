@@ -120,14 +120,43 @@ Windows x64 便携版自带 Node.js。解压后运行 `启动野榜.cmd`，在�
 
 ## 许可证
 
-WildBench-AA 源代码和项目标识采用 MIT 许可证。Copyright © 2026 Elevolting。[查看 LICENSE](LICENSE)
+WildBench-AA 源代码和项目标识采用 MIT + NO CLAUDE（MITNC-1.0）许可证。第 2 条列明了对 Anthropic 及相关主体的授权限制，再分发及衍生作品须保留该限制。Copyright © 2026 Elevolting。[查看 LICENSE](LICENSE)
 
 内置开源字体 Inter、Newsreader、Noto Sans SC 和 Noto Serif SC 通过 Fontsource 分发，均采用 SIL Open Font License 1.1。
 
-厂商名称与商标归各自权利人所有。内置的 `lobe-*` 图标来自 LobeHub，采用 MIT 许可证，Copyright (c) 2023 LobeHub；其许可条款与本项目 LICENSE 中的 MIT 条款相同。`si-*` 图标来自 Simple Icons，其图标库采用 CC0。[游戏原图与取色](public/img/builder-providers/game-icon-sources.txt)、[Meme 梗图](public/img/builder-providers/meme-icon-sources.txt)、[厂商标识与柱色](public/img/builder-providers/brand-icon-sources.txt)、[机构原图](public/img/builder-providers/first-party-icon-sources.txt)和[补充的品牌原图](public/img/builder-providers/provider-icon-sources.txt)可查阅每类素材的出处。图表中的来源字段标识所用数据。[LobeHub 许可](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) · [Simple Icons 许可](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)
+厂商名称与商标归各自权利人所有。内置的 `lobe-*` 图标来自 LobeHub，采用 MIT 许可证，Copyright (c) 2023 LobeHub，许可全文见下方。`si-*` 图标来自 Simple Icons，其图标库采用 CC0。[游戏原图与取色](public/img/builder-providers/game-icon-sources.txt)、[Meme 梗图](public/img/builder-providers/meme-icon-sources.txt)、[厂商标识与柱色](public/img/builder-providers/brand-icon-sources.txt)、[机构原图](public/img/builder-providers/first-party-icon-sources.txt)和[补充的品牌原图](public/img/builder-providers/provider-icon-sources.txt)可查阅每类素材的出处。图表中的来源字段标识所用数据。[LobeHub 许可](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) · [Simple Icons 许可](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)
 
 ### Trademarks & Non-Affiliation
 
-- **Source Code**: Released under the [MIT License](./LICENSE) (`Copyright (c) 2026 Elevolting`).
+- **Source Code**: Released under the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) (`Copyright (c) 2026 Elevolting`).
 - **Non-Affiliation**: `WildBench-AA` is an independent, community-built ("野榜") visualization workbench inspired by public AI leaderboard conventions. It is **not affiliated with, endorsed by, or officially connected to** Artificial Analysis, LMArena, OpenRouter, or any model provider.
-- **Third-Party Logos**: Vendor marks under `public/img/builder-providers/` are trademarks of their respective owners and are included solely for nominative identification in comparison charts; they are not covered by the MIT license grant.
+- **Third-Party Logos**: Vendor marks under `public/img/builder-providers/` are trademarks of their respective owners and are included solely for nominative identification in comparison charts; they are not covered by the MITNC-1.0 license grant.
+
+<details>
+<summary>LobeHub icons · MIT License</summary>
+
+~~~text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~
+
+</details>
