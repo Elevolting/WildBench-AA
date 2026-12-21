@@ -1,7 +1,7 @@
 {
   "name": "wildbench-aa",
   "version": "2.0.0-rc.2",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": false,
   "scripts": {
     "generate:catalog": "node scripts/generate-catalog.mjs",
