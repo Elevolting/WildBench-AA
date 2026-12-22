@@ -1,9 +1,11 @@
 import { readMatrixUnitLabels } from "./matrix-column-unit";
 import { readMatrixCellDisplay, type CellDisplay } from "./matrix-cell-appearance";
 import { readPublicMeasurements, type PublicMeasurement } from "./matrix-public-sources";
-import { readDocumentJson } from "./document-json";
+import { readMatrixIntervalTransfer, requireIntervalProjection, type MatrixIntervalTransfer } from "./matrix-interval-transfer";
+import { readDocumentJson, sameDocumentValue } from "./document-json";
+import { readBoxMatrixTransfer, type BoxMatrixTransfer } from "./charts/box-matrix-transfer";
 import { readModelArtwork as readMatrixArtwork, type ModelArtwork as MatrixArtwork } from "./model-artwork";
-import { readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
+import { defaultMatrixPresentation, readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
 import { readChartSpec, type ChartMeasure, type MetricChartSpec } from "./charts/chart-spec";
 import { defaultMeasureWeights, readWeights, validateMatrixColumnNames } from "./matrix-import";
 import { isMatrixEvaluationMeasure, reconcileSensitivity, type MatrixRowPair } from "./matrix-chart-selections";
@@ -22,6 +24,9 @@ export interface MatrixDraft {
   rowIds?: string[];
   columnIds?: string[];
   publicMeasurements?: PublicMeasurement[];
+  boxTransfer?: BoxMatrixTransfer;
+  /** A protected Studio view; the ordinary decoder never enables this. */
+  intervalTransfer?: MatrixIntervalTransfer;
   presetId: string;
   spec: MetricChartSpec;
   weights: number[];
@@ -223,6 +228,10 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
       !("presetId" in stored) || typeof stored.presetId !== "string" || !stored.presetId.trim()) {
     throw new TypeError("草稿版本或模板 ID 无效。");
   }
+  return readMatrixDraftFields({ ...stored, spec: stored.spec, presetId: stored.presetId }, stored.version);
+}
+
+function readMatrixDraftFields(stored: object & { spec: unknown; presetId: string }, version: 1 | 2 | 3 | 4): MatrixDraft {
   const spec = readDraftSpec(stored.spec);
   const weights = "weights" in stored ? readWeights(stored.weights, spec.measures) : defaultMeasureWeights(spec.measures);
   const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
@@ -242,7 +251,7 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
   validateCellDisplayReferences(appearance.cellDisplay, rowIds, columnIds);
   validateUnitLabelReferences(appearance.columnUnitLabels, columnIds);
   // A legacy file must never opt into public disclosure via unknown metadata.
-  if ((stored.version === 2) !== ("publicMeasurements" in stored)) throw new TypeError("矩阵公开出处与文件版本不符。");
+  if ((version === 2) !== ("publicMeasurements" in stored)) throw new TypeError("矩阵公开出处与文件版本不符。");
   return { spec, ...(rowIds && { rowIds }), ...(columnIds && { columnIds }),
     ...("publicMeasurements" in stored ? { publicMeasurements: readPublicMeasurements(stored.publicMeasurements, rowIds, columnIds) } : {}),
     presetId: stored.presetId, weights, sortByWeighted, completeOnly, appearance,
@@ -250,16 +259,69 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
 }
 
 const matrixFileType = "wildbench-matrix";
+const boxDraftVersion = 4;
 
-export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: MetricChartSpec) => MatrixDraft): MatrixDraft {
-  const stored = readDocumentJson(text);
-  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) throw new TypeError("矩阵文件须为 JSON 对象。");
+function protectedBoxDraft(fields: object & { spec: unknown; presetId: string }, input: unknown): MatrixDraft {
+  if ("publicMeasurements" in fields) throw new TypeError("箱线五数副本不能同时包含公开出处。");
+  const draft = readMatrixDraftFields(fields, boxDraftVersion);
+  if (!draft.rowIds || !draft.columnIds) throw new TypeError("箱线五数副本缺少稳定行列标识。");
+  const boxTransfer = readBoxMatrixTransfer(input, draft.spec, draft.columnIds, draft.rowIds);
+  try {
+    requireIntervalProjection(fields, draft, "");
+  } catch (issue) {
+    throw new TypeError("箱线五数副本含有不能无损保留的字段。", { cause: issue });
+  }
+  const protectedColumns = new Set(Object.values(boxTransfer.columnIds));
+  if (draft.columnIds.some((id, index) => protectedColumns.has(id) && draft.weights[index] !== 0)) {
+    throw new TypeError("箱线五数是原始统计，不应用于加权评分。");
+  }
+  return { ...draft, boxTransfer };
+}
+
+export function assertBoxTransferUnchanged(before: unknown, after: unknown): void {
+  if (!sameDocumentValue(before, after)) {
+    throw new MatrixDraftConflict("箱线来源定义只能在新副本中建立，不能覆盖、移除或改写现有作品的定义。请另建作品。");
+  }
+}
+
+export function assertBoxMatrixWriteUnchanged(before: string, after: string): void {
+  function source(document: string) {
+    const raw = readDocumentJson(document);
+    return raw && typeof raw === "object" && !Array.isArray(raw) && raw.version === boxDraftVersion
+      ? raw.boxTransfer : undefined;
+  }
+  assertBoxTransferUnchanged(source(before), source(after));
+}
+
+function readMatrixFileHeader(stored: object): void {
   if ("type" in stored) {
     if (stored.type !== matrixFileType) throw new TypeError("此文件不是 WildBench 矩阵作品。");
     if (!("presentation" in stored) || !("artwork" in stored) || !("weights" in stored) ||
         !("sortByWeighted" in stored) || !("completeOnly" in stored) || !("appearance" in stored)) {
       throw new TypeError("矩阵作品缺少视图、素材、权重、排序或外观设置。");
     }
+  }
+}
+
+export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: MetricChartSpec) => MatrixDraft): MatrixDraft {
+  const stored = readDocumentJson(text);
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) throw new TypeError("矩阵文件须为 JSON 对象。");
+  if ("intervalTransfer" in stored || ("version" in stored && stored.version === 3)) {
+    throw new TypeError("当前入口不支持区间矩阵草案，原文件未更改。");
+  }
+  readMatrixFileHeader(stored);
+  if (("boxTransfer" in stored) !== ("version" in stored && stored.version === boxDraftVersion)) {
+    throw new TypeError("箱线来源与矩阵作品版本不符，原作品未更改。");
+  }
+  if ("version" in stored && stored.version === boxDraftVersion && "boxTransfer" in stored) {
+    rejectProtectedMatrixDuplicateFields(text, "箱线矩阵");
+    const { version: _version, type: _type, boxTransfer, ...fields } = stored;
+    void _version;
+    void _type;
+    if (!("spec" in fields) || typeof fields.presetId !== "string" || !fields.presetId.trim()) {
+      throw new TypeError("箱线五数副本缺少矩阵内容或模板 ID。");
+    }
+    return protectedBoxDraft({ ...fields, spec: fields.spec, presetId: fields.presetId }, boxTransfer);
   }
   if ("version" in stored || "type" in stored) return readVersionedMatrixDraft(stored);
   return migrateLegacyDraft(readDraftSpec({ ...stored, kind: "matrix" }));
@@ -284,12 +346,97 @@ function orderedUnitAndCellDisplay(draft: MatrixDraft): MatrixDraft {
   } };
 }
 
+function boxDraftOnWire({ boxTransfer, ...fields }: MatrixDraft) {
+  return { version: boxDraftVersion, ...protectedBoxDraft(fields, boxTransfer) };
+}
+
+function requireOrdinaryMatrixDraft(draft: MatrixDraft): void {
+  if (draft.intervalTransfer !== undefined) throw new TypeError("受保护区间草案须使用专用 v3 保存或导出，不生成普通矩阵。");
+}
+
 export function serializeMatrixFile(draft: MatrixDraft): string {
+  requireOrdinaryMatrixDraft(draft);
+  if (draft.boxTransfer !== undefined) {
+    const protectedDraft = boxDraftOnWire(draft);
+    return JSON.stringify({ type: matrixFileType, ...protectedDraft,
+      presentation: protectedDraft.presentation ?? defaultMatrixPresentation("table"),
+      artwork: protectedDraft.artwork ?? { logos: [], entries: [] },
+    }, null, 2);
+  }
   return JSON.stringify({ type: matrixFileType, version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft), completeOnly: draft.completeOnly ?? false }, null, 2);
 }
 
 export function serializeMatrixDraft(draft: MatrixDraft): string {
+  requireOrdinaryMatrixDraft(draft);
+  if (draft.boxTransfer !== undefined) return JSON.stringify(boxDraftOnWire(draft));
   return JSON.stringify({ version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft) });
+}
+
+// Explicitly separate the protected payload from MatrixDraft so the ordinary
+// Studio import, history and work-library normalizer cannot opt into it.
+export interface IntervalMatrixCodec {
+  draft: MatrixDraft;
+  intervalTransfer: MatrixIntervalTransfer;
+}
+
+const intervalDraftFields = new Set(["presetId", "spec", "rowIds", "columnIds", "weights",
+  "sortByWeighted", "completeOnly", "appearance", "presentation", "artwork"]);
+
+function checkIntervalDraftKeys(value: object): void {
+  if ("publicMeasurements" in value) throw new TypeError("区间矩阵不能同时携带公开出处。");
+  if (Object.keys(value).some(key => !intervalDraftFields.has(key))) throw new TypeError("区间草案含未知字段。");
+}
+
+function protectInterval(fields: object & { spec: unknown; presetId: string }, input: unknown): IntervalMatrixCodec {
+  const draft = readMatrixDraftFields(fields, 3);
+  requireIntervalProjection(fields, draft, "");
+  if (draft.weights.some(weight => weight !== 0) || draft.sortByWeighted) {
+    throw new TypeError("区间矩阵须保留原值，不生成加权评分。");
+  }
+  const intervalTransfer = readMatrixIntervalTransfer(input, draft.spec, draft.rowIds, draft.columnIds);
+  return { draft, intervalTransfer };
+}
+
+function rejectProtectedMatrixDuplicateFields(text: string, label = "区间草案"): void {
+  const levels: Set<string>[] = [];
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
+    if (match[0] === "{") levels.push(new Set());
+    else if (match[0] === "}") levels.pop();
+    else if (match[1]) {
+      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
+      const fields = levels.at(-1);
+      if (fields?.has(key)) throw new TypeError(label + "含有重复字段。");
+      fields?.add(key);
+    }
+  }
+}
+
+export function readIntervalMatrixCodec(text: string): IntervalMatrixCodec {
+  const stored = readDocumentJson(text);
+  rejectProtectedMatrixDuplicateFields(text);
+  if (!stored || typeof stored !== "object" || Array.isArray(stored) ||
+      stored.version !== 3 || !Object.hasOwn(stored, "intervalTransfer")) {
+    throw new TypeError("需要完整的区间矩阵 v3 草案。");
+  }
+  readMatrixFileHeader(stored);
+  const { version: _version, type: _type, intervalTransfer, ...body } = stored;
+  void _version;
+  void _type;
+  checkIntervalDraftKeys(body);
+  if (!("spec" in body) || typeof body.presetId !== "string" || !body.presetId.trim() ||
+      !["rowIds", "columnIds", "weights", "sortByWeighted", "completeOnly", "appearance"].every(key => Object.hasOwn(body, key))) {
+    throw new TypeError("区间草案缺少矩阵内容、行列标识或设置。");
+  }
+  return protectInterval({ ...body, spec: body.spec, presetId: body.presetId }, intervalTransfer);
+}
+
+/** Opt-in wire format only. Neither ordinary import nor saves accept the result. */
+export function serializeIntervalMatrixCodec(payload: IntervalMatrixCodec, fullFile = false): string {
+  checkIntervalDraftKeys(payload.draft);
+  const { draft, intervalTransfer } = protectInterval(payload.draft, payload.intervalTransfer);
+  if (fullFile && (!draft.artwork || !draft.presentation)) throw new TypeError("完整区间作品缺少视图或素材设置。");
+  return JSON.stringify({ ...(fullFile ? { type: matrixFileType } : {}), version: 3,
+    ...draft, intervalTransfer }, null, fullFile ? 2 : undefined);
 }
 
 export interface MatrixWriteSnapshot {

@@ -1,0 +1,13 @@
+/* Keep the native 600px plot inside its own horizontal scrollport. An implicit
+   grid track would otherwise push unrelated Studio actions beyond the phone. */
+.page {
+  grid-template-columns: minmax(0, 1fr);
+}
+.page > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.page :global(#studio-linked-preview) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}

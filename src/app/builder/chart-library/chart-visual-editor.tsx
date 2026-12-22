@@ -9,10 +9,11 @@ import builderStyles from "../builder.module.css";
 import { boxColumns } from "./box-columns";
 import { compositionAuthoringIssue } from "../../../shared/charts/matrix-chart-compatibility";
 import { supportsModelSelection } from "../../../shared/charts/chart-definitions";
-import { numericText, parseDecimalNumber, parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
+import { DateField, NumericTextInput } from "./chart-edit-inputs";
 import { ModelSelection } from "./model-selection";
 import { BenchmarkEditionFields } from "./benchmark-edition-editor";
-import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat, type XYChartSpec } from "./chart-spec";
+import { CalibrationObservationFields, ThresholdObservationFields } from "./chart-observation-fields";
+import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
 import styles from "./library.module.css";
 
 type Mode = "visual" | "json";
@@ -22,86 +23,6 @@ const intervalFieldLabels = { low: "低值", value: "均值", high: "高值" } a
 
 function rowValueKeys(rows: readonly MetricRow[]): string[] {
   return rows.map(({ name, provider, values }) => JSON.stringify([name, provider, values])).sort();
-}
-
-function dateInput(value: string): number | null {
-  const input = value.trim();
-  if (input === "") return null;
-  const iso = /^(\d{4}-\d{2}-\d{2})(?:T((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2})?)?$/i.exec(input);
-  if (!iso) return parseDecimalNumber(numericText(input)) ?? Number.NaN;
-
-  const [, day, time, zone] = iso;
-  const midnight = new Date(`${day}T00:00:00Z`);
-  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return Number.NaN;
-  return time === undefined ? midnight.getTime() : Date.parse(`${day}T${time}${zone ?? "Z"}`);
-}
-
-function showNumber(value: number): string {
-  return Number.isFinite(value) ? String(value) : "";
-}
-
-function showDate(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "";
-  if (!Number.isInteger(value)) return showNumber(value);
-
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return showNumber(value);
-  const iso = date.toISOString();
-  if (iso[0] === "+" || iso[0] === "-") return showNumber(value);
-  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
-}
-
-function DateField({ value, label, required, onChange }: {
-  value: number | null;
-  label: string;
-  required: boolean;
-  onChange: (value: number | null) => void;
-}) {
-  const [text, setText] = useState(() => showDate(value));
-  const [previousValue, setPreviousValue] = useState(value);
-  if (!Object.is(previousValue, value)) {
-    setPreviousValue(value);
-    if (!Object.is(dateInput(text), value)) setText(showDate(value));
-  }
-  return <input type="text" aria-label={label} placeholder="YYYY-MM-DD、ISO 时间或毫秒（UTC）" required={required} value={text}
-    onChange={event => {
-      const input = event.currentTarget;
-      setText(input.value);
-      const parsed = dateInput(input.value);
-      const invalid = parsed !== null && (!Number.isFinite(parsed) || Math.abs(parsed) > 1e15);
-      input.setCustomValidity(invalid ? "请输入有效的 UTC 日期、ISO 时间或时间戳（毫秒）。" : "");
-      if (!invalid && (parsed !== null || !required)) onChange(parsed);
-    }}
-    onBlur={event => {
-      if (event.currentTarget.validity.valid) setText(showDate(value));
-    }} />;
-}
-
-function NumericTextInput({ value, label, format, onChange }: {
-  value: number | null; label: string; format: ValueFormat; onChange: (value: number | null) => void;
-}) {
-  const display = (next: number | null) => next === null ? "" : showNumber(next);
-  const [text, setText] = useState(() => display(value));
-  const [focused, setFocused] = useState(false);
-  const [previousValue, setPreviousValue] = useState(value);
-  if (!Object.is(previousValue, value)) {
-    setPreviousValue(value);
-    if (!focused) setText(display(value));
-  }
-  return <input type="text" inputMode="decimal" aria-label={label} value={text}
-    onFocus={() => setFocused(true)}
-    onChange={event => {
-      const next = event.target.value;
-      setText(next);
-      const parsed = parseNumeric(format === "percent" ? scoreNumberText(next) : next, "decimal-point");
-      const invalid = next.trim() !== "" && (parsed === null || Math.abs(parsed) > 1e15);
-      event.currentTarget.setCustomValidity(invalid ? "请输入绝对值不超过 10¹⁵ 的有效数字，请检查指数和小数点。" : "");
-      if (!invalid) onChange(parsed);
-    }}
-    onBlur={event => {
-      setFocused(false);
-      if (event.currentTarget.validity.valid) setText(display(value));
-    }} />;
 }
 
 function metricColumnLabel(spec: Extract<ChartSpec, { measures: ChartMeasure[] }>, index: number): string {
@@ -159,98 +80,6 @@ function TernaryMeasureFields({ measures, onChange }: { measures: readonly Chart
         <option value="number">数字</option><option value="usd">美元</option><option value="percent">百分比</option>
       </select></label>
     </div>
-  </section>;
-}
-
-function ObservationPage({total,page,setPage}: {total:number;page:number;setPage:(page:number)=>void}) {
-  return <nav aria-label="原始观测分页">
-    <button type="button" disabled={page===0} onClick={()=>setPage(page-1)}>上一页观测</button>
-    <span>第 {page+1} 页 · 每页 20 条 · 共 {total} 条</span>
-    <button type="button" disabled={(page+1)*20>=total} onClick={()=>setPage(page+1)}>下一页观测</button>
-  </nav>;
-}
-
-function ThresholdObservationFields({draft,onChange}: {
-  draft:XYChartSpec & {thresholdHistory:NonNullable<XYChartSpec["thresholdHistory"]>};
-  onChange:(next:XYChartSpec)=>void;
-}) {
-  const source=draft.thresholdHistory;
-  const [page,setPage]=useState(0);
-  const [keys,setKeys]=useState(()=>source.observations.map((_,i)=>i));
-  const nextKey=useRef(keys.length);
-  const pageNow=Math.min(page,Math.max(0,Math.ceil(source.observations.length/20)-1));
-  type Row=typeof source.observations[number];
-  const change=(i:number,next:Partial<Row>)=>onChange({...draft,thresholdHistory:{...source,
-    observations:source.observations.map((row,j)=>i===j?{...row,...next}:row)}});
-  return <section className={builderStyles.editorSection} aria-label="阶梯原始观测编辑">
-    <h3>编辑阶梯原始观测</h3><p>更改原始观测或门槛后重新推导阶梯，不删除原始观测与引用。</p>
-    <label>门槛指标名<input value={source.indexName??""} onChange={e=>onChange({...draft,thresholdHistory:{...source,indexName:e.target.value||undefined}})}/></label>
-    <div>{source.thresholds.map((threshold,i)=><label key={i}>门槛 {i+1}
-      <NumericTextInput value={threshold} label={`门槛 ${i+1}`} format="number" onChange={value=>onChange({...draft,thresholdHistory:{...source,
-        thresholds:source.thresholds.map((t,j)=>i===j?value??Number.NaN:t)}})} />
-      <button type="button" disabled={source.thresholds.length===1}
-        onClick={()=>onChange({...draft,thresholdHistory:{...source,thresholds:source.thresholds.filter((_,j)=>j!==i)}})}>移除门槛 {i+1}</button>
-    </label>)}</div>
-    <button type="button" disabled={source.thresholds.length>=64}
-      onClick={()=>onChange({...draft,thresholdHistory:{...source,thresholds:[...source.thresholds,0]}})}>添加门槛</button>
-    <button type="button" disabled={source.observations.length>=10000} onClick={()=>{
-      setKeys([...keys,nextKey.current++]);setPage(Math.floor(source.observations.length/20));
-      onChange({...draft,thresholdHistory:{...source,observations:[...source.observations,
-        {name:"",provider:"",series:"原始观测",x:Number.NaN,y:Number.NaN,progress:Number.NaN}]}});
-    }}>添加阶梯观测</button>
-    <ObservationPage total={source.observations.length} page={pageNow} setPage={setPage} />
-    <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
-      {["名称","厂商","系列","UTC 日期","数值","能力进度","操作"].map(x=><th key={x} scope="col">{x}</th>)}
-    </tr></thead><tbody>{source.observations.slice(pageNow*20,pageNow*20+20).map((row,local)=>{
-      const i=pageNow*20+local;
-      return <tr key={keys[i]}>
-        {(["name","provider","series"] as const).map((k,n)=><td key={k}><input value={row[k]} required
-          aria-label={`观测 ${i+1} ${["名称","厂商","系列"][n]}`} onChange={e=>change(i,{[k]:e.target.value})}/></td>)}
-        <td><DateField value={row.x} label={`观测 ${i+1} 日期`} required onChange={value=>change(i,{x:value??Number.NaN})}/></td>
-        <td><NumericTextInput value={row.y} label={`观测 ${i+1} 数值`} format={draft.y.format} onChange={value=>change(i,{y:value??Number.NaN})}/></td>
-        <td><NumericTextInput value={row.progress} label={`观测 ${i+1} 能力进度`} format="number" onChange={value=>change(i,{progress:value??Number.NaN})}/></td>
-        <td><button type="button" disabled={source.observations.length===1} onClick={()=>{
-          setKeys(keys.filter((_,j)=>i!==j));onChange({...draft,thresholdHistory:{...source,observations:source.observations.filter((_,j)=>i!==j)}});
-        }}>移除观测 {i+1}</button></td>
-      </tr>;
-    })}</tbody></table></div>
-  </section>;
-}
-
-function CalibrationObservationFields({draft,onChange}:{
-  draft:XYChartSpec & {calibrationObservations:NonNullable<XYChartSpec["calibrationObservations"]>};
-  onChange:(next:XYChartSpec)=>void;
-}){
-  const observations=draft.calibrationObservations;
-  const [page,setPage]=useState(0);
-  const [keys,setKeys]=useState(()=>observations.map((_,i)=>i));
-  const nextKey=useRef(keys.length);
-  const pageNow=Math.min(page,Math.max(0,Math.ceil(observations.length/20)-1));
-  type Row=typeof observations[number];
-  const change=(i:number,next:Partial<Row>)=>onChange({...draft,calibrationObservations:observations.map((row,j)=>i===j?{...row,...next}:row)});
-  return <section className={builderStyles.editorSection} aria-label="校准原始观测编辑">
-    <h3>编辑校准原始观测</h3><p>置信度用 0 到 1。拒答与错误分开保存，分箱结果在应用后重新计算。</p>
-    <button type="button" disabled={observations.length>=20000} onClick={()=>{
-      setKeys([...keys,nextKey.current++]);setPage(Math.floor(observations.length/20));
-      onChange({...draft,calibrationObservations:[...observations,{name:"",provider:"",series:"",benchmark:"",confidence:Number.NaN,correct:null}]});
-    }}>添加校准观测</button>
-    <ObservationPage total={observations.length} page={pageNow} setPage={setPage} />
-    <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
-      {["名称","厂商","系列","基准","置信度","结果","操作"].map(x=><th key={x} scope="col">{x}</th>)}
-    </tr></thead><tbody>{observations.slice(pageNow*20,pageNow*20+20).map((row,local)=>{
-      const i=pageNow*20+local;
-      return <tr key={keys[i]}>
-        {(["name","provider","series","benchmark"] as const).map((k,n)=><td key={k}><input value={row[k]} required
-          aria-label={`观测 ${i+1} ${["名称","厂商","系列","基准"][n]}`} onChange={e=>change(i,{[k]:e.target.value})}/></td>)}
-        <td><NumericTextInput value={row.confidence} label={`观测 ${i+1} 置信度`} format="number" onChange={value=>change(i,{confidence:value??Number.NaN})}/></td>
-        <td><select aria-label={`观测 ${i+1} 结果`} value={row.correct===null?"skip":row.correct?"yes":"no"}
-          onChange={e=>change(i,{correct:e.target.value==="skip"?null:e.target.value==="yes"})}>
-          <option value="skip">拒答</option><option value="yes">正确</option><option value="no">错误</option></select></td>
-        <td><button type="button" disabled={observations.length===1} onClick={()=>{
-          setKeys(keys.filter((_,j)=>i!==j));onChange({...draft,calibrationObservations:observations.filter((_,j)=>i!==j)});
-        }}>移除观测 {i+1}</button></td>
-      </tr>;
-    })}</tbody></table></div>
   </section>;
 }
 

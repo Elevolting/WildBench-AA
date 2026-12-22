@@ -68,6 +68,13 @@ function checkUnderlay(head: Field, next: Field, version: number) {
   }
 }
 
+function matrixUnits(doc: Record<string, Field>): Field {
+  const spec = doc.spec;
+  return isMap(spec) && Array.isArray(spec.measures)
+    ? spec.measures.map(measure => isMap(measure) ? measure.unit ?? null : null) as Field
+    : undefined;
+}
+
 export interface JoinedChange { before: Item; after: Item }
 
 export async function saveJoinedItem(base: Item, document: string): Promise<Item> {
@@ -97,6 +104,14 @@ export async function saveJoinedChange(base: Item, document: string, operation?:
         sameDocumentValue(before[key], mine[key]) && sameDocumentValue(before[key], latest[key]));
       if (!stableMatrix && !sameDocumentValue(before, mine) && !sameDocumentValue(before, latest) &&
           !sameDocumentValue(mine, latest)) changed("矩阵行列顺序");
+      // Zero and missing values do not change in a unit conversion. A
+      // concurrent edit to either could pass a positional merge and be
+      // relabeled as the new unit without actually being converted.
+      if (stableMatrix && current.version !== base.version && !sameDocumentValue(before, mine) &&
+          (!sameDocumentValue(matrixUnits(before), matrixUnits(mine)) ||
+           !sameDocumentValue(matrixUnits(before), matrixUnits(latest)))) {
+        throw new WorkConflict("登记单位或工作库版本已变化，不能跨版本合并换算。请刷新并重新核对整列。");
+      }
     }
     const next = current.version ? mergeFields(before, mine, latest, "作品", stableMatrix) : mine;
     if (current.version && sameDocumentValue(next, latest)) return { before: current, after: current };

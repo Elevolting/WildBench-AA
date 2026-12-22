@@ -1,0 +1,43 @@
+.page {
+  box-sizing: border-box;
+  display: grid;
+  gap: .85rem;
+  min-inline-size: 0;
+  inline-size: min(100%, 1100px);
+  margin-inline: auto;
+  padding: clamp(.65rem, 2.5vw, 1.25rem);
+  overflow-wrap: anywhere;
+}
+
+.page :is(h1, h2, p) { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.actions button { min-block-size: 44px; white-space: normal; }
+
+.paper {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  display: grid;
+  margin: 0;
+  gap: .7rem;
+  padding: clamp(.55rem, 2.4vw, 1.15rem);
+  color: #242941;
+  background: #fff;
+  border: 1px solid #c5c8d2;
+  border-radius: .5rem;
+  --surface: #fff;
+  --control: #f4f3fa;
+  --line: #c5c8d2;
+  --ink: #242941;
+  --ink-secondary: #383d54;
+  --muted: #50556d;
+}
+
+.paper header { padding-block-start: .45rem; border-block-start: .2rem solid #6844d6; }
+.paper header p, .paper figcaption { white-space: pre-wrap; }
+
+/* A narrow touch viewport needs room below the last edit buttons, including
+ * user-agent floating affordances and safe-area insets. The artwork is intact. */
+@media (max-width: 680px) {
+  .page { padding-block-end: max(4.5rem, calc(env(safe-area-inset-bottom, 0px) + 1rem)); }
+}

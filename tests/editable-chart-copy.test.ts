@@ -138,6 +138,7 @@ test("relationship scatter copies exact distinct raw observations with independe
   if (raw.kind !== "scatter") throw new Error("fixture");
   const copy=editableChartCopy(raw,undefined,identify);
   assert.deepEqual(copy.sourceIndices,[0,1,2,3]);
+  assert.deepEqual(copy.draft.weights,[0,0]);
   assert.deepEqual(copy.draft.spec.rows.map(row=>[row.group,...row.values]),[["甲",0,-2.125],["甲",0,-2.125],["乙",-3,7],["乙",10,0]]);
   assert.equal(new Set(copy.draft.rowIds).size,4);
   assert.deepEqual(copy.draft.spec.rows.map(row=>row.sourceObservation),[1,2,3,4]);
@@ -213,6 +214,7 @@ test("a Pareto copy retains dominated, coincident, and zero raw measurements, no
   };
   const before=JSON.stringify(source);
   const {draft}=editableChartCopy(source,undefined,identify);
+  assert.deepEqual(draft.weights,[0,0]);
   assert.deepEqual(draft.spec.rows.map(r=>[r.group,r.sourceObservation,...r.values]),
     [["甲",1,0,10],["乙",2,5,0],["丙",3,0,10],["丁",4,8,-2]]);
   assert.equal(new Set(draft.rowIds).size,4);

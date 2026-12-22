@@ -372,7 +372,7 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
               <td>
                 <MatrixTextInput maxLength={120} id={`studio-matrix-model-name-${rIdx}`} label={`第 ${rIdx + 1} 行模型名称`}
                   value={row.name} onCommit={(name) => updateRow(rIdx, { name })} />
-                {row.sourceObservation !== undefined && <small>{row.group} · 原图第 {row.sourceObservation} 点</small>}
+                {row.sourceObservation !== undefined && <small>{row.group} · 来源记录 {row.sourceObservation}</small>}
               </td>
               <td>
                 <MatrixProviderInput index={rIdx} value={row.provider} onCommit={provider => {
@@ -434,7 +434,7 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
           {selected && menu && <>
             <p><strong>{selected.name}</strong> · {selected.provider}</p>
             <p>第 {originalIndex + 1} 行 · 记录 {menu.id.slice(-8)}
-              {selected.sourceObservation !== undefined && ` · ${selected.group} · 原图第 ${selected.sourceObservation} 点`}</p>
+              {selected.sourceObservation !== undefined && ` · ${selected.group} · 来源记录 ${selected.sourceObservation}`}</p>
             {stale && <p role="alert">作品已有更新。请关闭后重新选择这一行，未写入。</p>}
             {askDelete ? <p>只删除这一个已标明的条目，其他同名条目保留。可以撤销。</p> :
               <div className={rowUi.rowActions} role="group" aria-label="所选行可用操作">

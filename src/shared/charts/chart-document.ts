@@ -150,9 +150,32 @@ function readAppearance(value: unknown, spec: ChartSpec): ChartAppearance {
   return appearance;
 }
 
+// Reserved provenance and stable row IDs belong in the protected envelopes,
+// not in the legacy bare-chart format.
+const protectedBoxFields = ["privateOrigin", "boxMatrixOrigin", "targetRowId", "boxRowId"] as const;
+const protectedIntervalFields = ["intervalMatrixOrigin", "intervalRowId", "originalRankRange", "sourceRowId", "sourceColumns"] as const;
+
+function hasProtectedBoxFields(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    protectedBoxFields.some(key => Object.hasOwn(value, key));
+}
+
 export function readChartDocument(text: string): ChartDocument {
   const spec = readChartSpec(text);
   const data = readDocumentJson(text);
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    const oldProtectedFields = [data, data.libraryAppearance, ...rows].some(hasProtectedBoxFields);
+    if (data.type === "wildbench-protected-interval" || (spec.kind === "interval" &&
+        (oldProtectedFields || [data, data.measure, data.libraryAppearance, ...rows].some(value =>
+          value !== null && typeof value === "object" && !Array.isArray(value) &&
+          protectedIntervalFields.some(key => Object.hasOwn(value, key)))))) {
+      throw new TypeError("普通图表入口不支持受保护区间的私有出处或行标识，未导入。");
+    }
+    if (data.type === "wildbench-protected-box" || oldProtectedFields) {
+      throw new TypeError("普通图表入口不支持受保护箱线的私有出处或行标识，未导入。");
+    }
+  }
   const appearance = data && typeof data === "object" && "libraryAppearance" in data
     ? readAppearance(data.libraryAppearance, spec) : defaultChartAppearance;
   return { spec, appearance };

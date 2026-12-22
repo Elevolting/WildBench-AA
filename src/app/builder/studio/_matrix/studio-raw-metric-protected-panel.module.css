@@ -1,0 +1,4 @@
+/* Native plots and readable original-value tables own their horizontal
+ * scrollports; intrinsic widths must never push the editor or toolbar. */
+.page { grid-template-columns: minmax(0, 1fr); }
+.page > *, .figure { min-inline-size: 0; max-inline-size: 100%; }

@@ -35,9 +35,14 @@ export function gainIssue(measures: readonly ChartMeasure[], pair: MatrixOverlay
   return null;
 }
 
-export function rawStackIssue(spec: MetricChartSpec, template: MetricChartSpec | undefined): string | null {
+export function rawStackIssue(spec: MetricChartSpec, template: MetricChartSpec | undefined,
+  context?: "matrix-gallery-copy"): string | null {
   const first = spec.measures[0];
-  if (!spec.measures.every(isScoreMeasure)) return "区间上下界、样本量不能计入总分。请切换到区间图查看原始测量。";
+  if (!spec.measures.every(isScoreMeasure)) {
+    return context === "matrix-gallery-copy"
+      ? "区间上下界、样本量不能作为原始堆叠的组成项。可改选「基准小多图」复制原值列；不还原区间图或箱线图。"
+      : "区间上下界、样本量不能计入总分。请切换到区间图查看原始测量。";
+  }
   if (!first || spec.measures.length < 2 || first.format === "date" || spec.measures.some(m => m.format !== first.format || unit(m) !== unit(first)) ||
     spec.rows.some(row => row.values.some(value => value !== null && value < 0))) return "原始堆叠需要至少两项同单位的非负组成值。";
   const knownComponents = template?.kind === "stack" && template.measures.length === spec.measures.length &&

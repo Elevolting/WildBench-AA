@@ -22,11 +22,12 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
   const [kind, setKind] = useState<"copy" | "before" | "after" | "hide" | "up" | "down" | "delete">();
   const [values, setValues] = useState({ name: "", provider: "", score: "" });
   const [busy, setBusy] = useState(false), [issue, setIssue] = useState("");
+  const [submittedState, setSubmittedState] = useState(false);
   const insertion = kind === "before" || kind === "after";
   const parsed = insertion && values.score.trim() ? parseRankingInput("score", values.score, undefined) : undefined;
   const scoreError = parsed && "error" in parsed ? parsed.error : undefined;
   const invalid = !kind || (insertion && (!values.name.trim() || !values.provider.trim() || !values.score.trim() || Boolean(scoreError)));
-  useUnsavedWarning(Boolean(values.name || values.provider || values.score || busy || submitted.current));
+  useUnsavedWarning(Boolean(values.name || values.provider || values.score || busy || submittedState));
   useLayoutEffect(() => {
     const dialog = ref.current;dialog?.showModal();
     return () => dialog?.close();
@@ -43,6 +44,7 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
           : kind === "hide" ? { anchor, kind: "set-hidden", hidden: !row.hidden }
             : kind === "up" || kind === "down" ? { anchor, kind: "move", direction: kind === "up" ? -1 : 1 }
               : { anchor, kind: "delete" };
+      setSubmittedState(true);
       await commit(command);
       close();
     } catch (error) {
@@ -54,7 +56,7 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
     <h2 id="studio-ranking-row-command">单榜行操作</h2>
     <p>目标作品：<strong>{title}</strong> · {work.id.slice(-8)} · v{work.version}</p>
     <p>定位行：{row.name} · {row.provider} · {row.rowId?.slice(-8)}{row.hidden ? " · 隐藏" : ""}</p>
-    <label>操作<select value={kind ?? ""} disabled={busy || Boolean(submitted.current)}
+    <label>操作<select value={kind ?? ""} disabled={busy || submittedState}
       onChange={event=>setKind(event.target.value as typeof kind)}>
       <option value="">请选择</option>
       <option value="copy">复制整行到下方</option>
@@ -70,11 +72,11 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
     {kind === "hide" && <p>只改变显示，不删除此行或其测量。</p>}
     {kind === "delete" && <p>只删除上面明确选中的行，可以撤销。榜单和其它行不删除。</p>}
     {insertion && <>
-      <label>模型名称<input disabled={busy || Boolean(submitted.current)} maxLength={120} value={values.name}
+      <label>模型名称<input disabled={busy || submittedState} maxLength={120} value={values.name}
         onChange={event=>setValues({...values,name:event.target.value})}/></label>
-      <label>厂商<input disabled={busy || Boolean(submitted.current)} maxLength={60} value={values.provider}
+      <label>厂商<input disabled={busy || submittedState} maxLength={60} value={values.provider}
         onChange={event=>setValues({...values,provider:event.target.value})}/></label>
-      <label>分数<input disabled={busy || Boolean(submitted.current)} inputMode="decimal" value={values.score}
+      <label>分数<input disabled={busy || submittedState} inputMode="decimal" value={values.score}
         onChange={event=>setValues({...values,score:event.target.value})}/></label>
       <p>上／下方指批表顺序，出图仍按原设定排名；新建行的副轴默认缺测。</p>
     </>}
@@ -82,7 +84,7 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
     <div className={ui.actions}>
       <button type="button" disabled={busy} onClick={close}>取消行操作</button>
       <button type="button" className={ui.unitCommit} disabled={busy || invalid} onClick={()=>void apply()}>
-        {submitted.current ? "核对本次行操作" : kind === "delete" ? "确认删除此行" : "确认行操作"}
+        {submittedState ? "核对本次行操作" : kind === "delete" ? "确认删除此行" : "确认行操作"}
       </button>
     </div>
   </dialog>;

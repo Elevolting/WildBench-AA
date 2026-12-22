@@ -1,7 +1,17 @@
 import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
 import { readMatrixFile, prepareMatrixWrite, serializeMatrixFile } from "./matrix-document";
 import { defaultMatrixPresentation } from "./matrix-presentation";
+import { isIntervalMatrixWorkText, normalizeIntervalMatrixWorkDocument } from "./matrix-interval-work";
+import { isLinkedMatrixWorkText, readLinkedMatrixWorkDocument, writeLinkedMatrixWorkDocument } from "./matrix-linked-work";
+import { isTimelineMatrixWorkText, normalizeTimelineMatrixWorkDocument } from "./matrix-timeline-work";
+import { isCalibrationMatrixWorkText, normalizeCalibrationMatrixWorkDocument } from "./matrix-calibration-work";
+import { isPairedMatrixWorkText, normalizePairedMatrixWorkDocument } from "./matrix-paired-work";
+import { isRawMetricMatrixWorkText, normalizeRawMetricMatrixWorkDocument } from "./matrix-raw-metric-work";
+import { isQuarterMatrixWorkText, normalizeQuarterMatrixWorkDocument } from "./matrix-quarter-work";
+import { isPersonalityMatrixWorkText, normalizePersonalityMatrixWorkDocument } from "./matrix-personality-work";
+import { isBenchmarkEditionMatrixWorkText, normalizeBenchmarkEditionMatrixWorkDocument } from "./matrix-benchmark-edition-work";
 import { readChartDocument, serializeChartDocument } from "./charts/chart-document";
+import { normalizeChartWorkDocument } from "./charts/chart-work-document";
 import { readModelArtwork } from "./model-artwork";
 import { parseCustomData, serializeCustomData } from "./model-card-records";
 import { object, validId, parseSnapshot, type WorkSnapshot } from "./work-library";
@@ -31,9 +41,21 @@ export function readAsset(text: string) {
     ...(value.logoVariant !== undefined ? { logoVariant: value.logoVariant } : {}) };
 }
 
-export function normalizeDocument(kind: ItemKind, text: string) {
-  if (kind === "chart") return serializeChartDocument(readChartDocument(text));
+type DocumentAccess = "ordinary" | "private-work";
+
+export function normalizeDocument(kind: ItemKind, text: string, access: DocumentAccess = "ordinary") {
+  if (kind === "chart") return access === "private-work"
+    ? normalizeChartWorkDocument(text) : serializeChartDocument(readChartDocument(text));
   if (kind === "asset") return JSON.stringify(readAsset(text));
+  if (access === "private-work" && isIntervalMatrixWorkText(text)) return normalizeIntervalMatrixWorkDocument(text);
+  if (access === "private-work" && isTimelineMatrixWorkText(text)) return normalizeTimelineMatrixWorkDocument(text);
+  if (access === "private-work" && isLinkedMatrixWorkText(text)) return writeLinkedMatrixWorkDocument(readLinkedMatrixWorkDocument(text));
+  if (access === "private-work" && isCalibrationMatrixWorkText(text)) return normalizeCalibrationMatrixWorkDocument(text);
+  if (access === "private-work" && isPairedMatrixWorkText(text)) return normalizePairedMatrixWorkDocument(text);
+  if (access === "private-work" && isQuarterMatrixWorkText(text)) return normalizeQuarterMatrixWorkDocument(text);
+  if (access === "private-work" && isRawMetricMatrixWorkText(text)) return normalizeRawMetricMatrixWorkDocument(text);
+  if (access === "private-work" && isPersonalityMatrixWorkText(text)) return normalizePersonalityMatrixWorkDocument(text);
+  if (access === "private-work" && isBenchmarkEditionMatrixWorkText(text)) return normalizeBenchmarkEditionMatrixWorkDocument(text);
   const draft = readMatrixFile(text);
   prepareMatrixWrite(draft);
   return serializeMatrixFile({
@@ -45,10 +67,11 @@ export function normalizeDocument(kind: ItemKind, text: string) {
   });
 }
 
-export function validateItem(value: JsonValue | undefined, id: string): asserts value is JsonObject & ItemBody & { id: string } {
+export function validateItem(value: JsonValue | undefined, id: string, access: DocumentAccess = "ordinary"):
+  asserts value is JsonObject & ItemBody & { id: string } {
   if (!validId(id) || !object(value) || value.id !== id || typeof value.document !== "string" ||
       (value.kind !== "matrix" && value.kind !== "chart" && value.kind !== "asset")) throw new TypeError("无效的工作库条目。");
-  normalizeDocument(value.kind, value.document);
+  normalizeDocument(value.kind, value.document, access);
 }
 
 // Validate the original IDs before making an independent copy. Never "repair" a

@@ -2,6 +2,53 @@ import { providerProof, providerReceipt, providerWrite } from './provider-proof'
 import { modelUndoProof } from './model-undo-proof'
 import * as reviews from './reviews'
 import type { JsonValue } from '../../shared/document-json'
+import { assertChartWorkOriginUnchanged, assertNewProtectedChartWork, ProtectedIntervalChartWorkConflict,
+  ProtectedLinkedChartWorkConflict, ProtectedPairedChartWorkConflict, protectedChartWorkKind, protectedLinkedChartEnvelope, protectedLinkedChartOperationPrefix,
+  protectedLinkedChartTargetInput, protectedLinkedChartTokens, protectedLinkedChartWorkPrefix, readChartWorkProtection,
+  serializeChartWorkProtection } from '../../shared/charts/chart-work-document'
+import { canAccessProtectedIntervalRevision } from '../../shared/charts/protected-interval-restore-proof'
+import { protectedPairedChartEnvelope, protectedPairedChartOperationPrefix, protectedPairedChartWorkPrefix,
+  verifyNewProtectedPairedChartSync } from '../../shared/charts/protected-paired-document'
+import { intervalGalleryAxesInput, intervalGalleryOperationPrefix, intervalGalleryTargetInput, intervalGalleryTokens,
+  intervalGalleryWorkDocument, readIntervalGallerySource, readStrictIntervalGallerySource,
+  type IntervalGallerySource } from '../../shared/charts/interval-gallery-copy-proof'
+import { assertIntervalMatrixWorkUnchanged, IntervalMatrixWorkConflict, isIntervalMatrixWorkText,
+  readIntervalMatrixWorkDocument, writeIntervalMatrixWorkDocument } from '../../shared/matrix-interval-work'
+import { readTimelineSnapshotCodec, serializeTimelineSnapshotCodec } from '../../shared/matrix-timeline-snapshot'
+import { assertTimelineMatrixWorkUnchanged, isTimelineMatrixWorkText, readTimelineGallerySource,
+  timelineGalleryAxesInput, timelineGalleryDocument, timelineGalleryOperationPrefix, timelineGalleryTargetInput,
+  timelineGalleryTokens, TimelineMatrixWorkConflict, type TimelineGallerySource } from '../../shared/matrix-timeline-work'
+import { assertLinkedMatrixWorkSourceUnchanged, isLinkedMatrixWorkText, linkedGalleryOperationPrefix, linkedGalleryTargetInput,
+  linkedGalleryTokens, LinkedMatrixWorkConflict, readLinkedMatrixWorkDocument, verifyNewLinkedMatrixWorkSync,
+  writeLinkedMatrixWorkDocument, type LinkedMatrixWorkDocument } from '../../shared/matrix-linked-work'
+import { assertCalibrationSnapshotSource, assertCalibrationSnapshotUpdate, CalibrationSourceConflict,
+  calibrationSnapshotType, serializeCalibrationSnapshot } from '../../shared/charts/calibration-snapshot'
+import { calibrationGalleryOperationPrefix, calibrationGalleryTargetInput, calibrationGalleryTokens, calibrationGalleryWorkPrefix,
+  calibrationSourceUtf8, isCalibrationMatrixWorkText, readCalibrationMatrixWorkDocument,
+  type CalibrationMatrixWorkDocument } from '../../shared/matrix-calibration-work'
+import { assertPairedMatrixWorkUnchanged, isPairedMatrixWorkText,
+  pairedMatrixWorkEnvelope, PairedMatrixWorkConflict } from '../../shared/matrix-paired-work'
+import { readProtectedPairedMatrix, serializeProtectedPairedMatrix, type ProtectedPairedMatrix } from '../../shared/charts/paired-matrix-copy'
+import { assertPersonalityRawBindingsUnchanged, assertPersonalityRawUpdate, readPersonalityRawMatrixWork, verifyNewPersonalityRawMatrixWorkSync,
+  writePersonalityRawMatrixWork, type PersonalityRawMatrixWork } from '../../shared/charts/personality-raw-matrix-work'
+import { isPersonalityMatrixWorkText, personalityGalleryOperationPrefix, personalityGalleryTargetInput, personalityGalleryTokens,
+  personalityGalleryWorkPrefix, personalityMatrixEnvelopeType, PersonalityMatrixSourceConflict } from '../../shared/matrix-personality-work'
+import { assertBenchmarkEditionMatrixSource, assertBenchmarkEditionMatrixUpdate, benchmarkEditionMatrixType, BenchmarkEditionSourceConflict,
+  readBenchmarkEditionMatrixWork, writeBenchmarkEditionMatrixWork, type BenchmarkEditionMatrixWork } from '../../shared/charts/benchmark-edition-matrix-work'
+import { benchmarkEditionGalleryOperationPrefix, benchmarkEditionGalleryTargetInput, benchmarkEditionGalleryTokens, benchmarkEditionGalleryWorkPrefix,
+  isBenchmarkEditionMatrixWorkText } from '../../shared/matrix-benchmark-edition-work'
+import { assertQuarterSnapshotSource, assertQuarterSnapshotUpdate, QuarterSourceConflict,
+  quarterSnapshotType, serializeQuarterSnapshot } from '../../shared/charts/quarter-snapshot'
+import { isQuarterMatrixWorkText, quarterGalleryOperationPrefix, quarterGalleryTargetInput, quarterGalleryTokens,
+  quarterGalleryWorkPrefix, readQuarterMatrixWorkDocument, type QuarterMatrixWorkDocument } from '../../shared/matrix-quarter-work'
+import { pairedGalleryOperationPrefix, readPairedGallerySource, verifyPairedGalleryCreation,
+  type PairedGallerySource } from '../../shared/charts/paired-gallery-copy-proof'
+import { validId } from '../../shared/work-library'
+import { libraryIdentity } from './identity'
+import { assertRawMetricMatrixWorkUnchanged, readRawMetricMatrixWorkDocument, verifyNewRawMetricMatrixWorkSync,
+  writeRawMetricMatrixWorkDocument, type RawMetricMatrixWorkDocument } from '../../shared/charts/raw-metric-matrix-work'
+import { isRawMetricMatrixWorkText, rawMetricMatrixEnvelopeType, rawMetricMatrixOperationPrefix, RawMetricMatrixSourceConflict,
+  rawMetricMatrixTargetInput, rawMetricMatrixTokens, rawMetricMatrixWorkPrefix } from '../../shared/matrix-raw-metric-work'
 import * as ledger from './evaluation-ledger'
 import * as images from './images'
 import { libraryUsage } from './maintenance'
@@ -9,7 +56,7 @@ import * as publications from './publications'
 import * as metadata from './metadata'
 import * as catalog from './catalog'
 import * as migration from './migration'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, closeSync, openSync, readSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, linkSync, unlinkSync, copyFileSync, constants } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -38,6 +85,235 @@ function connect(path: string, readOnly = false): DatabaseSync {
 
 export type Snapshot = { id: string; version: number; body: Record<string, unknown> }
 export type SaveRequest = Omit<Snapshot, 'version'> & { baseVersion: number; operationId: string }
+
+export class ProtectedIntervalRestoreRequired extends Error {}
+export class ProtectedLinkedChartRestoreRequired extends Error {}
+export class ProtectedPairedChartRestoreRequired extends Error {}
+export class ProtectedPairedChartPublicationUnsupported extends Error {}
+
+export function isProtectedPairedChartSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'chart' && protectedChartWorkKind(item.body.document) === 'protected-paired'
+}
+
+export function requiresProtectedPairedChartRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isProtectedPairedChartSnapshot(item)) return false
+  try {
+    const protection = privateChart(item!.body)
+    return !validId(library) || protection?.type !== protectedPairedChartEnvelope ||
+      protection.privateOrigin.matrix.library !== library || protection.privateOrigin.originalGallery.library !== library
+  } catch { return true }
+}
+
+export function isProtectedLinkedChartSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'chart' && protectedChartWorkKind(item.body.document) === 'protected-linked'
+}
+
+export function requiresProtectedLinkedChartRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isProtectedLinkedChartSnapshot(item)) return false
+  try {
+    const protection = privateChart(item!.body)
+    return !validId(library) || protection?.type !== protectedLinkedChartEnvelope ||
+      protection.privateOrigin.source.library !== library || protection.privateOrigin.nativeSource.library !== library
+  } catch { return true }
+}
+export class LinkedMatrixRestoreRequired extends Error {}
+export class LinkedMatrixPublicationUnsupported extends Error {}
+export class CalibrationMatrixRestoreRequired extends Error {}
+export class CalibrationMatrixPublicationUnsupported extends Error {}
+export class PairedMatrixRestoreRequired extends Error {}
+export class PairedMatrixPublicationUnsupported extends Error {}
+export class RawMetricMatrixRestoreRequired extends Error {}
+export class RawMetricMatrixPublicationUnsupported extends Error {}
+
+export function isRawMetricMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isRawMetricMatrixWorkText(item.body.document)
+}
+
+export function requiresRawMetricMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isRawMetricMatrixSnapshot(item)) return false
+  try { return !validId(library) || privateRawMetric(item?.body)?.source.library !== library }
+  catch { return true }
+}
+
+export class PersonalityMatrixRestoreRequired extends Error {}
+export class PersonalityMatrixPublicationUnsupported extends Error {}
+
+export function isPersonalityMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isPersonalityMatrixWorkText(item.body.document)
+}
+
+export function requiresPersonalityMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isPersonalityMatrixSnapshot(item)) return false
+  try { return !validId(library) || privatePersonality(item?.body)?.source.library !== library }
+  catch { return true }
+}
+
+export class BenchmarkEditionMatrixRestoreRequired extends Error {}
+export class BenchmarkEditionMatrixPublicationUnsupported extends Error {}
+
+export function isBenchmarkEditionMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isBenchmarkEditionMatrixWorkText(item.body.document)
+}
+
+export function requiresBenchmarkEditionMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isBenchmarkEditionMatrixSnapshot(item)) return false
+  try { return !validId(library) || privateBenchmarkEdition(item?.body)?.source.library !== library }
+  catch { return true }
+}
+
+export class QuarterMatrixRestoreRequired extends Error {}
+export class QuarterMatrixPublicationUnsupported extends Error {}
+
+export function isQuarterMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isQuarterMatrixWorkText(item.body.document)
+}
+
+export function requiresQuarterMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isQuarterMatrixSnapshot(item)) return false
+  try { return !validId(library) || privateQuarter(item?.body)?.origin.source.library !== library }
+  catch { return true }
+}
+
+export function isPairedMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isPairedMatrixWorkText(item.body.document)
+}
+
+export function requiresPairedMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isPairedMatrixSnapshot(item)) return false
+  if (!validId(library)) return true
+  try { return privatePaired(item?.body)?.privateOrigin.source.library !== library }
+  catch { return true }
+}
+
+export function isCalibrationMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isCalibrationMatrixWorkText(item.body.document)
+}
+
+export function requiresCalibrationMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isCalibrationMatrixSnapshot(item)) return false
+  try { return !validId(library) || privateCalibration(item!.body)?.origin.source.library !== library }
+  catch { return true }
+}
+
+export function isLinkedMatrixSnapshot(item: Snapshot | null): boolean {
+  return item?.body.kind === 'matrix' && isLinkedMatrixWorkText(item.body.document)
+}
+
+export function requiresLinkedMatrixRestore(item: Snapshot | null, library: unknown): boolean {
+  if (!isLinkedMatrixSnapshot(item)) return false
+  try { return !validId(library) || privateLinked(item!.body)?.source.library !== library }
+  catch { return true }
+}
+
+/** Restored SQLite bytes are intact but membership in a new library is not
+ * proof of the original interval lineage. No cross-library mapping is stored
+ * yet. Future verified restore proofs must be issued by the store, not a header.
+ */
+export function requiresProtectedIntervalRestore(item: Snapshot | null, library: unknown): boolean {
+  const body = item?.body;
+  if (!item || body?.kind !== 'chart' || protectedChartWorkKind(body.document) !== 'protected-interval') return false;
+  return !validId(library) || typeof body.id !== 'string' || typeof body.document !== 'string' ||
+    !canAccessProtectedIntervalRevision(library, { id: item.id, version: item.version,
+      body: { id: body.id, kind: 'chart', document: body.document } });
+}
+
+function privateChart(body: Record<string, unknown> | undefined) {
+  return body?.kind === 'chart' ? readChartWorkProtection(body.document) : undefined
+}
+
+function privateInterval(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return typeof text === 'string' && isIntervalMatrixWorkText(text) ? readIntervalMatrixWorkDocument(text) : undefined
+}
+
+function privateTimeline(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isTimelineMatrixWorkText(text) ? readTimelineSnapshotCodec(text) : undefined
+}
+
+function privateLinked(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isLinkedMatrixWorkText(text) ? readLinkedMatrixWorkDocument(text) : undefined
+}
+
+function privateCalibration(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isCalibrationMatrixWorkText(text) ? readCalibrationMatrixWorkDocument(text) : undefined
+}
+
+function privatePaired(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isPairedMatrixWorkText(text) ? readProtectedPairedMatrix(text) : undefined
+}
+
+function privateRawMetric(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isRawMetricMatrixWorkText(text) ? readRawMetricMatrixWorkDocument(text) : undefined
+}
+
+function assertPrivateRawMetricLibrary(document: RawMetricMatrixWorkDocument, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new RawMetricMatrixRestoreRequired()
+  }
+}
+
+function privatePersonality(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isPersonalityMatrixWorkText(text) ? readPersonalityRawMatrixWork(text) : undefined
+}
+
+function assertPrivatePersonalityLibrary(document: PersonalityRawMatrixWork, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new PersonalityMatrixRestoreRequired()
+  }
+}
+
+function privateBenchmarkEdition(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isBenchmarkEditionMatrixWorkText(text) ? readBenchmarkEditionMatrixWork(text) : undefined
+}
+
+function assertPrivateBenchmarkEditionLibrary(document: BenchmarkEditionMatrixWork, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new BenchmarkEditionMatrixRestoreRequired()
+  }
+}
+
+function privateQuarter(body: Record<string, unknown> | undefined) {
+  const text = body?.kind === 'matrix' ? body.document : undefined
+  return isQuarterMatrixWorkText(text) ? readQuarterMatrixWorkDocument(text) : undefined
+}
+
+function assertPrivateQuarterLibrary(document: QuarterMatrixWorkDocument, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.origin.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new QuarterMatrixRestoreRequired()
+  }
+}
+
+function assertPrivatePairedLibrary(document: ProtectedPairedMatrix, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.privateOrigin.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new PairedMatrixRestoreRequired()
+  }
+}
+
+function assertPrivateCalibrationLibrary(document: CalibrationMatrixWorkDocument, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.origin.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new CalibrationMatrixRestoreRequired()
+  }
+}
+
+function assertPrivateLinkedLibrary(document: LinkedMatrixWorkDocument, library: unknown, store: WorkStore) {
+  if (!validId(library) || document.source.library !== library || libraryIdentity(store).id !== library) {
+    throw new LinkedMatrixRestoreRequired()
+  }
+}
+
+function assertLinkedMatrixUnchanged(before: LinkedMatrixWorkDocument | undefined, after: LinkedMatrixWorkDocument | undefined) {
+  if (!before && !after) return
+  if (!before || !after) throw new LinkedMatrixWorkConflict("已有作品不能升级为私有档位作品，也不能移除原连线来源。")
+  try { assertLinkedMatrixWorkSourceUnchanged(before, after) }
+  catch { throw new LinkedMatrixWorkConflict("只能编辑原档位的 X/Y 数值；来源、样本、轴及连线顺序不变。") }
+}
 
 const filename = 'workspace.sqlite'
 const appId = 0x57424141 // WBAA
@@ -376,6 +652,91 @@ export class WorkStore {
 
   directory(): catalog.Summary[] { return catalog.directory(this.db) }
 
+  /** Directory/metadata expose neither the private scope nor any raw answers.
+   * Only reserved targets need a scope lookup; SQLite extracts it without opening a chart codec. */
+  canListCalibrationSummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(calibrationGalleryWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.origin.source.library') AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(id)
+    return row?.type !== calibrationSnapshotType || (validId(library) && row.scope === library)
+  }
+
+  /** Fetch the scope only for the reserved deterministic targets; never hydrate
+   * the proof or raw observations when deciding visibility of ordinary rows. */
+  canListRawMetricSummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(rawMetricMatrixWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(id)
+    return row?.type !== rawMetricMatrixEnvelopeType || (validId(library) && row.scope === library)
+  }
+
+  /** Only deterministic quarter targets need this scope check; never expose their source IDs. */
+  canListQuarterSummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(quarterGalleryWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.origin.source.library') AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(id)
+    return row?.type !== quarterSnapshotType || (validId(library) && row.scope === library)
+  }
+
+  canListPersonalitySummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(personalityGalleryWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(id)
+    return row?.type !== personalityMatrixEnvelopeType || (validId(library) && row.scope === library)
+  }
+
+  /** Stable benchmark destinations are scoped without decoding their private cells. */
+  canListBenchmarkEditionSummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(benchmarkEditionGalleryWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(id)
+    return row?.type !== benchmarkEditionMatrixType || (validId(library) && row.scope === library)
+  }
+
+  /** Ordinary directory summaries carry no private origin. A restored copy
+   * outside its original library is not an authorized catalog entry. */
+  canListProtectedPairedChartSummary(id: string, library: unknown): boolean {
+    return catalog.canListProtectedPairedChart(this.db, id, library)
+  }
+
+  canListProtectedLinkedChartSummary(id: string, library: unknown): boolean {
+    if (!id.startsWith(protectedLinkedChartWorkPrefix)) return true
+    const row = this.db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.privateOrigin.source.library') AS scope," +
+      "json_extract(d,'$.privateOrigin.nativeSource.library') AS nativeScope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='chart')"
+    ).get(id)
+    return row?.type !== protectedLinkedChartEnvelope || (validId(library) && row.scope === library && row.nativeScope === library)
+  }
+
+  /** List no foreign private pairs, and never return their source scope.
+   * A directory can do one optional indexed lookup for a whole group of summaries. */
+  unscopedPairedSummaries(library: unknown, id: string | null = null): Set<string> {
+    const scope = validId(library) ? library : ''
+    const target = id ?? ''
+    return new Set(this.db.prepare(
+      "SELECT id FROM (SELECT c.id,CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.kind='matrix' AND (? = '' OR c.id=?)) " +
+      "WHERE json_extract(d,'$.type')=? AND (? = '' OR json_extract(d,'$.privateOrigin.source.library') IS NOT ?)"
+    ).all(target, target, pairedMatrixWorkEnvelope, scope, scope).map(row => String(row.id)))
+  }
+
   publications(id: string, kind: 'matrix' | 'ranking' = 'matrix') { return publications.index(this.db, id, kind) }
   publication(id: string, version: number, kind: 'matrix' | 'ranking' = 'matrix') {
     return publications.read(this.db, id, version, kind)
@@ -391,7 +752,20 @@ export class WorkStore {
     return publications.save(this.db, id, version, () => this.get(id), 'ranking', includePublicSources)
   }
   publishMatrix(id: string, version: number) {
-    return publications.save(this.db, id, version, () => this.get(id))
+    if (id.startsWith(protectedPairedChartWorkPrefix) && isProtectedPairedChartSnapshot(this.get(id))) {
+      throw new ProtectedPairedChartPublicationUnsupported()
+    }
+    return publications.save(this.db, id, version, () => {
+      const item = this.get(id)
+      if (isLinkedMatrixSnapshot(item)) throw new LinkedMatrixPublicationUnsupported()
+      if (isCalibrationMatrixSnapshot(item)) throw new CalibrationMatrixPublicationUnsupported()
+      if (isPairedMatrixSnapshot(item)) throw new PairedMatrixPublicationUnsupported()
+      if (isQuarterMatrixSnapshot(item)) throw new QuarterMatrixPublicationUnsupported()
+      if (isRawMetricMatrixSnapshot(item)) throw new RawMetricMatrixPublicationUnsupported()
+      if (isPersonalityMatrixSnapshot(item)) throw new PersonalityMatrixPublicationUnsupported()
+      if (isBenchmarkEditionMatrixSnapshot(item)) throw new BenchmarkEditionMatrixPublicationUnsupported()
+      return item
+    })
   }
 
   recentEdits(items: boolean) { return metadata.recentEdits(this.db, items) }
@@ -513,21 +887,46 @@ export class WorkStore {
       .get(new Date().toISOString(), id)) fail('INVALID')
   }
 
-  recover(id: string, version: number, targetVersion: number, operationId: string) {
+  recover(id: string, version: number, targetVersion: number, operationId: string, joinedWorkLibrary?: string) {
     checkToken(id)
     if (!Number.isSafeInteger(targetVersion) || targetVersion < 1 || targetVersion > version) fail('INVALID')
     const row = this.db.prepare('SELECT * FROM revisions WHERE id=? AND version=?').get(id, targetVersion)
     if (!row) fail('INVALID')
-    return this.save({ id, baseVersion: version, operationId, body: snapshot(row, this.db).body })
+    const historical = snapshot(row, this.db)
+    return this.save({ id, baseVersion: version, operationId, body: historical.body },
+      undefined, undefined, joinedWorkLibrary, undefined, undefined, undefined,
+      isPersonalityMatrixSnapshot(historical) ? targetVersion : undefined)
   }
 
-  trash(id: string, version: number, trashed: boolean): Snapshot {
+  trash(id: string, version: number, trashed: boolean, joinedWorkLibrary?: string): Snapshot {
     checkToken(id)
     if (!Number.isSafeInteger(version) || version < 1 || typeof trashed !== 'boolean') fail('INVALID')
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const current = this.get(id)
       if (!current) fail('INVALID')
+      if (isProtectedLinkedChartSnapshot(current) &&
+          (requiresProtectedLinkedChartRestore(current, joinedWorkLibrary) || libraryIdentity(this).id !== joinedWorkLibrary)) {
+        throw new ProtectedLinkedChartRestoreRequired()
+      }
+      if (isProtectedPairedChartSnapshot(current) &&
+          (requiresProtectedPairedChartRestore(current, joinedWorkLibrary) || libraryIdentity(this).id !== joinedWorkLibrary)) {
+        throw new ProtectedPairedChartRestoreRequired()
+      }
+      const linked = privateLinked(current.body)
+      if (linked) assertPrivateLinkedLibrary(linked, joinedWorkLibrary, this)
+      const calibration = privateCalibration(current.body)
+      if (calibration) assertPrivateCalibrationLibrary(calibration, joinedWorkLibrary, this)
+      const paired = privatePaired(current.body)
+      if (paired) assertPrivatePairedLibrary(paired, joinedWorkLibrary, this)
+      const quarter = privateQuarter(current.body)
+      if (quarter) assertPrivateQuarterLibrary(quarter, joinedWorkLibrary, this)
+      const rawMetric = privateRawMetric(current.body)
+      if (rawMetric) assertPrivateRawMetricLibrary(rawMetric, joinedWorkLibrary, this)
+      const personality = privatePersonality(current.body)
+      if (personality) assertPrivatePersonalityLibrary(personality, joinedWorkLibrary, this)
+      const benchmarkEdition = privateBenchmarkEdition(current.body)
+      if (benchmarkEdition) assertPrivateBenchmarkEditionLibrary(benchmarkEdition, joinedWorkLibrary, this)
       const previous = this.db.prepare('SELECT trashed FROM work_catalog WHERE id=?').get(id)
       const operation = 'trash:' + id + ':' + version + ':' + Number(trashed)
       if (current.version !== version) {
@@ -576,12 +975,103 @@ export class WorkStore {
   }
 
   // One immutable append. Only its caller owns the transaction boundary.
-  private append(request: SaveRequest, body: string) {
+  private append(request: SaveRequest, body: string, joinedWorkLibrary?: string, pairedInitialVerified = false, personalityHistoryVersion?: number) {
     if (!this.db.isTransaction) fail('INVALID')
     const { id, operationId, baseVersion } = request
     const head = this.db.prepare('SELECT version,trashed,kind FROM work_catalog WHERE id=?').get(id)
     if (head && head.kind !== (request.body.kind ?? 'ranking')) fail('VERSION_CONFLICT')
     if ((head?.version ?? 0) !== baseVersion || head?.trashed === 1) fail('VERSION_CONFLICT')
+    if (request.body.kind === 'matrix') {
+      const interval = privateInterval(request.body)
+      const timeline = privateTimeline(request.body)
+      const linked = privateLinked(request.body)
+      const calibration = privateCalibration(request.body)
+      const paired = privatePaired(request.body)
+      const quarter = privateQuarter(request.body)
+      const rawMetric = privateRawMetric(request.body)
+      const personality = privatePersonality(request.body)
+      const benchmarkEdition = privateBenchmarkEdition(request.body)
+      // Recovery and all other matrix appends share the transactional before-image.
+      if (head) {
+        const current = this.get(id)?.body
+        assertTimelineMatrixWorkUnchanged(privateTimeline(current), timeline)
+        assertIntervalMatrixWorkUnchanged(privateInterval(current), interval)
+        const previousLinked = privateLinked(current)
+        if (previousLinked) assertPrivateLinkedLibrary(previousLinked, joinedWorkLibrary, this)
+        assertLinkedMatrixUnchanged(previousLinked, linked)
+        const previousCalibration = privateCalibration(current)
+        if (previousCalibration) assertPrivateCalibrationLibrary(previousCalibration, joinedWorkLibrary, this)
+        if (previousCalibration && calibration) assertCalibrationSnapshotUpdate(previousCalibration, calibration)
+        else if (previousCalibration || calibration) {
+          throw new CalibrationSourceConflict("已有作品不能升级为校准快照，也不能移除原校准来源。")
+        }
+        const previousPaired = privatePaired(current)
+        if (previousPaired) assertPrivatePairedLibrary(previousPaired, joinedWorkLibrary, this)
+        assertPairedMatrixWorkUnchanged(previousPaired, paired)
+        const previousRawMetric = privateRawMetric(current)
+        if (previousRawMetric) assertPrivateRawMetricLibrary(previousRawMetric, joinedWorkLibrary, this)
+        if (previousRawMetric && rawMetric) {
+          try { assertRawMetricMatrixWorkUnchanged(previousRawMetric, rawMetric) }
+          catch { throw new RawMetricMatrixSourceConflict("原值编辑不能更改原图、同名稳定绑定或观测基线。") }
+        } else if (previousRawMetric || rawMetric) {
+          throw new RawMetricMatrixSourceConflict("已有作品不能升级为私有原值格式，也不能移除原值来源。")
+        }
+        const previousQuarter = privateQuarter(current)
+        if (previousQuarter) assertPrivateQuarterLibrary(previousQuarter, joinedWorkLibrary, this)
+        if (previousQuarter && quarter) assertQuarterSnapshotUpdate(previousQuarter, quarter)
+        else if (previousQuarter || quarter) {
+          throw new QuarterSourceConflict("已有作品不能升级为季度快照，也不能移除原季度来源。")
+        }
+        const previousPersonality = privatePersonality(current)
+        if (previousPersonality) assertPrivatePersonalityLibrary(previousPersonality, joinedWorkLibrary, this)
+        if (previousPersonality && personality) {
+          try {
+            if (personalityHistoryVersion !== undefined) {
+              const revision = this.db.prepare('SELECT * FROM revisions WHERE id=? AND version=?').get(id, personalityHistoryVersion)
+              const historical = revision && snapshot(revision, this.db)
+              if (!historical || !isDeepStrictEqual(historical.body, request.body)) {
+                throw new TypeError("仅可恢复此作品自己的真实历史字节。")
+              }
+              assertPersonalityRawBindingsUnchanged(previousPersonality, personality)
+            } else assertPersonalityRawUpdate(previousPersonality, personality)
+          } catch {
+            throw new PersonalityMatrixSourceConflict("不能改完整原池、已选原模型、原权重或抹除原值编辑标记。")
+          }
+        } else if (previousPersonality || personality) {
+          throw new PersonalityMatrixSourceConflict("已有作品不能升级成人格原值格式，也不能移除其稳定绑定。")
+        }
+        const previousEdition = privateBenchmarkEdition(current)
+        if (previousEdition) assertPrivateBenchmarkEditionLibrary(previousEdition, joinedWorkLibrary, this)
+        if (previousEdition && benchmarkEdition) assertBenchmarkEditionMatrixUpdate(previousEdition, benchmarkEdition)
+        else if (previousEdition || benchmarkEdition) {
+          throw new BenchmarkEditionSourceConflict("既有作品不能升级成受保护版本并排，也不能移除它的原定版本绑定。")
+        }
+      } else if (personality) {
+        assertPrivatePersonalityLibrary(personality, joinedWorkLibrary, this)
+        this.assertActivePersonalitySource(personality, id, operationId)
+      } else if (benchmarkEdition) {
+        assertPrivateBenchmarkEditionLibrary(benchmarkEdition, joinedWorkLibrary, this)
+        this.assertActiveBenchmarkEditionSource(benchmarkEdition, id, operationId, joinedWorkLibrary)
+      } else if (rawMetric) {
+        assertPrivateRawMetricLibrary(rawMetric, joinedWorkLibrary, this)
+        this.assertActiveRawMetricSource(rawMetric)
+      } else if (quarter) {
+        assertPrivateQuarterLibrary(quarter, joinedWorkLibrary, this)
+        this.assertActiveQuarterSource(quarter, id, operationId, joinedWorkLibrary)
+      } else if (paired) {
+        if (!pairedInitialVerified) throw new PairedMatrixWorkConflict("新受保护配对须在事务内核准活动原图。")
+      } else if (calibration) {
+        assertPrivateCalibrationLibrary(calibration, joinedWorkLibrary, this)
+        this.assertActiveCalibrationSource(calibration, joinedWorkLibrary)
+      } else if (linked) {
+        assertPrivateLinkedLibrary(linked, joinedWorkLibrary, this)
+        this.assertActiveLinkedSource(linked)
+      } else if (interval && !validId(joinedWorkLibrary)) {
+        throw new IntervalMatrixWorkConflict("请明确加入工作库后创建私有区间矩阵。")
+      } else if (timeline && !validId(joinedWorkLibrary)) {
+        throw new TimelineMatrixWorkConflict("请明确加入工作库后创建私有时序快照。")
+      }
+    }
     const version = baseVersion + 1
     this.db.prepare('INSERT INTO revisions (id, version, operation_id, body) VALUES (?, ?, ?, ?)')
       .run(id, version, operationId, images.pack(this.db, id, version, body))
@@ -590,10 +1080,315 @@ export class WorkStore {
     return version
   }
 
-  save(request: SaveRequest, modelBatch?: string, providerBatch?: string): { snapshot: Snapshot; replayed: boolean } {
+  private assertActiveIntervalSource(source: IntervalGallerySource, axes: string, expected: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const active = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    if (!active || active.version !== source.version || active.body.kind !== 'chart' || typeof active.body.document !== 'string') {
+      throw new IntervalMatrixWorkConflict("原区间图已变更或不在活动目录；未创建副本。")
+    }
+    let rebuilt: string
+    try {
+      rebuilt = intervalGalleryWorkDocument(readStrictIntervalGallerySource(active.body.document), source, axes)
+    } catch {
+      throw new IntervalMatrixWorkConflict("原区间图无法核对该框选；未创建副本。")
+    }
+    if (rebuilt !== expected) throw new IntervalMatrixWorkConflict("副本与原区间记录不一致；未创建。")
+  }
+
+  private assertActiveTimelineSource(source: TimelineGallerySource, axes: string, expected: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const active = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    if (!active || active.version !== source.version || active.body.kind !== 'chart' || typeof active.body.document !== 'string') {
+      throw new TimelineMatrixWorkConflict("原时序图已变更或不在活动目录；未创建快照。")
+    }
+    let rebuilt: string
+    try { rebuilt = timelineGalleryDocument(active.body.document, source, axes) }
+    catch { throw new TimelineMatrixWorkConflict("不能从原图无损核对该 UTC 时刻；未创建快照。") }
+    if (rebuilt !== expected) throw new TimelineMatrixWorkConflict("快照与原图的 UTC 原始记录不一致；未创建。")
+  }
+
+  private assertActiveLinkedSource(document: LinkedMatrixWorkDocument) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const source = document.source
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const active = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    if (!active || active.version !== source.version || active.body.id !== source.id ||
+        active.body.kind !== 'chart' || typeof active.body.document !== 'string') {
+      throw new LinkedMatrixWorkConflict("原档位图已变更或不在活动目录；未创建副本。")
+    }
+    try {
+      verifyNewLinkedMatrixWorkSync(document, { id: source.id, library: source.library, version: active.version,
+        raw: active.body.document }, bytes => createHash('sha256').update(bytes).digest('hex'))
+    } catch {
+      throw new LinkedMatrixWorkConflict("不能从活动原图核对完整连线、原始字节和最初坐标；未创建副本。")
+    }
+  }
+
+  private assertActiveCalibrationSource(document: CalibrationMatrixWorkDocument, joinedWorkLibrary?: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const source = document.origin.source
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const head = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    try {
+      if (!head || typeof head.body.document !== 'string' ||
+          createHash('sha256').update(calibrationSourceUtf8(head.body.document)).digest('hex') !== source.rawSha256) {
+        throw new Error('source bytes changed')
+      }
+      assertCalibrationSnapshotSource(document, joinedWorkLibrary, { ...head, trashed: false })
+    } catch {
+      throw new CalibrationSourceConflict("不能从同库活动原图核对原始 UTF-8、完整校准队列或顺序；未创建副本。")
+    }
+  }
+
+  private assertActiveRawMetricSource(document: RawMetricMatrixWorkDocument) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const { source } = document
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const active = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    if (!active || active.version !== source.version || active.body.kind !== 'chart' || active.body.id !== source.id ||
+        typeof active.body.document !== 'string') throw new RawMetricMatrixSourceConflict("来源图表已变化或不在活动目录，未创建副本。")
+    try {
+      verifyNewRawMetricMatrixWorkSync(document, { library: source.library, id: source.id, version: active.version,
+        raw: active.body.document }, bytes => createHash('sha256').update(bytes).digest('hex'))
+    } catch {
+      throw new RawMetricMatrixSourceConflict("不能从活动原图核对原始字节、选中行及原始列，未创建副本。")
+    }
+  }
+
+  private assertActivePersonalitySource(document: PersonalityRawMatrixWork, id: string, operationId: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const { source } = document
+    const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+    const tokens = personalityGalleryTokens(hash(personalityGalleryTargetInput(document)))
+    if (id !== tokens.id || operationId !== tokens.operationId || source.id === id) {
+      throw new PersonalityMatrixSourceConflict("目标身份与原图及已确认的原模型选择不一致。")
+    }
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const head = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    if (!head || head.body.id !== source.id || head.body.kind !== 'chart' || typeof head.body.document !== 'string') {
+      throw new PersonalityMatrixSourceConflict("来源不在当前库的活动目录，或其版本已改。")
+    }
+    try {
+      verifyNewPersonalityRawMatrixWorkSync(document, { ...source, raw: head.body.document }, hash)
+    } catch {
+      throw new PersonalityMatrixSourceConflict("不能核对活动原图的精确原字节、完整原池、原权重和明确选项。")
+    }
+  }
+
+  private assertActiveBenchmarkEditionSource(document: BenchmarkEditionMatrixWork, id: string, operationId: string, joinedWorkLibrary?: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const source = document.source
+    const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+    const tokens = benchmarkEditionGalleryTokens(hash(benchmarkEditionGalleryTargetInput(document)))
+    if (id !== tokens.id || operationId !== tokens.operationId || id === source.id) {
+      throw new BenchmarkEditionSourceConflict("目标标识与同库原图、原定两版或已确认的完整框选不一致。")
+    }
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const head = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    assertBenchmarkEditionMatrixSource(document, joinedWorkLibrary, head && { ...head, trashed: false }, hash)
+  }
+
+  private assertActiveQuarterSource(document: QuarterMatrixWorkDocument, id: string, operationId: string, joinedWorkLibrary?: string) {
+    if (!this.db.isTransaction) fail('INVALID')
+    const source = document.origin.source
+    const input = quarterGalleryTargetInput(serializeQuarterSnapshot(document))
+    const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+    const tokens = quarterGalleryTokens(hash(new TextEncoder().encode(input)))
+    if (id === source.id || id !== tokens.id || operationId !== tokens.operationId) {
+      throw new QuarterSourceConflict("季度副本标识与活动原图、原始字节或完整组选取不一致。")
+    }
+    const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+    const head = row?.kind === 'chart' && row.version === source.version && row.trashed === 0 ? this.get(source.id) : null
+    assertQuarterSnapshotSource(document, joinedWorkLibrary, head && { ...head, trashed: false }, hash)
+  }
+
+  save(request: SaveRequest, modelBatch?: string, providerBatch?: string, joinedWorkLibrary?: string,
+    intervalSource?: IntervalGallerySource, timelineSource?: TimelineGallerySource, pairedSource?: PairedGallerySource, personalityHistoryVersion?: number):
+    { snapshot: Snapshot; replayed: boolean } {
     if (!request || typeof request !== 'object') fail('INVALID')
+    const protectedNext = privateChart(request.body)
+    const protectedPaired = protectedNext?.type === protectedPairedChartEnvelope ? protectedNext : undefined
+    if (protectedPaired) {
+      if (!validId(joinedWorkLibrary) || protectedPaired.privateOrigin.matrix.library !== joinedWorkLibrary ||
+          protectedPaired.privateOrigin.originalGallery.library !== joinedWorkLibrary || libraryIdentity(this).id !== joinedWorkLibrary) {
+        throw new ProtectedPairedChartRestoreRequired()
+      }
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key)) ||
+          request.body.document !== serializeChartWorkProtection(protectedPaired)) {
+        throw new ProtectedPairedChartWorkConflict("须写入完整、规范的原生配对私有正文。")
+      }
+    }
+    const protectedLinked = protectedNext?.type === protectedLinkedChartEnvelope ? protectedNext : undefined
+    if (protectedLinked) {
+      if (!validId(joinedWorkLibrary) || protectedLinked.privateOrigin.source.library !== joinedWorkLibrary ||
+          protectedLinked.privateOrigin.nativeSource.library !== joinedWorkLibrary || libraryIdentity(this).id !== joinedWorkLibrary) {
+        throw new ProtectedLinkedChartRestoreRequired()
+      }
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new ProtectedLinkedChartWorkConflict("必须完整保留档位私有正文，不能夹带其他字段。")
+      }
+    }
+    if (protectedNext?.type === 'wildbench-protected-interval' &&
+        (!validId(joinedWorkLibrary) || Object.keys(request.body).length !== 3 ||
+         !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key)))) {
+      throw new ProtectedIntervalChartWorkConflict("须加入工作库并只写入完整的私有区间图表正文。")
+    }
+    const interval = privateInterval(request.body)
+    const timeline = privateTimeline(request.body)
+    const linked = privateLinked(request.body)
+    const calibration = privateCalibration(request.body)
+    const paired = privatePaired(request.body)
+    const quarter = privateQuarter(request.body)
+    const rawMetric = privateRawMetric(request.body)
+    const personality = privatePersonality(request.body)
+    if (personality) {
+      assertPrivatePersonalityLibrary(personality, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new PersonalityMatrixSourceConflict("人格编辑正文不能夹带字段。")
+      }
+    }
+    const benchmarkEdition = privateBenchmarkEdition(request.body)
+    if (benchmarkEdition) {
+      assertPrivateBenchmarkEditionLibrary(benchmarkEdition, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new BenchmarkEditionSourceConflict("版本并排保存只接受完整保护正文，不能夹带其他字段。")
+      }
+    }
+    if (rawMetric) {
+      assertPrivateRawMetricLibrary(rawMetric, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new RawMetricMatrixSourceConflict("仅保存完整私有原值正文，不允许附加字段。")
+      }
+    }
+    if (quarter) {
+      assertPrivateQuarterLibrary(quarter, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new QuarterSourceConflict("须保留完整的独立季度原观测正文，不能夹带其他字段。")
+      }
+    }
+    if (paired) {
+      assertPrivatePairedLibrary(paired, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key)) ||
+          request.body.document !== serializeProtectedPairedMatrix(paired)) {
+        throw new PairedMatrixWorkConflict("须提交完整、规范且无附加字段的受保护配对正文。")
+      }
+    }
+    if (calibration) {
+      assertPrivateCalibrationLibrary(calibration, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new CalibrationSourceConflict("校准快照必须保留独立的原始回答正文，不能夹带其他字段。")
+      }
+    }
+    if (linked) {
+      assertPrivateLinkedLibrary(linked, joinedWorkLibrary, this)
+      if (Object.keys(request.body).length !== 3 || !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key))) {
+        throw new LinkedMatrixWorkConflict("须保留完整私有档位正文，不能夹带其他字段。")
+      }
+    }
+    if (timeline && (!validId(joinedWorkLibrary) || Object.keys(request.body).length !== 3 ||
+        !['id', 'kind', 'document'].every(key => Object.hasOwn(request.body, key)))) {
+      throw new TimelineMatrixWorkConflict("须加入原工作库并保留完整的时序快照正文。")
+    }
+    if (protectedNext) request = { ...request, body: { ...request.body, document: serializeChartWorkProtection(protectedNext) } }
+    else if (interval) request = { ...request, body: { ...request.body, document: writeIntervalMatrixWorkDocument(interval) } }
+    else if (timeline) request = { ...request, body: { ...request.body, document: serializeTimelineSnapshotCodec(timeline) } }
+    else if (linked) request = { ...request, body: { ...request.body, document: writeLinkedMatrixWorkDocument(linked) } }
+    else if (calibration) request = { ...request, body: { ...request.body, document: serializeCalibrationSnapshot(calibration) } }
+    else if (quarter) request = { ...request, body: { ...request.body, document: serializeQuarterSnapshot(quarter) } }
+    else if (rawMetric) request = { ...request, body: { ...request.body, document: writeRawMetricMatrixWorkDocument(rawMetric) } }
+    else if (personality) request = { ...request, body: { ...request.body, document: writePersonalityRawMatrixWork(personality) } }
+    else if (benchmarkEdition) request = { ...request, body: { ...request.body, document: writeBenchmarkEditionMatrixWork(benchmarkEdition) } }
     const body = bodyJSON(request)
     const { id, operationId, baseVersion } = request
+    const firstPersonality = personality !== undefined && baseVersion === 0
+    if (operationId.startsWith(personalityGalleryOperationPrefix) !== firstPersonality ||
+        (personality && !id.startsWith(personalityGalleryWorkPrefix)) ||
+        (id.startsWith(personalityGalleryWorkPrefix) && baseVersion === 0 && !firstPersonality)) fail('OPERATION_CONFLICT')
+    const firstBenchmarkEdition = benchmarkEdition !== undefined && baseVersion === 0
+    if (operationId.startsWith(benchmarkEditionGalleryOperationPrefix) !== firstBenchmarkEdition ||
+        (benchmarkEdition && !id.startsWith(benchmarkEditionGalleryWorkPrefix)) ||
+        (id.startsWith(benchmarkEditionGalleryWorkPrefix) && baseVersion === 0 && !firstBenchmarkEdition)) fail('OPERATION_CONFLICT')
+    if (operationId.startsWith(quarterGalleryOperationPrefix) !== (quarter !== undefined && baseVersion === 0)) {
+      fail('OPERATION_CONFLICT')
+    }
+    const pairedProof = pairedSource === undefined ? undefined : readPairedGallerySource(pairedSource)
+    if (Boolean(pairedProof) !== (!!paired && baseVersion === 0) ||
+        operationId.startsWith(pairedGalleryOperationPrefix) !== Boolean(pairedProof)) {
+      throw new PairedMatrixWorkConflict("仅配对创建可提交活动原图、原始字节摘要与完整左右行列证明。")
+    }
+    const source = intervalSource === undefined ? undefined : readIntervalGallerySource(intervalSource)
+    if (operationId.startsWith(intervalGalleryOperationPrefix) !== !!source) fail('OPERATION_CONFLICT')
+    const fromTimeline = timelineSource === undefined ? undefined : readTimelineGallerySource(timelineSource)
+    if (operationId.startsWith(timelineGalleryOperationPrefix) !== !!fromTimeline) fail('OPERATION_CONFLICT')
+    if (timeline && baseVersion === 0 && !fromTimeline) {
+      throw new TimelineMatrixWorkConflict("新时序快照须提交原工作库作品、活动版本和精确 UTC 时刻。")
+    }
+    const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+    if (operationId.startsWith(rawMetricMatrixOperationPrefix) !== (rawMetric !== undefined && baseVersion === 0) ||
+        (id.startsWith(rawMetricMatrixWorkPrefix) && baseVersion === 0 && !rawMetric)) fail('OPERATION_CONFLICT')
+    if (rawMetric && baseVersion === 0) {
+      const tokens = rawMetricMatrixTokens(hash(rawMetricMatrixTargetInput(rawMetric)))
+      if (id !== tokens.id || operationId !== tokens.operationId || id === rawMetric.source.id) {
+        throw new RawMetricMatrixSourceConflict("副本标识与同库原图及所选原值不一致，未写入。")
+      }
+    }
+    const firstNativePaired = protectedPaired !== undefined && baseVersion === 0
+    if (operationId.startsWith(protectedPairedChartOperationPrefix) !== firstNativePaired ||
+        (protectedPaired && !id.startsWith(protectedPairedChartWorkPrefix)) ||
+        (id.startsWith(protectedPairedChartWorkPrefix) && baseVersion === 0 && !firstNativePaired)) {
+      throw new ProtectedPairedChartWorkConflict("配对新建或编辑的作品与操作标识不符合专用保护格式。")
+    }
+    const firstNativeLinked = protectedLinked !== undefined && baseVersion === 0
+    if (operationId.startsWith(protectedLinkedChartOperationPrefix) !== firstNativeLinked) fail('OPERATION_CONFLICT')
+    if (baseVersion === 0 && id.startsWith(protectedLinkedChartWorkPrefix) && !firstNativeLinked) fail('OPERATION_CONFLICT')
+    if (protectedLinked && firstNativeLinked) {
+      const tokens = protectedLinkedChartTokens(hash(protectedLinkedChartTargetInput(protectedLinked)))
+      const { source, nativeSource } = protectedLinked.privateOrigin
+      if (id !== tokens.id || operationId !== tokens.operationId || id === source.id || id === nativeSource.id) {
+        throw new ProtectedLinkedChartWorkConflict("目标图表标识与活动原矩阵或明确整组选取不一致；未创建。")
+      }
+    }
+    if (operationId.startsWith(calibrationGalleryOperationPrefix) !== (calibration !== undefined && baseVersion === 0)) fail('OPERATION_CONFLICT')
+    if (calibration && baseVersion === 0) {
+      const tokens = calibrationGalleryTokens(hash(calibrationGalleryTargetInput(request.body.document as string)))
+      if (id === calibration.origin.source.id || id !== tokens.id || operationId !== tokens.operationId) {
+        throw new CalibrationSourceConflict("校准副本标识与原图版本、原始字节或完整队列不一致。")
+      }
+    }
+    if (operationId.startsWith(linkedGalleryOperationPrefix) !== (linked !== undefined && baseVersion === 0)) fail('OPERATION_CONFLICT')
+    if (linked && baseVersion === 0) {
+      const tokens = linkedGalleryTokens(hash(linkedGalleryTargetInput(linked)))
+      if (id === linked.source.id || id !== tokens.id || operationId !== tokens.operationId) {
+        throw new LinkedMatrixWorkConflict("档位副本标识与同库原图版本或整组选择不一致。")
+      }
+    }
+    let timelineProof: { source: TimelineGallerySource; axes: string; expected: string } | undefined
+    if (fromTimeline) {
+      const expected = request.body.document
+      if (!timeline || !validId(joinedWorkLibrary) || baseVersion !== 0 || id === fromTimeline.id || typeof expected !== 'string') {
+        throw new TimelineMatrixWorkConflict("只能从工作库的原图创建独立时序快照。")
+      }
+      const tokens = timelineGalleryTokens(hash(timelineGalleryTargetInput(joinedWorkLibrary, fromTimeline, expected)))
+      if (id !== tokens.id || operationId !== tokens.operationId) {
+        throw new TimelineMatrixWorkConflict("目标标识与原图、UTC 时刻或待写正文不一致。")
+      }
+      timelineProof = { source: fromTimeline, axes: hash(timelineGalleryAxesInput(joinedWorkLibrary, fromTimeline)), expected }
+    }
+    let sourceProof: { source: IntervalGallerySource; axes: string; expected: string } | undefined
+    if (source) {
+      const expected = request.body.document
+      if (!interval || !validId(joinedWorkLibrary) || baseVersion !== 0 || id === source.id ||
+          Object.keys(request.body).length !== 3 || typeof expected !== 'string') {
+        throw new IntervalMatrixWorkConflict("原图复制须在现工作库创建新区间作品。")
+      }
+      const tokens = intervalGalleryTokens(hash(intervalGalleryTargetInput(joinedWorkLibrary, source, expected)))
+      if (id !== tokens.id || operationId !== tokens.operationId) {
+        throw new IntervalMatrixWorkConflict("副本标识与原图框选或待写内容不一致。")
+      }
+      sourceProof = { source, axes: hash(intervalGalleryAxesInput(joinedWorkLibrary, source)), expected }
+    }
     // The unique operation receipt and the new revision are the same immutable row.
     this.db.exec('BEGIN IMMEDIATE')
     try {
@@ -606,15 +1401,110 @@ export class WorkStore {
       if (this.db.prepare('SELECT 1 FROM migration_retired WHERE work_id=?').get(id) ||
           (baseVersion === 0 && this.db.prepare('SELECT 1 FROM migration_keys WHERE work_id=?').get(id))) fail('VERSION_CONFLICT')
       if (operationId.startsWith('review:') || operationId.startsWith('eval:') || operationId.startsWith('import:') || operationId.startsWith('trash:')) fail('OPERATION_CONFLICT')
+      // Check the existing interval inside the transaction and before even
+      // an idempotent receipt can return a private before/after image.
+      const currentChart = request.body.kind === 'chart' || id.startsWith(protectedPairedChartWorkPrefix) ? this.get(id) : null
+      if (isProtectedPairedChartSnapshot(currentChart)) {
+        if (requiresProtectedPairedChartRestore(currentChart, joinedWorkLibrary) || libraryIdentity(this).id !== joinedWorkLibrary) {
+          throw new ProtectedPairedChartRestoreRequired()
+        }
+        if (!protectedPaired) throw new ProtectedPairedChartWorkConflict("已有原生配对作品不能更换或移除保护。")
+      }
+      if (requiresProtectedIntervalRestore(currentChart, joinedWorkLibrary)) throw new ProtectedIntervalRestoreRequired()
+      if (isProtectedLinkedChartSnapshot(currentChart) &&
+          (requiresProtectedLinkedChartRestore(currentChart, joinedWorkLibrary) || libraryIdentity(this).id !== joinedWorkLibrary)) {
+        throw new ProtectedLinkedChartRestoreRequired()
+      }
+      if (id.startsWith(rawMetricMatrixWorkPrefix)) {
+        const existing = privateRawMetric(this.get(id)?.body)
+        if (existing) {
+          assertPrivateRawMetricLibrary(existing, joinedWorkLibrary, this)
+          if (!rawMetric) throw new RawMetricMatrixSourceConflict("已有原值作品不能切换到普通格式。")
+        }
+      }
+      if (id.startsWith(personalityGalleryWorkPrefix)) {
+        const existing = privatePersonality(this.get(id)?.body)
+        if (existing) {
+          assertPrivatePersonalityLibrary(existing, joinedWorkLibrary, this)
+          if (!personality) throw new PersonalityMatrixSourceConflict("已有作品不能移除人格原值和原模型绑定。")
+        }
+      }
+      if (id.startsWith(benchmarkEditionGalleryWorkPrefix)) {
+        const existing = privateBenchmarkEdition(this.get(id)?.body)
+        if (existing) {
+          assertPrivateBenchmarkEditionLibrary(existing, joinedWorkLibrary, this)
+          if (!benchmarkEdition) throw new BenchmarkEditionSourceConflict("已有版本并排作品不能移除私有原值和身份。")
+        }
+      }
+      // Check the scoped quarter head before even an operation replay can return a snapshot.
+      if (quarter || id.startsWith(quarterGalleryWorkPrefix)) {
+        const existingQuarter = privateQuarter(this.get(id)?.body)
+        if (existingQuarter) {
+          assertPrivateQuarterLibrary(existingQuarter, joinedWorkLibrary, this)
+          if (!quarter) throw new QuarterSourceConflict("已有季度副本不能移除原观测来源。")
+        }
+      }
       const prior = this.db.prepare('SELECT * FROM revisions WHERE operation_id=?').get(operationId)
       if (prior) {
         const original = snapshot(prior, this.db)
         if (original.id !== id || original.version !== baseVersion + 1 ||
             !isDeepStrictEqual(original.body, request.body)) fail('OPERATION_CONFLICT')
+        if (paired) throw new PairedMatrixWorkConflict("已提交的配对操作只通过专用收据核对，不再次提交。")
+        if (protectedPaired) throw new ProtectedPairedChartWorkConflict("已提交的原生配对操作只通过专用收据核对，不再次提交。")
         this.db.exec('COMMIT')
         return { snapshot: original, replayed: true }
       }
-      const version = this.append(request, body)
+      // An exact prior receipt above remains readable after the source moves.
+      // A new copy is authorized only against the live native chart in this transaction.
+      if (sourceProof) this.assertActiveIntervalSource(sourceProof.source, sourceProof.axes, sourceProof.expected)
+      if (timelineProof) this.assertActiveTimelineSource(timelineProof.source, timelineProof.axes, timelineProof.expected)
+      if (pairedProof) {
+        const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(pairedProof.id)
+        const active = row?.kind === 'chart' && row.version === pairedProof.version && row.trashed === 0 ? this.get(pairedProof.id) : null
+        if (!active || active.body.kind !== 'chart' || active.body.id !== active.id ||
+            typeof active.body.document !== 'string' || !validId(joinedWorkLibrary)) {
+          throw new PairedMatrixWorkConflict("原配对不在当前库的活动目录，或原版本已变化。")
+        }
+        try {
+          verifyPairedGalleryCreation(joinedWorkLibrary, { library: joinedWorkLibrary, id: active.id, version: active.version,
+            body: { id: active.id, kind: 'chart', document: active.body.document }, trashed: false },
+            pairedProof, request, bytes => createHash('sha256').update(bytes).digest('hex'))
+        } catch {
+          throw new PairedMatrixWorkConflict("待写配对与活动原图、原始字节或已确认左右框选不一致。")
+        }
+      }
+      if (request.body.kind === 'chart') {
+        // Guard in this transaction, including recovery (which calls save) and
+        // other processes sharing the same workspace. Exact receipts above do
+        // not require the source to still be the active version.
+        if (currentChart) assertChartWorkOriginUnchanged(privateChart(currentChart.body), protectedNext)
+        else if (protectedPaired) {
+          const source = protectedPaired.privateOrigin.matrix
+          const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+          const active = row?.kind === 'matrix' && row.version === source.version && row.trashed === 0
+            ? this.get(source.id) : null
+          if (!validId(joinedWorkLibrary) || !active || active.body.id !== source.id || active.body.kind !== 'matrix' ||
+              typeof active.body.document !== 'string') {
+            throw new ProtectedPairedChartWorkConflict("配对矩阵已变化或不在原工作库活动目录，未创建。")
+          }
+          try {
+            verifyNewProtectedPairedChartSync(joinedWorkLibrary, { library: joinedWorkLibrary, id: active.id,
+              version: active.version, trashed: false, body: { id: active.id, kind: 'matrix', document: active.body.document } },
+              request, bytes => createHash('sha256').update(bytes).digest('hex'))
+          } catch {
+            throw new ProtectedPairedChartWorkConflict("无法复算当前配对矩阵原字节、完整左右、所选稳定行或初建目标，未创建。")
+          }
+        }
+        else if (protectedNext && protectedNext.type !== protectedPairedChartEnvelope) {
+          const source = protectedNext.privateOrigin.source
+          const row = this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(source.id)
+          const active = row?.kind === 'matrix' && row.version === source.version && row.trashed === 0
+            ? this.get(source.id) : null
+          assertNewProtectedChartWork(protectedNext, joinedWorkLibrary, active,
+            protectedLinked ? bytes => createHash('sha256').update(bytes).digest('hex') : undefined)
+        }
+      }
+      const version = this.append(request, body, joinedWorkLibrary, Boolean(pairedProof), personalityHistoryVersion)
       this.db.exec('COMMIT')
       return { snapshot: { id, version, body: JSON.parse(body) }, replayed: false }
     } catch (error) {

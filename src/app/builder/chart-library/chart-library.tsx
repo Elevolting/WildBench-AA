@@ -13,21 +13,19 @@ import { acceptsLinearXDisplay, acceptsLinearYDisplay } from "../../../shared/ch
 
 import { asStaticChartTemplate, builtInChartCaption } from "./template-captions";
 import { activeFigurePaper } from "../../../shared/figure-frame";
-import { FrameContent, readFigureAspectGeometry, readFigureViewport } from "../figure-frame-content";
+import { readFigureAspectGeometry, readFigureViewport } from "../figure-frame-content";
 import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
 import { figureRankColumnKey, galleryFigureTableRowKey } from "../../../shared/figure-frame";
 
-import { useContext, type ChangeEvent, type MouseEvent, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
+import { type ChangeEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
 import { onBoardAction, preventRepeatedBoardAction } from "../board-action";
 import { paints, paintValue, resolveFigure, withFigureFrame } from "../../../shared/figure-style";
-import { chartArtwork, chartDefaults, chartPaintScope, chartPalette, liveSeries } from "./chart-surface";
+import { chartArtwork, chartPaintScope, chartPalette, liveSeries } from "./chart-surface";
 import { presetScope } from "../figure-presets";
 import { FigureFrameEditor } from "../figure-frame-editor";
-import { figureTableTitleProps, frameData, framePaint, framePaperStyle } from "../figure-frame-render";
-import paper from "../figure-frame-layout.module.css";
-import { ChartSubBar } from "../score-chart";
+import { framePaint } from "../figure-frame-render";
 import { FigureStyleEditor } from "../figure-style-editor";
 import { figureCardStyle, figureDark } from "../figure-paint";
 import { saveFeedback } from "../save-feedback";
@@ -40,50 +38,38 @@ import { WorkspaceHeader, WorkspaceMain } from "../workspace-header";
 import type { ChartExample } from "./chart-examples";
 import { chartExamples } from "./examples";
 import { EditableCopyControl } from "./editable-copy-control";
+import { LinkedGalleryCopyControl } from "./linked-gallery-copy-control";
+import { PairedGalleryCopyControl } from "./paired-gallery-copy-control";
+import { prepareGalleryPairedCopy } from "./create-paired-editable-copy";
+import {PersonalityMatrixCopyControl} from "./personality-matrix-copy-control";
+import {BenchmarkEditionGalleryCopyControl} from "./benchmark-edition-gallery-copy-control";
+import {RawMetricMatrixCopyControl} from "./raw-metric-matrix-copy-control";
+import {QuarterGalleryCopyControl} from "./quarter-gallery-copy-control";
+import { CalibrationGalleryCopyControl } from "./calibration-gallery-copy-control";
+import { prepareGalleryLinkedCopy } from "./create-linked-editable-copy";
+import type { Item } from "../../../shared/work-items";
 import { ChartVisualEditor } from "./chart-visual-editor";
+import { ProtectedBoxEditor } from "./protected-box-editor";
+import { ProtectedIntervalEditor } from "./protected-interval-editor";
 import { releasePresets } from "./release-presets";
-import { CorrelationView, CumulativeView } from "./sample-statistics-views";
-import { BenchmarkEditionView } from "./benchmark-edition-view";
-import { BaselineView, PairedView, QuarterView } from "./comparison-views";
-import { PersonalityView } from "./personality-views";
 import { appearanceForSpec, supportsVisibleRegisteredUnits, defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
 import { useChartLibrarySession, type LibraryCard } from "./chart-library-session";
+import { ChartLibraryNavigation } from "./chart-library-navigation";
 import { styleKey, styleValue } from "./figure-field";
 import { useChartImage } from "./use-chart-image";
 import { useJoinedLibrary } from "../work-session";
 import { useUnsavedWarning } from "../use-unsaved-warning";
-import { projectMenuLabels } from "../project-menu-labels";
 import motion from "../motion.module.css";
-import { chartDefinitions, chartFamilies, supportsModelSelection } from "../../../shared/charts/chart-definitions";
+import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 import type { ChartSpec } from "./chart-spec";
-import { BoxView, IntervalView } from "./interval-views";
-import { ChartChoiceNotice, ChartChoices, FrameLegend, FrameTable, FrameTableFreezePreview, FrameTableResizePreview, StylePreview, TightPaperControls, useChartChoices, useStylePreview } from "./chart-preview";
-import { chartStyleMode, metricKey, metricLabel, metricSlots, nominalSlots } from "./metric-paint";
-import { MetricView, type MetricAppearance } from "./metric-views";
-import { ModelSelection } from "./model-selection";
-import { TernaryView } from "./ternary-view";
-import { xyGroups, XYView } from "./xy-view";
+import { ChartChoiceNotice, ChartChoices, FrameLegend, StylePreview, useChartChoices } from "./chart-preview";
+import { metricKey, metricLabel, metricSlots, nominalSlots } from "./metric-paint";
+import { MetricView } from "./metric-views";
+import { XYView } from "./xy-view";
 import { resolveModelColorList } from "../color-palette";
 import styles from "./library.module.css";
-
-// Do not edit the template bytes or overwrite a user-edited description.
-// Adapt only the sample captions that explicitly describe the original paint.
-const templatePaintHints = new Map([
-  ["cost-stack", ["柱色识别厂商", "柱色表示模型"]],
-  ["performance-history", ["每条线沿用模型厂商色", "每条线对应一个模型"]],
-  ["threshold-history", ["采用 AA Progress Index 门槛及对应颜色", "对应不同的 AA Progress Index 门槛"]],
-  ["release-variants", ["实线连接同一发布的推理档位", "同色线连接同一发布的推理档位"]],
-  ["paired-versions", ["同一模型用同一厂商色", "同一厂商使用相同色位"]],
-]);
-
-function changesLine(style?: ChartAppearance["figureStyle"]) {
-  return paints(style, "lineStyle") || !!style?.series?.some(item => item.lineStyle);
-}
-
-function chartCaption(spec: ChartSpec, builtInId: string | undefined) {
-  const hint = builtInId && templatePaintHints.get(builtInId);
-  return hint ? spec.description.replace(hint[0], hint[1]) : spec.description;
-}
+import { chartCaption, changesLine, chartDrawing, ChartPaper, ChartView } from "./chart-library-artwork";
+export { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "./chart-library-artwork";
 
 const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
 
@@ -108,213 +94,12 @@ function chartMeasurementUnits(spec: ChartSpec): (string | undefined)[] {
     "measures" in spec ? spec.measures.map(axis=>axis.unit) : [spec.measure.unit];
 }
 
-const collections = chartFamilies.map((family) => ({
-  label: family.label,
-  examples: chartExamples.filter((item) => family.kinds.includes(item.spec.kind)),
-}));
-
-const releaseTopics = [
-  { id: "reasoning", label: "推理与综合", ids: ["reasoning-frontier", "pass1-vs-cons", "generation-delta", "china-comparison"] },
-  { id: "coding", label: "编程与 Agent", ids: ["agentic-work", "coding-agent", "coding-agent-products"] },
-  { id: "multimodal", label: "多模态与创作", ids: ["multimodal-understanding", "vision-five", "creative-generation", "anime-nibbles-vs-novelai5", "lmarena-all-arenas", "lmarena-creative-elo", "lmarena-video-elo"] },
-  { id: "efficiency", label: "上下文与成本", ids: ["context-retrieval", "thinking-scaling", "api-speed-cost", "inference-cloud-comparison", "aa-output-tokens-202611"] },
-  { id: "access", label: "开放权重", ids: ["open-vs-proprietary", "open-value"] },
-];
-
-const releaseFamilies = [
-  ...releaseTopics.map((family) => ({
-    id: family.id,
-    label: family.label,
-    examples: releasePresets.filter((item) => family.ids.some((id) => item.id === `release-${id}`)),
-  })),
-  {
-    id: "templates",
-    label: "自定义矩阵",
-    examples: releasePresets.filter((item) => item.separateDraft),
-  },
-];
-
-/** The chart library and Studio work center render the same authored
- * appearance. The projected values below must never be saved as the work. */
-export function chartDrawing(spec: ChartSpec, appearance: ChartAppearance) {
-  const { theme: cardTheme, labelPosition, figureStyle } = appearance;
-  const defaults = chartDefaults(appearance, spec.kind);
-  const xy = "points" in spec && spec.kind !== "quarter" ? spec : undefined;
-  const radar = spec.kind === "radar" ? spec : undefined;
-  const groups = xy && xyGroups(xy).entries;
-  const roster = groups?.map(item => item.label) ?? radar?.rows.map(row => metricKey(row));
-  const visible = liveSeries(figureStyle, roster);
-  // A renamed series can hide the last local color. That must not hide the paper as well.
-  const projected = framePaint(visible ?? withFigureFrame(undefined, figureStyle?.frame), figureStyle?.frame);
-  const whole = resolveFigure(chartPaintScope(spec.kind, projected), defaults);
-  const customSkin = paints(whole, "background");
-  // Only when the column itself represents a benchmark can its color be
-  // assigned by benchmark. Rotating the axes restores model color controls.
-  const byMeasure = spec.kind === "group" && appearance.groupAxis !== "benchmark" && appearance.groupColor === "benchmark";
-  const customMarks = chartPalette(spec.kind, projected);
-  const position = paintValue(whole, "labelPosition") ?? labelPosition;
-  const dark = figureDark(whole, cardTheme === "dark");
-  const mode = chartStyleMode(spec.kind);
-  const customPalette = !paints(whole, "palette") && projected?.series?.some(entry => entry.color) ? "单系列覆盖" : mode === "heatmap" ? "自定色阶" : mode === "ink" ? "自定强调色" :
-    mode === "correlation" ? "自定正负色" : "自定色板";
-  const theme = customSkin ? dark ? "dark" : "aa" : cardTheme;
-  return { defaults, xy, radar, groups, roster, projected, whole, customSkin, customMarks, position, dark, mode, customPalette, theme, byMeasure } as const;
-}
-
 // A matching data-frame-role by itself does not make a legend movable.
 // These views actually consume FrameLegend and render distinct top/bottom slots.
 const movableGalleryLegendKinds = new Set<ChartSpec["kind"]>([
   "category", "group", "stack", "share", "radar", "paired", "quarter", "heatmap",
   "scatter", "frontier", "linked", "line", "step", "calibration",
 ]);
-
-type ChartViewProps = MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean };
-
-export function ChartView(props: ChartViewProps) {
-  return <FrameLegend.Provider value={props.library?.settings.figureStyle?.frame?.legend ?? "auto"}>
-    <ChartArtwork {...props} />
-  </FrameLegend.Provider>;
-}
-
-function ChartArtwork({ spec, onWeightsChange, onSelect, selectionVisible, authorProof, authoredPlotGeometry, ...appearance }: ChartViewProps) {
-  const sample = useStylePreview();
-  const style = chartArtwork(spec.kind, appearance.library?.settings);
-  const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
-  if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} style={style} /></>;
-  if (spec.kind === "cumulative") return <>{selection}<CumulativeView spec={spec} style={style} /></>;
-  if (spec.kind === "rank-correlation") return <>{selection}<CorrelationView spec={spec} style={style} /></>;
-  if (spec.kind === "benchmark-editions") return <BenchmarkEditionView spec={spec} figureStyle={style} paletteMode={appearance.paletteMode} dark={!!appearance.dark} />;
-  if (spec.kind === "quarter") return <QuarterView spec={spec} style={style} />;
-  if (spec.kind === "paired") return <PairedView spec={spec} style={style} />;
-  if (spec.kind === "baseline") return <BaselineView spec={spec} style={style} />;
-  if (spec.kind === "heatmap" || spec.kind === "personality-tree" || spec.kind === "personality-ranking" || spec.kind === "fingerprint" || spec.kind === "trait-elo") {
-    return <PersonalityView spec={spec} style={style} onWeightsChange={onWeightsChange} weightsDisabled={!selectionVisible} />;
-  }
-  if ("points" in spec && !spec.points.length) {
-    return <p className={styles.empty}>{spec.kind === "calibration" ? "当前观测中没有达到 20 个有效回答的分箱。" : "当前观测中没有达到所设能力门槛的对象。"}</p>;
-  }
-  if (spec.kind === "box") return <BoxView spec={spec} style={style} registeredUnits={appearance.library?.settings.showRegisteredAxisUnits} />;
-  if (spec.kind === "interval") return <IntervalView spec={spec} style={style} registeredUnits={appearance.library?.settings.showRegisteredAxisUnits} />;
-  if ("points" in spec) return <XYView spec={spec} figureStyle={style} registeredUnits={appearance.library?.settings.showRegisteredAxisUnits} xDisplay={acceptsLinearXDisplay(spec) ? appearance.library?.settings.xDisplay : undefined} xTickDecimals={acceptsLinearXDisplay(spec) ? appearance.library?.settings.xTickDecimals : undefined} yDisplay={acceptsLinearYDisplay(spec) ? appearance.library?.settings.yDisplay : undefined} yTickDecimals={acceptsLinearYDisplay(spec) ? appearance.library?.settings.yTickDecimals : undefined} sample={sample} authorProof={authorProof} authoredPlotGeometry={authoredPlotGeometry} pointLabelOffsets={appearance.library?.settings.pointLabelOffsets} annotations={appearance.library?.settings.annotations} />;
-  const library = appearance.library;
-  const view = library && style !== library.settings.figureStyle ?
-    { ...library, settings: { ...library.settings, figureStyle: style } } : library;
-  return <>{selection}<MetricView {...appearance} library={view} spec={spec} selection={spec.selection} sample={sample} /></>;
-}
-
-/** Match the normal chart card's displayed provenance in Work Center.
- * This is the chart's existing caption, not a lookup of private measurements
- * or a change to the separate public snapshot/export boundary. */
-export function ChartSourceNote({ spec, gallery = false, inert = false }: { spec: ChartSpec; gallery?: boolean; inert?: boolean }) {
-  const Foot = gallery ? "footer" : "div";
-  return <Foot inert={inert} className={styles.source} data-frame-role="source">
-    <span>{spec.source}
-      {"measures" in spec && spec.kind !== "benchmark-editions" && spec.valuesEdited &&
-        <> · <strong id={gallery ? "library-values-edited" : undefined}>数据已编辑</strong></>}
-    </span>
-    {spec.referenceUrl !== "#" && <a href={spec.referenceUrl} target="_blank" rel="noreferrer">参考图表 <ArrowUpRight size={12} /></a>}
-  </Foot>;
-}
-
-/** One authored gallery sheet in the library, its inspector and Studio. The
- * editor chrome stays outside framed art. Legacy unframed cards keep their
- * in-card controls. The caller supplies a read-only projection, never a save. */
-interface InlineChartTitle {
-  value?: string;
-  start: () => void;
-  change: (text: string) => void;
-  save: () => void;
-  cancel: () => void;
-  available: boolean;
-}
-
-export function ChartPaper({ spec, drawing, frame: documentFrame, place, children, cardRef, locked, pending, origin, controls, editing, referenceWidth, builtInId, rangeControlHost, plotResizePreview, inlineTitle, inlineTitleTrigger }: {
-  spec: ChartSpec;
-  drawing: ReturnType<typeof chartDrawing>;
-  frame: NonNullable<ChartAppearance["figureStyle"]>["frame"];
-  place: "gallery" | "studio" | "sample";
-  children: ReactNode;
-  cardRef?: Ref<HTMLElement>;
-  locked?: boolean;
-  pending?: boolean;
-  origin?: string;
-  controls?: ReactNode;
-  editing?: ReactNode;
-  referenceWidth?: number;
-  rangeControlHost?: HTMLDivElement | null;
-  /** Only the figure dialog can add a local, non-exporting plot control. */
-  plotResizePreview?: boolean;
-  builtInId?: string;
-  inlineTitle?: InlineChartTitle;
-  inlineTitleTrigger?: Ref<HTMLButtonElement>;
-}) {
-  const { whole, theme, customMarks, projected } = drawing;
-  const readingPreview = useContext(FrameTableFreezePreview);
-  const sizingPreview = Boolean(useContext(FrameTableResizePreview));
-  const frame = place === "sample" && (readingPreview || sizingPreview) ? undefined : activeFigurePaper(documentFrame);
-  const gallery = place === "gallery";
-  const sample = place === "sample";
-  const tightGallery = Boolean(frame?.trimExtraPaper && (gallery || sample));
-  const [tightControls, setTightControls] = useState<HTMLDivElement | null>(null);
-  const titleType = figureTableTitleProps(spec.kind === "matrix" ? documentFrame?.tableType : undefined);
-  const useTitle = frame?.title !== "hidden";
-  const useCaption = frame?.subtitle !== "hidden" && !!spec.description;
-  const titleId = !useTitle || sample ? undefined : gallery ? "library-chart-title" : "work-chart-title";
-  // The host dialogs also have header/footer rules. Keep these slots plain in
-  // the two nested previews so dialog-specific backgrounds cannot affect PNG.
-  const Head = gallery ? "header" : "div";
-  const watermark = frame && <ChartSubBar styleOptions={{ showWatermark: true }} />;
-  const source = <ChartSourceNote spec={spec} gallery={gallery} inert={locked || sample} />;
-  const artwork = <section id={place === "studio" ? "work-chart" : undefined} ref={cardRef} inert={sample && !readingPreview && !sizingPreview && !plotResizePreview}
-    className={`${styles.card} ${builderStyles.aaCard}${frame ? " " + paper.paper : ""}`} data-theme={theme}
-    {...frameData(frame)} data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")}
-    style={frame ? { ...figureCardStyle(whole), ...framePaperStyle(frame) } : figureCardStyle(whole)}
-    aria-label={titleId ? undefined : spec.title} aria-labelledby={titleId} data-chart-kind={spec.kind}>
-    <FrameContent frame={frame} referenceWidth={referenceWidth} naturalPlotPreview={plotResizePreview && frame?.ratio === "auto" && !frame.trimExtraPaper}>
-    {frame?.watermark === "top" && watermark}
-    {(useTitle || useCaption) && <Head className={styles.cardHead}>
-      <div inert={locked}>
-        {useTitle && (inlineTitle?.value !== undefined ? <div className={styles.inlineTitleForm} data-export-exclude="true">
-          <h2 id={titleId} className={styles.inlineTitleLabel}>更改图表标题</h2>
-          <textarea autoFocus rows={2} aria-label="更改图表标题" maxLength={100} value={inlineTitle.value}
-            onChange={event=>inlineTitle.change(event.target.value)}
-            onKeyDown={event=>{
-              if (event.nativeEvent.isComposing || event.keyCode===229 || (event.key!=="Enter" && event.key!=="Escape") ||
-                  (event.key==="Enter" && event.shiftKey)) return;
-              event.preventDefault();event.stopPropagation();
-              if (event.key==="Escape") inlineTitle.cancel();
-              else if (!event.repeat) inlineTitle.save();
-            }} />
-          <small className={styles.inlineTitleHint}>Shift + Enter 换行。保存前不改原图。</small>
-          <button type="button" onClick={inlineTitle.cancel}>取消</button>
-          <button type="button" onClick={inlineTitle.save} disabled={!inlineTitle.value.trim()}>保存标题</button>
-        </div> : <>
-          <h2 data-frame-role="title" id={titleId} {...titleType} onDoubleClick={inlineTitle?.available ? inlineTitle.start : undefined}>
-            <span aria-hidden="true" />{spec.title.includes("\n") ? <b className={styles.authoredTitleBreaks}>{spec.title}</b> : spec.title}</h2>
-          {inlineTitle && <button ref={inlineTitleTrigger} data-export-exclude="true" type="button" className={styles.titleQuickEdit}
-            onClick={inlineTitle.start} disabled={!inlineTitle.available}>改标题</button>}
-        </>)}
-        {useCaption && <p data-frame-role="subtitle">{customMarks || (spec.kind === "linked" && changesLine(projected))
-          ? chartCaption(spec, builtInId) : spec.description}</p>}
-      </div>
-      {!frame && controls}
-    </Head>}
-    {!frame && editing}
-    {frame?.source === "top" && source}
-    <div className={`${styles.cardBody}${gallery ? " " + motion.panelSwitch : ""}${frame ? " " + paper.body : ""}`}
-      key={origin} id={gallery ? "library-chart-body" : undefined} inert={locked || pending}>
-      <FrameTable.Provider value={documentFrame}>{children}</FrameTable.Provider>
-    </div>
-    {(!frame || frame.source === "bottom") && source}
-    {frame?.watermark === "bottom" && watermark}
-    </FrameContent>
-  </section>;
-  return tightGallery ? <TightPaperControls.Provider value={sample ? null : rangeControlHost === undefined ? tightControls : rangeControlHost}>
-    {artwork}
-    {!sample && rangeControlHost === undefined && <div ref={setTightControls} data-export-exclude="true"
-      className={styles.tightPaperControls} inert={locked || pending} />}
-  </TightPaperControls.Provider> : artwork;
-}
 
 function GalleryCanvas({ framed, library, work, children }: {
   framed: boolean; library?: string; work: string; children: ReactNode;
@@ -342,19 +127,16 @@ export function ChartLibrary() {
   // Keep commands locked without making the returning style trigger inert:
   // Firefox drops focus to BODY if its dialog closes inside an inert dashboard.
   const locked = busy || !!work?.copying || !!work?.templateDraft;
-  const customCards = [...cards.values()].filter(item => item.source !== null).sort((a, b) => a.id.localeCompare(b.id));
-  const customLabels = projectMenuLabels(customCards.map(item => item.spec.title));
-  const custom = current.source !== null ? current : customCards.at(-1);
-  const pendingCustomCount = customCards.filter(item => item.needsDownload).length;
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const latestImport = useRef(0);
   const choices = useChartChoices({ id: current.id, libraryId: library?.identity.id,
     previewOrigin: work?.previewOrigin, spec: current.spec });
-  const { card, styleDraft, exportSavedJson, exporting, pendingAction, cardImageError, copiedPng, savePng, saveCardPng, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
+  const { card, styleDraft, allowExportActivation, exportSavedJson, exporting, pendingAction, cardImageError, copiedPng, savePng, saveCardPng, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
   const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [blankDraft, setBlankDraft] = useState<ChartSpec>();
+  const [intervalChoice, setIntervalChoice] = useState<{ id: string; version: number }>();
   const [titleEdit, setTitleEdit] = useState<{ id: string; version: number; library: string; value: string }>();
   const editingTitle = useRef(false);
   const titleTrigger = useRef<HTMLButtonElement>(null);
@@ -383,7 +165,7 @@ export function ChartLibrary() {
   const reportDraftChange = useCallback((dirty: boolean) => {
     hasPendingDraft.current = dirty;
     setEditorDirty(dirty);
-  }, []);
+  }, [setEditorDirty]);
   const preventDraftReplacement = useCallback(() => {
     if (editingTitle.current) {
       setError("先保存或取消当前标题，再切换图表。");
@@ -438,6 +220,7 @@ export function ChartLibrary() {
   }
 
   function updateAppearance(patch: Partial<ChartAppearance>) {
+    if (current.protectedBox || current.protectedInterval) { setError("受保护图表请使用专用编辑；通用外观覆盖暂不可用。"); return; }
     revise({ appearance: { ...current.appearance, ...patch } });
   }
 
@@ -450,8 +233,8 @@ export function ChartLibrary() {
   }
 
   function exportDocument(event: MouseEvent<HTMLButtonElement>) {
-    if (event.detail > 1 || editingTitle.current) return;
-    const download = () => downloadJson(serializeChartDocument(current),
+    if (!allowExportActivation(event) || editingTitle.current) return;
+    const download = () => downloadJson(serializeChartDocument({ spec: current.spec, appearance: current.appearance }),
       `chart-${current.spec.kind}${styleDraft ? "-pending" : ""}.json`);
     // Only a live, saved chart needs a head check. A local draft is also
     // the user's offline recovery copy and must stay downloadable.
@@ -573,17 +356,20 @@ export function ChartLibrary() {
   const columnTrigger = useRef<Element | null>(null);
   const activePaper = activeFigurePaper(frame);
   const customThemeHint = frame && frame.background !== "auto" ? "已指定画布底色，恢复自动底色后可修改图卡皮肤。" : customMarks || customSkin ? "已使用自定样式，可在图表样式中恢复默认。" : undefined;
-  const isReleaseActive = releasePresets.some((item) => item.id === current.id);
-  const activeRelease = releaseFamilies.find((family) => family.examples.some((item) => item.id === current.id));
-  const activeCollection =
-    current.id === custom?.id
-      ? "custom"
-      : isReleaseActive
-        ? "release"
-        : collections.findIndex((family) => family.examples.some((item) => item.spec.kind === spec.kind));
   const blocked = locked || pendingEdit || !!work?.dirty || editorDirty || Boolean(titleEdit) || exporting || logoWrites.pending || (!work?.base && !!retryCopy);
   const canEditColumn = Boolean(shared && spec.kind === "column" && work?.base?.version && work.base.id === current.id && library && !blocked && !editor);
-  const canEditTitle = Boolean(!columnEdit && shared && work?.base?.version && work.base.id===current.id && library && !blocked && !editor);
+  const protectedCard = Boolean(current.protectedBox || current.protectedInterval);
+  const genericBlocked = blocked || protectedCard;
+  const copyLibrary=library?.identity.id;
+  const copyBase=work?.base?.id===current.id?work.base:undefined;
+  const copyMatches=(base:Item)=>{
+      const actual=shared?.read();
+      return Boolean(actual?.base===base&&actual.status==="saved"&&!actual.dirty&&
+        !actual.copying&&!actual.templateDraft&&!actual.edits?.files.length&&
+        !hasPendingDraft.current&&!pendingSaves().length);
+  };
+  const copyControlProps={library:copyLibrary,base:copyBase,disabled:genericBlocked,matches:copyMatches};
+  const canEditTitle = Boolean(!protectedCard && !columnEdit && shared && work?.base?.version && work.base.id===current.id && library && !blocked && !editor);
   function startTitle(){
     if (!canEditTitle || !work?.base || !library || editingTitle.current) return;
     editingTitle.current=true;
@@ -666,7 +452,15 @@ export function ChartLibrary() {
     {editor && (
       <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen} data-export-exclude="true">
         {blankDraft && <p role="status">新图从空白开始。保存为独立作品，不会改当前图。</p>}
-        <ChartVisualEditor key={blankDraft?"blank":"existing"} logoWrites={logoWrites} spec={blankDraft??spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />
+        {current.protectedInterval && !blankDraft
+          ? <ProtectedIntervalEditor key={current.id + ":" + (work?.base?.version ?? 0)}
+              initial={current.protectedInterval} onApply={next => shared?.saveProtectedInterval(current, work?.base, next) ?? Promise.resolve(false)}
+              onClose={cancelEdit} onDraftChange={reportDraftChange} />
+          : current.protectedBox && !blankDraft
+          ? <ProtectedBoxEditor key={current.id + ":" + (work?.base?.version ?? 0)}
+              initial={current.protectedBox} onApply={next => shared?.saveProtected(current, next) ?? Promise.resolve(false)}
+              onClose={cancelEdit} onDraftChange={reportDraftChange} />
+          : <ChartVisualEditor key={blankDraft?"blank":"existing"} logoWrites={logoWrites} spec={blankDraft??spec} active={editorOpen} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />}
       </div>
     )}
     {(xy || ["trait-elo", "fingerprint", "matrix"].includes(spec.kind) || choices.mismatch ||
@@ -676,7 +470,7 @@ export function ChartLibrary() {
   const cardControls = <>
     <div className={styles.cardHeadTools} data-export-exclude="true">
       <button type="button" id="library-new-blank-chart" ref={blankTrigger} className={builderStyles.iconBtn}
-        disabled={blocked || Boolean(editor)} onClick={() => {
+        disabled={genericBlocked || Boolean(editor)} onClick={() => {
           if (preventDraftReplacement()) return;
           const seed = blankChartFrom(spec);
           if (seed) { setBlankDraft(seed); setEditor("open"); }
@@ -684,7 +478,7 @@ export function ChartLibrary() {
       <FigureStyleEditor workKey={current.id} workTitle={spec.title} libraryId={library?.identity.id} value={figureStyle}
         revision={work?.base?.version} confirmedUndo={work?.confirmedUndo}
         mode={mode} series={series} defaults={defaults}
-        disabled={blocked}
+        disabled={genericBlocked}
         renderPreview={draft => {
           const next = framePaint(liveSeries(draft, roster), frame);
           const canvas = resolveFigure(chartPaintScope(spec.kind, next), defaults);
@@ -714,7 +508,7 @@ export function ChartLibrary() {
           return shared.setFigure(current, next, intent);
         }} />
       <select inert={locked}
-        id="library-theme-select" title={customThemeHint} disabled={customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
+        id="library-theme-select" title={customThemeHint} disabled={protectedCard || customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
         aria-label="图卡皮肤"
         className={builderStyles.toolSelect}
         value={customSkin ? "custom" : cardTheme}
@@ -732,7 +526,7 @@ export function ChartLibrary() {
         <option value="academic">学术极简</option>
       </select>
       <select inert={locked} id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={customMarks ? "custom" : paletteAvailable ? paletteMode : "provider"}
-        title={customThemeHint} disabled={customMarks || pendingEdit || !paletteAvailable}
+        title={customThemeHint} disabled={protectedCard || customMarks || pendingEdit || !paletteAvailable}
         onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
         {customMarks && <option value="custom">配色：{customPalette}</option>}
         <option value="provider">{paletteAvailable ? "配色：按厂商色" : byMeasure ? "配色：按基准" : "配色：图型默认"}</option>
@@ -750,15 +544,16 @@ export function ChartLibrary() {
           if (editorOpen) collapseEditor();
           else { if (!editor) setBlankDraft(undefined); setEditor("open"); }
         }}>
-        <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : "可视化编辑 / 坐标轴"}
+        <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : editorDirty ? "继续编辑草稿" : current.protectedInterval ? "编辑受保护区间" : current.protectedBox ? "编辑受保护箱线" : "可视化编辑 / 坐标轴"}
       </button>
-      <EditableCopyControl library={library?.identity.id} base={work?.base?.id === current.id ? work?.base : undefined}
-        disabled={blocked} matches={base => {
-          const actual = shared?.read();
-          return Boolean(actual?.base === base && actual.status === "saved" && !actual.dirty &&
-            !actual.copying && !actual.templateDraft && !actual.edits?.files.length &&
-            !hasPendingDraft.current && !pendingSaves().length);
-        }} />
+      {spec.kind==="calibration" ? <CalibrationGalleryCopyControl {...copyControlProps}/> :
+        spec.kind==="quarter" ? <QuarterGalleryCopyControl {...copyControlProps}/> :
+        spec.kind==="benchmark-editions"&&copyLibrary&&copyBase ? <BenchmarkEditionGalleryCopyControl {...copyControlProps}/> :
+        (spec.kind==="personality-tree"||spec.kind==="personality-ranking"||spec.kind==="fingerprint"||spec.kind==="trait-elo")&&copyLibrary&&copyBase ? <PersonalityMatrixCopyControl library={copyLibrary} item={copyBase} disabled={genericBlocked} matches={copyMatches}/> :
+        (spec.kind==="rank-correlation"||spec.kind==="ternary")&&copyLibrary&&copyBase ? <RawMetricMatrixCopyControl library={copyLibrary} item={copyBase} disabled={genericBlocked} matches={copyMatches}/> :
+        spec.kind==="linked" ? <LinkedGalleryCopyControl {...copyControlProps} prepare={prepareGalleryLinkedCopy}/> :
+        spec.kind==="paired"&&copyLibrary&&copyBase ? <PairedGalleryCopyControl {...copyControlProps} prepare={prepareGalleryPairedCopy}/>
+        : <EditableCopyControl {...copyControlProps}/>}
       <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={copyingPng || undefined} onClick={handleCopyPng}>
         {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copyingPng ? "复制中…" : imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
       </button>
@@ -766,6 +561,7 @@ export function ChartLibrary() {
         <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
       </button>
     </div>
+    {protectedCard && <small className={styles.inlineNote} data-export-exclude="true">普通 JSON 仅含图表数据；保留来源关联请使用整库备份。</small>}
     {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
       data-export-exclude="true" role="alert">{cardImageError}</div>}
   </>;
@@ -775,7 +571,7 @@ export function ChartLibrary() {
         <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
         <button id="library-png" {...imageExportState} aria-busy={downloadingPng || undefined} onClick={savePng}><Download size={16} /> {downloadingPng ? "正在导出…" : pngLabel}</button>
         <button id="library-export" disabled={Boolean(titleEdit) || exporting && !!work?.base?.version && !work.dirty} onClick={exportDocument}><Download size={16} /> {jsonLabel}</button>
-        <button id="library-import" disabled={busy || work?.dirty} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
+        <button id="library-import" disabled={busy || work?.dirty || Boolean(current.protectedInterval)} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
       </>} />
       <div className={builderStyles.headingBand}>
@@ -810,6 +606,28 @@ export function ChartLibrary() {
               {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
             </select>
           </label>
+          <details style={{ minWidth: 0, maxWidth: "100%" }}>
+            <summary>打开受保护区间</summary>
+            <label>区间作品
+              <select id="joined-protected-interval-select" className={builderStyles.toolSelect}
+                disabled={blocked} value={intervalChoice?.id ?? ""}
+                onChange={event => {
+                  const selected = work.rows.find(row => row.id === event.currentTarget.value);
+                  setIntervalChoice(selected ? { id: selected.id, version: selected.version } : undefined);
+                }}>
+                <option value="">选择工作库作品（{work.rows.length}）</option>
+                {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
+              </select>
+            </label>
+            <button type="button" id="joined-open-protected-interval" disabled={blocked || !intervalChoice}
+              onKeyDown={preventRepeatedBoardAction} onClick={event => {
+                if (event.detail > 1 || !intervalChoice || shared.read() !== work || preventDraftReplacement()) return;
+                latestImport.current++;
+                setEditor(null); setBlankDraft(undefined); setError("");
+                shared.refresh(intervalChoice.id, { version: intervalChoice.version });
+                setIntervalChoice(undefined);
+              }}>核对并打开所选区间</button>
+          </details>
           <button type="button" id="joined-chart-refresh" disabled={(busy && !refreshReading) || editorDirty || logoWrites.pending}
             aria-disabled={refreshReading || undefined} aria-busy={refreshReading || undefined}
             onKeyDown={event => {
@@ -831,7 +649,7 @@ export function ChartLibrary() {
                 shared.reset();
                 select(allBuiltInCharts[0].id);
                 shared.refresh();
-              } else shared.refresh(live.base?.id);
+              } else shared.refresh(live.base?.id, live.protectedInterval ? {} : undefined);
               const [completion] = shared.pending();
               if (!completion) return;
               // Keep focus on this button only during its own read.
@@ -842,7 +660,7 @@ export function ChartLibrary() {
             }}>刷新</button>
           <button type="button" id="joined-chart-undo" disabled={busy || !work.undo || editorDirty || work.dirty || pendingEdit}
             onClick={() => { setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
-          <button type="button" id="joined-chart-fork" disabled={busy || editorDirty || logoWrites.pending || canRestoreTemplate}
+          <button type="button" id="joined-chart-fork" disabled={protectedCard || busy || editorDirty || logoWrites.pending || canRestoreTemplate}
             onKeyDown={preventRepeatedBoardAction} onClick={event => {
               if (event.detail > 1 || shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return;
               latestImport.current++;
@@ -938,110 +756,30 @@ export function ChartLibrary() {
         </p>}
         {editorDirty && <p id="library-pending-edit" className={builderStyles.notice} role="status">修改尚未应用。预览与下载使用已应用的图表。</p>}
         <div className={styles.dashboard}>
-          <nav inert={locked} id="chart-navigation" className={styles.navigation} aria-label="图表类型">
-            <div className={styles.groupPicker} role="group" aria-label="图型分类">
-              {collections.map((collection, index) => (
-                <button key={collection.label} type="button" data-testid={`chart-collection-${index}`}
-                  className={motion.interactivePill}
-                  aria-pressed={activeCollection === index}
-                  onClick={() => {
-                    const first = collection.examples[0];
-                    if (first && activeCollection !== index) selectChart(first);
-                  }}>{collection.label}</button>
-              ))}
-              <button
-                type="button"
-                data-testid="chart-collection-release"
-                className={motion.interactivePill}
-                aria-pressed={activeCollection === "release"}
-                onClick={() => {
-                  if (activeCollection !== "release") selectChart(releasePresets[0]);
-                }}
-              >
-                发布对比预设 <span>{releasePresets.length}</span>
-              </button>
-              {!joined && custom && <button type="button" data-testid="chart-collection-custom"
-                className={motion.interactivePill}
-                aria-pressed={activeCollection === "custom"} onClick={() => selectChart(custom)}>自定义图表
-                {pendingCustomCount > 0 && ` · ${pendingCustomCount} 份未下载`}</button>}
-            </div>
-            {isReleaseActive && <div className={`${styles.releasePicker} ${motion.gridSwitch}`} role="group" aria-label="发布对比预设主题">
-              {releaseFamilies.map((family) => (
-                <button key={family.id} type="button" data-testid={`chart-release-family-${family.id}`}
-                  className={motion.interactivePill}
-                  aria-pressed={family.id === activeRelease?.id}
-                  onClick={() => {
-                    const first = family.examples[0];
-                    if (first && family.id !== activeRelease?.id) selectChart(first);
-                  }}>{family.label}</button>
-              ))}
-            </div>}
-            {isReleaseActive && <div key={activeRelease?.id} className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label={activeRelease?.label ?? "模型发布对比预设"}>
-              {(activeRelease?.examples ?? releasePresets).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={motion.interactivePill}
-                  data-testid={`library-${item.id}`}
-                  aria-current={current.id === item.id ? "true" : undefined}
-                  onClick={() => selectChart(item)}
-                >
-                  {item.shortLabel}
-                </button>
-              ))}
-            </div>}
-            {!joined && custom && activeCollection === "custom" && (
-              <div className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label="自定义图表">
-                {customCards.map((item, index) => (
-                  <button type="button" key={item.id} className={motion.interactivePill}
-                    data-testid={current.id === item.id ? "library-custom" : `library-${item.id}`}
-                    data-chart-id={item.id} aria-current={current.id === item.id ? "true" : undefined}
-                    onClick={() => selectChart(item)} title={item.source ?? undefined}>
-                    {customLabels[index]}{item.needsDownload && " · 未下载"}
-                  </button>
-                ))}
-              </div>
-            )}
-            {typeof activeCollection === "number" && activeCollection >= 0 && (
-              <div key={activeCollection} className={`${styles.navGroup} ${motion.gridSwitch}`} role="group" aria-label={collections[activeCollection].label}>
-                {collections[activeCollection].examples.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={motion.interactivePill}
-                    data-testid={`library-${item.id}`}
-                    aria-current={current.id === item.id ? "true" : undefined}
-                    onClick={() => selectChart(item)}
-                  >
-                    {chartDefinitions[item.spec.kind].label}{item.id === "capability" ? " · 11-29/30 历史快照" : ""}
-                  </button>
-                ))}
-              </div>
-            )}
-          </nav>
+          <ChartLibraryNavigation cards={cards} current={current} spec={spec} joined={joined} locked={locked} selectChart={selectChart} />
           <ChartChoices.Provider value={choices}>
           <div className={styles.frameTools} data-export-exclude="true">
             {noteAxes && <ChartAnnotationPanel key={JSON.stringify([library?.identity.id,current.id,noteAxes.x.unit,noteAxes.y.unit,noteAxes.x.scale,noteAxes.y.scale,noteAxes.x.format,noteAxes.y.format])}
-              axes={noteAxes} value={current.appearance.annotations} blocked={blocked}
+              axes={noteAxes} value={current.appearance.annotations} blocked={genericBlocked}
               onApply={annotations => updateAppearance({ annotations })} />}
             {labelledPoints?.length ? <PointLabelPlacementControl
               key={JSON.stringify([library?.identity.id, current.id])} points={labelledPoints}
-              value={current.appearance.pointLabelOffsets} disabled={blocked}
+              value={current.appearance.pointLabelOffsets} disabled={genericBlocked}
               commit={pointLabelOffsets => updateAppearance({ pointLabelOffsets })} /> : null}
             {xy && acceptsLinearXDisplay(spec) && <LinearYDisplayControl axis="x"
               key={JSON.stringify(["x", current.id, work?.base?.version, library?.identity.id, current.appearance.xDisplay, current.appearance.xTickDecimals])}
               value={current.appearance.xDisplay} tickDecimals={current.appearance.xTickDecimals} samples={xy.points.map(point => point.x)} unit={xy.x.unit ?? xy.x.label}
-              disabled={blocked} apply={xDisplay => updateAppearance({ xDisplay })}
+              disabled={genericBlocked} apply={xDisplay => updateAppearance({ xDisplay })}
               applyTickDecimals={xTickDecimals => updateAppearance({ xTickDecimals })} />}
             {xy && acceptsLinearYDisplay(spec) && <LinearYDisplayControl key={JSON.stringify([current.id, work?.base?.version, library?.identity.id, current.appearance.yDisplay, current.appearance.yTickDecimals])}
               value={current.appearance.yDisplay} tickDecimals={current.appearance.yTickDecimals} samples={xy.points.map(point => point.y)} unit={xy.y.unit ?? xy.y.label}
-              disabled={blocked} apply={yDisplay => updateAppearance({ yDisplay })}
+              disabled={genericBlocked} apply={yDisplay => updateAppearance({ yDisplay })}
               applyTickDecimals={yTickDecimals => updateAppearance({ yTickDecimals })} />}
 
             <FigureFrameEditor sourcePlacement watermarkPlacement legendPlacement={movableGalleryLegendKinds.has(spec.kind)} plotResize={(spec.kind === "line" || spec.kind === "step") && spec.points.length > 0} tableRows={spec.kind === "matrix" ? spec.rows.map(row => ({
                 key: galleryFigureTableRowKey(row), label: row.name + " · " + row.provider,
               })) : undefined} rankMeasures={spec.kind === "matrix" ? spec.measures.map(m => ({ key: figureRankColumnKey(m), label: m.label, unit: m.unit, numeric: m.format !== "date" })) : undefined} owner={current.id} libraryId={library?.identity.id} value={frame}
-              revision={work?.base?.version} disabled={blocked}
+              revision={work?.base?.version} disabled={genericBlocked}
               slotExportHead={!choices.mismatch && library && work?.base?.version && work.base.id === current.id ? {
                 library: library.identity.id, kind: "chart", id: work.base.id, version: work.base.version,
               } : undefined} readAppliedSlotCard={() => shared?.read() === work && !choices.mismatch ? card.current : null}
@@ -1076,7 +814,7 @@ export function ChartLibrary() {
               rangeControlHost={activePaper ? galleryRangeControls : undefined}
               locked={locked} pending={pendingEdit || Boolean(titleEdit)} origin={current.id} controls={cardControls} editing={editing} inlineTitle={inlineTitle} inlineTitleTrigger={titleTrigger}>
               <ChartView library={{ settings: { ...current.appearance, figureStyle: projected }, update: updateAppearance }}
-                selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={position}
+                protectedIntervalView={Boolean(current.protectedInterval)} selectionVisible={!editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={position}
                 dark={dark} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} onGalleryColumnActivate={canEditColumn ? startColumn : undefined} />
             </ChartPaper>
           </GalleryCanvas>

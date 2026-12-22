@@ -7,6 +7,8 @@ import { useUnsavedWarning, warnUntilSaved } from "../../use-unsaved-warning";
 import { readMatrixSlot } from "./matrix-documents";
 import { defaultMatrixPresentation, type MatrixPresentation } from "../../matrix-presentation";
 import { useMatrixRecovery } from "../../matrix-recovery";
+import { assertBoxTransferUnchanged } from "../../../../shared/matrix-document";
+import { assertStudioIntervalUpdate } from "./studio-interval-work";
 import { MatrixDraftConflict, prepareMatrixWrite, writeMatrixSnapshot, serializeMatrixDraft, type MatrixDraft, type SavedMatrix } from "../../matrix-store";
 
 export interface MatrixWrite {
@@ -40,11 +42,12 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   const confirmedPresentation = useRef(presentation);
   const presentationRef = useRef(presentation);
   const recovery = useMatrixRecovery(joined?.library);
-  const figures = useFigureRecovery(joined && joined.id === draftId ?
+  const figures = useFigureRecovery(joined && joined.id === draftId && !saved.draft.intervalTransfer ?
     { id: joined.id, version: joined.version, library: joined.library, kind: "matrix" } : undefined);
   const [failedFigure, setFailedFigure] = useState<FigureRecovery>();
   function loadCells() {
-    return joined ? cellRecoveries(joined, joined.saved.draft) : { files: [], issue: "", unmatched: [] };
+    const draft = joined?.saved.draft;
+    return joined && draft && !draft.intervalTransfer ? cellRecoveries(joined, draft) : { files: [], issue: "", unmatched: [] };
   }
   const [cells, setCells] = useState(loadCells);
   const [review, setReview] = useState<CellEdit | undefined>();
@@ -53,7 +56,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     active.current = edit;
     setReview(edit);
   }
-  useUnsavedWarning(Boolean(joined && (recovery.files.length || cells.files.length || review)));
+  useUnsavedWarning(Boolean(joined && (joined.pendingIntervalReceipt || recovery.files.length || cells.files.length || review)));
   const slotGeneration = useRef(0);
   const [actionError, setError] = useState("");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: "saved", label: "" });
@@ -100,7 +103,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
         presentationRef.current = confirmedPresentation.current;
         setPresentation(confirmedPresentation.current);
         setSaveStatus({
-          state: "failed", label: "未保存", conflict: issue instanceof MatrixDraftConflict,
+          state: "failed", label: "未保存", conflict: !joined?.pendingIntervalReceipt && issue instanceof MatrixDraftConflict,
           message: issue instanceof Error ? issue.message || issue.name : String(issue),
         });
       }
@@ -191,14 +194,18 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
       return "failed";
     }
     // Invalid input must never become the base revision of a subsequent valid edit.
+    const displayed = currentDraft();
     let snapshot: ReturnType<typeof prepareMatrixWrite>;
+    const interval = Boolean(displayed.intervalTransfer || next.intervalTransfer);
     try {
+      assertBoxTransferUnchanged(displayed.boxTransfer, next.boxTransfer);
+      assertStudioIntervalUpdate(displayed, next);
+      if (interval && (!joined || figure || retry)) throw new MatrixDraftConflict("请通过已加入工作库的区间原值编辑保存。");
       snapshot = joined ? joined.prepare(next) : prepareMatrixWrite(next);
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
       return "failed";
     }
-    const displayed = currentDraft();
     const pending = writes.current.get(slot);
     const base = pending?.result ?? Promise.resolve(savedRef.current);
     const result: Promise<SavedMatrix> = base.then(async current => {
@@ -210,7 +217,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
         verifyCell(retry);
         write.edit = retry;
       } else {
-        if (!figure) write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
+        if (!figure && !interval) write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
       }
       const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit, figure);
       if (figure) figures.complete(figure);
@@ -224,8 +231,11 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
           try { write.edit = stageCell(joined, displayed, snapshot.draft, pending.edit); }
           catch { /* Other changes still have the existing per-tab download path. */ }
         }
-        if (!write.edit && !retry && !figure?.raw) recovery.keep({ title: next.spec.title,
-          text: serializeMatrixDraft({ ...snapshot.draft, presentation: next.presentation ?? presentation }) });
+        const receiptOwnsDraft = interval && joined?.pendingIntervalReceipt?.wire === snapshot.raw;
+        if (!write.edit && !retry && !figure?.raw && !receiptOwnsDraft) {
+          const draft = { ...snapshot.draft, presentation: next.presentation ?? presentation };
+          recovery.keep({ title: next.spec.title, text: draft.intervalTransfer ? snapshot.raw : serializeMatrixDraft(draft) });
+        }
         if (!write.edit) write.edit = active.current;
       }
       throw issue;
@@ -262,6 +272,10 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
   }
 
   function applyFigure(figureStyle: MatrixPresentation["figureStyle"], retry?: FigureRecovery) {
+    if (currentDraft().intervalTransfer) {
+      setError("私有区间矩阵暂只使用原值表编辑；不会套用旧样式写入路径。");
+      return false;
+    }
     if (saved.issue || active.current || writes.current.has(activeDraftId.current)) return false;
     const style = presentationRef.current;
     const entry = retry ?? figures.stage(style.figureStyle, figureStyle);

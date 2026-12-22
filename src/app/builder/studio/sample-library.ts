@@ -234,7 +234,7 @@ export class SampleLibrary implements LeaderboardStorage {
       explicit = !identity.id) {
     let directory = await list();
     const ranking = directory.find(item => item.id === requested);
-    const startup = explicit && requested && !ranking ? await workClient.directory(requested, identity.id ? "exact" : undefined) : undefined;
+    const startup = explicit && requested && !ranking ? await workClient.directory(requested, identity.id ? "studio-exact" : undefined) : undefined;
     if (explicit && requested && !ranking && startup?.current?.id !== requested) throw new Error("未找到指定作品，请检查工作库与回收站。");
     if (!directory.length) {
       await put(exampleBoard(example), 0);

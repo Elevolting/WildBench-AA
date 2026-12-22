@@ -61,6 +61,17 @@
   flex-shrink: 0;
 }
 
+/* Finish a group before placing the next one; its buttons must not extend into it. */
+.bar[data-format="matrix"],
+.bar[data-format="matrix"] > :is(:first-child, :last-child) {
+  flex-wrap: wrap;
+}
+
+.bar[data-format="matrix"] > :is(:first-child, :last-child) {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
 @media (min-width: 1281px) and (max-width: 1500px) {
   .bar[data-format] :is(button, select) {
     padding-inline: 8px;
@@ -132,8 +143,33 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .bar[data-format="matrix"] > :last-child :is(:global(#studio-matrix-export-project), :global(#studio-matrix-import-project)) {
+  .bar[data-format="matrix"] > :last-child > :is(
+    :global(#studio-matrix-export-project),
+    :global(#studio-matrix-import-project),
+    :global(#studio-interval-import),
+    :global(#studio-interval-export-json),
+    :global(#studio-matrix-copy-gallery),
+    :global(#studio-native-table-new-chart)
+  ) {
     grid-column: span 2;
+  }
+
+  .bar[data-format="matrix"] > :last-child > small {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+
+  .bar[data-format="matrix"] > :is(:first-child, :last-child) > :is(button, select),
+  .bar[data-format="matrix"] .mode button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .bar[data-format="matrix"] > :last-child > button {
+    padding-block: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
   }
 
   .bar[data-format] > :last-child button {

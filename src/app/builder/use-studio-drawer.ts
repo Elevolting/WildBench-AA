@@ -250,5 +250,5 @@ export function useStudioDrawer(ranking?: RankingScope, matrix?: MatrixPasteScop
     });
     if (closingSelection) pasteFrame.current = frame;
   }
-  return { collapsed, remember, toggle, expand: () => setChoice(false) };
+  return { collapsed, remember, toggle, expand: () => setChoice(false), collapse: () => setChoice(true) };
 }

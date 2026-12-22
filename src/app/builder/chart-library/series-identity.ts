@@ -6,7 +6,11 @@ const symbols = ["circle", "square", "diamond"] as const;
 
 export function modelSeriesStyle(name: string, siblingNames: string[]): { dash: string; symbol: "circle" | "square" | "diamond" } {
   const index = [...new Set(siblingNames)].sort().indexOf(name);
-  return { dash: dashes[Math.max(0, index) % dashes.length], symbol: symbols[Math.max(0, index) % symbols.length] };
+  return ordinalSeriesStyle(index);
+}
+
+export function ordinalSeriesStyle(index:number):{dash:string;symbol:typeof symbols[number]}{
+  return {dash:dashes[Math.max(0,index)%dashes.length],symbol:symbols[Math.max(0,index)%symbols.length]};
 }
 
 export function statisticalColor(name: string): string {
@@ -32,6 +36,7 @@ type PaintedSeries = {
   edge?: string;
   label: string;
   choiceKey?: string;
+  paintKey?: string;
   color: string;
   symbol: typeof symbols[number];
   dash?: string;
@@ -52,7 +57,7 @@ export function distinguishSeries<T extends PaintedSeries>(items: T[], style: Fi
   const occupied = new Map<string, Set<string>>();
   const slots = items.map((item, index) => {
     const id = item.choiceKey ?? item.label;
-    const override = overrides.get(id);
+    const override = overrides.get(item.paintKey ?? id);
     const owned = palette || !!override?.color || (paper && !!item.edge);
     const line = linked && owned && (override?.lineStyle ?? style.lineStyle) === "auto";
     const point = owned && (override?.pointShape ?? style.pointShape) === "auto";

@@ -77,9 +77,10 @@ export function matrixPublication(draft: MatrixDraft, presentation: MatrixPresen
   const completeOnly = draft.completeOnly === true;
   const visibleIndices = spec.rows.flatMap((row, index) => row.hidden ? [] : [index]);
   const previewSpec = { ...spec, rows: visibleIndices.map(index => spec.rows[index]) };
-  const effectiveWeights = spec.measures.map((measure, index) => isScoreMeasure(measure) ? weights[index] : 0);
+  const nativeRaw = spec.kind === "baseline" || spec.kind === "cumulative";
+  const effectiveWeights = spec.measures.map((measure, index) => !nativeRaw && isScoreMeasure(measure) ? weights[index] : 0);
   const hasMetadata = spec.measures.some(measure => !isScoreMeasure(measure));
-  const displayAverage = presentation.showAverage && !hasMetadata;
+  const displayAverage = presentation.showAverage && !hasMetadata && !nativeRaw;
   const totalWeight = effectiveWeights.reduce((sum, weight) => sum + weight, 0);
   const isNormalizedWeighted = usesNormalizedWeightedScore(spec.measures, effectiveWeights);
   const weightedFormat: ValueFormat = isNormalizedWeighted ? "number"
@@ -88,7 +89,7 @@ export function matrixPublication(draft: MatrixDraft, presentation: MatrixPresen
   const rankedRows = (sortByWeighted ? weightedRows
     : computeWeightedRanking(previewSpec.rows, spec.measures, effectiveWeights, true, completeOnly))
     .filter(item => item.weightedScore !== null);
-  const publishedRows = presentation.viewMode === "weighted-bar" ? rankedRows : weightedRows;
+  const publishedRows = presentation.viewMode === "weighted-bar" && !nativeRaw ? rankedRows : weightedRows;
   return {
     visibleIndices, previewSpec, effectiveWeights, hasMetadata, displayAverage, totalWeight, isNormalizedWeighted,
     weightedFormat, weightedRows, rankedRows, publishedRows, completeOnly,

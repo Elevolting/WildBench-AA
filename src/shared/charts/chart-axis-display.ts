@@ -37,6 +37,16 @@ export function linearDisplayTicks({ min, max, step }: LinearAxisDisplay): numbe
   }))];
 }
 
+// Recharts 2 ScatterChart's horizontal numeric axis may construct its automatic
+// ticks from all observation x values (including duplicate coordinates). Supply
+// each distinct visible coordinate only when the automatic list would repeat it.
+// This does not collapse observations, series, labels or tooltip identities.
+export function distinctRepeatedScatterTicks(values: readonly number[], [min, max]: readonly [number, number]): number[] | undefined {
+  const visible = values.filter(v => Number.isFinite(v) && v >= min && v <= max);
+  const unique = [...new Set(visible)];
+  return unique.length < visible.length ? unique.sort((a,b) => a - b) : undefined;
+}
+
 const MAX_TICK_DECIMALS = 8;
 const fixedTickFormats = Array.from({ length: MAX_TICK_DECIMALS + 1 }, (_, digits) => new Intl.NumberFormat("en-US", {
   minimumFractionDigits: digits,

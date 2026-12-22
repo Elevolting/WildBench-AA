@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compositionAuthoringIssue, gainIssue, rawStackIssue } from "../src/shared/charts/matrix-chart-compatibility";
 import { projectMatrixToGallery } from "../src/shared/charts/matrix-chart-projection";
+import { editableChartCopy } from "../src/shared/charts/editable-chart-copy";
+import { readChartSpec } from "../src/shared/charts/chart-spec";
 import { defaultMatrixAppearance, type MatrixDraft } from "../src/shared/matrix-document";
 const matrix: MatrixDraft={presetId:"custom-saved",rowIds:["a","b","c"],columnIds:["latency","quality"],weights:[1,1],sortByWeighted:true,
   appearance:defaultMatrixAppearance,spec:{kind:"matrix",title:"纯合成",description:"作者样本",source:"作者",referenceUrl:"#",
@@ -49,6 +51,23 @@ test("stack copy needs explicit shared components and compatible actual units, r
   assert.throws(()=>projectMatrixToGallery(m,{kind:"stack",rows,columns}),/总量/);
 });
 
+test("gallery stack copy points to an available option while other callers keep their existing message", () => {
+  const old = "区间上下界、样本量不能计入总分。请切换到区间图查看原始测量。";
+  for (const role of ["uncertainty", "sample-count"] as const) {
+    const source = structuredClone(matrix);
+    source.spec.measures[1].role = role;
+    const before = JSON.stringify(source);
+    assert.throws(() => projectMatrixToGallery(source, {
+      kind: "stack", rows: ["a", "b"], columns: ["latency", "quality"],
+    }), { message: "区间上下界、样本量不能作为原始堆叠的组成项。可改选「基准小多图」复制原值列；不还原区间图或箱线图。" });
+    assert.equal(rawStackIssue(source.spec, undefined), old);
+    for (const kind of ["stack", "share"] as const) {
+      assert.equal(compositionAuthoringIssue(undefined, { ...source.spec, kind }), old);
+    }
+    assert.equal(JSON.stringify(source), before);
+  }
+});
+
 test("new or redefined compositions require one explicit quantity and unit without rewriting legacy charts", () => {
   const measure={label:"第一组成",unit:"毫秒",componentOf:"总耗时",format:"number" as const,better:"lower" as const,scale:"linear" as const,reversed:false};
   const table={kind:"stack" as const,title:"合成",description:"作者说明",source:"合成出处",referenceUrl:"#",
@@ -65,4 +84,22 @@ test("new or redefined compositions require one explicit quantity and unit witho
     assert.match(compositionAuthoringIssue({...table,kind},{...denominators,kind})??"",/同单位/);
     assert.match(compositionAuthoringIssue(undefined,{...table,kind,measures:[measure,{...measure,componentOf:"另一总量"}]})??"",/总量/);
   }
+});
+
+test("protected long-label box does not enter a lossy generic Gallery projection", () => {
+  const source = readChartSpec(JSON.stringify({
+    kind: "box", title: "合成", description: "作者原文", source: "合成出处", referenceUrl: "#",
+    measure: { label: "时".repeat(50), unit: "ms", format: "number", better: "lower", scale: "linear", reversed: false },
+    whiskerPercentiles: [12.5, 85],
+    rows: [{ name: "同名", provider: "甲", low: -3, q1: -2, median: 0, q3: 2, high: 6 }],
+  }));
+  const { draft } = editableChartCopy(source, [0], (kind, i) => kind + "-" + i);
+  assert.ok(draft.boxTransfer);
+  const original = JSON.stringify(draft);
+  for (const kind of ["column", "group", "multiples", "stack"] as const) {
+    assert.throws(() => projectMatrixToGallery(draft, {
+      kind, rows: draft.rowIds!, columns: kind === "column" ? [draft.columnIds![2]] : draft.columnIds!,
+    }), /不能无损保留此箱线来源定义.*可编辑矩阵 JSON/);
+  }
+  assert.equal(JSON.stringify(draft), original);
 });

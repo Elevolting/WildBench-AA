@@ -9,6 +9,9 @@ import type { RecoveryFile } from "../../matrix-recovery";
 import { saveSavedMatrix, type MatrixDraft } from "../../matrix-store";
 import type { useMatrixPasteDrafts } from "./studio-matrix-paste-drafts";
 import type { MatrixSession } from "./studio-matrix-session";
+import { isIntervalMatrixWorkText } from "../../../../shared/matrix-interval-work";
+import { readStudioIntervalMatrix } from "./studio-interval-work";
+import { checkArtworkImages } from "../../matrix-artwork";
 
 export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnType<typeof useMatrixPasteDrafts>, resetSelection: () => void) {
   const { joined, draftId, saved, setError, recovery, slotGeneration, switchDocument, currentDraft,
@@ -118,7 +121,9 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
     setRestoringDraft(file);
     setError("");
     try {
-      const draft = await readMatrixDocument(file.text);
+      const interval = joined && isIntervalMatrixWorkText(file.text);
+      const draft = interval ? readStudioIntervalMatrix(file.text) : await readMatrixDocument(file.text);
+      if (interval && draft.artwork) await checkArtworkImages(draft.artwork);
       if (generation !== slotGeneration.current) return;
       if (await createDocument(draft, file.deletedId)) recovery.discard(file);
     } catch (error) {
@@ -138,6 +143,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   }
 
   async function applyMatrixPreset(id: string) {
+    if (currentDraft().intervalTransfer) { setError("私有区间矩阵不能用预设替换。请新建独立作品。"); return; }
     const found = MATRIX_PRESETS.find((item) => item.id === id);
     if (!found) return;
     const viewMode = found.spec.kind === "stack" ? "raw-stack"
@@ -173,6 +179,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   }
 
   async function applyPaste() {
+    if (currentDraft().intervalTransfer) { setError("私有区间矩阵不接受整表粘贴替换。"); return; }
     if (pasteRequest.current) return;
     const controller = new AbortController();
     pasteRequest.current = controller;

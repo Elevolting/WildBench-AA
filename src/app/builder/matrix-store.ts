@@ -48,11 +48,15 @@ export async function saveSavedMatrix(draft: MatrixDraft, draftId: string | null
 export { parseMatrixCellEdit } from "../../shared/matrix-import";
 
 export function exportMatrixCsv(spec: MetricChartSpec, weights: readonly number[], results: readonly WeightedRowResult[]): string {
-  const headers = spec.measures.map((measure, index) => `${measure.label}〔${csvFormats[measure.format]}·${measure.better === "higher" ? "越高越好" : "越低越好"}·${csvRoles[measure.role ?? "score"]}·权重 ${weights[index]}〕`);
+  const nativeRaw = spec.kind === "baseline" || spec.kind === "cumulative";
+  const modelHeader = spec.kind === "baseline" ? "模型〔参考线图原值；不含参考线或综合分〕"
+    : spec.kind === "cumulative" ? "模型〔累计分布原值；不含累计比例或综合分〕" : "模型";
+  const headers = spec.measures.map((measure, index) => `${measure.label}〔${csvFormats[measure.format]}·${measure.better === "higher" ? "越高越好" : "越低越好"}·${csvRoles[measure.role ?? "score"]}·权重 ${nativeRaw ? 0 : weights[index]}〕`);
   const rows = [
-    ["模型", "厂商", ...headers, "加权综合分〔计算结果〕", "已测/计分〔覆盖数〕"],
+    [modelHeader, "厂商", ...headers, ...(nativeRaw ? [] : ["加权综合分〔计算结果〕", "已测/计分〔覆盖数〕"])],
     ...results.map(({ row, weightedScore, measured, possible }) => [row.name, row.provider,
-      ...spec.measures.map((_, index) => String(row.values[index] ?? "")), String(weightedScore ?? ""), `${measured}/${possible}`]),
+      ...spec.measures.map((_, index) => String(row.values[index] ?? "")),
+      ...(nativeRaw ? [] : [String(weightedScore ?? ""), `${measured}/${possible}`])]),
   ];
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
 }

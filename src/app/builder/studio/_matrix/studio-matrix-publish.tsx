@@ -5,6 +5,8 @@ import { Download, ImageDown } from "lucide-react";
 import { copyChartPng, exportChartPng } from "../../chart-library/export-chart-png";
 import { collectMatrixArtwork, readMatrixArtwork } from "../../matrix-artwork";
 import { MatrixFileControls } from "../../matrix-file-controls";
+import { StudioIntervalFileRestore } from "./studio-interval-file-restore";
+import { prepareStudioIntervalMatrix } from "./studio-interval-work";
 import { matrixThemes } from "../../matrix-presentation";
 import { publishedMatrixMarkdown } from "./matrix-publication";
 import { exportMatrixCsv, serializeMatrixFile, type MatrixDraft } from "../../matrix-store";
@@ -43,8 +45,11 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   const { draft, presentation, publication, chartIssue } = visuals;
   const { theme, viewMode } = presentation;
   const themeBg = paintValue(presentation.figureStyle, "background") ?? matrixThemes.find(item => item.id === theme)?.bg;
-  const canPublish = !blocked && !issue && publication.publishedRows.length > 0;
-  const canPublishImage = canPublish && !imageUnavailable && !chartIssue;
+  const privateInterval = draft.intervalTransfer !== undefined;
+  const canExportInterval = Boolean(privateInterval && source?.version && !blocked && !issue);
+  const canPublish = !privateInterval && !blocked && !issue && publication.publishedRows.length > 0;
+  const canPublishImage = !imageUnavailable && (privateInterval
+    ? canExportInterval && draft.spec.rows.some(row => !row.hidden) : canPublish && !chartIssue);
   const [copied, setCopied] = useState<CopyFeedback | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const exporting = pending !== null;
@@ -83,6 +88,12 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     downloadJson(serializeMatrixFile(project), "wildbench-matrix.json");
   }
 
+  async function exportIntervalProject() {
+    if (!verify || !canExportInterval) throw new Error("请先加入并核对已保存的区间矩阵。");
+    await verify();
+    downloadJson(prepareStudioIntervalMatrix(draft).raw, "wildbench-interval-matrix-v3.json");
+  }
+
   function showCopied(kind: CopyFeedback["kind"]) {
     if (current.current !== snapshot) return;
     setCopied({ kind, snapshot });
@@ -91,7 +102,10 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
 
   async function publish(event: MouseEvent<HTMLButtonElement>, action: () => void | Promise<void>) {
     // A complete editable document can still be saved even if all rows are hidden.
-    if (event.detail > 1 || busy.current || (action === exportProject ? blocked : !canPublish)) return;
+    const allowed = action === exportProject ? !blocked && !privateInterval
+      : action === exportIntervalProject ? canExportInterval
+      : action === savePng || action === handleCopyPng || action === savePagedPng ? canPublishImage : canPublish;
+    if (event.detail > 1 || busy.current || !allowed) return;
     busy.current = true;
     window.clearTimeout(timer.current);
     setCopied(null);
@@ -144,8 +158,16 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   }
 
   return <>
-    <MatrixFileControls blocked={blocked || exporting} creating={creating} onExport={event => void publish(event, exportProject)}
+    <MatrixFileControls blocked={blocked || exporting || privateInterval} creating={creating} onExport={event => void publish(event, exportProject)}
       createCopy={createCopy} onError={onError} />
+    {source && <StudioIntervalFileRestore key={source.library} library={source.library}
+      blocked={Boolean(blocked || exporting || creating)} createCopy={createCopy} onError={onError} />}
+    {(draft.spec.kind === "baseline" || draft.spec.kind === "cumulative") && <small>CSV 仅含原始数值；完整原图型定义及参考线请使用可编辑 JSON。</small>}
+    {privateInterval && <>
+      <button type="button" id="studio-interval-export-json" className={styles.iconBtn} disabled={!canExportInterval || exporting}
+        onClick={event => void publish(event, exportIntervalProject)}><Download size={14} /> 区间原值 v3 JSON</button>
+      <small>区间恢复用专用 JSON；普通 CSV / Markdown 不包含原名次，不在此导出。</small>
+    </>}
     <button type="button" id="studio-matrix-export-csv" className={styles.iconBtn} disabled={!canPublish || exporting} onClick={event => void publish(event, handleExportCsv)}>
       <Download size={14} /> CSV
     </button>
@@ -158,7 +180,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     <button type="button" id="studio-matrix-export-png" className={styles.presetApplyBtn} onClick={event => void publish(event, savePng)} disabled={!canPublishImage || exporting}>
       <ImageDown size={14} /> {pending === "studio-matrix-export-png" ? "导出中…" : "导出 PNG"}
     </button>
-    {viewMode === "table" && publication.visibleIndices.length > 12 && <button type="button" id="studio-matrix-export-pages"
+    {!privateInterval && viewMode === "table" && publication.visibleIndices.length > 12 && <button type="button" id="studio-matrix-export-pages"
       className={styles.iconBtn} title="每 12 行分一张 PNG，保留表头和当前排序"
       onClick={event => void publish(event, savePagedPng)} disabled={!canPublishImage || exporting}>
       <ImageDown size={14} /> {pending === "studio-matrix-export-pages" ? "分页中…" : "分页 PNG"}

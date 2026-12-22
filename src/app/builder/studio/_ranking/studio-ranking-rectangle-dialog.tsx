@@ -17,8 +17,12 @@ type Props = {
 export function StudioRankingRectangleDialog({ dataset, origin, initialText, work, onCommit, close }: Props) {
   const root = useRef<HTMLDialogElement>(null), writing = useRef(false);
   const [raw, setRaw] = useState(initialText);
-  const [step, setStep] = useState<RankingRectangle>();
-  const [error, setError] = useState("");
+  const [opening] = useState(() => {
+    try { return { step: initialText ? previewRankingRectangle(dataset, origin, initialText) : undefined, error: "" }; }
+    catch (cause) { return { step: undefined, error: cause instanceof Error ? cause.message : String(cause) }; }
+  });
+  const [step, setStep] = useState<RankingRectangle | undefined>(opening.step);
+  const [error, setError] = useState(opening.error);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const pageSize = 20;
@@ -39,10 +43,7 @@ export function StudioRankingRectangleDialog({ dataset, origin, initialText, wor
     const dialog = root.current;
     if (!dialog) return;
     dialog.showModal();
-    if (initialText) parse(initialText);
     return () => dialog.close();
-    // Capture the paste origin at mount; an explicit new preview uses the same captured draft.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   async function commit() {
     if (!step || problems || step.shapeIssues.length || writing.current) return;

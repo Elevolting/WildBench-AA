@@ -12,6 +12,7 @@ import { verifyExportHead, type ExportHead } from "./studio/live-export-head";
 import { exportChartPng } from "./chart-library/export-chart-png";
 import { FigurePlacementGuides } from "./figure-placement-guides";
 import { FigurePlotResize, type PlotSize } from "./figure-plot-resize";
+import type { MatrixFrameContextFocus } from "./studio/_matrix/matrix-preview-context";
 
 type Props = {
   owner: string;
@@ -29,6 +30,7 @@ type Props = {
   readAspectViewport?: () => number | undefined;
   tableRows?: readonly { key: string; label: string }[];
   rankMeasures?: readonly { key: string; label: string; unit?: string; numeric: boolean }[];
+  initialMatrixFocus?: MatrixFrameContextFocus;
   slotExportHead?: ExportHead;
   readAppliedSlotCard?: () => HTMLElement | null;
   onApply: (frame: FigureFrame | undefined) => void;
@@ -94,7 +96,7 @@ export function FigureFrameEditor(props: Props) {
   return <FrameInspector key={JSON.stringify([props.libraryId ?? null, props.owner])} {...props} />;
 }
 
-function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTable, shareReader, sourcePlacement, watermarkPlacement, legendPlacement, plotResize, rankMeasures, tableRows, onApply, slotExportHead, readAppliedSlotCard, renderPreview, readAspectInk, readAspectViewport }: Props) {
+function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTable, shareReader, sourcePlacement, watermarkPlacement, legendPlacement, plotResize, rankMeasures, tableRows, onApply, slotExportHead, readAppliedSlotCard, renderPreview, readAspectInk, readAspectViewport, initialMatrixFocus }: Props) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -223,6 +225,19 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
     };
   }, [opened, readAspectViewport]);
 
+  const focusField=initialMatrixFocus?.kind==="column"?"-rank-column":initialMatrixFocus?.kind==="table"?"-table-density":initialMatrixFocus?.kind==="canvas"?"-ratio":undefined;
+  useLayoutEffect(()=>{
+    if(!opened||!focusField)return;
+    const ticket=requestAnimationFrame(()=>{
+      const field=document.getElementById(id+focusField);
+      if(field instanceof HTMLElement&&dialog.current?.open&&dialog.current.contains(field)){
+        field.scrollIntoView({block:"nearest",inline:"nearest"});
+        field.focus({preventScroll:true});
+      }
+    });
+    return()=>cancelAnimationFrame(ticket);
+  },[opened,focusField,id]);
+
   function startingFrame(): FigureFrame {
     return rankMeasures ? { ...framePresets[0].frame, tableOnly: true } : framePresets[0].frame;
   }
@@ -250,7 +265,8 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
     setNumberText({});
     setTableText({});
     setTypeText({});
-    setRankKey("");
+    const initialColumn=initialMatrixFocus?.kind==="column"?initialMatrixFocus.rankKey:undefined;
+    setRankKey(initialColumn&&rankMeasures?.filter(item=>item.key===initialColumn).length===1?initialColumn:"");
     setFreezeFirst(false);
     setResizeColumns(false);
     setPlacement(false);
@@ -556,7 +572,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   return <>
     <button ref={trigger} type="button" className={`${styles.trigger} ${motion.interactivePill}`}
       onClick={open} aria-disabled={disabled || undefined} aria-haspopup="dialog" aria-controls={id}>
-      <Frame size={16} aria-hidden="true" /> 外框与画布
+      <Frame size={16} aria-hidden="true" /> {initialMatrixFocus?.kind==="column"?"设置所选列排版":initialMatrixFocus?.kind==="table"?"设置整表密度":initialMatrixFocus?.kind==="canvas"?"设置画布比例与留白":"外框与画布"}
     </button>
     <dialog ref={dialog} id={id} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
       aria-labelledby={id + "-heading"} onClose={close}

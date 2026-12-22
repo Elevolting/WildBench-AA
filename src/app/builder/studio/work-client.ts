@@ -1,10 +1,14 @@
+import { isIntervalMatrixWorkText } from "../../../shared/matrix-interval-work";
+import { readStudioMatrixItem } from "./_matrix/studio-interval-work";
+import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
 import { joinedHeaders } from "../work-session-headers";
 import { stagePayload, type Transfer } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
 import { validId, workRoute, type WorkSummary } from "../../../shared/work-library";
 import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, type LegacyEntry, type LegacyPlan } from "../../../shared/work-items";
 
-export class WorkConflict extends Error {}
+import {WorkConflict} from "./work-conflict";
+export {WorkConflict} from "./work-conflict";
 export class ItemListUnavailable extends Error {}
 
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
@@ -47,7 +51,7 @@ function activeTarget(items: WorkSummary[], id: string) {
 type ImportSource = { source: string; entries: LegacyEntry[] };
 export const workClient = {
   read: (id: string) => request<Item>(itemsRoute + "/" + id),
-  async directory(id?: string, mode?: "exact" | "list") {
+  async directory(id?: string, mode?: "exact" | "list" | "studio-exact") {
     const library = mode ? joinedHeaders()["X-WildBench-Library"] : undefined;
     function verifyLibrary() {
       if (joinedHeaders()["X-WildBench-Library"] !== library) {
@@ -62,7 +66,7 @@ export const workClient = {
       verifyLibrary();
       return { items: works.items, rankings: singles.items, current: null, batches: history.batches };
     }
-    if (mode === "exact") {
+    if (mode === "exact" || mode === "studio-exact") {
       verifyLibrary();
       if (!validId(id)) throw new WorkConflict("作品标识无效，请重新选择。");
       const result = { items: works.items, rankings: singles.items, current: null, batches: history.batches };
@@ -71,7 +75,12 @@ export const workClient = {
 
       // GET /:id can also return a trashed revision. A stale detail response
       // therefore cannot authorize editing without a second active listing.
-      const item = await request<Item>(itemsRoute + "/" + id);
+      // Only a verified Studio handoff/explicit joined launch may use the
+      // dedicated interval-work reader. General WorkCenter opens stay ordinary.
+      const privateStudioMatrix = mode === "studio-exact" && target.kind === "matrix" && validId(library);
+      const item = privateStudioMatrix
+        ? await readStudioMatrixItem(library, id, () => joinedHeaders()["X-WildBench-Library"] === library)
+        : await request<Item>(itemsRoute + "/" + id);
       verifyLibrary();
       const { items } = await request<{ items: WorkSummary[] }>(itemsRoute);
       verifyLibrary();
@@ -80,7 +89,11 @@ export const workClient = {
           item?.id !== id || item.body?.id !== id || item.body.kind !== target.kind || item.version !== target.version) {
         return { ...result, items };
       }
-      normalizeDocument(item.body.kind, item.body.document);
+      const protectedBox = item.body.kind === "chart" && isProtectedChartWorkText(item.body.document);
+      if (protectedBox && !validId(library)) throw new WorkConflict("请先加入原工作库，再打开受保护箱线图。");
+      // Exact, joined reads may validate the private work; portable input never uses this branch.
+      const interval = privateStudioMatrix && isIntervalMatrixWorkText(item.body.document);
+      normalizeDocument(item.body.kind, item.body.document, protectedBox || interval ? "private-work" : "ordinary");
       return { ...result, items, current: item };
     }
     const items = works.items;

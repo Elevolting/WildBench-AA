@@ -1,4 +1,4 @@
-import { linearDisplayTicks, makeLinearAxisTickFormatter, type LinearAxisDisplay } from "../../../shared/charts/chart-axis-display";
+import { distinctRepeatedScatterTicks, linearDisplayTicks, makeLinearAxisTickFormatter, type LinearAxisDisplay } from "../../../shared/charts/chart-axis-display";
 import { createPortal } from "react-dom";
 import { useContext } from "react";
 import { TightPaperControls, useChartChoice, useLegendPosition } from "./chart-preview";
@@ -10,11 +10,13 @@ import { chartTheme } from "../chart-theme";
 import { markEdge } from "./metric-paint";
 import { modelBrand } from "../model-brand";
 import { PointLabels, type PlotGeometry } from "../point-labels";
+import { coincidentPointQualifiers } from "../point-label-coincidence";
 import { ChartAnnotationOverlay } from "./chart-annotation-overlay";
 import type { AuthorAnnotation } from "../../../shared/charts/author-annotations";
 import { pointLabelKey, type PointLabelOffset } from "../../../shared/charts/point-label-offsets";
 import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
 import { SeriesLegend } from "./series-legend";
+import { calibrationPlotSeries } from "./xy-calibration-series";
 import { distinguishSeries, modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";
 import styles from "./library.module.css";
 
@@ -154,9 +156,17 @@ function TimeRange({ dates, start, end, setStart, setEnd, proof = false }: {
 
 /** The unstyled swatch, legend and plot use the same identity and the
  * same provider/threshold resolution before any range filtering. */
-export function xyGroups(spec: XYChartSpec) {
+export function xyGroups(spec: XYChartSpec, derivedCalibrationBins = false, renderNativeRaw = false) {
   const linked = ["linked", "line", "step", "calibration"].includes(spec.kind);
-  const groupKey = (point: PlotPoint) => linked ? point.series : point.provider;
+  const nativeRaw = renderNativeRaw && spec.kind === "calibration" && !!spec.calibrationObservations?.length;
+  const partition = (derivedCalibrationBins || nativeRaw) && spec.kind === "calibration"
+    ? calibrationPlotSeries(spec.points) : undefined;
+  // Old styling tools still address the author-supplied series label. For an
+  // ordinary raw chart split only a demonstrated collision, without migrating
+  // the author’s color, dash, point shape or stored work.
+  const isolated = derivedCalibrationBins || partition?.collides ? partition : undefined;
+  const groupKey = isolated?.key ?? ((point: PlotPoint) => linked ? point.series : point.provider);
+  const viewLabel = (id: string) => isolated?.labels.get(id) ?? id;
   const groups = new Map<string, PlotPoint[]>();
   for (const point of spec.points) {
     const key = groupKey(point);
@@ -165,32 +175,35 @@ export function xyGroups(spec: XYChartSpec) {
     else groups.set(key, [point]);
   }
   const byProvider = new Map<string, string[]>();
-  for (const [label, items] of groups) {
+  for (const [id, items] of groups) {
     const provider = items[0].provider;
     if (items.every(point => point.provider === provider)) {
       const names = byProvider.get(provider) ?? [];
-      names.push(label);
+      names.push(viewLabel(id));
       byProvider.set(provider, names);
     }
   }
   const modelSeries = spec.kind !== "step" && spec.seriesRole !== "metric";
-  const sortedLabels = [...groups.keys()].sort();
-  const entries = [...groups].map(([label, items]) => {
+  const sortedLabels = [...groups.keys()].map(viewLabel).sort();
+  const entries = [...groups].map(([id, items]) => {
+    const label = viewLabel(id);
+    const modelName = isolated && label !== items[0].series ? items[0].name : undefined;
     const providers = [...new Set(items.map((point) => point.provider))];
     const inferredModel = spec.kind !== "line" || items.every((point) => point.name === label) && providers.length === 1 && Boolean(modelBrand({ name: label, provider: providers[0] }).logo);
     const provider = modelSeries && providers.length === 1 && (spec.seriesRole === "model" || inferredModel) ? providers[0] : undefined;
     const siblings = provider ? byProvider.get(provider) ?? [] : [];
     const thresholdColor = spec.kind === "step" ? progressThresholdColor(label) : undefined;
     const style = thresholdColor ? { dash: "solid", symbol: "square" as const } : modelSeriesStyle(label, provider ? siblings : sortedLabels);
-    const originalColor = provider ? modelBrand({ name: label, provider }).color : thresholdColor ?? statisticalColor(label);
-    return { label, items, provider, style, thresholdColor, originalColor };
+    const originalColor = provider ? modelBrand({ name: modelName ?? label, provider }).color : thresholdColor ?? statisticalColor(label);
+    return { label, items, provider, style, thresholdColor, originalColor,
+      choiceKey: isolated ? id : undefined, modelName, paintKey: nativeRaw && isolated ? items[0].series : undefined };
   });
   return { entries, sortedLabels, groupKey, linked };
 }
 
-export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, yTickDecimals, pointLabelOffsets, annotations, sample = false, authorProof = false, authoredPlotGeometry = false, registeredUnits = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; xDisplay?: LinearAxisDisplay; xTickDecimals?: number; yDisplay?: LinearAxisDisplay; yTickDecimals?: number; pointLabelOffsets?: readonly PointLabelOffset[]; annotations?: readonly AuthorAnnotation[]; sample?: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean; registeredUnits?: boolean }) {
+export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, yTickDecimals, pointLabelOffsets, annotations, sample = false, authorProof = false, authoredPlotGeometry = false, registeredUnits = false, derivedCalibrationBins = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; xDisplay?: LinearAxisDisplay; xTickDecimals?: number; yDisplay?: LinearAxisDisplay; yTickDecimals?: number; pointLabelOffsets?: readonly PointLabelOffset[]; annotations?: readonly AuthorAnnotation[]; sample?: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean; registeredUnits?: boolean; derivedCalibrationBins?: boolean }) {
   const [highlight, setSelected] = useChartChoice("highlight", null);
-  const { entries, sortedLabels, groupKey, linked } = xyGroups(spec);
+  const { entries, sortedLabels, groupKey, linked } = xyGroups(spec, derivedCalibrationBins, true);
   const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
   const legend = useLegendPosition(figureStyle?.legend);
   const [range, setRange] = useChartChoice("range", null);
@@ -202,13 +215,17 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
   const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
   const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
   const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
-  const selected = legend === "hidden" ? null : highlight;
+  const exactCalibration = spec.kind === "calibration" && (derivedCalibrationBins || !!spec.calibrationObservations?.length);
+  const selected = legend === "hidden" || (exactCalibration && !entries.some(entry => (entry.choiceKey ?? entry.label) === highlight))
+    ? null : highlight;
   const labelled = ["scatter", "frontier", "linked"].includes(spec.kind);
   const calibration = spec.kind === "calibration";
   const tradeoff = spec.kind === "frontier" || spec.kind === "linked";
   const points = timeline ? spec.points.filter((point) => point.x >= start && point.x <= end) : spec.points;
-  const slots = figureStyle && new Map(sortedLabels.map((label, index) => [label, index]));
-  const series = distinguishSeries(entries.map(({ label, items, provider, style, thresholdColor, originalColor }) => {
+  const paintLabels = entries.some(entry => entry.paintKey !== undefined)
+    ? [...new Set(entries.map(entry => entry.paintKey ?? entry.label))].sort() : sortedLabels;
+  const slots = figureStyle && new Map(paintLabels.map((label, index) => [label, index]));
+  const series = distinguishSeries(entries.map(({ label, items, provider, style, thresholdColor, originalColor, choiceKey, modelName, paintKey }) => {
     const ordered = orderedPoints(items, spec.kind);
     let segments: RenderPoint[][];
     if (timeline && spec.kind === "step") {
@@ -218,15 +235,19 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
     } else {
       segments = [ordered];
     }
+    const paintId = paintKey ?? label;
     const customized = figureStyle && (paints(figureStyle, "palette") || paints(figureStyle, "lineStyle") ||
-      paints(figureStyle, "pointShape") || figureStyle.series?.some(item => item.id === label));
-    const paint = customized ? seriesPaint(figureStyle, label, sortedLabels, { ...style, color: originalColor }, slots) : undefined;
+      paints(figureStyle, "pointShape") || figureStyle.series?.some(item => item.id === paintId));
+    const paint = customized ? seriesPaint(figureStyle, paintId, paintLabels, { ...style, color: originalColor }, slots) : undefined;
     const color = paint?.color ?? originalColor;
-    const authored = paints(figureStyle, "palette") || figureStyle?.series?.some(item => item.id === label && item.color);
+    const authored = paints(figureStyle, "palette") || figureStyle?.series?.some(item => item.id === paintId && item.color);
     const edge = authored || paints(figureStyle, "background") ? markEdge(figureStyle, color) : undefined;
     return {
       label,
       provider,
+      choiceKey,
+      paintKey,
+      modelName,
       edge,
       thresholdColor,
       dash: linked ? paint?.dash ?? (thresholdColor ? undefined : style.dash) : undefined,
@@ -246,7 +267,9 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
     : xDisplay ? [xDisplay.min, xDisplay.max]
     : timeline ? bounds([start, end], spec.x) : bounds(points.map((point) => point.x), spec.x);
   const yDomain: [number, number] = calibration ? [0, 100] : yDisplay ? [yDisplay.min,yDisplay.max] : bounds(domainPoints.map((point) => point.y), spec.y);
-  const xTicks = calibration ? percentageTicks : xDisplay ? linearDisplayTicks(xDisplay) : axisTicks(xDomain, spec.x);
+  const repeatedScatterXTicks = spec.kind === "scatter" && spec.x.scale === "linear" && spec.x.format !== "date"
+    ? distinctRepeatedScatterTicks(visiblePoints.map(point => point.x), xDomain) : undefined;
+  const xTicks = calibration ? percentageTicks : (xDisplay ? linearDisplayTicks(xDisplay) : axisTicks(xDomain, spec.x)) ?? repeatedScatterXTicks;
   const yTicks = calibration ? percentageTicks : yDisplay ? linearDisplayTicks(yDisplay) : axisTicks(yDomain, spec.y);
   const formatYTick = yTickDecimals === undefined || spec.y.format === "date"
     ? (value: number) => formatValue(value, spec.y.format)
@@ -267,6 +290,7 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
   const outsideY = ({ y }: PlotPoint) => Boolean(yDisplay && (y < yDisplay.min || y > yDisplay.max));
   const outsideX = ({ x }: PlotPoint) => Boolean(xDisplay && (x < xDisplay.min || x > xDisplay.max));
   const displayPoints = (labelled ? points : endLabels).filter(point => !outsideX(point) && !outsideY(point));
+  const coincident = labelled ? coincidentPointQualifiers(displayPoints) : undefined;
   // Date-step continuity adds synthetic clip-window endpoints for drawing,
   // never count those endpoints as observed points in the exported disclosure.
   const clippedX = xDisplay ? points.filter(outsideX).length : 0;
@@ -289,7 +313,8 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
       {clippedX > 0 && <p className={styles.plotKey} data-axis-x-range-note>横轴范围外：{clippedX} 个观测点未在图内显示；原始数据保留。</p>}
       {clippedY > 0 && <p className={styles.plotKey} data-axis-range-note>纵轴范围外：{clippedY} 个观测点未在图内显示；原始数据保留。</p>}
       {clippedCarry && <p className={styles.plotKey}>部分阶梯延续线超出纵轴范围。</p>}
-      {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : "输入数据为已汇总的置信度分箱"}</p>}
+      {!!coincident?.size && <p className={styles.plotKey} data-coincident-point-note="">同名同坐标记录以厂商或系列区分。引线指向原测点，文字为避开重叠可错开显示，不改原值或已存偏移。</p>}
+      {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : derivedCalibrationBins ? "本快照原始观测重算的派生分箱" : "输入数据为已汇总的置信度分箱"}</p>}
       <div className={styles.scrollChart} data-frame-plot-min-width={plotMinWidth}>
         <div className={styles.plot} data-frame-aspect-plot="" style={{ minWidth: plotMinWidth, minHeight: "var(--frame-plot-height, 0px)" }}>
           <ResponsiveContainer width="100%" height="100%">
@@ -322,7 +347,8 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
                 <Scatter data={frontier} line={{ stroke: "var(--ink-secondary)", strokeDasharray: "0.1 6", strokeLinecap: "round", strokeWidth: 2.5 }} shape={() => <g />} isAnimationActive={false} />
               )}
               {series.flatMap((item) => {
-                const opacity = selected && selected !== item.label ? 0.19 : 1;
+                const identity = item.choiceKey ?? item.label;
+                const opacity = selected && selected !== identity ? 0.19 : 1;
                 const squareRadius = item.thresholdColor ? 4 : 4.8;
                 const width = item.thresholdColor ? 1 : 2;
                 const dash = item.dash === "solid" ? undefined : item.dash;
@@ -337,12 +363,12 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
                 ) : { stroke: item.color, strokeOpacity: opacity, strokeWidth: width, strokeDasharray: dash };
                 return item.segments.map((segment, index) => (
                   <Scatter
-                    key={`${item.label}-${index}`} name={item.label} data={segment}
+                    key={`${identity}-${index}`} name={item.label} data={segment}
                     line={linked ? line : undefined}
                     lineJointType={type}
                     isAnimationActive={false}
                     shape={({ cx, cy, payload }: PointShape) => payload?.synthetic ? <g /> : (
-                      <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.edge ?? (item.thresholdColor ? "none" : "white")} strokeWidth={1.2} data-point-name={payload?.name} data-series-id={item.label}>
+                      <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.edge ?? (item.thresholdColor ? "none" : "white")} strokeWidth={1.2} data-point-name={payload?.name} data-series-id={identity}>
                         {item.symbol === "square" ? <rect x={-squareRadius} y={-squareRadius} width={2 * squareRadius} height={2 * squareRadius} />
                           : item.symbol === "diamond" ? <path d="M0 -6 L6 0 L0 6 L-6 0 Z" />
                           : <circle r={linked ? 4.8 : 6.2} />}
@@ -353,7 +379,11 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
               })}
               {displayPoints.length > 0 && (
                 <Customized component={(geometry: PlotGeometry) => (
-                  <PointLabels models={displayPoints.map((point) => ({ ...point, provider: groupKey(point), labelKey: labelled && pointLabelOffsets?.length ? pointLabelKey(point) : undefined }))} selectedProvider={selected} geometry={geometry} manual={labelled ? pointLabelOffsets : undefined} />
+                  <PointLabels models={displayPoints.map((point) => {
+                    const labelKey = labelled ? pointLabelKey(point) : undefined;
+                    return { ...point, provider: groupKey(point), labelKey,
+                      coincidentQualifier: labelKey ? coincident?.get(labelKey) : undefined };
+                  })} selectedProvider={selected} geometry={geometry} manual={labelled ? pointLabelOffsets : undefined} />
                 )} />
               )}
               {annotations?.length ? <Customized component={(geometry: PlotGeometry) =>

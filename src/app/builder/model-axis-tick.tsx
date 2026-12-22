@@ -92,7 +92,8 @@ export function ModelAxisTick({
   chartLabel,
   customColor,
   dark,
-}: AxisTickPosition & { model: ModelIdentity; chartLabel?: ChartLabel; customColor?: string; dark?: boolean }) {
+  textContrastSurface,
+}: AxisTickPosition & { model: ModelIdentity; chartLabel?: ChartLabel; customColor?: string; dark?: boolean; textContrastSurface?: string }) {
   const upstreams = visibleBasePublishers(model);
   const width = svgAttributionWidth(upstreams.length, 16);
   const lines = labelLines(model.name, chartLabel);
@@ -102,7 +103,7 @@ export function ModelAxisTick({
   return (
     <g transform={`translate(${x ?? 0}, ${y ?? 0})`} data-model-axis-tick={model.name}>
       <title>{chartLabel?.detail ? chartLabel.full : model.name}</title>
-      <SvgModelAttribution model={model} upstreams={upstreams} x={-width / 2} y={0} size={16} publisherColor={customColor} />
+      <SvgModelAttribution model={model} upstreams={upstreams} x={-width / 2} y={0} size={16} publisherColor={customColor} textContrastSurface={textContrastSurface} />
       <text
         transform={`translate(2, ${labelBaseline}) rotate(-${labelAngle})`}
         textAnchor="end"

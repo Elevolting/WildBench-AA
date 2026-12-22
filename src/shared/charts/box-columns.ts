@@ -9,3 +9,12 @@ export function boxColumns(percentiles: BoxChartSpec["whiskerPercentiles"]) {
     { key: "high", label: percentiles ? `P${percentiles[1]}` : "上须" },
   ] as const;
 }
+
+/** Distinguish whiskers from the quartiles even when percentiles coincide. */
+export function boxStatisticColumns(percentiles: BoxChartSpec["whiskerPercentiles"]) {
+  return boxColumns(percentiles).map(({ key, label }) => ({
+    key,
+    label: percentiles && key === "low" ? `下须（${label}）`
+      : percentiles && key === "high" ? `上须（${label}）` : label,
+  }));
+}

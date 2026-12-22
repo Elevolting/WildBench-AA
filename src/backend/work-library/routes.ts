@@ -6,7 +6,39 @@ import { readFigureStyle } from "../../shared/figure-style";
 import { readDocumentJson, sameDocumentValue, type JsonObject } from "../../shared/document-json";
 import { object, validId, validateBoard, type WorkBoard } from "../../shared/work-library";
 import { validateItem } from "../../shared/work-items";
-import type { WorkStore } from "./store";
+import { readIntervalGallerySource, type IntervalGallerySource } from "../../shared/charts/interval-gallery-copy-proof";
+import { intervalChartWorkHeader, intervalChartWorkMode, linkedChartWorkMode, pairedNativeChartWorkMode, protectedChartWorkKind,
+  ProtectedChartWorkConflict, ProtectedIntervalChartWorkConflict, ProtectedLinkedChartWorkConflict, ProtectedPairedChartWorkConflict } from "../../shared/charts/chart-work-document";
+import { protectedPairedChartWorkPrefix } from "../../shared/charts/protected-paired-document";
+import { assertBoxMatrixWriteUnchanged, MatrixDraftConflict } from "../../shared/matrix-document";
+import { intervalMatrixWorkHeader, intervalMatrixWorkMode, IntervalMatrixWorkConflict,
+  isIntervalMatrixWorkText } from "../../shared/matrix-interval-work";
+import { isTimelineMatrixWorkText, readTimelineGallerySource, timelineMatrixWorkMode,
+  TimelineMatrixWorkConflict, type TimelineGallerySource } from "../../shared/matrix-timeline-work";
+import { isLinkedMatrixWorkText, linkedMatrixWorkMode, LinkedMatrixWorkConflict } from "../../shared/matrix-linked-work";
+import { calibrationGalleryWorkPrefix, calibrationMatrixWorkMode, isCalibrationMatrixWorkText } from "../../shared/matrix-calibration-work";
+import { CalibrationSourceConflict } from "../../shared/charts/calibration-snapshot";
+import { isPairedMatrixWorkText, pairedMatrixWorkMode, PairedMatrixWorkConflict } from "../../shared/matrix-paired-work";
+import { isQuarterMatrixWorkText, quarterMatrixWorkMode } from "../../shared/matrix-quarter-work";
+import { isPersonalityMatrixWorkText, personalityGalleryWorkPrefix, personalityMatrixWorkMode, PersonalityMatrixSourceConflict }
+  from "../../shared/matrix-personality-work";
+import { benchmarkEditionGalleryWorkPrefix, benchmarkEditionMatrixWorkMode, isBenchmarkEditionMatrixWorkText }
+  from "../../shared/matrix-benchmark-edition-work";
+import { BenchmarkEditionSourceConflict } from "../../shared/charts/benchmark-edition-matrix-work";
+import { isRawMetricMatrixWorkText, rawMetricMatrixWorkMode, rawMetricMatrixWorkPrefix, RawMetricMatrixSourceConflict }
+  from "../../shared/matrix-raw-metric-work";
+import { QuarterSourceConflict } from "../../shared/charts/quarter-snapshot";
+import { readPairedGallerySource, type PairedGallerySource } from "../../shared/charts/paired-gallery-copy-proof";
+import { CalibrationMatrixPublicationUnsupported, CalibrationMatrixRestoreRequired, isCalibrationMatrixSnapshot,
+  isLinkedMatrixSnapshot, isProtectedLinkedChartSnapshot, LinkedMatrixPublicationUnsupported, LinkedMatrixRestoreRequired,
+  isProtectedPairedChartSnapshot, ProtectedPairedChartPublicationUnsupported, ProtectedPairedChartRestoreRequired, requiresProtectedPairedChartRestore,
+  isPairedMatrixSnapshot, PairedMatrixPublicationUnsupported, PairedMatrixRestoreRequired, requiresPairedMatrixRestore,
+  isQuarterMatrixSnapshot, QuarterMatrixPublicationUnsupported, QuarterMatrixRestoreRequired, requiresQuarterMatrixRestore,
+  isBenchmarkEditionMatrixSnapshot, BenchmarkEditionMatrixPublicationUnsupported, BenchmarkEditionMatrixRestoreRequired, requiresBenchmarkEditionMatrixRestore,
+  isPersonalityMatrixSnapshot, PersonalityMatrixPublicationUnsupported, PersonalityMatrixRestoreRequired, requiresPersonalityMatrixRestore,
+  isRawMetricMatrixSnapshot, RawMetricMatrixPublicationUnsupported, RawMetricMatrixRestoreRequired, requiresRawMetricMatrixRestore,
+  ProtectedIntervalRestoreRequired, ProtectedLinkedChartRestoreRequired, requiresCalibrationMatrixRestore, requiresLinkedMatrixRestore,
+  requiresProtectedIntervalRestore, requiresProtectedLinkedChartRestore, type Snapshot, type WorkStore } from "./store";
 import { progress, upload, unpack } from "./staging";
 import { decodeLegacy } from "./legacy";
 
@@ -39,15 +71,62 @@ function failure(c: Context, issue: unknown, current?: () => unknown) {
   throw issue;
 }
 
+function privateWorkIssue(c: Context, body?: Record<string, unknown>) {
+  const interval = body?.kind === "matrix" && isIntervalMatrixWorkText(body.document);
+  const timeline = body?.kind === "matrix" && isTimelineMatrixWorkText(body.document);
+  const linked = body?.kind === "matrix" && isLinkedMatrixWorkText(body.document);
+  const calibration = body?.kind === "matrix" && isCalibrationMatrixWorkText(body.document);
+  const paired = body?.kind === "matrix" && isPairedMatrixWorkText(body.document);
+  const quarter = body?.kind === "matrix" && isQuarterMatrixWorkText(body.document);
+  const rawMetric = body?.kind === "matrix" && isRawMetricMatrixWorkText(body.document);
+  const personality = body?.kind === "matrix" && isPersonalityMatrixWorkText(body.document);
+  const benchmarkEdition = body?.kind === "matrix" && isBenchmarkEditionMatrixWorkText(body.document);
+  const chart = body?.kind === "chart" ? protectedChartWorkKind(body.document) : undefined;
+  if ((interval || timeline || linked || calibration || paired || quarter || rawMetric || benchmarkEdition || personality || chart) && !validId(c.req.header("X-WildBench-Library"))) return "LIBRARY_REQUIRED";
+  if (interval && c.req.header(intervalMatrixWorkHeader) !== intervalMatrixWorkMode) return "PRIVATE_INTERVAL_WORK_REQUIRED";
+  if (timeline && c.req.header(intervalMatrixWorkHeader) !== timelineMatrixWorkMode) return "PRIVATE_TIMELINE_WORK_REQUIRED";
+  if (linked && c.req.header(intervalMatrixWorkHeader) !== linkedMatrixWorkMode) return "PRIVATE_LINKED_WORK_REQUIRED";
+  if (calibration && c.req.header(intervalMatrixWorkHeader) !== calibrationMatrixWorkMode) return "PRIVATE_CALIBRATION_WORK_REQUIRED";
+  if (paired && c.req.header(intervalMatrixWorkHeader) !== pairedMatrixWorkMode) return "PRIVATE_PAIRED_WORK_REQUIRED";
+  if (quarter && c.req.header(intervalMatrixWorkHeader) !== quarterMatrixWorkMode) return "PRIVATE_QUARTER_WORK_REQUIRED";
+  if (rawMetric && c.req.header(intervalMatrixWorkHeader) !== rawMetricMatrixWorkMode) return "PRIVATE_RAW_METRIC_WORK_REQUIRED";
+  if (personality && c.req.header(intervalMatrixWorkHeader) !== personalityMatrixWorkMode) return "PRIVATE_PERSONALITY_WORK_REQUIRED";
+  if (benchmarkEdition && c.req.header(intervalMatrixWorkHeader) !== benchmarkEditionMatrixWorkMode) return "PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED";
+  if (chart === "protected-interval" && c.req.header(intervalChartWorkHeader) !== intervalChartWorkMode) return "PRIVATE_INTERVAL_CHART_REQUIRED";
+  if (chart === "protected-linked" && c.req.header(intervalChartWorkHeader) !== linkedChartWorkMode) return "PRIVATE_LINKED_CHART_REQUIRED";
+  if (chart === "protected-paired" && c.req.header(intervalChartWorkHeader) !== pairedNativeChartWorkMode) return "PRIVATE_PAIRED_CHART_REQUIRED";
+}
+
+function privateHeadIssue(c: Context, head: Snapshot | null) {
+  return privateWorkIssue(c, head?.body) ??
+    (requiresPersonalityMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PERSONALITY_RESTORE_REQUIRED" : undefined) ??
+    (requiresBenchmarkEditionMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" : undefined) ??
+    (requiresQuarterMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_QUARTER_RESTORE_REQUIRED" : undefined) ??
+    (requiresRawMetricMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" : undefined) ??
+    (requiresPairedMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PAIRED_RESTORE_REQUIRED" : undefined) ??
+    (requiresCalibrationMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_CALIBRATION_RESTORE_REQUIRED" : undefined) ??
+    (requiresLinkedMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_LINKED_RESTORE_REQUIRED" : undefined) ??
+    (requiresProtectedIntervalRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_INTERVAL_RESTORE_REQUIRED" : undefined) ??
+    (requiresProtectedPairedChartRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" : undefined) ??
+    (requiresProtectedLinkedChartRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" : undefined);
+}
+
 export function workRoutes(store: WorkStore, items = false) {
   const routes = new Hono();
   routes.use("*", protect);
   routes.get("/", c => {
+    const library = c.req.header("X-WildBench-Library");
+    const hiddenPaired = items ? store.unscopedPairedSummaries(library) : undefined;
+    const visible = (row: { id: string }) => !items ||
+      (!hiddenPaired?.has(row.id) && store.canListCalibrationSummary(row.id, library) &&
+        store.canListQuarterSummary(row.id, library) && store.canListRawMetricSummary(row.id, library) &&
+        store.canListBenchmarkEditionSummary(row.id, library) && store.canListPersonalitySummary(row.id, library) &&
+        store.canListProtectedLinkedChartSummary(row.id, library) && store.canListProtectedPairedChartSummary(row.id, library));
     if (c.req.query("order") === "edited") {
-      if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
-      return c.json({ items: store.recentEdits(items) });
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      return c.json({ items: store.recentEdits(items).filter(visible) });
     }
-    return c.json({ items: store.directory().filter(item => (item.kind !== "ranking") === items) });
+    return c.json({ items: store.directory().filter(row => (row.kind !== "ranking") === items && visible(row)) });
   });
   if (!items) routes.get("/:id/publication-preview/:version", c => {
     const library = c.req.header("X-WildBench-Library");
@@ -70,6 +149,13 @@ export function workRoutes(store: WorkStore, items = false) {
       const id = c.req.param("id");
       if (c.req.method !== "GET" || !validId(id) || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
       try {
+        if (items) {
+          const head = store.get(id);
+          if (isLinkedMatrixSnapshot(head) || isCalibrationMatrixSnapshot(head) || isPairedMatrixSnapshot(head) || isQuarterMatrixSnapshot(head) ||
+              isRawMetricMatrixSnapshot(head) || isBenchmarkEditionMatrixSnapshot(head) || isPersonalityMatrixSnapshot(head) || isProtectedPairedChartSnapshot(head)) {
+            return c.json({ error: "NOT_FOUND" }, 404);
+          }
+        }
         const result = store.publications(id, kind);
         return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
       } catch (issue) { return failure(c, issue); }
@@ -81,6 +167,12 @@ export function workRoutes(store: WorkStore, items = false) {
       if (c.req.method !== "GET" || !validId(id) || new URL(c.req.url).search ||
           !/^[1-9]\d{0,15}$/.test(version) || !Number.isSafeInteger(Number(version))) return c.json({ error: "INVALID" }, 400);
       try {
+        if (items && (id.startsWith(calibrationGalleryWorkPrefix) || id.startsWith("work-") || id.startsWith(rawMetricMatrixWorkPrefix) ||
+            id.startsWith(protectedPairedChartWorkPrefix))) {
+          const head = store.get(id);
+          if (isCalibrationMatrixSnapshot(head) || isPairedMatrixSnapshot(head) || isQuarterMatrixSnapshot(head) ||
+              isRawMetricMatrixSnapshot(head) || isBenchmarkEditionMatrixSnapshot(head) || isPersonalityMatrixSnapshot(head) || isProtectedPairedChartSnapshot(head)) return c.json({ error: "NOT_FOUND" }, 404);
+        }
         const result = store.publication(id, Number(version), kind);
         return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
       } catch (issue) { return failure(c, issue); }
@@ -92,6 +184,12 @@ export function workRoutes(store: WorkStore, items = false) {
       if (!["GET", "POST"].includes(c.req.method) || !validId(id) || new URL(c.req.url).search ||
           !/^[1-9]\d{0,15}$/.test(version) || !Number.isSafeInteger(Number(version))) return c.json({ error: "INVALID" }, 400);
       try {
+        if (items && (id.startsWith(calibrationGalleryWorkPrefix) || id.startsWith("work-") || id.startsWith(rawMetricMatrixWorkPrefix) ||
+            id.startsWith(protectedPairedChartWorkPrefix))) {
+          const head = store.get(id);
+          if (isCalibrationMatrixSnapshot(head) || isPairedMatrixSnapshot(head) || isQuarterMatrixSnapshot(head) ||
+              isRawMetricMatrixSnapshot(head) || isBenchmarkEditionMatrixSnapshot(head) || isPersonalityMatrixSnapshot(head) || isProtectedPairedChartSnapshot(head)) return c.json({ error: "NOT_FOUND" }, 404);
+        }
         const input = c.req.method === "POST" ? readDocumentJson(await c.req.text()) : undefined;
         const result = store.publicationReviews(library, id, Number(version), kind, input);
         return result ? c.json(result) : c.json({ error: "NOT_FOUND" }, 404);
@@ -106,16 +204,71 @@ export function workRoutes(store: WorkStore, items = false) {
         const data = readDocumentJson(await c.req.text());
         if (!object(data) || Object.keys(data).length !== (items ? 1 : 2) || typeof data.baseVersion !== "number" ||
             (!items && typeof data.includePublicSources !== "boolean")) throw new TypeError();
+        const head = items && (id.startsWith(calibrationGalleryWorkPrefix) || id.startsWith("work-") || id.startsWith(rawMetricMatrixWorkPrefix) ||
+            id.startsWith(protectedPairedChartWorkPrefix)) ? store.get(id) : null;
+        if (isProtectedPairedChartSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_PAIRED_CHART_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isRawMetricMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_RAW_METRIC_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isPersonalityMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_PERSONALITY_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isBenchmarkEditionMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_BENCHMARK_EDITION_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isQuarterMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_QUARTER_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isPairedMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_PAIRED_PUBLICATION_UNSUPPORTED" }, 409);
+        }
+        if (isCalibrationMatrixSnapshot(head)) {
+          const unavailable = privateHeadIssue(c, head);
+          return unavailable ? c.json({ error: unavailable }, 403) :
+            c.json({ error: "PRIVATE_CALIBRATION_PUBLICATION_UNSUPPORTED" }, 409);
+        }
         const result = items ? store.publishMatrix(id, data.baseVersion) :
           store.publishRanking(id, data.baseVersion, data.includePublicSources === true);
         return result ? c.json({ library, ...result }) : c.json({ error: "NOT_FOUND" }, 404);
-      } catch (issue) { return failure(c, issue); }
+      } catch (issue) {
+        if (issue instanceof ProtectedPairedChartPublicationUnsupported) return c.json({ error: "PRIVATE_PAIRED_CHART_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof PersonalityMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_PERSONALITY_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof BenchmarkEditionMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_BENCHMARK_EDITION_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof RawMetricMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_RAW_METRIC_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof QuarterMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_QUARTER_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof PairedMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_PAIRED_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof LinkedMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_LINKED_PUBLICATION_UNSUPPORTED" }, 409);
+        if (issue instanceof CalibrationMatrixPublicationUnsupported) return c.json({ error: "PRIVATE_CALIBRATION_PUBLICATION_UNSUPPORTED" }, 409);
+        return failure(c, issue);
+      }
     });
   }
   routes.get("/:id/metadata", c => {
     if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    if (items && (!store.canListCalibrationSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListProtectedLinkedChartSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListProtectedPairedChartSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListQuarterSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListRawMetricSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListBenchmarkEditionSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListPersonalitySummary(id, c.req.header("X-WildBench-Library")) ||
+        store.unscopedPairedSummaries(c.req.header("X-WildBench-Library"), id).has(id))) return c.json({ error: "NOT_FOUND" }, 404);
     const record = store.workMetadata(id, items);
     return record ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
   });
@@ -162,6 +315,34 @@ export function workRoutes(store: WorkStore, items = false) {
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
     const kind = c.req.header("X-WildBench-Receipt-Kind");
+    const personalityMode = c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode;
+    if (items && (personalityMode || id.startsWith(personalityGalleryWorkPrefix))) {
+      const head = store.get(id);
+      if (isPersonalityMatrixSnapshot(head)) {
+        const issue = privateHeadIssue(c, head);
+        if (issue) return c.json({ error: issue }, 403);
+        if (kind !== undefined || c.req.header(intervalChartWorkHeader) !== undefined || new URL(c.req.url).search) {
+          return c.json({ error: "INVALID" }, 400);
+        }
+        const receipt = store.workReceipt(id, operation, "matrix");
+        return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+      }
+      if (personalityMode) return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    const editionMode = c.req.header(intervalMatrixWorkHeader) === benchmarkEditionMatrixWorkMode;
+    if (items && (editionMode || id.startsWith(benchmarkEditionGalleryWorkPrefix))) {
+      const head = store.get(id);
+      if (isBenchmarkEditionMatrixSnapshot(head)) {
+        const issue = privateHeadIssue(c, head);
+        if (issue) return c.json({ error: issue }, 403);
+        if (kind !== undefined || c.req.header(intervalChartWorkHeader) !== undefined || new URL(c.req.url).search) {
+          return c.json({ error: "INVALID" }, 400);
+        }
+        const receipt = store.workReceipt(id, operation, "matrix");
+        return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+      }
+      if (editionMode) return c.json({ error: "NOT_FOUND" }, 404);
+    }
     if (items && kind === "provider") {
       const batch = c.req.header("X-WildBench-Migration-Batch") ?? "";
       if (c.req.method !== "GET" || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
@@ -178,6 +359,29 @@ export function workRoutes(store: WorkStore, items = false) {
     }
     if (kind !== undefined && (!items || (kind !== "chart" && kind !== "model" && kind !== "studio-asset" && kind !== "studio-asset-edit"))) {
       return c.json({ error: "INVALID" }, 400);
+    }
+    // The explicit native pair must never fall through to a legacy chart receipt.
+    if (items && (id.startsWith(protectedPairedChartWorkPrefix) || c.req.header(intervalChartWorkHeader) === pairedNativeChartWorkMode)) {
+      const head = store.get(id);
+      if (!isProtectedPairedChartSnapshot(head)) return c.json({ error: "NOT_FOUND" }, 404);
+      const problem = privateHeadIssue(c, head);
+      if (problem) return c.json({ error: problem }, 403);
+      if (kind !== "chart" || c.req.method !== "GET" || new URL(c.req.url).search) return c.json({ error: "INVALID" }, 400);
+      const receipt = store.workReceipt(id, operation, "chart");
+      return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
+    }
+    // Legacy same-library chart receipts remain usable without the Gallery
+    // mode. A restored private chart may not disclose even its receipt.
+    if (items && (kind === "chart" || kind === undefined)) {
+      const head = store.get(id);
+      if (kind === "chart" && requiresProtectedIntervalRestore(head, c.req.header("X-WildBench-Library"))) {
+        return c.json({ error: "PRIVATE_INTERVAL_RESTORE_REQUIRED" }, 403);
+      }
+      if (isProtectedLinkedChartSnapshot(head) || (kind === undefined &&
+          (isLinkedMatrixSnapshot(head) || isCalibrationMatrixSnapshot(head) || isPairedMatrixSnapshot(head) || isQuarterMatrixSnapshot(head) || isRawMetricMatrixSnapshot(head)))) {
+        const privateIssue = privateHeadIssue(c, head);
+        if (privateIssue) return c.json({ error: privateIssue }, 403);
+      }
     }
     const receipt = store.workReceipt(id, operation, kind ?? (items ? "matrix" : "ranking"));
     return receipt ? c.json(receipt) : c.json({ error: "NOT_FOUND" }, 404);
@@ -265,6 +469,48 @@ export function workRoutes(store: WorkStore, items = false) {
     }
     const kind = items ? "matrix" : "ranking";
     try {
+      if (items) {
+        const current = store.get(id);
+        if (isProtectedPairedChartSnapshot(current)) {
+          const problem = privateHeadIssue(c, current);
+          return problem ? c.json({ error: problem }, 403) : c.json({ error: "PRIVATE_PAIRED_CHART_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isPairedMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_PAIRED_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isRawMetricMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_RAW_METRIC_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isPersonalityMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_PERSONALITY_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isBenchmarkEditionMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_BENCHMARK_EDITION_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isQuarterMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_QUARTER_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isCalibrationMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_CALIBRATION_COMPARISON_UNSUPPORTED" }, 409);
+        }
+        if (isLinkedMatrixSnapshot(current)) {
+          const privateIssue = privateHeadIssue(c, current);
+          return privateIssue ? c.json({ error: privateIssue }, 403) :
+            c.json({ error: "PRIVATE_LINKED_COMPARISON_UNSUPPORTED" }, 409);
+        }
+      }
       const pair = store.revisionPair(id, kind, Number(head), Number(from), Number(to));
       if (!pair) return c.json({ error: "NOT_FOUND" }, 404);
       return c.json(compareWorkRevisions({ library, id, kind, head: Number(head) }, pair));
@@ -274,7 +520,19 @@ export function workRoutes(store: WorkStore, items = false) {
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
     const head = store.get(id);
-    if (!head || ("kind" in head.body) !== items) return c.json({ error: "NOT_FOUND" }, 404);
+    if (!head || ("kind" in head.body) !== items ||
+        (c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode && !isPersonalityMatrixSnapshot(head)) ||
+        (c.req.header(intervalMatrixWorkHeader) === benchmarkEditionMatrixWorkMode && !isBenchmarkEditionMatrixSnapshot(head))) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    if (isProtectedLinkedChartSnapshot(head) || isProtectedPairedChartSnapshot(head) || isPairedMatrixSnapshot(head) ||
+        isQuarterMatrixSnapshot(head) || isRawMetricMatrixSnapshot(head) || isBenchmarkEditionMatrixSnapshot(head) || isPersonalityMatrixSnapshot(head) ||
+        (head.body.kind === "chart" && protectedChartWorkKind(head.body.document) === "protected-interval") ||
+        (head.body.kind === "matrix" && (isTimelineMatrixWorkText(head.body.document) || isLinkedMatrixWorkText(head.body.document) ||
+          isCalibrationMatrixWorkText(head.body.document)))) {
+      const privateIssue = privateHeadIssue(c, head);
+      if (privateIssue) return c.json({ error: privateIssue }, 403);
+    }
     return c.json({ versions: store.history(id).map(s => ({
       version: s.version, updatedAt: s.body.updatedAt, bytes: Buffer.byteLength(JSON.stringify(s.body)),
     })) });
@@ -283,7 +541,14 @@ export function workRoutes(store: WorkStore, items = false) {
     const { id, action } = c.req.param();
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
     if (action === "metadata") {
-      if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      const library = c.req.header("X-WildBench-Library");
+      if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+      if (items && (!store.canListCalibrationSummary(id, library) || !store.canListQuarterSummary(id, library) ||
+          !store.canListRawMetricSummary(id, library) || !store.canListBenchmarkEditionSummary(id, library) || !store.canListPersonalitySummary(id, library) ||
+          !store.canListProtectedLinkedChartSummary(id, library) || !store.canListProtectedPairedChartSummary(id, library) ||
+          store.unscopedPairedSummaries(library, id).has(id))) {
+        return c.json({ error: "NOT_FOUND" }, 404);
+      }
       try {
         const data = readDocumentJson(await c.req.text());
         if (!object(data)) throw new TypeError();
@@ -292,7 +557,13 @@ export function workRoutes(store: WorkStore, items = false) {
       } catch (issue) { return failure(c, issue, () => store.workMetadata(id, items)); }
     }
     const head = store.get(id);
-    if (!head || ("kind" in head.body) !== items) return c.json({ error: "NOT_FOUND" }, 404);
+    if (!head || ("kind" in head.body) !== items ||
+        (c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode && !isPersonalityMatrixSnapshot(head)) ||
+        (c.req.header(intervalMatrixWorkHeader) === benchmarkEditionMatrixWorkMode && !isBenchmarkEditionMatrixSnapshot(head))) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    const privateIssue = privateHeadIssue(c, head);
+    if (privateIssue) return c.json({ error: privateIssue }, 403);
     try {
       const data = unpack(store, readDocumentJson(await c.req.text()));
       if (action === "recent") {
@@ -301,24 +572,63 @@ export function workRoutes(store: WorkStore, items = false) {
       }
       if (!object(data) || typeof data.baseVersion !== "number") throw new TypeError();
       if (action === "recover" && typeof data.targetVersion === "number" && validId(data.operationId)) {
-        return c.json(store.recover(id, data.baseVersion, data.targetVersion, data.operationId));
+        return c.json(store.recover(id, data.baseVersion, data.targetVersion, data.operationId, c.req.header("X-WildBench-Library")));
       }
       if (action === "trash" && typeof data.trashed === "boolean" && id !== "default-example") {
-        return c.json({ snapshot: store.trash(id, data.baseVersion, data.trashed) });
+        return c.json({ snapshot: store.trash(id, data.baseVersion, data.trashed, c.req.header("X-WildBench-Library")) });
       }
       throw new TypeError();
-    } catch (issue) { return failure(c, issue); }
+    } catch (issue) {
+      if (issue instanceof PersonalityMatrixRestoreRequired) return c.json({ error: "PRIVATE_PERSONALITY_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof PersonalityMatrixSourceConflict) return c.json({ error: "PERSONALITY_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof BenchmarkEditionMatrixRestoreRequired) return c.json({ error: "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof BenchmarkEditionSourceConflict) return c.json({ error: "BENCHMARK_EDITION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof RawMetricMatrixRestoreRequired) return c.json({ error: "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof RawMetricMatrixSourceConflict) return c.json({ error: "RAW_METRIC_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof QuarterMatrixRestoreRequired) return c.json({ error: "PRIVATE_QUARTER_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof QuarterSourceConflict) return c.json({ error: "QUARTER_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof PairedMatrixRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof PairedMatrixWorkConflict) return c.json({ error: "PAIRED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof CalibrationMatrixRestoreRequired) return c.json({ error: "PRIVATE_CALIBRATION_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof CalibrationSourceConflict) return c.json({ error: "CALIBRATION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof LinkedMatrixRestoreRequired) return c.json({ error: "PRIVATE_LINKED_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof LinkedMatrixWorkConflict) return c.json({ error: "LINKED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedLinkedChartRestoreRequired) return c.json({ error: "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedLinkedChartWorkConflict) return c.json({ error: "LINKED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedPairedChartRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedPairedChartWorkConflict) return c.json({ error: "PAIRED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedIntervalRestoreRequired) return c.json({ error: "PRIVATE_INTERVAL_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedIntervalChartWorkConflict) return c.json({ error: "INTERVAL_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedChartWorkConflict) return c.json({ error: "BOX_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof TimelineMatrixWorkConflict) return c.json({ error: "TIMELINE_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof IntervalMatrixWorkConflict) return c.json({ error: "INTERVAL_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      return failure(c, issue);
+    }
   });
   routes.get("/:id", c => {
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
     const record = store.get(id);
-    return record && ("kind" in record.body) === items ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
+    if (!record || ("kind" in record.body) !== items ||
+        (c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode && !isPersonalityMatrixSnapshot(record)) ||
+        (c.req.header(intervalMatrixWorkHeader) === benchmarkEditionMatrixWorkMode && !isBenchmarkEditionMatrixSnapshot(record))) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    const privateIssue = privateHeadIssue(c, record);
+    if (privateIssue) return c.json({ error: privateIssue }, 403);
+    if (c.req.header(intervalChartWorkHeader) === pairedNativeChartWorkMode && !isProtectedPairedChartSnapshot(record)) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    return c.json(record);
   });
   routes.put("/:id", async c => {
     const id = c.req.param("id");
+    const library = c.req.header("X-WildBench-Library");
     let modelBatch: string | undefined;
     let providerBatch: string | undefined;
+    let intervalSource: IntervalGallerySource | undefined;
+    let timelineSource: TimelineGallerySource | undefined;
+    let pairedSource: PairedGallerySource | undefined;
     try {
       const data = unpack(store, readDocumentJson(await c.req.text()));
       if (!object(data) || typeof data.baseVersion !== "number" || !validId(data.operationId) ||
@@ -337,13 +647,113 @@ export function workRoutes(store: WorkStore, items = false) {
             (data.providerBatch && !/^[0-9a-f]{64}$/.test(data.providerBatch))) return c.json({ error: "INVALID" }, 422);
         providerBatch = data.providerBatch;
       }
-      if (items) validateItem(data.body, id);
-      else validateBoard(data.body, id);
       const current = store.get(id);
+      const existingPrivateIssue = privateHeadIssue(c, current);
+      if (existingPrivateIssue) return c.json({ error: existingPrivateIssue }, 403);
+      const privateIssue = privateWorkIssue(c, data.body);
+      if (privateIssue) return c.json({ error: privateIssue }, 403);
+      if ("intervalSource" in data) {
+        if (!items || data.baseVersion !== 0 || data.body.kind !== "matrix" || !isIntervalMatrixWorkText(data.body.document)) {
+          return c.json({ error: "INVALID" }, 422);
+        }
+        intervalSource = readIntervalGallerySource(data.intervalSource);
+      }
+      if ("timelineSource" in data) {
+        if (!items || data.baseVersion !== 0 || data.body.kind !== "matrix" || !isTimelineMatrixWorkText(data.body.document)) {
+          return c.json({ error: "INVALID" }, 422);
+        }
+        timelineSource = readTimelineGallerySource(data.timelineSource);
+      }
+      const matrixMode = c.req.header(intervalMatrixWorkHeader);
+      if (c.req.header(intervalChartWorkHeader) === pairedNativeChartWorkMode &&
+          (!items || matrixMode !== undefined || data.body.kind !== "chart" || protectedChartWorkKind(data.body.document) !== "protected-paired" ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if ("pairedSource" in data) {
+        if (!items || matrixMode !== pairedMatrixWorkMode || data.baseVersion !== 0 ||
+            data.body.kind !== "matrix" || !isPairedMatrixWorkText(data.body.document)) {
+          return c.json({ error: "INVALID" }, 422);
+        }
+        pairedSource = readPairedGallerySource(data.pairedSource);
+      }
+      if (matrixMode === pairedMatrixWorkMode &&
+          (!items || data.body.kind !== "matrix" || !isPairedMatrixWorkText(data.body.document) ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId", "pairedSource"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (matrixMode === quarterMatrixWorkMode &&
+          (!items || data.body.kind !== "matrix" || !isQuarterMatrixWorkText(data.body.document) ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (matrixMode === rawMetricMatrixWorkMode &&
+          (!items || data.body.kind !== "matrix" || !isRawMetricMatrixWorkText(data.body.document) ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (matrixMode === personalityMatrixWorkMode &&
+          (!items || c.req.header(intervalChartWorkHeader) !== undefined || data.body.kind !== "matrix" ||
+            !isPersonalityMatrixWorkText(data.body.document) ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (matrixMode === benchmarkEditionMatrixWorkMode &&
+          (!items || c.req.header(intervalChartWorkHeader) !== undefined || data.body.kind !== "matrix" ||
+            !isBenchmarkEditionMatrixWorkText(data.body.document) ||
+            Object.keys(data).some(key => !["body", "baseVersion", "operationId"].includes(key)))) {
+        return c.json({ error: "INVALID" }, 422);
+      }
+      if (items) validateItem(data.body, id, data.body.kind === "matrix" &&
+        matrixMode !== intervalMatrixWorkMode && matrixMode !== timelineMatrixWorkMode &&
+        matrixMode !== linkedMatrixWorkMode && matrixMode !== calibrationMatrixWorkMode &&
+        matrixMode !== pairedMatrixWorkMode && matrixMode !== quarterMatrixWorkMode &&
+        matrixMode !== rawMetricMatrixWorkMode && matrixMode !== benchmarkEditionMatrixWorkMode &&
+        matrixMode !== personalityMatrixWorkMode ? "ordinary" : "private-work");
+      else validateBoard(data.body, id);
       if (current && current.body.kind !== data.body.kind) return c.json({ error: "TYPE_CONFLICT" }, 409);
-      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId }, modelBatch, providerBatch));
+      if (current?.body.kind === "matrix" && data.body.kind === "matrix" &&
+          typeof current.body.document === "string" && typeof data.body.document === "string") {
+        assertBoxMatrixWriteUnchanged(current.body.document, data.body.document);
+      }
+      return c.json(store.save({ id, body: data.body, baseVersion: data.baseVersion, operationId: data.operationId },
+        modelBatch, providerBatch, library, intervalSource, timelineSource, pairedSource));
     } catch (issue) {
-      return failure(c, issue, modelBatch === undefined && providerBatch === undefined ? () => store.get(id) : undefined);
+      if (issue instanceof MatrixDraftConflict) return c.json({ error: "BOX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof PersonalityMatrixRestoreRequired) return c.json({ error: "PRIVATE_PERSONALITY_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof PersonalityMatrixSourceConflict) return c.json({ error: "PERSONALITY_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof BenchmarkEditionMatrixRestoreRequired) return c.json({ error: "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof BenchmarkEditionSourceConflict) return c.json({ error: "BENCHMARK_EDITION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof RawMetricMatrixRestoreRequired) return c.json({ error: "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof RawMetricMatrixSourceConflict) return c.json({ error: "RAW_METRIC_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof QuarterMatrixRestoreRequired) return c.json({ error: "PRIVATE_QUARTER_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof QuarterSourceConflict) return c.json({ error: "QUARTER_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof PairedMatrixRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof PairedMatrixWorkConflict) return c.json({ error: "PAIRED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof CalibrationMatrixRestoreRequired) return c.json({ error: "PRIVATE_CALIBRATION_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof CalibrationSourceConflict) return c.json({ error: "CALIBRATION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof LinkedMatrixRestoreRequired) return c.json({ error: "PRIVATE_LINKED_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof LinkedMatrixWorkConflict) return c.json({ error: "LINKED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedLinkedChartRestoreRequired) return c.json({ error: "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedLinkedChartWorkConflict) return c.json({ error: "LINKED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedPairedChartRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedPairedChartWorkConflict) return c.json({ error: "PAIRED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedIntervalRestoreRequired) return c.json({ error: "PRIVATE_INTERVAL_RESTORE_REQUIRED" }, 403);
+      if (issue instanceof ProtectedIntervalChartWorkConflict) return c.json({ error: "INTERVAL_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof ProtectedChartWorkConflict) return c.json({ error: "BOX_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof TimelineMatrixWorkConflict) return c.json({ error: "TIMELINE_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      if (issue instanceof IntervalMatrixWorkConflict) return c.json({ error: "INTERVAL_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      return failure(c, issue, modelBatch === undefined && providerBatch === undefined ? () => {
+        const latest = store.get(id);
+        // A generic conflict reply is not the dedicated private read endpoint.
+        if (isProtectedLinkedChartSnapshot(latest) || isProtectedPairedChartSnapshot(latest) || isPairedMatrixSnapshot(latest) ||
+            isQuarterMatrixSnapshot(latest) ||
+            isRawMetricMatrixSnapshot(latest) || isBenchmarkEditionMatrixSnapshot(latest) || isPersonalityMatrixSnapshot(latest) ||
+            (latest?.body.kind === "chart" && protectedChartWorkKind(latest.body.document) === "protected-interval") ||
+            (latest?.body.kind === "matrix" && (isTimelineMatrixWorkText(latest.body.document) ||
+              isLinkedMatrixWorkText(latest.body.document) || isCalibrationMatrixWorkText(latest.body.document)))) return;
+        return privateHeadIssue(c, latest) ? undefined : latest;
+      } : undefined);
     }
   });
   return routes;

@@ -1,0 +1,52 @@
+.panel {
+  display: grid;
+  gap: .75rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel :is(h3, p) { margin: 0; }
+.panel header { display: grid; gap: .3rem; }
+.author { white-space: pre-wrap; }
+
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+}
+
+.sides > div { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: .4rem; }
+.sides label { min-inline-size: 0; font-size: .9em; }
+
+.record {
+  min-inline-size: 0;
+  margin: 0;
+  padding: .45rem .6rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+}
+.record legend { padding-inline: .21rem; font-weight: 600; }
+.record p { margin-block-end: .35rem; font-size: .9em; }
+
+.record input {
+  display: block;
+  inline-size: 100%;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  margin-block-start: .2rem;
+  padding: .3rem .4rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  color: inherit;
+  background: var(--control);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.record input[aria-invalid="true"] { outline: 2px solid var(--danger, #bc2850); }
+
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.actions button { min-block-size: 44px; }
+@media (max-width: 680px) {
+  .actions { scroll-margin-block-end: 4rem; }
+}

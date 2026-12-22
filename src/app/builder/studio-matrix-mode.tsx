@@ -19,10 +19,13 @@ import { onBoardAction } from "./board-action";
 import { saveFeedback } from "./save-feedback";
 import { useJoinedLibrary } from "./work-session";
 import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
+import { IntervalReceiptNotice } from "./studio/_matrix/studio-interval-receipt-notice";
 import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
 import { MatrixGalleryCopyControl } from "./studio/_matrix/matrix-gallery-copy-control";
+import { NativeTableGalleryCreateControl } from "./studio/_matrix/native-table-gallery-create-control";
+import { MatrixIntervalGalleryCopyControl } from "./studio/_matrix/matrix-interval-gallery-copy-control";
 import { MatrixSchemePanel } from "./studio/_matrix/matrix-scheme-panel";
 import { StudioMatrixPublish } from "./studio/_matrix/studio-matrix-publish";
 import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
@@ -42,6 +45,10 @@ import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matr
 import { PendingFigureNotice } from "./studio/studio-figure-recovery";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
 import { MatrixFigurePreview, StudioMatrixPreview } from "./studio/_matrix/studio-matrix-preview";
+import { matrixPreviewPropertyScope, type MatrixPreviewPropertiesTarget } from "./studio/_matrix/matrix-preview-context";
+import contextStyle from "./studio/_matrix/matrix-preview-properties.module.css";
+import { StudioIntervalMatrixView } from "./studio/_matrix/studio-interval-matrix-view";
+import { MatrixNativeEditor } from "./studio/_matrix/studio-matrix-native-source";
 import { useMatrixVisuals } from "./studio/_matrix/studio-matrix-visuals";
 import styles from "./builder.module.css";
 import toolbar from "./studio-toolbar.module.css";
@@ -62,23 +69,60 @@ interface MatrixModeProps {
 export function StudioMatrixMode(props: MatrixModeProps) {
   const library = useJoinedLibrary();
   if (!library) return <MatrixEditor {...props} />;
-  return <JoinedMatrixEditor {...props} library={library.identity.id} />;
+  return <JoinedMatrixEditor key={JSON.stringify([library.identity.id, props.initialId])} {...props} library={library.identity.id} />;
 }
 
 function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: string }) {
   const [attempt, retry] = useState(0);
+  const [directoryId, setDirectoryId] = useState("");
+  const [directoryBusy, setDirectoryBusy] = useState(false);
+  const directoryAction = useRef(false);
+  const directoryLifetime = useRef({ active: false });
   const initialId = props.initialId;
   const [result, setResult] = useState<{ joined?: JoinedMatrices; issue?: string }>({});
   useEffect(() => {
-    let active = true;
-    void JoinedMatrices.open(library, initialId).then(joined => {
-      if (active) setResult({ joined });
+    const lifetime = { active: true };
+    directoryLifetime.current = lifetime;
+    void JoinedMatrices.open(library, initialId, () => lifetime.active).then(joined => {
+      if (lifetime.active) setResult({ joined });
     }, error => {
-      if (active) setResult({ issue: error instanceof Error ? error.message : String(error) });
+      if (lifetime.active) setResult({ issue: error instanceof Error ? error.message : String(error) });
     });
-    return () => { active = false; };
+    return () => { lifetime.active = false; };
   }, [library, initialId, attempt]);
-  if (result.joined) return <MatrixEditor joined={result.joined} {...props} />;
+  const joined = result.joined;
+  async function browse(action: (stillCurrent: () => boolean) => Promise<void> | void) {
+    if (!joined || directoryAction.current) return;
+    directoryAction.current = true;
+    setDirectoryBusy(true);
+    const lifetime = directoryLifetime.current;
+    const stillCurrent = () => lifetime.active && directoryLifetime.current === lifetime;
+    try {
+      await action(stillCurrent);
+      if (stillCurrent()) setResult({ joined });
+    } catch (error) {
+      if (stillCurrent()) setResult({ joined, issue: error instanceof Error ? error.message : String(error) });
+    } finally {
+      directoryAction.current = false;
+      if (stillCurrent()) setDirectoryBusy(false);
+    }
+  }
+  if (joined?.entryIssue) return <section className={styles.toolRow} aria-label="工作库矩阵目录" id="studio-matrix-initial-directory">
+    {props.modeSwitch}
+    <p role="alert" className={styles.error}>{result.issue ?? joined.entryIssue}</p>
+    <label>选择工作库矩阵 <select className={styles.boardSelect} value={directoryId}
+      disabled={directoryBusy} onChange={event => setDirectoryId(event.target.value)}>
+      <option value="">未打开任何矩阵</option>
+      {joined.documents.map(item => <option key={item.id} value={item.id}>{item.title} · {item.id.slice(-12)}</option>)}
+    </select></label>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy || !joined.documents.some(item => item.id === directoryId)}
+      onClick={() => void browse(stillCurrent => joined.select(directoryId, stillCurrent))}>打开所选普通矩阵</button>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy}
+      onClick={() => void browse(() => joined.refresh())}>刷新目录</button>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy}
+      onClick={() => void browse(() => joined.startOrdinaryDraft())}>准备新普通矩阵</button>
+  </section>;
+  if (joined) return <MatrixEditor joined={joined} {...props} />;
   return <div className={styles.boardSwitcherRow}>
     {props.modeSwitch}
     {result.issue ? <>
@@ -91,12 +135,21 @@ function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: 
 function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joined }: MatrixModeProps & { joined?: JoinedMatrices }) {
   const { separatorRef } = split;
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
+  const [propertyChoice,setPropertyChoice]=useState<{
+    library:string;id:string;session:number;target:MatrixPreviewPropertiesTarget;returnTab:typeof inspectorTab;returnCollapsed:boolean;
+  }>();
+  const propertyTrigger=useRef<HTMLButtonElement|null>(null);
+  const propertyEpoch=useRef(0);
   const { colors: savedModelColors, error: modelColorsError } = useModelColors();
   const session = useMatrixSession(writes, initialView, joined);
   const { cellFiles, cells, review, openCell, discardCell, retryCell } = session;
   const { draftId, saved, error, setError, recovery, conflict, saveStatus, currentDraft, commitDraft, presentation } = session;
   const unreadableList = recovery.unreadable?.raw;
   const { spec, presetId } = saved.draft;
+  const privateInterval = saved.draft.intervalTransfer !== undefined;
+  const intervalReceipt = joined?.pendingIntervalReceipt;
+  const nativeRaw = spec.kind === "baseline" || spec.kind === "cumulative";
+  const rawOnly = privateInterval || nativeRaw;
   const [modelLibOpen, setModelLibOpen] = useState(false);
   const [batchTableOpen, setBatchTableOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -128,8 +181,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   const drawer = useStudioDrawer(undefined, joined ? {
     library: joined.library, id: joined.id, version: joined.version, sessionKey: session.sessionKey,
     draft: saved.draft, paste, review: directionReview,
-    active: joined.id === draftId && inspectorTab === "data" && pasteOpen && !switching && !missing && !removed,
-    batchActive: joined.id === draftId && inspectorTab === "data" && batchTableOpen && !switching &&
+    active: !rawOnly && joined.id === draftId && inspectorTab === "data" && pasteOpen && !switching && !missing && !removed,
+    batchActive: !rawOnly && joined.id === draftId && inspectorTab === "data" && batchTableOpen && !switching &&
       !missing && !removed && saveStatus.state === "saved" && !review,
   } : undefined);
   const collapsed = drawer.collapsed;
@@ -142,7 +195,8 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
     operation.library === joined.library
     ? { row: review.entry.row, column: review.entry.column, operationId: operation.operationId, action: originalCellAction }
     : undefined;
-  const unpublished = Boolean(joined && (switching || recovery.files.length || cellFiles.length || saveStatus.state === "failed" || pasteText.trim()));
+  const unpublished = Boolean(joined && (switching || intervalReceipt || recovery.files.length || cellFiles.length ||
+    saveStatus.state === "failed" || pasteText.trim()));
   // The session-wide file list may belong to another document. Cell records
   // are scoped to this library and matrix, including unmatched original axes.
   const feedback = saveFeedback(removed || saved.issue ? "failed" : saveStatus.state === "saving" ? "saving" :
@@ -151,6 +205,79 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
     draft: partials.hasDraft || Boolean(pasteText.trim()),
     review: Boolean(joined && joined.id === draftId && (cellFiles.length || cells.unmatched.length || session.figures.items.length)),
   });
+
+  const sameProperties=Boolean(propertyChoice&&joined&&propertyChoice.library===joined.library&&propertyChoice.id===joined.id&&
+    joined.id===draftId&&propertyChoice.session===session.sessionKey);
+  const selectedProperties=propertyChoice&&sameProperties?matrixPreviewPropertyScope(saved.draft,presentation,propertyChoice.target):null;
+  const allowProperties=Boolean(joined&&joined.id===draftId&&joined.version&&!rawOnly&&!saved.draft.boxTransfer&&
+    presentation.viewMode==="table"&&!unpublished&&!partials.hasDraft&&!cells.unmatched.length&&!review&&!directionReview&&
+    !missing&&!removed&&!conflict&&!saved.issue&&saveStatus.state==="saved");
+
+  function chooseProperties(target:MatrixPreviewPropertiesTarget,trigger:HTMLButtonElement){
+    if(!joined||!allowProperties||currentDraft()!==saved.draft||!matrixPreviewPropertyScope(saved.draft,presentation,target))return;
+    const epoch=++propertyEpoch.current;
+    propertyTrigger.current=trigger;
+    const prior=sameProperties?propertyChoice:undefined;
+    setPropertyChoice({library:joined.library,id:joined.id,session:session.sessionKey,target,
+      returnTab:prior?.returnTab??inspectorTab,returnCollapsed:prior?.returnCollapsed??collapsed});
+    setInspectorTab("style");
+    drawer.expand();
+    requestAnimationFrame(()=>{
+      if(propertyEpoch.current===epoch)document.getElementById("studio-matrix-context-heading")?.focus({preventScroll:true});
+    });
+  }
+  function closeProperties(){
+    if(!selectedProperties||!propertyChoice)return;
+    const epoch=++propertyEpoch.current, trigger=propertyTrigger.current;
+    propertyTrigger.current=null;
+    setPropertyChoice(undefined);
+    setInspectorTab(propertyChoice.returnTab);
+    if(propertyChoice.returnCollapsed)drawer.collapse();
+    requestAnimationFrame(()=>{
+      if(propertyEpoch.current!==epoch)return;
+      (trigger?.isConnected?trigger:document.getElementById("studio-matrix-toggle-drawer"))?.focus({preventScroll:true});
+    });
+  }
+
+  function editNativeValue(rowId: string, value: number | null) {
+    const current = currentDraft();
+    if ((current.spec.kind !== "baseline" && current.spec.kind !== "cumulative") ||
+        current !== saved.draft || switching || missing || removed || saved.issue || saveStatus.state !== "saved") {
+      setError("原记录或版本已变化，未写入，请刷新核对。"); return;
+    }
+    const row = current.rowIds?.indexOf(rowId) ?? -1;
+    if (row < 0 || current.spec.measures.length !== 1) { setError("未核实原始行列，未写入。"); return; }
+    if (Object.is(current.spec.rows[row].values[0], value)) return;
+    const rows = current.spec.rows.map((item, index) => index === row ? { ...item, values: [value] } : item);
+    void commitDraft({ ...current, spec: { ...current.spec, rows,
+      ...(current.spec.kind === "cumulative" && { valuesEdited: true }) } });
+  }
+
+  function editIntervalValue(rowId: string, columnId: string, value: number | null) {
+    const current = currentDraft();
+    if (!current.intervalTransfer || current !== saved.draft || switching || intervalReceipt ||
+        missing || removed || saved.issue || saveStatus.state !== "saved") {
+      setError("区间记录或版本已变化，没有写入；请刷新核对原值。");
+      return;
+    }
+    const row = current.rowIds?.indexOf(rowId) ?? -1, column = current.columnIds?.indexOf(columnId) ?? -1;
+    if (row < 0 || column < 0) { setError("未找到原区间行或列，没有写入。"); return; }
+    if (Object.is(current.spec.rows[row].values[column], value)) return;
+    const rows = current.spec.rows.map((item, i) => i === row ? { ...item,
+      values: item.values.map((n, j) => j === column ? value : n),
+    } : item);
+    void commitDraft({ ...current, spec: { ...current.spec, rows } });
+  }
+
+  const GalleryCopyControl = privateInterval ? MatrixIntervalGalleryCopyControl : MatrixGalleryCopyControl;
+  const galleryCopyProps = joined && {
+    origin:{library:joined.library,id:joined.id,version:joined.version},
+    disabled:Boolean(!joined.version || joined.id!==draftId || !saved.raw || saved.issue || missing || removed ||
+      unpublished || partials.hasDraft || cells.unmatched.length || cells.issue || review || directionReview ||
+      restoringDraft || pasteText || saveStatus.state!=="saved"),
+    matches:(source:{library:string;id:string;version:number})=>joined.library===source.library&&joined.id===source.id&&draftId===source.id&&
+      joined.version===source.version&&currentDraft()===saved.draft,
+  };
 
   return (
     <MatrixChartChoices visuals={visuals} library={joined?.library} work={draftId} session={session.sessionKey}>
@@ -163,7 +290,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               title={collapsed ? "展开编辑区" : "收起编辑区"}
               aria-expanded={!collapsed}
               className={styles.iconBtn}
-              onClick={() => drawer.toggle(previewRef)}
+              onClick={() => selectedProperties ? closeProperties() : drawer.toggle(previewRef)}
             >
               {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
               <span className={styles.mobileDrawerLabel}>{collapsed ? "编辑" : "预览"}</span>
@@ -171,19 +298,19 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             {modeSwitch}
             <small id="studio-matrix-save-status" role="status" className={toolbar.status}
               data-id={joined?.id} data-version={joined?.version}
-              data-state={removed || saved.issue ? "failed" : saveStatus.state} {...feedback.attributes}>
+              data-state={removed || saved.issue ? "failed" : intervalReceipt ? "unconfirmed" : saveStatus.state} {...feedback.attributes}>
               {joined && (joined.version ? "v" + joined.version + " " : "未入库 · ")}
-              {removed ? "原稿已删除" : feedback.phase === "saved" ? saveStatus.label || feedback.caption :
+              {removed ? "原稿已删除" : intervalReceipt ? "原操作待核对" : feedback.phase === "saved" ? saveStatus.label || feedback.caption :
                 feedback.caption || (joined && "编辑后保存")}
             </small>
           </div>
           <select id="studio-matrix-document" aria-label="打开矩阵作品" className={styles.boardSelect}
-            value={draftId ?? ""} disabled={switching} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
+            value={draftId ?? ""} disabled={switching || !!intervalReceipt} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
             onChange={(event) => openMatrix(event.target.value || null)}>
             {documents.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
           {joined && <>
-            <button type="button" id="studio-matrix-refresh" disabled={switching}
+            <button type="button" id="studio-matrix-refresh" disabled={switching || !!intervalReceipt}
               className={styles.chipBtn} onClick={() => void changeJoined(() => joined.refresh())}>刷新矩阵</button>
             <button type="button" id="studio-matrix-undo" disabled={unpublished || !joined.canUndo}
               className={styles.chipBtn} onClick={() => void changeJoined(() => joined.undo())}>撤销</button>
@@ -191,7 +318,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               className={styles.chipBtn} onClick={() => void changeJoined(() => joined.redo())}>重做</button>
           </>}
           <select
-            id="studio-matrix-preset-select" disabled={switching || missing || Boolean(removed)}
+            id="studio-matrix-preset-select" disabled={rawOnly || switching || missing || Boolean(removed)}
             aria-label="选择论文发布对比表预设"
             className={styles.boardSelect}
             value={presetId}
@@ -206,7 +333,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             {presetId === "custom-saved" && <option value="custom-saved">已保存的自定义表</option>}
             {presetId === "custom-blank" && <option value="custom-blank">空白自定义对比表</option>}
           </select>
-          <button type="button" id="studio-matrix-reset-preset" disabled={switching || missing || Boolean(removed)} className={styles.chipBtn}
+          <button type="button" id="studio-matrix-reset-preset" disabled={rawOnly || switching || missing || Boolean(removed)} className={styles.chipBtn}
             onClick={() => applyMatrixPreset(activeTemplate?.id ?? (presetId.startsWith("custom-") ? MATRIX_PRESETS[0].id : presetId))}>
             <RotateCcw size={13} /> 重置
           </button>
@@ -221,17 +348,13 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
             current={source => joined?.library === source.library && joined.id === source.id && draftId === source.id &&
               joined.version === source.version && currentDraft() === saved.draft}
             issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument} />
-          {joined && <MatrixGalleryCopyControl draft={saved.draft}
-            origin={{library:joined.library,id:joined.id,version:joined.version}}
-            disabled={Boolean(!joined.version || joined.id!==draftId || !saved.raw || saved.issue || missing || removed ||
-              unpublished || partials.hasDraft || cells.unmatched.length || cells.issue || review || directionReview ||
-              restoringDraft || pasteText || saveStatus.state!=="saved")}
-            matches={source=>joined.library===source.library&&joined.id===source.id&&draftId===source.id&&
-              joined.version===source.version&&currentDraft()===saved.draft} />}
+          {galleryCopyProps && <GalleryCopyControl draft={saved.draft} {...galleryCopyProps} />}
+          {galleryCopyProps && !privateInterval && saved.draft.spec.kind==="matrix" && !saved.draft.boxTransfer && !saved.draft.intervalTransfer &&
+            <NativeTableGalleryCreateControl {...galleryCopyProps} />}
         </div>
       </div>
 
-      {joined && <MatrixSchemePanel key={session.sessionKey} visuals={visuals}
+      {joined && !rawOnly && <MatrixSchemePanel key={session.sessionKey} visuals={visuals}
         source={{ library: joined.library, id: joined.id, version: joined.version, raw: saved.raw ?? "" }}
         blocked={Boolean(!joined.version || joined.id !== draftId || !saved.raw || saved.issue || missing || removed ||
           unpublished || partials.hasDraft || cells.unmatched.length ||
@@ -249,7 +372,15 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
       {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
       {directory.issue && <p className={styles.error} role="alert">读取矩阵作品列表失败。{directory.issue}</p>}
       {modelColorsError && <p id="studio-matrix-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
-      {conflict && !removed && (
+      {joined && intervalReceipt && <IntervalReceiptNotice pending={intervalReceipt} busy={switching}
+        verify={() => changeJoined(() => joined.verifyPendingIntervalReceipt())}
+        download={() => downloadJson(intervalReceipt.wire, "interval-pending-v3.json")}
+        abandon={() => {
+          if (window.confirm("可能已保存了这次操作。放弃此页待核对记录，只重新读取工作库中的活动版本吗？")) {
+            void changeJoined(() => joined.abandonPendingIntervalReceipt());
+          }
+        }} />}
+      {conflict && !removed && !intervalReceipt && (
         <button type="button" id="studio-matrix-reload-draft" className={styles.chipBtn} onClick={() => openMatrix(draftId)}>
           读取最新草稿
         </button>
@@ -352,13 +483,27 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         style={!collapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
       >
         {!collapsed && (
-          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
-            <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板" onKeyDown={navigateChartTabs}>
+          <div className={`${styles.studioEditorPane} ${motion.detailReveal}${selectedProperties?" "+contextStyle.sheet:""}`}
+            data-matrix-properties={selectedProperties?.focus.kind} role={selectedProperties?"region":undefined}
+            aria-labelledby={selectedProperties?"studio-matrix-context-heading":undefined} onFocusCapture={drawer.remember}
+            onKeyDown={event=>{
+              if(selectedProperties&&event.key==="Escape"&&!event.defaultPrevented){
+                event.stopPropagation();closeProperties();
+              }
+            }}>
+            {privateInterval ? <StudioIntervalMatrixView key={session.sessionKey} draft={saved.draft}
+              editor={{ write: editIntervalValue, blocked: Boolean(switching || intervalReceipt || missing || removed || saved.issue || saveStatus.state !== "saved") }} /> :
+              nativeRaw ? <MatrixNativeEditor key={session.sessionKey} draft={saved.draft}
+                write={editNativeValue} blocked={Boolean(switching || missing || removed || saved.issue || saveStatus.state !== "saved")} /> : <>
+            {selectedProperties ? <header className={contextStyle.head}>
+              <h3 id="studio-matrix-context-heading" tabIndex={-1}>所选属性：{selectedProperties.label}</h3>
+              <button type="button" className={styles.chipBtn} onClick={closeProperties}>收起属性</button>
+            </header> : <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板" onKeyDown={navigateChartTabs}>
               {MATRIX_INSPECTOR_TABS.map(([id, label]) => (
                 <button key={id} id={`studio-matrix-inspector-${id}`} type="button" role="tab" className={motion.interactivePill}
                   aria-selected={inspectorTab === id} tabIndex={inspectorTab === id ? 0 : -1} onClick={() => setInspectorTab(id)}>{label}</button>
               ))}
-            </div>
+            </div>}
             {inspectorTab === "data" && (
               <section className={`${styles.editorSection} ${motion.panelSwitch}`}>
                 <div className={styles.editorActionHeader}>
@@ -448,8 +593,11 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               actions={{ addMeasure, removeMeasure, editMeasureLabel, updateMeasure, resetWeights, updateWeight,
                 updatePresentation, setError, updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
             {inspectorTab === "style" && <section className={styles.editorSection}>
-              <h3>颜色与样式</h3>
-              <FigureFrameEditor owner={`matrix:${draftId ?? presetId}`} libraryId={joined?.library} revision={joined?.version}
+              {selectedProperties?<p>{selectedProperties.focus.kind==="column"?
+                "打开现有列排版，设置显示简称、列宽或小数位；不改原指标、单位、方向和实测值。":
+                selectedProperties.focus.kind==="table"?"打开现有表格排版，设置密度、行高与内边距；不改原始数据。":
+                "打开现有外框，设置成品比例和纸张内边距；不改原始数据或查看缩放。"}选择对象和收起不会保存。</p>:<h3>颜色与样式</h3>}
+              <FigureFrameEditor initialMatrixFocus={selectedProperties?.focus} owner={`matrix:${draftId ?? presetId}`} libraryId={joined?.library} revision={joined?.version}
                 value={presentation.figureStyle?.frame}
                 slotExportHead={joined?.version && joined.id === draftId ? {
                   library: joined.library, kind: "matrix", id: joined.id, version: joined.version,
@@ -473,7 +621,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     throw new Error("矩阵仍有未完成的保存，请确认后再应用外框。");
                   }
                 }} />
-              <MatrixStyleEditor onOpen={drawer.expand} groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
+              {!selectedProperties && <><MatrixStyleEditor onOpen={drawer.expand} groups={presentation.viewMode === "group" ? saved.draft.spec.measures : undefined}
                 workKey={`matrix:${draftId ?? presetId}`} workTitle={saved.draft.spec.title} libraryId={joined?.library}
                 revision={joined?.version} confirmedUndo={session.figures.confirmedUndo}
                 {...figure} value={presentation.figureStyle}
@@ -493,10 +641,12 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               {presentation.figureStyle?.localOnly && <small>只覆盖指定行，其余模型沿用原皮肤与配色。</small>}
               {presentation.figureStyle?.applied && <small>只应用手动调整的样式，其余沿用原皮肤与配色。</small>}
               {presentation.figureStyle && !presentation.figureStyle.localOnly && !presentation.figureStyle.applied && <small>作品样式优先于皮肤。单行覆盖优先于原行色和色板。恢复默认可重新使用原设置。</small>}
+              </>}
             </section>}
-            {inspectorTab === "style" && <MatrixStyleInspector key={session.sessionKey} visuals={visuals}
+            {inspectorTab === "style" && !selectedProperties && <MatrixStyleInspector key={session.sessionKey} visuals={visuals}
               actions={{ updatePresentation, updateAppearance, selectHighlight,
                 updateMetadata: patch => commitSpec(current => ({ ...current, ...patch })) }} />}
+            </>}
           </div>
         )}
 
@@ -521,12 +671,13 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         )}
         <MatrixImageNoticeRef.Provider value={reportImageNotice}>
           <StudioMatrixPreview visuals={visuals} previewRef={previewRef} library={joined?.library} work={draftId}
+            properties={allowProperties?{open:chooseProperties,selected:selectedProperties?propertyChoice?.target:undefined}:undefined}
             actions={{ updatePresentation, updateAppearance, savePosterSettings, saveMetricParticipation,
               addMetricParticipant, updateCellValue }} />
         </MatrixImageNoticeRef.Provider>
       </div>
-      {modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
-      {recordOpen && spec.rows.length > 0 && <MatrixRecordEditor key={session.sessionKey} session={session}
+      {!rawOnly && modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
+      {!rawOnly && recordOpen && spec.rows.length > 0 && <MatrixRecordEditor key={session.sessionKey} session={session}
         updateRow={updateRow} onClose={() => setRecordOpen(false)} />}
     </MatrixChartChoices>
   );

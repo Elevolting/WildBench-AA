@@ -1,15 +1,44 @@
 import type { MatrixDraft } from "../matrix-document";
+import { projectEditableBaselineToGallery } from "./baseline-matrix-copy";
+import { projectEditableCumulativeToGallery } from "./cumulative-matrix-copy";
 import { rawStackIssue } from "./matrix-chart-compatibility";
 import { readChartSpec, type MetricChartSpec } from "./chart-spec";
 
 export interface MatrixChartRequest {
-  kind: "column" | "group" | "multiples" | "stack";
+  kind: "column" | "group" | "multiples" | "stack" | "baseline" | "cumulative";
   columns: readonly string[];
   rows: readonly string[];
 }
 
+export const originalRelationshipRestoreNotice =
+  "旧坐标矩阵没有可核验的原图来源，不能反向生成原生散点图或帕累托图。请从图库打开原生图，重新明确选择原始坐标。当前普通复制只建立新的原值矩阵，不改变旧作品。";
+
 export function projectMatrixToGallery(draft: MatrixDraft, request: MatrixChartRequest) {
+  // A caller outside the typed control must not infer axes or native lineage
+  // from a generic pair of columns or from ordinary row metadata.
+  const requestedKind: string = request.kind;
+  if (requestedKind === "scatter" || requestedKind === "frontier") throw new TypeError(originalRelationshipRestoreNotice);
+  // No available Gallery output preserves the protected native box definition.
+  // Keep it intact until a dedicated BoxSpec projection can bind all five roles.
+  if (draft.boxTransfer) {
+    throw new Error("当前图库图型不能无损保留此箱线来源定义。请导出可编辑矩阵 JSON 保留完整原指标和尾须；原矩阵未更改。");
+  }
+  if (draft.intervalTransfer !== undefined) {
+    throw new Error("普通图库复制不能无损保留原名次区间；请导出专用区间矩阵 v3 JSON，原矩阵未更改。");
+  }
   const { columnIds, rowIds, spec } = draft;
+  const native = spec.kind === "baseline" || spec.kind === "cumulative";
+  if (native || request.kind === "baseline" || request.kind === "cumulative") {
+    if (!native || spec.kind !== request.kind) {
+      throw new Error("原参考线或累计分布口径必须用对应原生图型；不能从列名猜测或静默丢弃。");
+    }
+    const projected = spec.kind === "baseline"
+      ? projectEditableBaselineToGallery(draft, request.rows, request.columns)
+      : projectEditableCumulativeToGallery(draft, request.rows, request.columns);
+    const selected = new Set(request.rows);
+    const omittedCellSources = draft.publicMeasurements?.filter(entry => selected.has(entry.rowId) && request.columns.includes(entry.columnId)).length ?? 0;
+    return { spec: projected, omittedCellSources, rows: projected.rows.length, columns: projected.measures.length };
+  }
   if (!columnIds || !rowIds || columnIds.length !== spec.measures.length || rowIds.length !== spec.rows.length ||
       new Set(columnIds).size !== columnIds.length || new Set(rowIds).size !== rowIds.length) {
     throw new Error("当前矩阵缺少稳定行列标识。请先保存或重开原作品。");
@@ -37,7 +66,7 @@ export function projectMatrixToGallery(draft: MatrixDraft, request: MatrixChartR
   const isolated: MetricChartSpec={kind:request.kind,title:spec.title,description:spec.description,
     source:spec.source,referenceUrl:spec.referenceUrl,measures,rows};
   if (request.kind==="stack") {
-    const issue=rawStackIssue(isolated,undefined);
+    const issue=rawStackIssue(isolated,undefined,"matrix-gallery-copy");
     if (issue) throw new Error(issue);
   }
   const readback=readChartSpec(JSON.stringify(isolated));

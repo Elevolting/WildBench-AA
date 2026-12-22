@@ -1,10 +1,11 @@
 "use client";
 import {useRef,useState} from "react";
-import {approvedTimeUnits,convertTimeDraftValues,migrateTimeColumnLayout,readMatrixUnitLabels} from "../../../../shared/matrix-column-unit";
+import {approvedTimeUnits,convertTimeDraftValues,migrateTimeColumnLayout,readMatrixUnitLabels,registerMatrixTimeColumnUnit} from "../../../../shared/matrix-column-unit";
 import type {MatrixDraft} from "../../../../shared/matrix-document";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
 import ui from "./matrix-rect-paste-control.module.css";
 type Scope={library?:string;work?:string|null;version?:number};
+type UnitOperation="label"|"register"|"convert";
 export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
   draft:MatrixDraft;scope:Scope;disabled:boolean;
   commit:(next:MatrixDraft,expected:Scope)=>Promise<boolean>;
@@ -12,7 +13,7 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
   const dialog=useRef<HTMLDialogElement>(null),writing=useRef(false),trigger=useRef<HTMLButtonElement>(null);
   const [captured,setCaptured]=useState<Scope>();
   const [column,setColumn]=useState("");
-  const [kind,setKind]=useState<"label"|"convert">("label");
+  const [kind,setKind]=useState<UnitOperation>("label");
   const [unit,setUnit]=useState("");
   const [label,setLabel]=useState("");
   const [error,setError]=useState("");
@@ -23,18 +24,22 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
   const allowed=Boolean(!disabled&&scope.library&&scope.work&&scope.version&&ids.length);
   const stale=Boolean(captured&&(captured.library!==scope.library||captured.work!==scope.work||captured.version!==scope.version));
   useUnsavedWarning(Boolean(captured&&(unit||label||busy)));
-  let conversion:ReturnType<typeof convertTimeDraftValues>|undefined,issue="";
+  let conversion:ReturnType<typeof convertTimeDraftValues>|undefined,registration:MatrixDraft|undefined,issue="";
   let migratedPresentation=draft.presentation;
-  if(kind==="convert"&&measure&&unit&&!stale){
+  if(kind==="register"&&measure&&unit&&!stale){
+    try{registration=registerMatrixTimeColumnUnit(draft,column,unit);}
+    catch(e){issue=e instanceof Error?e.message:String(e);}
+  }else if(kind==="convert"&&measure&&unit&&!stale){
     try{
       if(measure.format!=="number"||measure.scale!=="linear") throw new TypeError("只支持线性时间数值列，日期、比例、对数列不做转换。");
       if(/[（(][^）)]{1,15}(?:）|\))$/.test(measure.label))
-        throw new TypeError("指标名末尾带括号说明。请先将单位从指标名拆为原单位字段，避免标签与实际值矛盾。");
+        throw new TypeError("指标名末尾带括号说明。换算前请在「基准与权重」自行核对并移除末尾说明，避免列名与换算值矛盾；系统不会改写列名。");
       const allowedConversion=convertTimeDraftValues(draft.spec.rows.map(row=>row.values[at]??null),measure.unit,unit);
       migratedPresentation=migrateTimeColumnLayout(draft.presentation,column,measure,{...measure,unit:allowedConversion.to});
       conversion=allowedConversion;
     }catch(e){issue=e instanceof Error?e.message:String(e);}
   }
+  const valid=kind==="label"||(kind==="register"?Boolean(registration):Boolean(conversion));
   const choose=(id:string)=>{
     setColumn(id);setLabel(draft.appearance.columnUnitLabels?.[id]??"");setUnit("");setError("");
   };
@@ -48,7 +53,7 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
     trigger.current?.focus({preventScroll:true});
   };
   async function apply(){
-    if(!allowed||!captured||stale||!measure||writing.current||(kind==="convert"&&!conversion))return;
+    if(!allowed||!captured||stale||!measure||writing.current||!valid)return;
     writing.current=true;setBusy(true);setError("");let saved=false;
     try{
       const names={...draft.appearance.columnUnitLabels};
@@ -62,6 +67,9 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
           setNotice("展示注记未改变，没有写入。");saved=true;return;
         }
         next={...draft,appearance:{...draft.appearance,columnUnitLabels:Object.keys(columnUnitLabels).length?columnUnitLabels:undefined}};
+      }else if(kind==="register"){
+        if(!registration)return;
+        next=registration;
       }else{
         if(!conversion)return;
         names[column]="整列已换算"; // Replace the old note and keep the new registered unit visible on the output.
@@ -70,7 +78,11 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
         next={...draft,spec:{...draft.spec,rows,measures},presentation:migratedPresentation,appearance:{...draft.appearance,columnUnitLabels:Object.keys(names).length?names:undefined},
           ...(draft.publicMeasurements&&{publicMeasurements:draft.publicMeasurements.map(entry=>entry.columnId===column?{...entry,handEdited:true}:entry)})};
       }
-      if(await commit(next,captured)){saved=true;setNotice(kind==="label"?"已保存展示注记，数值和登记单位未变。":"已换算整列，可撤销；来源未换。");}
+      if(await commit(next,captured)){
+        saved=true;
+        setNotice(kind==="label"?"已保存展示注记，数值和登记单位未变。":
+          kind==="register"?`已登记原时间单位 ${unit}。现有数值和来源未变，可撤销。`:"已换算整列，可撤销；来源未换。");
+      }
       else setError("保存未确认。本次选择保留，请核对作品版本。");
     }catch(e){setError(e instanceof Error?e.message:"单位设置失败。");}
     finally{writing.current=false;setBusy(false);if(saved)close();}
@@ -85,15 +97,34 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
         <option value="">请选择</option>
         {ids.map((id,i)=><option key={id} value={id}>{draft.spec.measures[i].label}{draft.spec.measures[i].unit?`（${draft.spec.measures[i].unit}）`:""}</option>)}
       </select></label>
-      <label>单位操作 <select value={kind} disabled={busy||stale} onChange={e=>{setKind(e.target.value==="convert"?"convert":"label");setError("");}}>
+      <label>单位操作 <select value={kind} disabled={busy||stale} onChange={e=>{
+        const next=e.target.value;
+        setKind(next==="register"||next==="convert"?next:"label");setUnit("");setError("");
+      }}>
         <option value="label">只添加展示注记</option>
+        {draft.spec.kind==="matrix"&&!draft.boxTransfer&&!draft.intervalTransfer&&
+          <option value="register">登记原时间单位（不换算）</option>}
         <option value="convert">换算整列数值和登记单位</option>
       </select></label>
       {measure&&kind==="label"&&<>
         <label>单位展示注记 <input value={label} maxLength={32} disabled={busy||stale} onChange={e=>setLabel(e.target.value)}/></label>
         <p>这是注记，输出保留登记单位：{measure.unit??"未注明"}。留空清除原注记，不改原值。</p>
       </>}
+      {measure&&kind==="register"&&<>
+        <p>当前登记单位：{measure.unit??"未登记"}。请依据原记录选择这列数值原本就使用的单位；不会从指标名或展示注记推断。</p>
+        {measure.unit===undefined ? <>
+          <label>现有数值原单位 <select value={unit} disabled={busy||stale} onChange={e=>{setUnit(e.target.value);setError("");}}>
+            <option value="">请选择</option>
+            {approvedTimeUnits.map(id=><option key={id} value={id}>{id}</option>)}
+          </select></label>
+          {registration&&<div className={ui.rangeScope}>
+            <strong>登记「{measure.label}」的原时间单位：{unit}</strong>
+            <small>整列 {draft.spec.rows.length} 格（含隐藏行）。原值、0、缺测和逐格出处全部保留；若要改变数值，请另选换算。</small>
+          </div>}
+        </> : <p>已有登记单位，不能直接替换。请选换算，或点取消。</p>}
+      </>}
       {measure&&kind==="convert"&&<>
+        {measure.unit===undefined&&<p>这列尚未登记原单位。知道原数的实际时间单位时，请先选择「登记原时间单位（不换算）」。</p>}
         <label>目标时间单位 <select value={unit} disabled={busy||stale} onChange={e=>setUnit(e.target.value)}>
           <option value="">请选择</option>
           {approvedTimeUnits.map(id=><option key={id} value={id}>{id}</option>)}
@@ -118,8 +149,8 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
       </div>
       <footer className={ui.actions}>
         <button type="button" onClick={close} disabled={busy}>取消单位设置</button>
-        <button className={ui.unitCommit} type="button" onClick={()=>void apply()} disabled={busy||stale||!measure||(kind==="convert"&&!conversion)}>
-          {kind==="convert"?"确认换算整列":"保存展示注记"}
+        <button className={ui.unitCommit} type="button" onClick={()=>void apply()} disabled={busy||stale||!measure||!valid}>
+          {kind==="convert"?"确认换算整列":kind==="register"?"确认登记原单位":"保存展示注记"}
         </button>
       </footer>
     </dialog>

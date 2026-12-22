@@ -21,7 +21,7 @@
     "start:api": "node build/api/backend/server.js",
     "lint": "eslint . --max-warnings=0",
     "pretest": "npm run generate:catalog",
-    "test": "tsc -p tests/tsconfig.json && node --test \"build/tests/tests/*.test.js\""
+    "test": "tsc -p tests/tsconfig.json && tsc -p tests/tsconfig.ssr.json && tsc -p tests/tsconfig.ssr.json --module Node16 --moduleResolution Node16 --noEmit false --noCheck && node --import ./tests/register-css-modules.mjs --test \"build/tests/tests/*.test.js\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

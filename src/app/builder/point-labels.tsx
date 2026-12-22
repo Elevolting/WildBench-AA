@@ -1,4 +1,5 @@
 import { chartTheme } from "./chart-theme";
+import { separateCoincidentLabel } from "./point-label-coincidence";
 import { POINT_LABEL_LIMIT, type PointLabelOffset } from "../../shared/charts/point-label-offsets";
 
 type Axis = { scale?: (value: number) => number };
@@ -7,6 +8,7 @@ export interface LabelPoint {
   name: string;
   compact?: string;
   labelKey?: string;
+  coincidentQualifier?: string;
   provider: string;
   x: number;
   y: number;
@@ -24,6 +26,8 @@ interface Label {
   y: number;
   width: number;
   manualKey?: string;
+  coincident?: boolean;
+  separated?: boolean;
   dotX: number;
   dotY: number;
   opacity: number;
@@ -60,12 +64,16 @@ export function PointLabels({
   const labels: Label[] = [];
 
   const labelFor = (dot: (typeof dots)[number]) => {
-    const text = dot.model.compact ?? (dot.model.name.length <= 31 ? dot.model.name : `${dot.model.name.slice(0, 30)}…`);
+    const qualifier = dot.model.coincidentQualifier;
+    const short = dot.model.compact ?? (dot.model.name.length <= 31 ? dot.model.name : `${dot.model.name.slice(0, 30)}…`);
+    const text = qualifier ? short + " · " + qualifier : short;
     const width = Array.from(text).reduce((sum, character) => sum + (character.charCodeAt(0) <= 127 ? 6.1 : 11.5), 0);
-    return { text, width, dotX: dot.x, dotY: dot.y, opacity: dot.model.opacity ?? 1, provider: dot.model.provider };
+    return { text, width, dotX: dot.x, dotY: dot.y, opacity: dot.model.opacity ?? 1, provider: dot.model.provider,
+      coincident: Boolean(qualifier) };
   };
   const overrides = new Map(manual?.map(item => [item.key, item]));
   const manuallyPlaced = new Set<string>();
+  const coincidentManual: (Label & { manualKey: string })[] = [];
   for (const dot of dots) {
     const key = dot.model.labelKey;
     const move = key && overrides.get(key);
@@ -77,8 +85,17 @@ export function PointLabels({
       offset.left + offset.width - label.width));
     const y = Math.max(offset.top, Math.min(dot.y - 16 + move.dy * offset.height / 1000,
       offset.top + offset.height - labelHeight));
-    labels.push({ ...label, x, y, manualKey: key });
+    const placed = { ...label, x, y, manualKey: key };
+    if (label.coincident) coincidentManual.push(placed);
+    else labels.push(placed);
     manuallyPlaced.add(key);
+  }
+  // Existing unrelated manual placements keep their space. Two qualified
+  // records use stable-key order, independent of series highlight or reorder.
+  coincidentManual.sort((a, b) => a.manualKey < b.manualKey ? -1 : a.manualKey > b.manualKey ? 1 : 0);
+  for (const label of coincidentManual) {
+    const view = separateCoincidentLabel(label, labels, offset, labelHeight);
+    labels.push({ ...label, ...view, separated: view.x !== label.x || view.y !== label.y });
   }
   for (const dot of dots.slice(0, POINT_LABEL_LIMIT)) {
     if (labels.length >= POINT_LABEL_LIMIT) break;
@@ -98,8 +115,10 @@ export function PointLabels({
   return (
     <g pointerEvents="none" aria-hidden="true" data-testid="builder-point-labels">
       {labels.map((label) => (
-        <g key={label.manualKey ?? `${label.x}-${label.y}`} data-manual-label={label.manualKey} opacity={selectedProvider && selectedProvider !== label.provider ? 0.23 : label.opacity}>
-          {(!!label.manualKey || Math.abs(label.dotY - label.y - 6) > 17) && (
+        <g key={label.manualKey ?? `${label.x}-${label.y}`} data-manual-label={label.manualKey}
+          data-coincident-label={label.coincident || undefined} data-label-draw-separated={label.separated || undefined}
+          opacity={selectedProvider && selectedProvider !== label.provider ? 0.23 : label.opacity}>
+          {(label.coincident || !!label.manualKey || Math.abs(label.dotY - label.y - 6) > 17) && (
               <line x1={label.dotX} y1={label.dotY} x2={label.x > label.dotX ? label.x - 2 : label.x + label.width + 2} y2={label.y + 6} stroke="#a0a4ad" />
           )}
           <text x={label.x} y={label.y + 10} fill={chartTheme.ink} fontSize={11.5} stroke="white" strokeWidth={2.6} paintOrder="stroke" strokeLinejoin="round">

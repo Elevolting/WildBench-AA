@@ -5,6 +5,7 @@ import { Database } from "lucide-react";
 import { apiPrefix } from "../../shared/import-api";
 import { sampleHeaders, validId, workRoute } from "../../shared/work-library";
 import type { SampleLibrary } from "./studio/sample-library";
+import { ordinaryStudioRequested } from "./studio/studio-timeline-open-link";
 import { bindLibrary, matrixHandoffKey, matrixSelectionKey, type LibraryIdentity } from "./work-session-headers";
 import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { openCatalog, closeCatalog } from "./joined-catalog";
@@ -68,7 +69,7 @@ export function WorkSession({ children }: { children: ReactNode }) {
       const previous = JSON.parse(raw);
       change({ loading: true, verifying: true });
       const url = new URL(window.location.href);
-      const requested = url.pathname.replace(/\/$/, "") === "/builder/studio" ? url.searchParams.get("open") : null;
+      const requested = ordinaryStudioRequested(url);
       // A link cannot silently direct an already joined tab to another work.
       // Only the explicit, same-tab Gallery handoff may authorize an exact open.
       let ticket: string | null = null;
@@ -109,7 +110,7 @@ export function WorkSession({ children }: { children: ReactNode }) {
     // A portable copy may designate a work, never a library. Resolve it only
     // after the user explicitly confirms this service's identity.
     const url = new URL(window.location.href);
-    const requested = url.pathname.replace(/\/$/, "") === "/builder/studio" ? url.searchParams.get("open") : null;
+    const requested = ordinaryStudioRequested(url);
     if (requested !== null && !validId(requested)) throw new Error("无效的作品 ID。请核对启动链接。");
     const library = await load(choice, requested ?? undefined, Boolean(requested));
     try {

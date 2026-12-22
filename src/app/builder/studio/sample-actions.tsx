@@ -59,7 +59,7 @@ export function SampleActions({ library, blocked, onError, notify }: {
         const id = library.identity.id;
         if (id) verifyCopyLibrary(id);
         const pending = pendingChartCreate(id);
-        const initial = await workClient.directory(undefined, pending.intent || pending.issue ? "list" : undefined);
+        const initial = await workClient.directory(undefined, id || pending.intent || pending.issue ? "list" : undefined);
         if (id) verifyCopyLibrary(id);
         if (parent.isConnected) setHub({ parent, initial, opener });
       });

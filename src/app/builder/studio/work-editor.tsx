@@ -3,14 +3,18 @@ import { commitEdit, dismissEdit, pendingEdit } from "./asset-edit";
 import { WorkConflict } from "./work-client";
 import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
 import { readAsset, type Item } from "../../../shared/work-items";
+import { readDocumentJson } from "../../../shared/document-json";
+import { validId } from "../../../shared/work-library";
+import { joinedHeaders, matrixHandoffKey } from "../work-session-headers";
 import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
+import { isProtectedChartWorkText, readChartWorkDocument } from "../../../shared/charts/chart-work-document";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 import { exportChartPng } from "../chart-library/export-chart-png";
 import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
 import { figureTableTitleProps } from "../figure-frame-render";
 import { activeFigurePaper } from "../../../shared/figure-frame";
 import { FrameTable } from "../chart-library/chart-preview";
-import { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "../chart-library/chart-library";
+import { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "../chart-library/chart-library-artwork";
 import { chartBackground } from "../chart-library/chart-surface";
 import { paints } from "../../../shared/figure-style";
 import { figureCardStyle } from "../figure-paint";
@@ -36,6 +40,9 @@ function title(draft: Draft) {
 }
 
 export function workTitle(item: Item) {
+  if (item.body.kind === "chart" && isProtectedChartWorkText(item.body.document)) {
+    return readChartWorkDocument(item.body.document).visual.spec.title;
+  }
   return title(openItem(item));
 }
 
@@ -45,12 +52,12 @@ function serialize(draft: Draft) {
   return JSON.stringify(draft.data);
 }
 
-function publish(draft: MatrixDraft) {
+function publish(draft: MatrixDraft, filename = "weighted-publication.csv") {
   const { previewSpec, publishedRows } = matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
   const csv = exportMatrixCsv(previewSpec, draft.weights, publishedRows);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  link.download = "weighted-publication.csv";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -208,14 +215,69 @@ function ChartFields({ data, update, remember }: { data: ChartDocument; update: 
   </>;
 }
 
-export function WorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, acceptEdit }: {
+type WorkEditorProps = {
   figureLibrary: string;
   assetLibrary: string;
   acceptEdit: (saved: Item) => string;
   run: (action: () => Promise<string>) => Promise<void>;
   locked?: boolean; pendingCopy?: boolean;
   item: Item; busy: boolean; dirty: boolean; change: (value: boolean) => void; save: (text: string) => void; copy: (text: string) => void;
-}) {
+};
+
+function nativeRawWork(item: Item) {
+  if (item.body.kind !== "matrix") return undefined;
+  const raw = readDocumentJson(item.body.document);
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.spec &&
+      typeof raw.spec === "object" && !Array.isArray(raw.spec) &&
+      (raw.spec.kind === "baseline" || raw.spec.kind === "cumulative")) {
+    return readMatrixFile(item.body.document);
+  }
+}
+
+function NativeMatrixWork({ props, data }: { props: WorkEditorProps; data: MatrixDraft }) {
+  const { item, busy, dirty, locked, pendingCopy, figureLibrary, run } = props;
+  const { spec } = data;
+  const baseline = spec.kind === "baseline";
+  const kind = baseline ? "参考线原值表" : "经验累计分布原值表";
+  const lockedActions = busy || dirty || locked || pendingCopy;
+  function studio() {
+    void run(async () => {
+      if (lockedActions || !validId(item.id) || !validId(figureLibrary) ||
+          joinedHeaders()["X-WildBench-Library"] !== figureLibrary) throw new WorkConflict("请回原工作库核对后，再到 Studio 打开。");
+      sessionStorage.setItem(matrixHandoffKey, JSON.stringify([figureLibrary, item.id]));
+      // Reload the work session to consume the same-tab ticket for this exact work.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/builder/studio?open=" + encodeURIComponent(item.id));
+      return "正在打开 Studio 的原值表。";
+    });
+  }
+  return <section aria-label={kind}>
+    <p>{kind} · {spec.title} · v{item.version}。这份作品不生成综合发布快照，编辑请到 Studio。</p>
+    {baseline && spec.reference && <p>作者参考线：{spec.reference.label} · {spec.reference.value}{spec.measures[0].unit && " " + spec.measures[0].unit}</p>}
+    <p>{baseline ? "CSV 只含原始观测，不带作者参考线；完整作品 JSON 保留参考线。"
+      : "CSV 只含原始观测，不带累计比例；完整作品 JSON 保留累计分布定义。"}</p>
+    {!lockedActions && <div className={styles.inline}>
+      <button type="button" id="work-native-studio" onClick={studio}>在 Studio 打开这份原值表</button>
+      <button type="button" id="work-native-export-csv" onClick={() => publish(data, item.id + "-raw.csv")}>下载原值 CSV</button>
+      <button type="button" id="work-document" onClick={() => downloadJson(item.body.document, item.id + "-matrix.json")}>导出完整作品 JSON</button>
+    </div>}
+  </section>;
+}
+
+export function WorkEditor(props: WorkEditorProps) {
+  const { item, busy, dirty, locked, pendingCopy } = props;
+  if (item.body.kind === "chart" && isProtectedChartWorkText(item.body.document)) {
+    return <section aria-label="受保护箱线图">
+      <p>受保护箱线图 · {workTitle(item)} · v{item.version}。编辑五数和标题请在图表库打开。</p>
+      {!busy && !dirty && !locked && !pendingCopy &&
+        <a id="work-protected-box-gallery" href={"/builder/charts?open=" + encodeURIComponent(item.id)}>在图表库打开此图</a>}
+    </section>;
+  }
+  const native = nativeRawWork(item);
+  return native ? <NativeMatrixWork props={props} data={native} /> : <OrdinaryWorkEditor {...props} />;
+}
+
+function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, acceptEdit }: WorkEditorProps) {
   const [draft, setDraft] = useState(() => openItem(item));
   const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
   const fieldset = useRef<HTMLFieldSetElement>(null);

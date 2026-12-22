@@ -1,13 +1,51 @@
 import { defaultMatrixAppearance, prepareMatrixWrite, type MatrixDraft } from "../matrix-document";
+import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { readChartDocument } from "./chart-document";
+import { planEditableBaselineMatrixCopy } from "./baseline-matrix-copy";
+import { planEditableCumulativeMatrixCopy } from "./cumulative-matrix-copy";
 import { defaultMatrixPresentation } from "../matrix-presentation";
 import { defaultMeasureWeights } from "../matrix-import";
 import { validId } from "../work-library";
 import { boxColumns } from "./box-columns";
+import { planBoxMatrixCopy } from "./box-matrix-transfer";
 import { readChartSpec, type ChartSpec, type MetricChartSpec, type XYChartSpec } from "./chart-spec";
 
 const rawTableKinds: ReadonlySet<string> = new Set([
-  "column", "category", "group", "matrix", "stack", "share", "multiples", "heatmap", "radar", "baseline",
+  "column", "category", "group", "matrix", "stack", "share", "multiples", "heatmap", "radar",
 ]);
+
+export function isNativeStatCopySource(spec: ChartSpec): spec is MetricChartSpec & { kind: "baseline" | "cumulative" } {
+  return spec.kind === "baseline" || spec.kind === "cumulative";
+}
+
+/** Legacy charts can still open as before. For these two fully preserved
+ * copies check their stored data before normalization drops a source field.
+ * The explicitly excluded libraryAppearance is not part of the data copy. */
+export function readEditableCopySource(text: string): ChartSpec {
+  const { spec } = readChartDocument(text);
+  if (!isNativeStatCopySource(spec)) return spec;
+  const raw = readDocumentJson(text);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("原图数据格式无效。");
+  const { libraryAppearance: _appearance, ...saved } = raw;
+  void _appearance;
+  if (!sameDocumentValue<unknown>(saved, spec)) {
+    throw new TypeError("此副本不能无损保留已保存的原图数据字段；原图未更改。");
+  }
+  const objects: Set<string>[] = [];
+  // The JSON is already valid. Catch even escape-equivalent duplicate keys
+  // that the ordinary JSON reader would otherwise collapse.
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
+    if (match[0] === "{") objects.push(new Set());
+    else if (match[0] === "}") objects.pop();
+    else if (match[1]) {
+      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
+      const fields = objects.at(-1);
+      if (fields?.has(key)) throw new TypeError("已保存的原图数据含重复字段，未创建副本。");
+      fields?.add(key);
+    }
+  }
+  return spec;
+}
 
 function copyableRawTable(spec: ChartSpec): spec is MetricChartSpec {
   return "measures" in spec && rawTableKinds.has(spec.kind);
@@ -55,6 +93,10 @@ function timelineSnapshotTable(spec: ChartSpec, at: number): MetricChartSpec {
     const current: MetricChartSpec["rows"][number] = rows.get(key) ?? { name: point.name, provider: point.provider, group: point.series, values: [null] };
     if (point.x === at) {
       if (measured.has(key)) throw new TypeError("所选时刻同一系列有不止一条记录；请先在原图确认其口径，不会自动合并。");
+      if (point.samples !== undefined || point.order !== undefined) {
+        const fields = [point.samples !== undefined && "样本数", point.order !== undefined && "观测顺序"].filter(Boolean);
+        throw new TypeError(`所选时刻的来源记录 ${index + 1} 含${fields.join("、")}，仅复制纵轴数值会遗漏这些字段。未创建副本。`);
+      }
       current.values[0] = point.y;
       if (spec.kind === "step") current.sourceObservation = index + 1;
       measured.add(key);
@@ -81,6 +123,9 @@ function rawXYObservationTable(spec: ChartSpec): MetricChartSpec {
     throw new TypeError("这里只能将关系散点或帕累托图的原始数值 X、Y 复制为原值列。");
   }
   if (spec.points.length > 200) throw new TypeError("原图超过 200 个观测点，不能完整保留到一个矩阵。");
+  if (spec.points.some(point => Object.is(point.x,-0)||Object.is(point.y,-0))) {
+    throw new TypeError("原始坐标含负零，普通原值表不能无损保留。");
+  }
   if (spec.points.some(point => point.samples !== undefined || point.order !== undefined)) {
     throw new TypeError("原图还含样本数或观测顺序。仅复制 X、Y 会丢失这些字段，未创建副本。");
   }
@@ -102,31 +147,6 @@ function rawXYObservationTable(spec: ChartSpec): MetricChartSpec {
   return table;
 }
 
-/** Preserve only the five numbers the box plot actually stored. Never synthesize samples or weights. */
-function boxObservationTable(spec: Extract<ChartSpec, { kind: "box" }>): MetricChartSpec {
-  const source = spec.measure;
-  if (source.format === "date" || source.comparisonGroup || source.componentOf) {
-    throw new TypeError("该箱线图的日期或指标关系定义无法无损复制为五数表。原图未更改。");
-  }
-  const columns = boxColumns(spec.whiskerPercentiles);
-  const labels = columns.map(({key, label}) => {
-    const statistic = spec.whiskerPercentiles && key === "low" ? "下须（" + label + "）" :
-      spec.whiskerPercentiles && key === "high" ? "上须（" + label + "）" : label;
-    return source.label + " · " + statistic;
-  });
-  if (labels.some(label => label.length > 60)) throw new TypeError("原指标名过长，不能同时保留完整指标名和首尾分位定义。");
-  const measures = labels.map((label, i) => ({ ...source, label,
-    ...(i !== 2 ? { role: "uncertainty" } : {}) }));
-  const table = readChartSpec(JSON.stringify({
-    kind: "matrix", title: spec.title, description: spec.description, source: spec.source, referenceUrl: spec.referenceUrl,
-    measures,
-    rows: spec.rows.map((row, i) => ({ name: row.name, provider: row.provider, group: "箱线五数",
-      sourceObservation: i + 1, values: columns.map(({key}) => row[key]) })),
-  }));
-  if (table.kind !== "matrix") throw new TypeError("无法构建可编辑箱线五数表。");
-  return table;
-}
-
 type CopyIdentity = (dimension: "row" | "column", sourceIndex: number) => string;
 
 /** Project the currently selected measurements, not a chart's rendered heights.
@@ -137,11 +157,23 @@ export function editableChartCopy(
   identity: CopyIdentity,
   at?: number,
 ): { draft: MatrixDraft; selectionCount: number; excludedCount: number; sourceIndices: number[] } {
+  if (isNativeStatCopySource(source)) {
+    if (at !== undefined) throw new TypeError("原图不是日期快照，未创建副本。");
+    if (source.kind === "baseline") {
+      const plan = planEditableBaselineMatrixCopy(source, visibleSelection, identity);
+      prepareMatrixWrite(plan.draft);
+      return plan;
+    }
+    const { draft, sourceIndices } = planEditableCumulativeMatrixCopy(source, visibleSelection, identity);
+    prepareMatrixWrite(draft);
+    return { draft, sourceIndices, selectionCount: sourceIndices.length, excludedCount: source.rows.length - sourceIndices.length };
+  }
   const xy = (source.kind === "scatter" || source.kind === "frontier") && at === undefined;
-  const box = source.kind === "box" && at === undefined;
+  const boxColumnIds = source.kind === "box" && at === undefined
+    ? boxColumns(source.whiskerPercentiles).map((_, i) => identity("column", i)) : undefined;
+  const box = source.kind === "box" && boxColumnIds ? planBoxMatrixCopy(source, boxColumnIds) : undefined;
   const spec = xy ? rawXYObservationTable(source) :
-    box && source.kind === "box" ? boxObservationTable(source) :
-    at === undefined ? source : timelineSnapshotTable(source, at);
+    box ? box.table : at === undefined ? source : timelineSnapshotTable(source, at);
   if (!copyableRawTable(spec)) throw new TypeError(copyBlock(spec));
   const selection = visibleSelection ?? spec.selection ?? spec.rows.map((_, i) => i);
   if (new Set(selection).size !== selection.length ||
@@ -151,7 +183,7 @@ export function editableChartCopy(
   const included = selection.filter(i => !spec.rows[i].hidden);
   if (included.length === 0) throw new TypeError("没有可复制的可见参评项。");
   const rowIds = included.map(i => identity("row", i));
-  const columnIds = spec.measures.map((_, i) => identity("column", i));
+  const columnIds = boxColumnIds ?? spec.measures.map((_, i) => identity("column", i));
   const ids = [...rowIds, ...columnIds];
   if (!ids.every(validId) || new Set(ids).size !== ids.length) {
     throw new TypeError("复制时无法分配独立的行列标识。");
@@ -179,7 +211,8 @@ export function editableChartCopy(
     spec: matrix,
     rowIds,
     columnIds,
-    weights: box ? measures.map(() => 0) : spec.weights === undefined ? defaultMeasureWeights(measures) : [...spec.weights],
+    ...(box?.separateSource ? { boxTransfer: box.transfer } : {}),
+    weights: box || xy || at !== undefined ? measures.map(() => 0) : spec.weights === undefined ? defaultMeasureWeights(measures) : [...spec.weights],
     sortByWeighted: false,
     appearance: defaultMatrixAppearance,
     ...(displayObservationMetadata && { presentation: { ...defaultMatrixPresentation("table"),

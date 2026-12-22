@@ -8,7 +8,13 @@ import { object, type WorkSummary } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import type { Item, LegacyEntry, LegacyPlan } from "../../../shared/work-items";
 import { catalogState, refreshCatalog } from "../joined-catalog";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, matrixHandoffKey } from "../work-session-headers";
+import {centerPrivateMatrixNotice} from "./center-private-matrix-policy";
+import { centerIntervalNotice, isCenterIntervalDenied, ordinaryCenterItem, verifyCenterStudioMatrix } from "./center-studio-open";
+import { CenterTimelineRequired, isCenterTimelineDenied, verifyCenterTimeline } from "./center-timeline-open";
+import { CenterProtectedMatrixRequired, privateOpenChallenge } from "./center-private-open-challenge";
+import { verifyCenterLinked, verifyCenterCalibration,verifyCenterPaired,verifyCenterQuarter,verifyCenterRawMetric,verifyCenterBenchmarkEdition,verifyCenterPersonality } from "./center-studio-private-open";
+import { CenterGalleryIntervalRequired, isCenterGalleryIntervalDenied, verifyCenterGalleryInterval,verifyCenterGalleryLinked,CenterGalleryLinkedRequired,isCenterGalleryLinkedDenied,verifyCenterGalleryPaired,CenterGalleryPairedRequired,isCenterGalleryPairedDenied } from "./center-gallery-interval-open";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
 import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
@@ -56,7 +62,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     const pending = pendingChartCreate(library.identity.id);
     return pending.intent || pending.issue ? null : "";
   });
-  const [active, setActive] = useState(unresolved === "" ? initial.current : null);
+  const [active, setActive] = useState(unresolved === "" ? ordinaryCenterItem(initial.current) : null);
   const [copy, setCopy] = useState<{ id: string; status: "unverified" | "offline" | "blocked" | "ready" }>();
   const pendingCopy = !!copy && copy.status !== "ready";
   const locked = copy?.status === "unverified" || copy?.status === "blocked";
@@ -135,6 +141,12 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     }
   }
   async function refresh(id = active?.id, ranking?: string, removedBatch?: string) {
+    if (library.identity.id) {
+      // A passive refresh may not dereference the first work in the directory.
+      const result = id ? await workClient.directory(id, "exact") : await workClient.directory(undefined, "list");
+      await applyDirectory(result, ranking, removedBatch);
+      return;
+    }
     if (!id && unresolved !== "") {
       // Refreshing a failed open must not select the first unrelated editor.
       const result = unresolved ? await workClient.directory(unresolved, "exact") :
@@ -143,8 +155,9 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     } else await applyDirectory(await workClient.directory(id), ranking, removedBatch);
   }
   async function applyDirectory(result: Awaited<ReturnType<typeof workClient.directory>>, ranking?: string, removedBatch?: string) {
-    setActive(result.current);
-    if (result.current) setUnresolved("");
+    const current = ordinaryCenterItem(result.current);
+    setActive(current);
+    if (current) setUnresolved("");
     setBatches(result.batches);
     setItems(result.items);
     setRankings(result.rankings);
@@ -220,6 +233,62 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     setItems(result.items);
     setActive(current);
     setUnresolved("");
+  }
+
+  async function openStudioMatrix(target: WorkSummary, selected: () => boolean) {
+    if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
+    const libraryId = library.identity.id;
+    const dialog = modal.current;
+    const href = window.location.href;
+    const stillSelected = () => Boolean(dialog?.open && modal.current === dialog && window.location.href === href && selected());
+    const verified = await verifyCenterStudioMatrix(libraryId, target, stillSelected);
+    if (!stillSelected() || joinedHeaders()["X-WildBench-Library"] !== verified.library) {
+      throw new WorkConflict("工作库或选择已变化，未打开 Studio。");
+    }
+    const ticket = JSON.stringify([verified.library, verified.id]);
+    try {
+      sessionStorage.setItem(matrixHandoffKey, ticket);
+      // Reload to consume the existing same-tab handoff, without adopting its body in the work center.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/builder/studio?open=" + encodeURIComponent(verified.id));
+    } catch {
+      try {
+        if (sessionStorage.getItem(matrixHandoffKey) === ticket) sessionStorage.removeItem(matrixHandoffKey);
+      } catch { /* storage is unavailable */ }
+      throw new WorkConflict("未能在此标签页打开原值表。请留在原工作库重新选择。");
+    }
+    return "正在原工作库打开所选 Studio 矩阵。";
+  }
+
+  async function openStudioTimeline(target:WorkSummary,selected:()=>boolean,mode:"timeline"|"linked"|"calibration"|"paired"|"quarter"|"raw-metric"|"benchmark-editions"|"personality"="timeline"){
+    if(busy||dirty||pendingCopy)throw new WorkConflict("请先处理当前作品。");
+    const dialog=modal.current,href=window.location.href,libraryId=library.identity.id;
+    const current=()=>Boolean(dialog?.open&&modal.current===dialog&&window.location.href===href&&selected());
+    const verify={timeline:verifyCenterTimeline,linked:verifyCenterLinked,calibration:verifyCenterCalibration,paired:verifyCenterPaired,quarter:verifyCenterQuarter,"raw-metric":verifyCenterRawMetric,"benchmark-editions":verifyCenterBenchmarkEdition,personality:verifyCenterPersonality}[mode];
+    const verified=await verify(libraryId,target,current);
+    if(!current()||joinedHeaders()["X-WildBench-Library"]!==verified.library)throw new WorkConflict("工作库或选择已变化。");
+    try {
+      window.location.assign(verified.href);
+    } catch { throw new WorkConflict("未能打开专用原值表，请留在原库重新选择。"); }
+    return "正在原工作库打开所选专用原值表。";
+  }
+
+  async function openGalleryInterval(target: WorkSummary, selected: () => boolean,mode:"interval"|"linked"|"paired"="interval") {
+    if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
+    const libraryId = library.identity.id;
+    const dialog = modal.current;
+    const href = window.location.href;
+    const stillSelected = () => Boolean(dialog?.open && modal.current === dialog &&
+      window.location.href === href && selected());
+    const verified = await ({interval:verifyCenterGalleryInterval,linked:verifyCenterGalleryLinked,paired:verifyCenterGalleryPaired}[mode])(libraryId, target, stillSelected);
+    if (!stillSelected() || joinedHeaders()["X-WildBench-Library"] !== verified.library) {
+      throw new WorkConflict("工作库或选择已变化，未打开受保护图表。");
+    }
+    try {
+      // Hand off only the exact identity, not the source mapping or any draft.
+      window.location.assign(verified.href);
+    } catch { throw new WorkConflict("未能在此标签页打开受保护图表，请留在原库重新选择。"); }
+    return "正在原工作库打开所选受保护图表。";
   }
 
   async function openItem(target: WorkSummary, failed?: () => void, purpose?: "phone-share") {
@@ -315,6 +384,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
         const reason = !row ? "不在活动目录中" : row.trashed ? "已移入回收站" : "版本或标识未能核实";
         return `未打开「${title}」：${reason}。请重新选择作品。`;
       }
+      if (!ordinaryCenterItem(current)) throw new WorkConflict(centerPrivateMatrixNotice);
       const name = workTitle(current);
       await applyDirectory({ ...result, current: null });
       verifyLibrary();
@@ -327,6 +397,13 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
         throw new WorkConflict(`未打开单榜「${title}」（${id}）。${error instanceof Error ? error.message : String(error)}请在作品中心重新选择。`);
       }
       failed?.();
+      if (isCenterIntervalDenied(error)) throw new WorkConflict(centerIntervalNotice);
+      if (isCenterGalleryIntervalDenied(error)) throw new CenterGalleryIntervalRequired();
+      if (isCenterGalleryLinkedDenied(error)) throw new CenterGalleryLinkedRequired();
+      if (isCenterGalleryPairedDenied(error)) throw new CenterGalleryPairedRequired();
+      if (isCenterTimelineDenied(error)) throw new CenterTimelineRequired();
+      const challenge=privateOpenChallenge(error,target,library.identity.id);
+      if(challenge?.kind==="linked"||challenge?.kind==="calibration"||challenge?.kind==="paired"||challenge?.kind==="quarter"||challenge?.kind==="raw-metric"||challenge?.kind==="benchmark-editions"||challenge?.kind==="personality")throw new CenterProtectedMatrixRequired(challenge.kind);
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -363,7 +440,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     let result: Awaited<ReturnType<typeof workClient.directory>>;
     try {
       verifyCopyLibrary(library.identity.id);
-      result = await workClient.directory(id);
+      result = await workClient.directory(id, library.identity.id ? "exact" : undefined);
       verifyCopyDirectory(library.identity.id, saved, result);
     } catch (error) {
       if (allowOffline && error instanceof ItemListUnavailable) {
@@ -450,7 +527,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
             acceptMatrix={acceptMatrix} acceptRankings={setRankings}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} acceptAsset={acceptAsset} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} openStudioMatrix={openStudioMatrix} openGalleryInterval={openGalleryInterval} openGalleryLinked={(row,selected)=>openGalleryInterval(row,selected,"linked")} openGalleryPaired={(row,selected)=>openGalleryInterval(row,selected,"paired")} openStudioTimeline={openStudioTimeline} openStudioLinked={(target,selected)=>openStudioTimeline(target,selected,"linked")} openStudioCalibration={(target,selected)=>openStudioTimeline(target,selected,"calibration")} openStudioPaired={(target,selected)=>openStudioTimeline(target,selected,"paired")} openStudioQuarter={(target,selected)=>openStudioTimeline(target,selected,"quarter")} openStudioRawMetric={(target,selected)=>openStudioTimeline(target,selected,"raw-metric")} openStudioBenchmarkEdition={(target,selected)=>openStudioTimeline(target,selected,"benchmark-editions")} openStudioPersonality={(target,selected)=>openStudioTimeline(target,selected,"personality")} acceptAsset={acceptAsset} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
@@ -459,9 +536,18 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
                 setActive(null);
                 void run(async () => {
                   const item = items.find(it => it.id === id)!;
-                  const next = await workClient.read(id);
-                  await workClient.recent(item);
-                  setActive(next);
+                  try {
+                    const next = ordinaryCenterItem(await workClient.read(id));
+                    if (!next) throw new WorkConflict(centerPrivateMatrixNotice);
+                    await workClient.recent(item);
+                    setActive(next);
+                  } catch (error) {
+                    if (isCenterIntervalDenied(error)) throw new WorkConflict(centerIntervalNotice);
+                    if (isCenterGalleryIntervalDenied(error)) throw new CenterGalleryIntervalRequired();
+                    if (isCenterGalleryLinkedDenied(error)) throw new CenterGalleryLinkedRequired();
+      if (isCenterGalleryPairedDenied(error)) throw new CenterGalleryPairedRequired();
+                    throw error;
+                  }
                   return "";
                 });
               }}>

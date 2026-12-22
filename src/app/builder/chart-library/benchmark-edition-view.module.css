@@ -154,3 +154,8 @@
 .definitions dt {
   font-weight: 700;
 }
+
+.modelText{min-width:0;overflow-wrap:anywhere;}
+.modelText small,.value small{display:block;color:var(--muted);font-size:11px;font-weight:400;line-height:1.35;}
+.readout.independent{grid-template-columns:minmax(0,1fr);padding:.35rem .5rem;background:var(--control);border-radius:4px;}
+.readout.independent .value{white-space:normal;overflow-wrap:anywhere;}

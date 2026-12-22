@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { publishRankingBoard } from "../../shared/ranking-publication-snapshot";
 import type { JsonObject } from "../../shared/document-json";
-import { publishMatrixDocument, recomputePublication, type PublicationSnapshot } from "../../shared/matrix-publication-snapshot";
+import { publishMatrixDocument, recomputePublication, frozenMatrixMatchesSource, type PublicationSnapshot } from "../../shared/matrix-publication-snapshot";
 import { validId } from "../../shared/work-library";
 import type { DatabaseSync, Snapshot } from "./store";
 
@@ -55,6 +55,11 @@ function decode(row: Record<string, unknown>) {
 
 type Kind = PublicationSnapshot["kind"];
 
+function matrixSourceDocument(source: Snapshot): string {
+  if (source.body.id !== source.id || source.body.kind !== "matrix" || typeof source.body.document !== "string") invalid();
+  return source.body.document;
+}
+
 export function projection(source: Snapshot, kind: Kind, includePublicSources: boolean) {
   if (source.body.id !== source.id) invalid();
   if (kind === "ranking") {
@@ -63,8 +68,7 @@ export function projection(source: Snapshot, kind: Kind, includePublicSources: b
     recomputePublication(snapshot);
     return snapshot;
   }
-  if (source.body.kind !== "matrix" || typeof source.body.document !== "string") invalid();
-  const snapshot = publishMatrixDocument(source.body.document);
+  const snapshot = publishMatrixDocument(matrixSourceDocument(source));
   recomputePublication(snapshot);
   return snapshot;
 }
@@ -79,7 +83,10 @@ export function verifyPublications(db: DatabaseSync, read: (row: Record<string, 
     if (snapshot.schema === 2 && Number(format) < 7 || snapshot.schema === 3 && Number(format) < 8) invalid();
     const revision = source.get(id, version) ?? invalid();
     const sources = snapshot.kind === "ranking" && snapshot.includePublicSources;
-    if (JSON.stringify(projection(read(revision), snapshot.kind, sources)) !== row.body) invalid();
+    const storedSource = read(revision);
+    const matches = snapshot.kind === "matrix" ? frozenMatrixMatchesSource(matrixSourceDocument(storedSource), row.body)
+      : JSON.stringify(projection(storedSource, snapshot.kind, sources)) === row.body;
+    if (!matches) invalid();
   }
 }
 

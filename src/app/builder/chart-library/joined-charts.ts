@@ -8,7 +8,14 @@ import { joinedHeaders } from "../work-session-headers";
 import { stageFigure, stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
-import { readChartDocument, serializeChartDocument } from "./chart-document";
+import { serializeChartDocument } from "./chart-document";
+import { isProtectedChartWorkText, protectedChartWorkKind, readChartWorkDocument } from "../../../shared/charts/chart-work-document";
+import { readProtectedBoxDocument, type ProtectedBoxDocument } from "../../../shared/charts/protected-box-document";
+import { saveProtectedBoxEdit } from "./save-protected-box-edit";
+import { readProtectedIntervalDocument, type ProtectedIntervalDocument } from "../../../shared/charts/protected-interval-document";
+import { readGalleryChartItem } from "./protected-interval-chart-work";
+import { saveProtectedIntervalEdit } from "./save-protected-interval-edit";
+import { setGalleryIntervalLink } from "./chart-open-link";
 import { chartCopy, dismissCopy, pendingCopies, templatePreview, type CopyIntent } from "./chart-copy-intent";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { styleKey, styleValue, withFigure } from "./figure-field";
@@ -30,6 +37,7 @@ interface State {
   dirtyBeforeCopy?: boolean;
   templateDraft?: LibraryCard;
   previewOrigin?: string;
+  protectedInterval?: true;
 }
 
 /** The recovery shelf alone is not a draft. After a cold open we still show
@@ -38,11 +46,24 @@ export function isFigureDraft(work?: State) {
   return !!work?.dirty && (!!work.templateDraft || work.review?.entry.field === "figure");
 }
 
-function cardOf(item: Item): LibraryCard {
+function cardOf(item: Item, intervalLibrary?: string): LibraryCard {
   if (item.body.kind !== "chart" || item.id !== item.body.id || !(item.version > 0)) {
     throw new WorkConflict("工作库图表回执无效。");
   }
-  return { id: item.id, source: "工作库", needsDownload: false, ...readChartDocument(item.body.document) };
+  const kind = protectedChartWorkKind(item.body.document);
+  if (kind === "protected-paired") throw new WorkConflict("请用原工作库中的受保护原生配对专用入口打开。");
+  if (kind === "protected-linked") throw new WorkConflict("请用原工作库中的受保护档位连线专用入口打开。");
+  if (kind === "protected-interval" && !intervalLibrary) throw new WorkConflict("请用工作库中的受保护区间专用入口打开。");
+  if (intervalLibrary && kind !== "protected-interval") throw new WorkConflict("所选作品不是受保护区间；请使用普通图表入口。");
+  const document = readChartWorkDocument(item.body.document);
+  const card = { id: item.id, source: "工作库", needsDownload: false, ...document.visual };
+  if (document.kind === "protected-interval") {
+    if (document.protectedDocument.privateOrigin.source.library !== intervalLibrary) {
+      throw new WorkConflict("区间原始来源不在当前工作库；已停止打开。");
+    }
+    return { ...card, protectedInterval: document.protectedDocument };
+  }
+  return document.kind === "protected-box" ? { ...card, protectedBox: document.protectedDocument } : card;
 }
 
 // The work library remains the only source of cards. Browser recovery can
@@ -65,8 +86,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { ...state, ...next };
     notify();
   };
-  function loaded(base: Item, undo?: JoinedChange, directory = state.rows, confirmedUndo?: ConfirmedFigureUndo, previewOrigin?: string) {
-    const card = cardOf(base);
+  function loaded(base: Item, undo?: JoinedChange, directory = state.rows, confirmedUndo?: ConfirmedFigureUndo,
+    previewOrigin?: string, intervalLibrary?: string) {
+    const card = cardOf(base, intervalLibrary);
     const rows = directory.filter(row => row.id !== base.id);
     rows.push({ id: base.id, title: card.spec.title, version: base.version });
     // A same-looking style on a later revision is not proof of authorship.
@@ -75,7 +97,10 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       if (base.version === state.confirmedUndo.version && base.id === state.confirmedUndo.workKey) confirmedUndo = state.confirmedUndo;
       else undo = undefined;
     }
-    state = { rows, base, undo, confirmedUndo, previewOrigin, copies: pendingCopies(library), edits: readEdits(source(base, card)), status: "saved", error: "", dirty: false };
+    state = { rows, base, undo, confirmedUndo, previewOrigin, copies: pendingCopies(library),
+      edits: card.protectedBox || card.protectedInterval ? undefined : readEdits(source(base, card)),
+      protectedInterval: card.protectedInterval ? true : undefined, status: "saved", error: "", dirty: false };
+    setGalleryIntervalLink(card.protectedInterval ? base.id : undefined);
     show(card);
   }
   function run(write: boolean, job: () => Promise<void>) {
@@ -103,7 +128,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     }
     return row.version;
   }
-  function refresh(id?: string) {
+  function refresh(id?: string, protectedInterval?: { version?: number }) {
     if (!id && state.templateDraft) {
       const template = state.templateDraft;
       reset();
@@ -121,7 +146,20 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       // Detail reads can return a trashed revision. Keep the previous card and
       // pending edits intact until both active listings agree with the body.
       const version = activeVersion(items, id);
-      const base = await workClient.read(id);
+      if (protectedInterval?.version !== undefined && version !== protectedInterval.version) {
+        throw new WorkConflict("所选区间图版本已变化，请刷新目录并重新选择。");
+      }
+      const reading = state;
+      const stillReading = () => state === reading && joinedHeaders()["X-WildBench-Library"] === library;
+      const base = protectedInterval
+        ? await readGalleryChartItem(library!, id, stillReading)
+        : await workClient.read(id).catch(error => {
+          if (error instanceof Error && error.message.endsWith("PRIVATE_INTERVAL_CHART_REQUIRED")) {
+            throw new WorkConflict("此作品须从「打开受保护区间」核对后打开。");
+          }
+          throw error;
+        });
+      if (protectedInterval && !stillReading()) throw new WorkConflict("区间图打开已取消，未替换当前预览。");
       checkLibrary();
       const latest = await joinedDirectory();
       checkLibrary();
@@ -129,10 +167,13 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
           base.body.kind !== "chart" || base.version !== version) {
         throw new WorkConflict("图表已变化，请刷新后重新选择。");
       }
-      loaded(base, state.undo?.after.id === id ? state.undo : undefined, latest.filter(visible));
+      if (protectedInterval && !stillReading()) throw new WorkConflict("区间图打开已取消，未替换当前预览。");
+      loaded(base, state.undo?.after.id === id && (!protectedInterval || state.undo.after.version === base.version)
+        ? state.undo : undefined, latest.filter(visible), undefined, undefined, protectedInterval ? library : undefined);
     });
   }
   function checkFile(file: ChartEdit) {
+    if (state.base && isProtectedChartWorkText(state.base.body.document)) throw new WorkConflict("受保护图表请用专用编辑入口。");
     if (!state.base || !state.edits?.files.includes(file) || (state.review && state.review !== file)) {
       throw new WorkConflict("当前待稿已变化，请重新读取原图。");
     }
@@ -199,6 +240,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function setFigure(current: LibraryCard, target?: FigureStyle, intent?: { undoOf?: string; reset?: true }) {
+    if (current.protectedBox || current.protectedInterval) { fail("受保护图表暂不支持通用样式覆盖，请保留原图。"); return false; }
     if (pending || state.copying || state.dirty || state.edits?.files.length) return false;
     try {
       checkLibrary();
@@ -234,6 +276,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     } catch (error) { fail(error); return false; }
   }
   function setTheme(current: LibraryCard, target: Theme) {
+    if (current.protectedBox || current.protectedInterval) return fail("受保护图表暂不支持通用样式覆盖，请保留原图。");
     if (pending || state.copying || current.appearance.theme === target) return;
     const draft = withTheme(current, target);
     if (!state.base?.version || state.dirty && !state.review) return save(draft);
@@ -258,6 +301,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
   // Only an explicit Apply from the editor can create a pending title. Never
   // put row data, metadata, fresh templates or multi-field edits into this slot.
   function applyVisual(draft: LibraryCard) {
+    if (draft.protectedBox || draft.protectedInterval || (state.base && isProtectedChartWorkText(state.base.body.document))) {
+      fail("受保护图表请用专用编辑入口。"); return false;
+    }
     if (pending || state.copying) return false;
     const base = state.base;
     const prior = state.review;
@@ -296,6 +342,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function forkChart(card?: LibraryCard, file?: CopyIntent) {
+    if (card?.protectedBox || card?.protectedInterval || (state.base && isProtectedChartWorkText(state.base.body.document))) {
+      return fail("不能通过普通副本去除受保护图表的来源绑定。");
+    }
     if (pending || (!card && (!file || !state.copies?.files.includes(file) ||
         (state.dirty && state.copying?.operationId !== file.operationId)))) return;
     const prior = file ?? state.copying ?? state.copies?.files.find(f => f.source === card?.id);
@@ -344,6 +393,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function save(card: LibraryCard, fork = false) {
+    if (card.protectedBox || card.protectedInterval || (state.base && isProtectedChartWorkText(state.base.body.document))) {
+      return fail("受保护图表请用专用编辑入口。");
+    }
     if (pending) return;
     if (fork) return forkChart(card);
     if (state.copying) return;
@@ -361,9 +413,52 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     });
   }
+  function saveProtected(card: LibraryCard, document: ProtectedBoxDocument): Promise<boolean> {
+    const base = state.base;
+    if (pending || state.copying || !library || !base || !card.protectedBox ||
+        card.id !== base.id || protectedChartWorkKind(base.body.document) !== "protected-box") return Promise.resolve(false);
+    run(true, async () => {
+      const after = await saveProtectedBoxEdit(base, document, library, () => state.base === base);
+      loaded(after, after.version === base.version ? state.undo : { before: base, after });
+    });
+    return pending ?? Promise.resolve(false);
+  }
+  function saveProtectedInterval(card: LibraryCard, base: Item | undefined,
+    document: ProtectedIntervalDocument): Promise<boolean> {
+    if (pending || state.copying || !library || !base || state.base !== base || !state.protectedInterval ||
+        !card.protectedInterval || card.id !== base.id) return Promise.resolve(false);
+    run(true, async () => {
+      const after = await saveProtectedIntervalEdit(base, document, library, () => state.base === base && !!state.protectedInterval);
+      loaded(after, after.version === base.version ? state.undo : { before: base, after },
+        undefined, undefined, undefined, library);
+    });
+    return pending ?? Promise.resolve(false);
+  }
   function undo() {
     const last = state.undo;
     if (!last || state.dirty || state.edits?.files.length) return;
+    if (state.base && protectedChartWorkKind(state.base.body.document) === "protected-interval") {
+      const base = state.base;
+      if (!state.protectedInterval || !library || protectedChartWorkKind(last.before.body.document) !== "protected-interval" ||
+          base.id !== last.after.id || base.version !== last.after.version) return;
+      run(true, async () => {
+        const prior = readProtectedIntervalDocument(last.before.body.document);
+        const after = await saveProtectedIntervalEdit(base, prior, library, () => state.base === base && !!state.protectedInterval);
+        loaded(after, undefined, undefined, undefined, undefined, library);
+      });
+      return;
+    }
+    if (state.base && protectedChartWorkKind(state.base.body.document) === "protected-box") {
+      const base = state.base;
+      if (!library || protectedChartWorkKind(last.before.body.document) !== "protected-box" || base.id !== last.after.id ||
+          base.version !== last.after.version) return;
+      run(true, async () => {
+        const after = await saveProtectedBoxEdit(base, readProtectedBoxDocument(last.before.body.document), library,
+          () => state.base === base);
+        loaded(after);
+      });
+      return;
+    }
     if (state.confirmedUndo) {
       const owner = state.confirmedUndo;
       if (!state.base || state.base.id !== owner.workKey || state.base.version !== owner.version ||
@@ -378,10 +473,11 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     });
   }
   function reset() {
+    setGalleryIntervalLink();
     state = { rows: state.rows, copies: state.copies, status: "template", error: "", dirty: false };
   }
   return {
-    read: () => state, refresh, save, abandonCopy, reviewTemplate, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, setFigure, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
+    read: () => state, refresh, save, saveProtected, saveProtectedInterval, abandonCopy, reviewTemplate, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, setFigure, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
     blocked: () => !!pending || state.dirty,
     pending: () => pending ? [pending] : [],
   };

@@ -1,4 +1,6 @@
 import { readChartDocument } from "../../../shared/charts/chart-document";
+import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
+import { readDocumentJson } from "../../../shared/document-json";
 import { chartLabels, isScoreMeasure } from "../../../shared/charts/chart-spec";
 import { apiPrefix } from "../../../shared/import-api";
 import { readMatrixFile } from "../../../shared/matrix-document";
@@ -6,9 +8,10 @@ import { defaultMatrixPresentation } from "../../../shared/matrix-presentation";
 import { compareMetric, withRankingDirection } from "../../../shared/ranking";
 import { rankingThemes } from "../../../shared/ranking-presentation";
 import { itemsRoute, readPortable } from "../../../shared/work-items";
-import { validId, workRoute } from "../../../shared/work-library";
+import { object, validId, workRoute } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { matrixPublication } from "./_matrix/matrix-publication";
+import { projectWorkPortableEntry } from "./work-portable-export";
 
 export interface ThumbnailTarget {
   library: string;
@@ -75,6 +78,20 @@ export function thumbnailData(target: ThumbnailTarget, text: string) {
 
 export type ThumbnailData = ReturnType<typeof thumbnailData>;
 
+// Only the verified, joined GET is allowed to see the protected work wrapper.
+function joinedThumbnailText(target: ThumbnailTarget, text: string) {
+  if (target.kind !== "chart") return text;
+  const value = readDocumentJson(text);
+  if (!object(value) || !object(value.body) || value.body.kind !== "chart" ||
+      !isProtectedChartWorkText(value.body.document)) return text;
+  if (value.id !== target.id || value.body.id !== target.id || value.version !== target.version ||
+      "dataset" in value.body) throw new TypeError();
+  const { entry, visualOnly } = projectWorkPortableEntry({ id: target.id, version: target.version,
+    body: { id: target.id, kind: "chart", document: value.body.document } });
+  if (!visualOnly) throw new TypeError();
+  return JSON.stringify(entry);
+}
+
 export async function readThumbnail(target: ThumbnailTarget, signal: AbortSignal, get = fetch): Promise<ThumbnailData> {
   if (!validId(target.id) || !validId(target.library) ||
       !Number.isSafeInteger(target.version) || target.version < 1) throw new TypeError();
@@ -94,7 +111,7 @@ export async function readThumbnail(target: ThumbnailTarget, signal: AbortSignal
   }
   // GET /:id alone may return a recycled item. Recheck the active catalog after
   // receiving the body; metadata-only edits need not invalidate the content.
-  const data = thumbnailData(target, await read(path));
+  const data = thumbnailData(target, joinedThumbnailText(target, await read(path)));
   const head = JSON.parse(await read(path + "/metadata"));
   check();
   if (head?.id !== target.id || head.kind !== target.kind || head.version !== target.version ||

@@ -68,6 +68,7 @@ export interface PublicationRecord {
 }
 
 function project(draft: MatrixDraft): MatrixPublicationSnapshot {
+  if (draft.boxTransfer) throw new TypeError("发布快照无法保留箱线原指标与尾须口径，请改用完整可编辑矩阵 JSON。");
   const { rowIds, columnIds, spec, appearance } = draft;
   if (!rowIds || !columnIds) throw new TypeError("不能为缺少稳定行列标识的旧稿生成发布快照。");
   const { publishedRows, visibleIndices, effectiveWeights, isNormalizedWeighted, completeOnly } =
@@ -107,7 +108,21 @@ function project(draft: MatrixDraft): MatrixPublicationSnapshot {
 }
 
 export function publishMatrixDocument(document: string) {
-  return project(readMatrixFile(document));
+  const draft = readMatrixFile(document);
+  if (draft.spec.kind === "baseline" || draft.spec.kind === "cumulative") {
+    throw new TypeError("综合发布快照不保留原参考线或累计分布口径，请改用可编辑 JSON 或原值导出。");
+  }
+  return project(draft);
+}
+
+/** Verify an already frozen body against its immutable source using the old
+ * score-table projection. Never use this to preview or create a publication. */
+export function frozenMatrixMatchesSource(document: string, frozenWire: unknown): boolean {
+  if (typeof frozenWire !== "string") return false;
+  const draft = readMatrixFile(document);
+  const candidate = draft.spec.kind === "baseline" || draft.spec.kind === "cumulative"
+    ? project({ ...draft, spec: { ...draft.spec, kind: "matrix" } }) : project(draft);
+  return JSON.stringify(candidate) === frozenWire;
 }
 
 // Rebuild solely from the frozen roster. The live work, even its title, must

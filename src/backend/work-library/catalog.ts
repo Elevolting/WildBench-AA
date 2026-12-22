@@ -1,3 +1,18 @@
+import { isProtectedChartWorkEnvelope, readChartWorkDocument } from "../../shared/charts/chart-work-document";
+import { isTimelineSnapshotEnvelope, readTimelineSnapshotCodec } from "../../shared/matrix-timeline-snapshot";
+import { isLinkedMatrixWorkEnvelope, readLinkedMatrixWorkDocument } from "../../shared/matrix-linked-work";
+import { isCalibrationSnapshotEnvelope } from "../../shared/charts/calibration-snapshot";
+import { readCalibrationMatrixWorkDocument } from "../../shared/matrix-calibration-work";
+import { isPairedMatrixWorkEnvelope } from "../../shared/matrix-paired-work";
+import { isQuarterMatrixWorkEnvelope, readQuarterMatrixWorkDocument } from "../../shared/matrix-quarter-work";
+import { isPersonalityMatrixEnvelope } from "../../shared/matrix-personality-work";
+import { readPersonalityRawMatrixWork } from "../../shared/charts/personality-raw-matrix-work";
+import { isBenchmarkEditionMatrixWorkEnvelope } from "../../shared/matrix-benchmark-edition-work";
+import { readBenchmarkEditionMatrixWork } from "../../shared/charts/benchmark-edition-matrix-work";
+import { isRawMetricMatrixWorkEnvelope, readRawMetricMatrixWorkDocument } from "../../shared/charts/raw-metric-matrix-work";
+import { readProtectedPairedMatrix } from "../../shared/charts/paired-matrix-copy";
+import { protectedPairedChartEnvelope, protectedPairedChartWorkPrefix } from "../../shared/charts/protected-paired-document";
+import { validId } from "../../shared/work-library";
 import type { DatabaseSync, Snapshot } from "./store";
 
 export const catalogSchema = `CREATE TABLE work_catalog (
@@ -26,7 +41,70 @@ function describe({ id, body }: Snapshot) {
   const kind = body.kind === "matrix" || body.kind === "chart" || body.kind === "asset" ? body.kind : "ranking";
   let document: Record<string, unknown> = {};
   if (typeof body.document === "string") {
-    try { document = object(JSON.parse(body.document)); } catch { /* Preserve readable legacy metadata. */ }
+    try {
+      // The private codec also accepts a BOM. Preserve old metadata behavior
+      // for ordinary documents, even when they have a noncanonical prefix.
+      const candidate = object(JSON.parse(kind === "chart" || kind === "matrix"
+        ? body.document.replace(/^\uFEFF/, "") : body.document));
+      if (kind === "chart" && isProtectedChartWorkEnvelope(candidate)) {
+        try {
+          const chart = readChartWorkDocument(body.document);
+          if (chart.kind !== "ordinary") {
+            return { title: chart.visual.spec.title, kind, count: chart.kind === "protected-linked" ? chart.visual.spec.points.length : chart.visual.spec.rows.length };
+          }
+        } catch { /* Never fall back to a malformed protected document's fields. */ }
+        return { title: id, kind, count: 0 };
+      }
+      if (kind === "matrix" && isTimelineSnapshotEnvelope(candidate)) {
+        try {
+          const { draft } = readTimelineSnapshotCodec(body.document);
+          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isLinkedMatrixWorkEnvelope(candidate)) {
+        try {
+          const { draft } = readLinkedMatrixWorkDocument(body.document);
+          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isCalibrationSnapshotEnvelope(candidate)) {
+        try {
+          const { chart, observations } = readCalibrationMatrixWorkDocument(body.document);
+          return { title: chart.title, kind, count: observations.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isPairedMatrixWorkEnvelope(candidate)) {
+        try {
+          const { draft } = readProtectedPairedMatrix(body.document);
+          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isQuarterMatrixWorkEnvelope(candidate)) {
+        try {
+          const { chart, observations } = readQuarterMatrixWorkDocument(body.document);
+          return { title: chart.title, kind, count: observations.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isRawMetricMatrixWorkEnvelope(candidate)) {
+        try {
+          const { draft } = readRawMetricMatrixWorkDocument(body.document);
+          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isPersonalityMatrixEnvelope(candidate)) {
+        try {
+          const { draft } = readPersonalityRawMatrixWork(body.document);
+          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if (kind === "matrix" && isBenchmarkEditionMatrixWorkEnvelope(candidate)) {
+        try {
+          const { native: { spec }, rows } = readBenchmarkEditionMatrixWork(body.document);
+          return { title: spec.title, kind, count: rows.length };
+        } catch { return { title: id, kind, count: 0 }; }
+      }
+      if ((kind !== "chart" && kind !== "matrix") || !body.document.startsWith("\uFEFF")) document = candidate;
+    } catch { /* Preserve readable legacy metadata. */ }
   }
   const source = kind === "ranking" ? object(body.dataset) : kind === "matrix" ? object(document.spec) : document;
   const title = [body.title, source.title, kind === "asset" ? source.alias : undefined, source.name].find(v => typeof v === "string" && v.trim());
@@ -42,6 +120,18 @@ export function indexSnapshot(db: DatabaseSync, item: Snapshot, now = new Date()
   db.prepare(`INSERT INTO work_catalog (id,title,kind,version,updatedAt,count) VALUES (?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET title=excluded.title,kind=excluded.kind,version=excluded.version,
     updatedAt=excluded.updatedAt,count=excluded.count`).run(item.id, title, kind, item.version, updated, count);
+}
+
+/** Directory/metadata should never hydrate a protected chart's proof. */
+export function canListProtectedPairedChart(db: DatabaseSync, id: string, library: unknown): boolean {
+  if (!id.startsWith(protectedPairedChartWorkPrefix)) return true;
+  const row = db.prepare(
+    "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.privateOrigin.matrix.library') AS scope," +
+    "json_extract(d,'$.privateOrigin.originalGallery.library') AS originalScope FROM " +
+    "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+    "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='chart')"
+  ).get(id);
+  return row?.type !== protectedPairedChartEnvelope || (validId(library) && row.scope === library && row.originalScope === library);
 }
 
 export function directory(db: DatabaseSync): Summary[] {

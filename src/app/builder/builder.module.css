@@ -1029,6 +1029,20 @@
   font-weight: 700;
 }
 
+/* A fallback is one two-glyph token, not two independently wrapping letters.
+ * Its inline ink may grow; the authored block/row height stays fixed. */
+.mark[data-mark-fallback] {
+  min-inline-size: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+}
+.mark[data-mark-fallback] > span {
+  line-height: 1;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 .model {
   display: grid;
   gap: 2px;
@@ -1114,20 +1128,6 @@
   gap: 6px;
   font-size: 13.5px;
   font-weight: 600;
-}
-
-/* Wrap tooltip names/metrics independently of a two-character fallback mark. */
-.tooltip .mark[data-mark-fallback] {
-  min-inline-size: max-content;
-  grid-template-columns: max-content;
-  white-space: nowrap;
-}
-
-.tooltip .mark[data-mark-fallback] > span {
-  line-height: 1;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
 }
 
 .tooltip dl {
@@ -1924,21 +1924,6 @@
   color: var(--muted);
 }
 
-/* Two-character fallback marks are one ink token. The table row and logo's
-   authored block size stay unchanged; only the fallback's ink width may grow. */
-.paperModelCell .mark[data-mark-fallback] {
-  min-inline-size: max-content;
-  grid-template-columns: max-content;
-  white-space: nowrap;
-}
-
-.paperModelCell .mark[data-mark-fallback] > span {
-  line-height: 1;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-
 .paperBestCell {
   font-weight: 700;
   color: #3f1d7a !important;
@@ -1947,6 +1932,12 @@
 
 .paperSecondCell {
   font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #b4a2dc;
+}
+/* Numeric tokens are inline-block; a decoration on td cannot propagate into them. */
+.paperSecondCell [data-figure-numeric-token] {
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: #b4a2dc;
@@ -2090,7 +2081,8 @@
   color: #f5f3ff !important;
 }
 
-.aaCard[data-theme="dark"] .paperSecondCell {
+.aaCard[data-theme="dark"] .paperSecondCell,
+.aaCard[data-theme="dark"] .paperSecondCell [data-figure-numeric-token] {
   text-decoration-color: #a78bfa;
 }
 

@@ -4,6 +4,7 @@ import { verifyExportHead } from "../studio/live-export-head";
 import { joinedHeaders } from "../work-session-headers";
 import { isFigureDraft, type joinedCharts } from "./joined-charts";
 import type { LibraryCard } from "./chart-library-session";
+import { isRepeatedExportActivation } from "./export-activation";
 import { copyChartPng, exportChartPng } from "./export-chart-png";
 
 export function useChartImage(current: LibraryCard, onError: (message: string) => void, choices: object,
@@ -12,6 +13,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
   const card = useRef<HTMLElement>(null);
   const view = useMemo(() => ({ current, library, work, choices }), [current, library, work, choices]);
   const active = useRef<symbol | null>(null);
+  const lastActivation = useRef<HTMLButtonElement | null>(null);
   const [pending, setPending] = useState<{ view: typeof view; action: "download" | "copy" | "document" } | null>(null);
   const [copied, setCopied] = useState<typeof view | null>(null);
   const [cardError, setCardError] = useState<{ view: typeof view; message: string } | null>(null);
@@ -27,8 +29,14 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
     window.clearTimeout(timer.current);
   }, [view]);
 
-  async function run(detail: number, action: "download" | "copy" | (() => void), fromCard = false) {
-    if (active.current || detail > 1 || !card.current) return;
+  function allowExportActivation(event: React.MouseEvent<HTMLButtonElement>) {
+    const repeated = isRepeatedExportActivation(lastActivation.current, event.currentTarget, event.detail);
+    lastActivation.current = event.currentTarget;
+    return !repeated;
+  }
+
+  async function run(action: "download" | "copy" | (() => void), fromCard = false) {
+    if (active.current || !card.current) return;
     // Check the individual attempt at delivery, not just the selected ID:
     // an old export must also be rejected after A → B → A or an unmount.
     const element = card.current;
@@ -88,23 +96,23 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
   }
 
   function savePng(event: React.MouseEvent<HTMLButtonElement>) {
-    void run(event.detail, "download");
+    if (allowExportActivation(event)) void run("download");
   }
 
   function saveCardPng(event: React.MouseEvent<HTMLButtonElement>) {
-    void run(event.detail, "download", true);
+    if (allowExportActivation(event)) void run("download", true);
   }
 
   function handleCopyPng(event: React.MouseEvent<HTMLButtonElement>) {
-    void run(event.detail, "copy", true);
+    if (allowExportActivation(event)) void run("copy", true);
   }
 
   function exportSavedJson(download: () => void) {
-    void run(1, download);
+    void run(download);
   }
 
   const pendingAction = pending && pending.view === view ? pending.action : null;
-  return { card, styleDraft, exportSavedJson, exporting: pendingAction !== null, pendingAction,
+  return { card, styleDraft, allowExportActivation, exportSavedJson, exporting: pendingAction !== null, pendingAction,
     cardImageError: cardError?.view === view ? cardError.message : "", copiedPng: copied === view,
     savePng, saveCardPng, handleCopyPng };
 }

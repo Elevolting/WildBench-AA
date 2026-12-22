@@ -22,7 +22,8 @@ function rowOrder(dataset: RankingDataset): string[] {
 }
 export function validateRankingRectangleCell(dataset: Context, cell: Cell, nextText: string): Cell {
   const result = parseRankingInput(cell.field, nextText, dataset.costLabel);
-  const { issue: _issue, value: _value, ...base } = cell;
+  const { issue: oldIssue, value: oldValue, ...base } = cell;
+  void oldIssue; void oldValue;
   return "error" in result ? { ...base, text: nextText, issue: result.error } : { ...base, text: nextText, value: result.value };
 }
 export function previewRankingRectangle(dataset: RankingDataset, origin: RankingRectangle["origin"], text: string): RankingRectangle {

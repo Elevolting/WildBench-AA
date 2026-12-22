@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { createEditableCopy } from "../src/app/builder/chart-library/create-editable-copy";
-import { readMatrixFile } from "../src/shared/matrix-document";
-import type { Item } from "../src/shared/work-items";
+import { createEditableCopy, LegacyEditableCopy, type LegacyEditableCopyConfirmation } from "../src/app/builder/chart-library/create-editable-copy";
+import { readMatrixFile, prepareMatrixWrite } from "../src/shared/matrix-document";
+import { normalizeDocument, type Item } from "../src/shared/work-items";
+import { readChartSpec } from "../src/shared/charts/chart-spec";
+import { editableChartCopy } from "../src/shared/charts/editable-chart-copy";
 import type { WorkSummary } from "../src/shared/work-library";
 
 function fixture() {
@@ -74,4 +76,64 @@ test("a changed source or switched library aborts before creating any work", asy
   await assert.rejects(action(), /已变更/);
   assert.equal(state.writes, 0);
   assert.equal(items.size, 1);
+});
+
+test("line snapshots reject metadata loss only at the selected instant, before any copy write", async () => {
+  for (const [extra, omitted] of [
+    [{ samples: 0 }, "样本数"],
+    [{ order: 0 }, "观测顺序"],
+    [{ samples: 7, order: -1 }, "样本数、观测顺序"],
+  ] as const) {
+    const { source, state, items, transport } = fixture();
+    const axis = { format: "number", label: "原测量", scale: "linear", reversed: false, better: "lower" };
+    const p = { name: "同名", provider: "合成", series: "甲" };
+    source.body.document = JSON.stringify({
+      kind: "line", title: "合成折线", description: "作者原话", source: "合成出处", referenceUrl: "#",
+      x: { ...axis, format: "date", label: "日期" }, y: { ...axis, unit: "ms" },
+      points: [{ ...p, x: 0, y: 0 }, { ...p, x: 1, y: 5, ...extra }, { ...p, series: "乙", x: 1, y: 9 }],
+    });
+    const original = JSON.stringify(source);
+    const copy = (at: number) => createEditableCopy({ library: "isolated", item: source, at }, () => true, transport);
+    await assert.rejects(() => copy(1), { name: "TypeError", message:
+      `所选时刻的来源记录 2 含${omitted}，仅复制纵轴数值会遗漏这些字段。未创建副本。` });
+    assert.equal(state.writes, 0);
+    assert.equal(items.size, 1);
+    const saved = await copy(0);
+    const draft = readMatrixFile(items.get(saved.id)!.body.document);
+    assert.deepEqual(draft.spec.rows.map(row => [row.group, ...row.values]), [["甲", 0], ["乙", null]]);
+    assert.equal(draft.spec.measures.length, 1);
+    assert.equal(state.writes, 1);
+    assert.equal(JSON.stringify(items.get(source.id)), original);
+  }
+});
+
+test("clean coordinates default to zero weights; a known legacy target needs explicit separate-copy confirmation", async()=>{
+  const {source,state,items,transport}=fixture();
+  source.body.document=JSON.stringify({kind:"scatter",title:"合成原始坐标",description:"作者",source:"合成",referenceUrl:"#",
+    x:{label:"费用",unit:"USD/task",format:"number",scale:"linear",better:"lower",reversed:false},
+    y:{label:"时延",unit:"ms",format:"number",scale:"linear",better:"lower",reversed:true},
+    points:[{name:"甲",provider:"合成",series:"A",x:0,y:7},{name:"乙",provider:"合成",series:"B",x:2,y:1}]});
+  const sha=(value:string)=>createHash("sha256").update(value).digest("hex");
+  const spec=readChartSpec(source.body.document);
+  const namespace=sha(JSON.stringify(["gallery-matrix-axes-v1","isolated",source.id,source.version,null]));
+  const {draft}=editableChartCopy(spec,undefined,(axis,index)=>axis+"-"+namespace+"-"+(index+1));
+  assert.deepEqual(draft.weights,[0,0]);
+  const old=normalizeDocument("matrix",prepareMatrixWrite({...draft,weights:[50,50]}).raw);
+  const oldId="work-"+sha(JSON.stringify(["gallery-copy-matrix-v1","isolated",source.id,source.version,old]));
+  const legacy:Item={id:oldId,version:2,body:{id:oldId,kind:"matrix",document:old}};
+  items.set(oldId,legacy);
+  const input={library:"isolated",item:source};
+  let confirm:LegacyEditableCopyConfirmation|undefined;
+  await assert.rejects(()=>createEditableCopy(input,()=>true,transport),error=>{
+    if(error instanceof LegacyEditableCopy){confirm=error.confirmation;return true;}
+    return false;
+  });
+  assert.equal(state.writes,0);assert.equal(confirm?.legacyId,oldId);
+  await assert.rejects(()=>createEditableCopy({...input,confirmLegacyCopy:{legacyId:oldId,correctedId:"wrong"}},()=>true,transport),LegacyEditableCopy);
+  assert.equal(state.writes,0);
+  const made=await createEditableCopy({...input,confirmLegacyCopy:confirm},()=>true,transport);
+  assert.notEqual(made.id,oldId);assert.equal(state.writes,1);
+  assert.deepEqual(readMatrixFile(items.get(made.id)!.body.document).weights,[0,0]);
+  assert.deepEqual(items.get(oldId),legacy);
+  assert.deepEqual(await createEditableCopy(input,()=>true,transport),made);assert.equal(state.writes,1);
 });

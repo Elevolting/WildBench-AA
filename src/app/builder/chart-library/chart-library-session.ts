@@ -1,9 +1,11 @@
-import { validId } from "../../../shared/work-library";
+import { galleryOpenIntent, setGalleryIntervalLink } from "./chart-open-link";
 import { joinedCharts } from "./joined-charts";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { readDocumentJson } from "../../../shared/document-json";
 import { defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartDocument } from "./chart-document";
 import type { ChartExample } from "./chart-examples";
+import type { ProtectedBoxDocument } from "../../../shared/charts/protected-box-document";
+import type { ProtectedIntervalDocument } from "../../../shared/charts/protected-interval-document";
 
 const prefix = "wildbench.chart-library.v1:";
 const activeKey = "wildbench.chart-library.active.v1";
@@ -12,6 +14,8 @@ export interface LibraryCard extends ChartDocument {
   id: string;
   source: string | null;
   needsDownload: boolean;
+  protectedBox?: ProtectedBoxDocument;
+  protectedInterval?: ProtectedIntervalDocument;
 }
 
 interface LibrarySnapshot {
@@ -129,6 +133,7 @@ function libraryStore(examples: readonly ChartExample[], joined = false) {
 
   function save(card: LibraryCard) {
     if (shared) return shared.save(card);
+    if (card.protectedBox || card.protectedInterval) throw new Error("受保护图表只在明确加入的工作库内编辑，不能转存标签页。");
     const state = read();
     const issues = new Map(state.issues);
     const unsaved = new Set(state.unsaved);
@@ -163,12 +168,17 @@ export function useChartLibrarySession(examples: readonly ChartExample[], joined
     // Keep the link inert until the user explicitly joins this tab.
     if (!store.shared) return;
     const url = new URL(window.location.href);
-    const targets = url.searchParams.getAll("open");
-    if (targets.length) {
+    const intent = galleryOpenIntent(url);
+    if (intent?.protectedInterval) {
+      store.shared.refresh(intent.id, {});
+      return;
+    }
+    if (url.searchParams.has("protected")) setGalleryIntervalLink();
+    else if (url.searchParams.has("open")) {
       url.searchParams.delete("open");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
-    store.shared.refresh(targets.length === 1 && validId(targets[0]) ? targets[0] : undefined);
+    store.shared.refresh(intent?.id);
   }, [store]);
   useLayoutEffect(() => {
     if (!store.shared) protectUndownloaded(state.cards);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linearDisplayTicks, makeLinearAxisTickFormatter, readAxisTickDecimals, readLinearAxisDisplay } from "../src/shared/charts/chart-axis-display";
+import { distinctRepeatedScatterTicks, linearDisplayTicks, makeLinearAxisTickFormatter, readAxisTickDecimals, readLinearAxisDisplay } from "../src/shared/charts/chart-axis-display";
 
 test("author ticks keep zero, fractions and stable endpoints without growing an unbounded array", () => {
   assert.deepEqual(linearDisplayTicks(readLinearAxisDisplay({ min: -0.3, max: 0.3, step: 0.1 })), [-0.3,-0.2,-0.1,0,0.1,0.2,0.3]);
@@ -37,4 +37,12 @@ test("narrow explicit ticks increase precision and fall back to exact notation w
 test("automatic tick positions retain enough digits independently of explicit range", () => {
   const format = makeLinearAxisTickFormatter(2, "number", []);
   assert.deepEqual([1, 1.01, 1.001, 1.0001, 1e-11].map(format), ["1.00", "1.01", "1.001", "1.0001", "1e-11"]);
+});
+
+test("duplicate scatter coordinates deduplicate display ticks without modifying observation order", () => {
+  const x = [0, 1, 2, 0, -1, 3, 3];
+  assert.deepEqual(distinctRepeatedScatterTicks(x, [-0.16, 2.16]), [0, 1, 2]);
+  assert.deepEqual(x, [0, 1, 2, 0, -1, 3, 3]);
+  assert.equal(distinctRepeatedScatterTicks([0, 1, 2, 3, 3], [0, 2]), undefined);
+  assert.deepEqual(distinctRepeatedScatterTicks([4, 4], [3,5]), [4]);
 });

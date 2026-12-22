@@ -1,4 +1,4 @@
-import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
+import { formatExactValue, formatValue, isScoreMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
 import { featuredColumn, rankingHeaders, serviceColumns } from "./_leaderboards/ranking-table-export";
 import { competitionRanks, type RankedModel, type RankingDataset } from "./model-ranking";
 import { publicationAttribution, publicationSource } from "./ranking-publication";
@@ -79,11 +79,17 @@ function scoreCell(value: number | null, format: ValueFormat, best: number | nul
 }
 
 export function matrixToMarkdown(spec: MetricChartSpec, weightedRows: readonly WeightedRowResult[], showWeighted: boolean, weightedFormat: ValueFormat): string {
-  const leaders = spec.measures.map((measure, index) => columnLeaders(spec.rows, index, measure.better).best);
+  const nativeRaw = spec.kind === "baseline" || spec.kind === "cumulative";
+  const leaders = spec.measures.map((measure, index) => spec.kind !== "cumulative" && isScoreMeasure(measure) ? columnLeaders(spec.rows, index, measure.better).best : null);
+  showWeighted = showWeighted && !nativeRaw;
+  const note = spec.kind === "baseline" && spec.reference
+    ? "原参考线：" + escapeText(spec.reference.label) + " · " + formatExactValue(spec.reference.value, spec.measures[0].format) + (spec.measures[0].unit ? " · " + escapeText(spec.measures[0].unit) : "") + "（作者指定，不作为参评模型）"
+    : spec.kind === "cumulative" ? "经验累计分布原值 · 有效观测 " + spec.rows.filter(row=>row.values[0] !== null).length + "/" + spec.rows.length + "（累计口径为小于或等于阈值；缺测不计分母；不计算综合分，完整图型请用可编辑 JSON）" : undefined;
   const bestWeighted = Math.max(...weightedRows.flatMap(({ weightedScore }) => weightedScore === null ? [] : [weightedScore]));
   const headers = ["模型", "厂商", ...spec.measures.map(measure => measure.label), ...(showWeighted ? ["加权综合分〔计算结果〕"] : [])];
   return [
     `# ${escapeText(spec.title)}`, "", ...(spec.description ? [escapeText(spec.description), ""] : []),
+    ...(note ? [note, ""] : []),
     tableRow(headers.map(escapeText)), tableRow(headers.map((_, index) => index < 2 ? ":---" : "---:")),
     ...weightedRows.map(({ row, weightedScore, measured, possible }) => tableRow([escapeText(row.name), escapeText(row.provider),
       ...spec.measures.map((measure, index) => scoreCell(row.values[index], measure.format, leaders[index], matrixValue)),
