@@ -29,21 +29,24 @@ function value(quantity: Quantity | null, unit = "") {
   return quantity.state === "missing" ? "缺测" : "未参评";
 }
 
-function Cells({ cells, costUnit, latencyUnit, reversal = false }: { cells: EvaluationCell[]; costUnit?: string; latencyUnit?: string; reversal?: boolean }) {
+export function Cells({ cells, costUnit, latencyUnit, reversal = false }: { cells: EvaluationCell[]; costUnit?: string; latencyUnit?: string; reversal?: boolean }) {
   const [page, setPage] = useState(0);
   const start = page * 30;
   return <>
     <div className={styles.sheet} role="region" aria-label="逐项批次记录，可左右滚动" tabIndex={0}>
       <table>
-        <thead><tr><th>行 ID · 端点 / 档位</th><th>字段</th><th>选择</th><th>原值 → 此次值</th><th>{reversal ? "被撤批文件来源" : "文件来源"}</th></tr></thead>
+        <thead><tr><th>行 ID · 端点 / 档位</th><th>字段</th><th>选择</th><th>{reversal ? "核对记录 / 还原目标" : "原值 → 此次值"}</th><th>{reversal ? "被撤批文件来源" : "文件来源"}</th></tr></thead>
         <tbody>{cells.slice(start, start + 30).map(cell => {
           const unit = cell.field === "latencyMs" ? "ms" : cell.field === "cost" ? costUnit : "";
           return <tr key={JSON.stringify([cell.rowId, cell.field])} data-row-id={cell.rowId} data-field={cell.field}
             data-state={cell.incoming?.state} data-accepted={cell.accepted}>
             <td><bdi>{cell.rowId}</bdi> · {cell.endpoint} / {cell.effort}</td>
             <td>{fieldNames[cell.field]}</td>
-            <td>{cell.accepted ? "接受" : "跳过"} · {reasons[cell.reason]}</td>
-            <td>{value(cell.before, unit)} → {value(cell.incoming, unit)}
+            <td>{cell.accepted ? "接受" : "跳过"} · {reversal && cell.reason === "conflict" ? "后续值、身份或测量记录变化／缺失" : reasons[cell.reason]}</td>
+            <td>{reversal && !cell.accepted ? <>
+              <div>核对记录：{value(cell.before, unit)}</div>
+              <div>拟还原值：{value(cell.incoming, unit)}（未应用）</div>
+            </> : <>{value(cell.before, unit)} → {value(cell.incoming, unit)}</>}
               {cell.original && <div>{reversal ? "被撤批文件原值：" : "文件原值："}{value(cell.original, latencyUnit)}</div>}</td>
             <td>第 {cell.line} 行 · <bdi>{cell.source}</bdi></td>
           </tr>;
@@ -294,7 +297,7 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
         <h3>只撤去 {undo.id} 的批次 {undo.batchId}</h3>
         {reversible > 0 ?
           <p>基于 v{undo.baseVersion} 另建 v{undo.baseVersion + 1}，只撤去 {reversible} 项，跳过 {undo.cells.length - reversible} 项冲突。保留其他字段和旧版。</p> :
-          <p role="alert">所有目标字段均已变化或缺失。没有可撤去项，不会另建版本。</p>}
+          <p role="alert">目标字段存在后续值、参评身份或测量记录的变化／缺失。没有可撤去项，不会另建版本。</p>}
         <p>下表来源指被撤批文件，不是撤批后保留的评测来源。</p>
         <Cells cells={undo.cells} reversal
           latencyUnit={receipt?.targets.find(t => t.id === undo.id)?.settings.latencyUnit}

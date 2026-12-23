@@ -50,6 +50,7 @@ function decode(row: Row): EvaluationReceipt {
   const receipt: EvaluationReceipt = JSON.parse(row.receipt);
   if (!validId(receipt.batchId) || receipt.batchId !== row.batch_id || receipt.requestDigest !== row.request_digest ||
       !Array.isArray(receipt.targets) || !receipt.targets.length ||
+      (receipt.undoBinding !== undefined && (receipt.kind !== "undo" || receipt.undoBinding !== "participant-v1")) ||
       new Date(receipt.createdAt).toISOString() !== receipt.createdAt) fail();
   return receipt;
 }
@@ -114,7 +115,7 @@ function previous(db: DatabaseSync, id: string, end: number, start = 0) {
   return latest;
 }
 
-function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt, head: number, timestamp: string): ChangePlan {
+function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt, head: number, timestamp: string, participantScoped = true): ChangePlan {
   const { id, acceptedVersion } = origin;
   if (!acceptedVersion || acceptedVersion > head) fail();
   const after = load(db, read, id, acceptedVersion);
@@ -134,7 +135,7 @@ function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt,
     const work: WorkSnapshot = version === head ? current : load(db, read, id, version, checks);
     const models = new Map(work.body.dataset.models.map(row => [row.rowId, row]));
     for (const { rowId, field } of relevant) {
-      if (!isDeepStrictEqual(binding(after, afterRows.get(rowId), field), binding(work, models.get(rowId), field))) {
+      if (!isDeepStrictEqual(binding(after, afterRows.get(rowId), field, participantScoped), binding(work, models.get(rowId), field, participantScoped))) {
         blocked.add(fieldKey(rowId, field));
       }
     }
@@ -244,7 +245,7 @@ export function commit(db: DatabaseSync, read: Read, append: Append, library: st
       plans = [undoPlan(db, read, target, reversal.baseVersion, createdAt)];
     } else plans = importPlans(db, read, batch, createdAt);
     const receipt: EvaluationReceipt = { batchId, requestDigest, createdAt, kind: undo ? "undo" : "import",
-      ...(undo ? { undoOf: undo.batchId } : {}), targets: plans.map(p => p.target) };
+      ...(undo ? { undoOf: undo.batchId, undoBinding: "participant-v1" as const } : {}), targets: plans.map(p => p.target) };
     persist(db, append, plans, receipt, request);
     db.exec("COMMIT");
     return { receipt, replay: false };
@@ -271,7 +272,11 @@ export function verifyLedger(db: DatabaseSync, read: Read, deep: boolean) {
     if (receipt.kind === "undo" && undoOf) {
       if (raw.undoOf !== undoOf || !validId(raw.id) || !Number.isSafeInteger(raw.baseVersion) ||
           evaluationRequestText(raw, undoOf, raw.id) !== row.request) fail();
-      plans = [undoPlan(db, read, originalTarget(db, undoOf, raw.id), raw.baseVersion, createdAt)];
+      // Verify immutable old receipts with the historical acceptance rule;
+      // never apply that rule to a new preview or new commit. A legacy
+      // receipt cannot retroactively invalidate a saved user's library.
+      plans = [undoPlan(db, read, originalTarget(db, undoOf, raw.id), raw.baseVersion, createdAt,
+        receipt.undoBinding === "participant-v1")];
     } else {
       if (receipt.kind !== "import" || undoOf || evaluationRequestText(raw) !== row.request) fail();
       const batch = { ...raw, batchId };

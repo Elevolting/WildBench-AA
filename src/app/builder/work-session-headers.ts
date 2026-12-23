@@ -11,6 +11,11 @@ export function pinWorkDestination(expected: string | undefined) {
   const epoch = bindingEpoch, matched = selected === expected;
   return () => matched && selected === expected && bindingEpoch === epoch;
 }
+/** Read the confirmed destination's current visit, never its contents. A
+ * render may capture this number, but only the committed view may use it. */
+export function workDestinationEpoch(library: string): number | undefined {
+  return library && selected === library ? bindingEpoch : undefined;
+}
 /** WorkCenter preferences still require a confirmed, nonempty library. */
 export function pinWorkCenterView(library:string){
   return library ? pinWorkDestination(library) : () => false;

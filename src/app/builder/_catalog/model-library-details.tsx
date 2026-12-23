@@ -10,15 +10,20 @@ import { descriptionDraft, descriptionHash, forgetDescription, readDescriptions,
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { changedCatalogField, type CatalogEditGuard } from "./catalog-edit-guard";
 import { createUseCaseEnterGuard } from "./description-enter";
-import { canRank, descriptionOverrideFor, isFirstParty, recordSectionIds } from "./model-library-filter";
+import { archivedFallbackRecordNotice, canRank, descriptionOverrideFor, isFirstParty, participantCatalogKind, recordSectionIds } from "./model-library-filter";
+import type { CombinationEvidenceLink } from "./combination-evidence-links";
+import { combinationObservationsForCard } from "../public-combination-observations";
 import { modelBrand } from "../model-brand";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
 import { modelLineage } from "../model-lineage";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { splitModelLabel } from "../model-label";
-import { benchmarksForModel } from "../model-benchmark-library";
-import { ModelBenchmarkPanel } from "../model-benchmark-panel";
+import { benchmarksForModel, isEndpointRecord, usageStatisticsForModel } from "../model-benchmark-library";
+import { astraReferenceForCard } from "../astra-standard-observations";
+import { AstraObservationPanel } from "./astra-observation-panel";
+import { AstraArchivedPanel } from "./astra-archived-panel";
+import { EndpointModelReferences, ModelBenchmarkPanel, ModelUsageReferences } from "../model-benchmark-panel";
 import { relatedOpenRouterEndpoints } from "../openrouter-directory";
 import { ArrowLeft, ArrowUpRight, Pencil, Plus } from "lucide-react";
 import { ActionDownload } from "./action-backups";
@@ -465,7 +470,10 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   </section>;
 }
 
-export function ModelLibraryDetails({ card, settings, onBack, onSelect, participantOnly=false, onEdit, guard, removed, variantId, onVariant }: {
+export function ModelLibraryDetails({ card, settings, onBack, onSelect, participantOnly=false, onEdit, guard, removed, variantId, onVariant, evidenceLinks=[], onEvidence, evidenceCurrent }: {
+  evidenceCurrent?:()=>boolean;
+  evidenceLinks?:readonly CombinationEvidenceLink[];
+  onEvidence?:(link:CombinationEvidenceLink)=>void;
   variantId: string;
   onVariant: (id: string) => void;
   guard: CatalogEditGuard;
@@ -482,8 +490,16 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
   const variant = family?.variants.find(item => item.id === variantId);
   const model = variant ?? family?.base ?? parent;
   const selectable = !family || Boolean(variant || family.base);
+  const astraReference = astraReferenceForCard(category, parent, variantId);
+  const hasRunMode = astraReference?.generation === "6.3";
+  const familyLabel = hasRunMode ? "推理档位与运行模式" : "思考强度";
   const details = model.details;
   const isUniversity = category === UNIVERSITY_CATEGORY;
+  const combinationRefs = isUniversity ? [] : combinationObservationsForCard(model);
+  const fallbackContext = !removed ? archivedFallbackRecordNotice(category,model) : "";
+  // The current catalogue can report whether it has an exact association, not whether a model ever ran in a combination.
+  const showCombinationAvailability = !removed && selectable && !!participantCatalogKind(category) &&
+    (isFirstParty(model) || isFirstParty(parent) || Boolean(astraReference));
   const lineage = isUniversity ? [] : modelLineage(model);
   const references = model.references ?? parent.references;
   const endpoints = references?.endpoints ?? (isUniversity || recordSectionIds.has(category) ? [] : relatedOpenRouterEndpoints(model));
@@ -496,8 +512,8 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
       <ModelAttributionMark model={model} size={36} />
       <div><h2 id={`${prefix}-detail-title`}>{catalogDisplayName(variant ?? parent)}</h2><p>{!isUniversity && `${catalogPublisherLabel(model)} · `}{categoryLabel}{modelBrand(model).sourceOnly && " · Hugging Face 来源标"}</p></div>
     </div>
-    {family && <div className={styles.efforts} role="group" aria-label="思考强度">
-      <strong>思考强度</strong>
+    {family && <div className={styles.efforts} role="group" aria-label={familyLabel}>
+      <strong>{familyLabel}</strong>
       {family.base && <button type="button" className={motion.interactivePill} aria-pressed={!variant} onClick={() => { if (variant) guard.leave(() => onVariant("")); }}>基础卡</button>}
       {family.variants.map(item => {
         const effort = splitModelLabel(item.name).effort;
@@ -505,13 +521,14 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
         const label = sameTier.length > 1 ? `${effort} · ${sameTier.indexOf(item) + 1}` : effort;
         return <button title={item.name} type="button" key={item.id} data-testid={`model-effort-${item.id}`}
         className={motion.interactivePill}
-        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{label}</button>;
+        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{label}{hasRunMode && effort.toLowerCase() === "persistent" && "（运行模式）"}</button>;
       })}
     </div>}
     {removed && <p role="alert" id={`${prefix}-removed`} className={styles.error}>此卡已更名或移除。请复制需要的内容后返回列表。</p>}
-    {participantOnly ? <section aria-label="模型简介">{descriptionFacts(modelDescription(model,descriptionOverrideFor(settings.descriptions,model.id)))}</section> :
+    {participantOnly || category === "public-combination" ? <section aria-label="模型简介">{descriptionFacts(modelDescription(model,category === "public-combination" ? undefined : descriptionOverrideFor(settings.descriptions,model.id)))}</section> :
       <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
         isCustom={category === "custom"} page={!onSelect && !removed} storageError={settings.error} />}
+    {fallbackContext && <p className={styles.notice} id={`${prefix}-fallback-context`} role="note">{fallbackContext}</p>}
     {references?.releases?.length ? <details className={`${styles.measurements} ${motion.detailsDisclosure}`} id="studio-model-release-links">
       <summary>发布记录 · {references.releases.length}</summary>
       <ul>{references.releases.map(release => <li key={release.id}>
@@ -527,9 +544,14 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
         <span>{endpoint.details?.purpose}</span>
         <dl className={styles.detailFacts}>{endpoint.details?.facts?.map(({ label, value }) => <Fragment key={JSON.stringify([label, value])}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>
         <a href={endpoint.details?.sourceUrl} target="_blank" rel="noopener noreferrer">OpenRouter 端点资料</a>
+        <EndpointModelReferences endpoint={endpoint} />
       </details></li>)}</ul>
     </details>}
-    {!selectable && <p>选择一个思考档位，即可查看对应成绩或将它加入榜单。</p>}
+    {astraReference && <>
+      <AstraObservationPanel source={astraReference} className={styles.measurements} />
+      <AstraArchivedPanel source={astraReference} className={styles.measurements} />
+    </>}
+    {!selectable && <p>选择一个{hasRunMode ? "配置" : "思考档位"}，即可查看对应成绩或将它加入榜单。</p>}
     {selectable && <Fragment key={`details:${model.id}`}>
     {lineage.length > 0 && <section className={styles.measurements} id="studio-model-base-lineage">
       <h3>基座模型</h3>
@@ -547,14 +569,36 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
       {details?.facts?.map(({ label, value }) => <Fragment key={JSON.stringify([label, value])}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       {details?.sourceUrl && <><dt>来源</dt><dd>
         <a id={`${prefix}-detail-source`} href={details.sourceUrl} target="_blank" rel="noopener noreferrer">
-          {isUniversity ? "学校官网" : isFirstParty(model) ? "官方页面" : category === "custom" ? "打开来源" : "查看来源"} <ArrowUpRight size={14} />
+          {isUniversity ? "学校官网" : isFirstParty(model) ? "官方页面" : category === "custom" ? "打开作者登记来源" : "查看来源"} <ArrowUpRight size={14} />
         </a>
       </dd></>}
       {details?.relatedSources?.map(link => <Fragment key={link.url}><dt>补充来源</dt><dd>
         <a href={link.url} target="_blank" rel="noopener noreferrer">{link.label} <ArrowUpRight size={14} /></a>
       </dd></Fragment>)}
     </dl>
-    {!isUniversity && <ModelBenchmarkPanel records={benchmarksForModel(model)} />}
+    {!onSelect && !participantOnly && !removed && onEvidence && evidenceLinks.length>0 && <section className={styles.measurements} aria-label="站内已核目录关联">
+      <h3>{category==="public-combination"?"查看已核成员资料":"查看关联组合资料"}</h3>
+      <p>只打开本地目录卡，不选用配置或写入作品。未核的成员与档位不提供跳转。</p>
+      <ul>{evidenceLinks.map(link=><li key={link.parent.id+":"+link.variantId}>
+        <button type="button" className={styles.customToggle} data-catalog-evidence-target={link.variantId||link.parent.id}
+          onClick={()=>guard.leave(()=>onEvidence(link),evidenceCurrent)}>{link.view==="objects"?"查看成员资料：":"查看组合资料："}{link.label}</button>
+      </li>)}</ul>
+    </section>}
+    {(combinationRefs.length > 0 || showCombinationAvailability) && <section className={styles.measurements} aria-label="关联公开组合参考">
+      <h3>关联公开组合参考 · {combinationRefs.length || "暂无"}</h3>
+      {combinationRefs.length ? <>
+        <p>以下为公开组合聚合或动态路由参考，非已绑定的单次实测。成绩属于组合，不代表本成员单项测量。可在评测记录库查同名公开组合卡。</p>
+        <ul>{combinationRefs.map(record => <li key={record.id}>
+          <strong>{record.name}</strong><span>AA Coding Agent Index v2.1 · 核验 {record.checked}</span>
+          <span>{record.caveat}</span>
+          <a href={record.sourceUrl} target="_blank" rel="noopener noreferrer">查看组合评测原页</a>
+        </li>)}</ul>
+      </> : <p>当前目录暂无与所选卡明确关联的公开组合参考；实际组合测次、运行构建及端点未核。不表示该配置从未参与组合。</p>}
+    </section>}
+    {!isUniversity && <ModelBenchmarkPanel records={benchmarksForModel(model)} independentCard={category === "custom"}
+      scope={isEndpointRecord(model) ? "endpoint" : "model"} />}
+    {!isUniversity && <ModelUsageReferences records={usageStatisticsForModel(model)} />}
+    {!isUniversity && isEndpointRecord(model) && <EndpointModelReferences endpoint={model} />}
     {!participantOnly && canRank(category) && <ModelColorSettings key={model.id} model={model} settings={settings} guard={guard} />}
     {!removed && canRank(category) && (onSelect || category === "custom") && <div className={styles.controls}>
       {!participantOnly && category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onEdit(model))}><Pencil size={15} /> 编辑自建卡</button>}

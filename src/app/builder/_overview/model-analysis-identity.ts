@@ -1,5 +1,6 @@
 import type { RankedModel } from "../../../shared/ranking";
-import { splitModelLabel } from "../model-label";
+import { hasParticipantBinding } from "../../../shared/score-measurement";
+import { isAstra63Family, splitModelLabel } from "../model-label";
 
 // A ranking row has no catalog-card ID. A name or endpoint match alone
 // cannot attach a catalog version to this result. Only report an explicit,
@@ -19,4 +20,11 @@ export function modelAnalysisIdentity(row: Pick<RankedModel, "name" | "endpoint"
     effort: effort || null,
     serviceTier: row.serviceTier ?? null,
   };
+}
+
+/** The row has no catalog ID. Qualify only an explicitly named, single OpenAI standard model and setting. */
+export function isAstraPersistentAnalysis(row: Pick<RankedModel, "name" | "provider" | "participant" | "originalIdentity" | "originalMeasurement">,
+  setting: string | null | undefined): boolean {
+  return row.provider === "OpenAI" && !hasParticipantBinding(row) && setting?.trim().toLowerCase() === "persistent" &&
+    isAstra63Family(splitModelLabel(row.name).name);
 }

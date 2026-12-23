@@ -57,6 +57,8 @@ export interface EvaluationReceipt {
   batchId: string;
   kind: "import" | "undo";
   undoOf?: string;
+  /** Present only on new reversals; legacy sealed receipts lack this marker. */
+  undoBinding?: "participant-v1";
   createdAt: string;
   requestDigest: string;
   targets: EvaluationTargetReceipt[];

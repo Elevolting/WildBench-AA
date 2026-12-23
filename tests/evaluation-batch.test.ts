@@ -372,3 +372,46 @@ test("undo of a numeric import restores prior missing state and latency source, 
   try { assert.deepEqual(copy.evaluationBatches(), store.evaluationBatches()); }
   finally { copy.close(); }
 });
+
+test("current combination identity blocks a prior ordinary batch undo, including intermediate identity changes", async t => {
+  const {store,post,command,edit,bytes,dir}=scope(t);
+  const target=command.targets.find(t=>t.review.id==="A")!;
+  target.accept=[{rowId:"zero",field:"score"},{rowId:"manual",field:"score",override:true}];
+  assert.equal((await post({...command,targets:[target]})).status,200);
+  assert.equal(store.get("A")!.version,8);
+  const typed = {schema:1 as const,id:"new-typed",displayName:"同名",mode:"sequence" as const,members:[
+    {kind:"harness" as const,catalogId:"synthetic:harness",name:"合成 Harness",provider:"Lab",role:"路由",version:null,endpoint:null,effort:"high",serviceTier:null,configuration:null},
+    {kind:"model" as const,catalogId:"synthetic:model",name:"同名",provider:"Lab",role:"生成",version:null,endpoint:null,effort:"max",serviceTier:null,configuration:null},
+  ]};
+  edit("A",body=>{body.dataset.models.find(r=>r.rowId==="zero")!.participant=typed;});
+  const snapshot=store.get("A")!,before=bytes(),oldBody=JSON.stringify(snapshot.body);
+  const preview=store.previewEvaluationUndo("abc","A");
+  assert.equal(preview.baseVersion,9);
+  assert.equal(preview.cells.find(c=>c.rowId==="zero"&&c.field==="score")!.reason,"conflict");
+  assert.equal(preview.cells.find(c=>c.rowId==="manual"&&c.field==="score")!.reason,"reverted");
+  assert.deepEqual(bytes(),before);
+  // Return to the identical original binding, then assign the same new entrant.
+  // The scan cannot ignore the intermediate identity changes.
+  edit("A",body=>{delete body.dataset.models.find(r=>r.rowId==="zero")!.participant;});
+  assert.equal(store.previewEvaluationUndo("abc","A").cells.find(c=>c.rowId==="zero")!.reason,"conflict");
+  edit("A",body=>{body.dataset.models.find(r=>r.rowId==="zero")!.participant=typed;});
+  const cmd={library:command.library,operationId:"undo-participant-guard",baseVersion:11};
+  assert.equal((await post(cmd,"/abc/undo/A")).status,200);
+  const receipt=store.evaluationReceipt("undo-participant-guard")!;
+  assert.equal(receipt.undoBinding,"participant-v1");
+  const latest=store.get("A")!,models=(latest.body as unknown as WorkBoard).dataset.models,row=models.find(r=>r.rowId==="zero")!;
+  assert.equal(latest.version,12);assert.equal(row.score,0);assert.equal(row.participant?.id,typed.id);
+  assert.equal(models.find(r=>r.rowId==="manual")!.score,82);
+  assert.equal(JSON.stringify(store.history("A").find(v=>v.version===9)!.body),oldBody);
+  assert.equal(store.get("B")!.version,7);
+  const final=bytes();
+  assert.equal((await post(cmd,"/abc/undo/A")).status,200);
+  assert.deepEqual(bytes(),final);
+  const dest=join(dir,"participant-binding-restored");
+  restore(store.backup(),dest);
+  const cold=new WorkStore(dest);
+  try {
+    assert.deepEqual(cold.get("A")!.body,latest.body);
+    assert.equal(cold.evaluationReceipt("undo-participant-guard")!.undoBinding,"participant-v1");
+  } finally{cold.close();}
+});

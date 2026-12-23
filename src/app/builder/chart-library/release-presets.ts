@@ -1,4 +1,5 @@
 import { aaTaskSnapshot } from "../aa-task-snapshot";
+import { astraVersionExample } from "./astra-version-example";
 import { ENTERTAINMENT_MODEL_PRESETS, WAI_MODEL_PRESETS, type ModelIdentity } from "../model-preset-entries";
 import type { ChartExample } from "./chart-examples";
 import type { MetricChartSpec } from "./chart-spec";
@@ -656,4 +657,5 @@ export const releasePresets: ReleaseChartPreset[] = [
         ({ name, provider, group: provider, values: [answerK, reasoningK], publicApi })),
     },
   },
+  { ...astraVersionExample, shortLabel: "Astra 日期资料对照" },
 ];

@@ -5,6 +5,7 @@ import { previewEvaluationDiff } from "../../shared/evaluation-diff";
 import type { EvaluationTable } from "../../shared/evaluation-import";
 import { reviewEvaluationQuantities, type Quantity } from "../../shared/evaluation-quantities";
 import type { RankedModel } from "../../shared/ranking";
+import { benchmarkParticipantKey } from "../../shared/benchmark-participant";
 import { preserveMeasurement } from "../../shared/score-measurement";
 import { validateBoard, validId, type WorkSnapshot } from "../../shared/work-library";
 
@@ -156,10 +157,14 @@ export function planImport(input: EvaluationTarget, work: WorkSnapshot, previous
 // reversible by this batch. Unrelated cost, presentation and name-independent
 // row reorders are preserved. Compare every intermediate revision, not only
 // the head: 85 -> 83 -> 85 is still a user edit.
-export function binding(work: WorkSnapshot, model: RankedModel | undefined, field: EvaluationField) {
+export function binding(work: WorkSnapshot, model: RankedModel | undefined, field: EvaluationField, participantScoped = true) {
   if (!model) return null;
   const { dataset } = work.body;
   return [dataset.metric, dataset.sortDirection, field === "cost" && dataset.costLabel,
     model.name, model.provider, model.endpoint, model.serviceTier, model.originalIdentity, model.originalMeasurement,
+    // Current entrant is distinct from its original source. A later author may
+    // assign a new entrant to the same row ID, with the same displayed value.
+    // Legacy sealed receipts alone are verified under the earlier binding.
+    ...(participantScoped ? [model.participant ? [model.participant.id, benchmarkParticipantKey(model.participant)] : null] : []),
     ...(field === "score" ? [model.score, model.ci, model.votes] : field === "cost" ? [model.cost] : [])];
 }

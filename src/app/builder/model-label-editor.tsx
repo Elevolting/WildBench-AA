@@ -1,7 +1,12 @@
 import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   formatModelLabel,
-  isAstra63Family,
+  documentedConfigurationGroups,
+  documentedOtherVendorGroup,
+  documentedGeminiDeepSeekGroup,
+  isClaude56Family,
+  isQwen4MaxFamily,
+  isStep5Family,
   isPresetModelEffort,
   modelReasoningOptions,
   PRIMARY_MODEL_EFFORT_OPTIONS,
@@ -71,12 +76,19 @@ export function ModelLabelEditor({
   const recordId = useId();
   const displayedName = draft?.text ?? name;
   const error = effortError || (draft ? labelIssue(displayedName, effort, original, value) : "");
-  const effortLabel = `第 ${rowNumber} 行思考档位`;
+  const documentedGroups = documentedConfigurationGroups(displayedName);
+  const newVendor = isQwen4MaxFamily(displayedName) || isStep5Family(displayedName) || !!documentedGeminiDeepSeekGroup(displayedName) || !!documentedOtherVendorGroup(displayedName);
+  const documentedVendor = isClaude56Family(displayedName) || newVendor;
+  const authorSetting = newVendor && Boolean(effort) && !documentedGroups?.some(group => group.choices.some(choice => choice.toLowerCase() === effort.toLowerCase()));
+  const offersRunMode = documentedGroups?.some(group => group.choices.includes("persistent")) ?? false;
+  const effortLabel = `第 ${rowNumber} 行${offersRunMode ? "推理档位或运行模式" : documentedVendor ? "推理档位" : "思考档位"}`;
   const extraEfforts = customEfforts?.filter(choice => !isPresetModelEffort(choice, displayedName) && choice.trim().toLowerCase() !== "persistent");
   const groups = [
-    { title: "推理档位", choices: modelReasoningOptions(displayedName) },
-    ...(isAstra63Family(displayedName) ? [] : [{ title: "思考模式", choices: thoughtOptions }]),
-    ...(extraEfforts?.length ? [{ title: "本榜常用", choices: extraEfforts }] : []),
+    ...(documentedGroups ?? [
+      { title: "推理档位", choices: modelReasoningOptions(displayedName) },
+      { title: "思考模式", choices: thoughtOptions },
+    ]),
+    ...(extraEfforts?.length ? [{ title: documentedVendor ? "本榜作者自定（非官方选项）" : "本榜常用", choices: extraEfforts }] : []),
   ];
 
   useLayoutEffect(() => {
@@ -187,7 +199,7 @@ export function ModelLabelEditor({
             ref={trigger}
             type="button"
             className={styles.trigger}
-            aria-label={effort ? `${effortLabel}，当前 ${effort}` : effortLabel}
+            aria-label={effort ? `${effortLabel}，${authorSetting ? "当前作者登记原词" : "当前"} ${effort}` : effortLabel}
             aria-describedby={recordHint ? recordId : undefined}
             aria-haspopup="dialog"
             aria-expanded={open}
@@ -195,14 +207,14 @@ export function ModelLabelEditor({
             popoverTarget={panelId}
             data-testid={effortTestId}
             disabled={!displayedName.trim()}
-            title={effort || undefined}
+            title={authorSetting ? `作者登记：${effort}（保留原词，不自动换算）` : effort || undefined}
             onClick={() => {
               if (popover.current?.matches(":popover-open")) return;
-              setCustomDraft(isPresetModelEffort(effort, name) ? "" : effort);
+              setCustomDraft(!authorSetting && isPresetModelEffort(effort, name) ? "" : effort);
               setError("");
             }}
           >
-            <span className={styles.pillLabel}>{effort || "+ 档位"}</span>
+            <span className={styles.pillLabel}>{effort || (offersRunMode ? "+ 档位/模式" : "+ 档位")}</span>
             {effort && <span aria-hidden="true">▾</span>}
           </button>
           {effort && <button type="button" className={styles.clearPill}
@@ -226,8 +238,8 @@ export function ModelLabelEditor({
               </div>
             </section>
           ))}
-          <section aria-label="自定义档位">
-            <label className={styles.sectionLabel} htmlFor={`${panelId}-custom`}>自定义档位</label>
+          <section aria-label={documentedVendor ? "作者自定义运行记录" : "自定义档位"}>
+            <label className={styles.sectionLabel} htmlFor={`${panelId}-custom`}>{newVendor ? "作者自定义（保留原词，不自动换算）" : documentedVendor ? "作者自定义（不表示厂商支持）" : "自定义档位"}</label>
             <div className={styles.customRow}>
               <input
                 type="text"

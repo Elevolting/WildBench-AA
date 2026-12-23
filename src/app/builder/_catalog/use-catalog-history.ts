@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { CatalogFilters } from "./model-library-filter";
 import { dateLabels } from "../catalog-browse-groups";
 import { universityFilter } from "../university-entries";
@@ -55,14 +55,20 @@ function currentEntry(): CatalogEntry | null {
 export function useCatalogHistory(
   enabled: boolean, busy: () => boolean, restore: (entry: CatalogEntry) => void,
 ) {
+  // This is per mounted catalog visit, not a card ID or a field in persisted browser history.
+  // A rendered action keeps its visit; all departures invalidate it synchronously, before React paints.
+  const [visit,setVisit]=useState(0);
+  const owner=useRef({visit:0});
+  function advanceVisit(){setVisit(++owner.current.visit);}
   const afterBack = useRef<(() => void) | null>(null);
   const reversing = useRef(false);
   const restoreInitial = useEffectEvent(() => {
     const entry = currentEntry();
-    if (entry) restore(entry);
+    if (entry) { advanceVisit(); restore(entry); }
   });
 
   const traverse = useEffectEvent(() => {
+    advanceVisit();
     const entry = currentEntry();
     if (!entry) return;
     if (reversing.current) {
@@ -87,9 +93,10 @@ export function useCatalogHistory(
 
   useLayoutEffect(() => {
     if (!enabled) return;
+    const session=owner.current;
     restoreInitial();
     window.addEventListener("popstate", traverse);
-    return () => window.removeEventListener("popstate", traverse);
+    return () => { session.visit++; window.removeEventListener("popstate", traverse); };
   }, [enabled]);
 
   function rememberList(search: CatalogSearch, position: CardPosition | null) {
@@ -100,14 +107,32 @@ export function useCatalogHistory(
 
   function open(search: CatalogSearch, section: string, position: CardPosition, variant = "") {
     if (!enabled) return;
+    advanceVisit();
     rememberList(search, position);
     const detail: CatalogEntry = { page: "detail", section, position, search, variant };
     window.history.pushState({ wildbenchCatalog: detail }, "");
   }
 
+  // Stay within the existing list/detail pair. Back restores the ORIGINAL search/list position;
+  // Forward or reload reopens the exact linked parent and variant, not a remembered family choice.
+  function evidenceCurrent(from:{section:string;modelId:string;variant:string}){
+    const current=enabled&&owner.current.visit===visit?currentEntry():null;
+    return current?.page==="detail"&&current.section===from.section&&current.position.modelId===from.modelId&&current.variant===from.variant;
+  }
+  function followEvidence(from:{section:string;modelId:string;variant:string},search:CatalogSearch,section:string,position:CardPosition,variant:string){
+    if(!evidenceCurrent(from))return false;
+    advanceVisit();
+    const next:CatalogEntry={page:"detail",search,section,position,variant};
+    window.history.replaceState({...window.history.state,wildbenchCatalog:next},"");
+    return true;
+  }
+
   function choose(variant: string) {
     const entry = enabled ? currentEntry() : null;
-    if (entry?.page === "detail") window.history.replaceState({ wildbenchCatalog: { ...entry, variant } }, "");
+    if (entry?.page === "detail") {
+      if(entry.variant!==variant)advanceVisit();
+      window.history.replaceState({ wildbenchCatalog: { ...entry, variant } }, "");
+    }
   }
 
   function returnToList(close: () => void) {
@@ -117,9 +142,10 @@ export function useCatalogHistory(
       return;
     }
     // Remount the list only after the browser has traversed to its history entry.
+    advanceVisit();
     afterBack.current = close;
     window.history.back();
   }
 
-  return { open, choose, returnToList, rememberList };
+  return { open, choose, followEvidence, evidenceCurrent, returnToList, rememberList };
 }

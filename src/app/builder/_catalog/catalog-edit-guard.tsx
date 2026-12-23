@@ -16,6 +16,7 @@ interface PendingExit {
   field: HTMLElement;
   forms: HTMLFormElement[];
   proceed: () => void;
+  current?: () => boolean;
 }
 
 export type CatalogEditGuard = ReturnType<typeof useCatalogEditGuard>;
@@ -27,21 +28,22 @@ export function useCatalogEditGuard(idPrefix: string, message: string) {
   const colorRef = useRef<HTMLFormElement>(null);
   const scoreRef = useRef<HTMLFormElement>(null);
 
-  function review(forms: (HTMLFormElement | null)[], proceed: () => void) {
+  function review(forms: (HTMLFormElement | null)[], proceed: () => void, current?:()=>boolean) {
+    if(current && !current())return;
     const open = forms.filter(form => form !== null);
     if (open.some(form => form.getAttribute("aria-busy") === "true")) return;
     for (const form of open) {
       const field = changedCatalogField(form);
       if (field) {
-        setPending({ field, forms: open, proceed });
+        setPending({ field, forms: open, proceed, current });
         return;
       }
     }
     proceed();
   }
 
-  function leave(proceed: () => void) {
-    review([formRef.current, colorRef.current, scoreRef.current], proceed);
+  function leave(proceed: () => void, current?:()=>boolean) {
+    review([formRef.current, colorRef.current, scoreRef.current], proceed, current);
   }
 
   function leaveScore(proceed: () => void) {
@@ -55,10 +57,11 @@ export function useCatalogEditGuard(idPrefix: string, message: string) {
   const confirmation = pending && <DiscardDialog idPrefix={idPrefix} message={message}
     onContinue={() => {
       setPending(null);
-      requestAnimationFrame(() => pending.field.focus());
+      requestAnimationFrame(() => { if(!pending.current || pending.current())pending.field.focus(); });
     }}
     onDiscard={() => {
       setPending(null);
+      if(pending.current && !pending.current())return;
       pending.forms.forEach(form => form.reset());
       pending.proceed();
     }} />;

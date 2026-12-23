@@ -15,7 +15,14 @@ function agentCard(
   description: string,
   sourceUrl: string,
 ): AgentLibraryCard {
-  return { id: `${provider}:${name}`, name, provider, category, keywords, details: officialModelDetails(version, purpose, description, sourceUrl) };
+  // The historical Harness argument is a product/type descriptor (CLI, framework,
+  // editor extension...), never a verified executable version. Keep that exact
+  // text as a fact, but do not prefill an authored run's version with it.
+  const details = category === "harness"
+    ? { purpose, description, sourceUrl, sourceKind: "first-party" as const,
+      facts: [{ label: "工具类型／项目说明", value: version }] }
+    : officialModelDetails(version, purpose, description, sourceUrl);
+  return { id: `${provider}:${name}`, name, provider, category, keywords, details };
 }
 
 export const ADDITIONAL_AGENT_CARDS: readonly AgentLibraryCard[] = [
@@ -48,10 +55,17 @@ export const ADDITIONAL_AGENT_CARDS: readonly AgentLibraryCard[] = [
     "编程代理 · 工具", "使用 AI 辅助开发与任务处理",
     "Charmbracelet 终端 AI 编程代理。",
     "https://github.com/charmbracelet/crush"),
-  agentCard("harness", "Mistral Vibe", "Mistral Vibe", "Mistral Vibe Mistral 终端编程 CLI",
-    "编程代理 · 工具", "使用 AI 辅助开发与任务处理",
-    "Mistral 终端编程 CLI。",
-    "https://mistral.ai"),
+  {category:"harness",id:"Mistral Vibe:Mistral Vibe",name:"Mistral Vibe",provider:"Mistral Vibe",
+    keywords:"Mistral Vibe Code Mistral 终端编程 CLI",
+    timelineDate:{value:"2025-12-09",kind:"release"},
+    details:{sourceKind:"first-party",sourceUrl:"https://docs.mistral.ai/resources/release-notes/2025-12-09-mistral-vibe-release",
+      purpose:"Vibe Code 的终端编程代理",
+      description:"初代 CLI 发布与现行产品名称分开记录。Vibe Code、Vibe Work 和 Vibe Chat 有不同用途；初代日期不是当前受测 CLI 构建。",
+      facts:[{label:"核验日期",value:"2026-12-23 UTC"},{label:"运行版本",value:"未核具体执行构建"}],
+      relatedSources:[{label:"现行 Vibe Code 工具文档",url:"https://docs.mistral.ai/vibe/code/overview"},
+        {label:"Work/Code/Chat 产品名称区分",url:"https://help.mistral.ai/en/articles/682992-le-chat-is-now-vibe"}],
+    },
+  },
   agentCard("harness", "MiMo Code", "MiMo Code", "MiMo Code 小米 MiMo 终端编程代理",
     "编程代理 · 工具", "使用 AI 辅助开发与任务处理",
     "小米 MiMo 终端编程代理。",
@@ -104,10 +118,16 @@ export const ADDITIONAL_AGENT_CARDS: readonly AgentLibraryCard[] = [
     "代码编辑器 · AI", "在编辑器中使用 AI 协助编程",
     "Zed 提供代码编辑器及用于开发任务的代理功能。",
     "https://zed.dev/"),
-  agentCard("harness", "GitHub Copilot CLI", "GitHub Copilot CLI", "GitHub Copilot CLI 终端 编程代理",
-    "编程代理 · CLI", "在终端中处理代码任务",
-    "GitHub Copilot CLI 在终端提供交互式编程代理入口。",
-    "https://github.com/features/copilot/cli"),
+  { category: "harness", id: "GitHub Copilot CLI:GitHub Copilot CLI", name: "GitHub Copilot CLI", provider: "GitHub Copilot CLI",
+    keywords: "GitHub Copilot CLI Copilot Fusion 动态路由 终端 编程代理",
+    details: {
+      sourceKind: "first-party", sourceUrl: "https://github.com/features/copilot/cli",
+      purpose: "在终端中处理代码任务",
+      description: "Copilot CLI 提供终端编程代理。Copilot Fusion 是可动态选择模型和工作流的运行配置，其 effort 不是成员模型的固定档位。",
+      facts: [{ label: "核验日期", value: "2026-12-23 UTC" }, { label: "运行版本及固定成员", value: "未核具体构建、模型池会变化；不预填固定成员" }],
+      relatedSources: [{ label: "GitHub Copilot Fusion 官方说明", url: "https://docs.github.com/en/copilot/concepts/models/copilot-fusion" }],
+    },
+  },
   agentCard("agent-platform", "Amazon Q Developer", "Amazon Q Developer", "AWS Amazon Q Developer CLI 编程代理",
     "编程助手 · AWS 与 CLI", "协助开发和 AWS 相关任务",
     "Amazon Q Developer 提供开发助手和命令行工作入口。",
@@ -272,10 +292,16 @@ export const ADDITIONAL_AGENT_CARDS: readonly AgentLibraryCard[] = [
     "编程智能体 · 开源项目", "用配置的语言模型完成软件工程任务",
     "项目通过命令行接收任务，支持为执行选择模型和工具。评测记录保留了各次提交使用的具体配置。",
     "https://github.com/bytedance/trae-agent"),
-  agentCard("harness", "Antigravity CLI", "Google", "Google Antigravity CLI 终端 AI IDE 编辑器 编程代理",
-    "编程代理 · CLI", "在终端使用 Antigravity 并连接编辑器工作流",
-    "官方指南提供终端客户端和编辑器扩展的工作入口，具体模型和设置由运行环境选择。",
-    "https://antigravity.google/docs/cli/tutorial?authuser=0"),
+  { category: "harness", id: "Google:Antigravity CLI", name: "Antigravity CLI", provider: "Google",
+    keywords: "Google Antigravity CLI 终端 AI IDE 编辑器 编程代理",
+    details: {
+      sourceKind: "first-party", sourceUrl: "https://antigravity.google/docs/getting-started/?tab=cli",
+      purpose: "在终端使用 Antigravity 并连接编辑器工作流",
+      description: "CLI、SDK 与 Orchestrator 是不同入口；具体模型和设置需按实际运行确认。",
+      facts: [{ label: "核验日期", value: "2026-12-23 UTC" }, { label: "运行版本", value: "未核具体 CLI 构建；不预填" }],
+      relatedSources: [{ label: "Google Gemini 4 Neon 发布与 Antigravity", url: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/" }],
+    },
+  },
   agentCard("agent", "SWE-agent", "SWE-agent", "SWEAgent NeurIPS Princeton 软件工程 Issue 开源",
     "研究代理 · 软件工程", "根据软件问题和代码仓库生成补丁",
     "研究代码提供可配置的语言模型接入和仓库任务入口，可与相应的评测数据集搭配使用。",
@@ -320,8 +346,13 @@ export const ADDITIONAL_AGENT_CARDS: readonly AgentLibraryCard[] = [
     "Harness · 轻量命令执行循环", "在精简的模型与命令工具循环中运行软件工程任务",
     "官方实现把语言模型接入命令工具，用于处理仓库任务，也是 SWE-bench Bash Only 榜使用的评测运行框架。",
     "https://github.com/SWE-agent/mini-swe-agent"),
-  agentCard("harness", "Muse Code", "Meta", "Meta Muse Code Muse Spark CLI CI 编程 Harness",
-    "Harness · CLI 与 CI", "运行 Muse 系列模型的编程会话",
-    "Meta 提供终端和 CI 入口，运行框架为模型提供编辑、终端工具和权限管理。",
-    "https://dev.meta.ai/resources/blog/build-with-muse-code"),
+  {category:"harness",id:"Meta:Muse Code",name:"Muse Code",provider:"Meta",keywords:"Meta Muse Code Muse Spark CLI CI Harness",
+    timelineDate:{value:"2026-08-05",kind:"release"},
+    details:{sourceKind:"first-party",sourceUrl:"https://dev.meta.ai/resources/blog/build-with-muse-code",
+      purpose:"运行 Muse 系列模型的编程会话",
+      description:"初期 CLI beta 的发布事件与当前实际构建分开记录，具体运行设置由所用服务决定。",
+      facts:[{label:"核验日期",value:"2026-12-23 UTC"},{label:"版本边界",value:"2026-08-05 CLI early beta；未核实际评测构建"}],
+      relatedSources:[{label:"Wonder Full 发布及订阅渠道",url:"https://dev.meta.ai/resources/blog/build-with-muse-wonder"}],
+    },
+  },
 ];

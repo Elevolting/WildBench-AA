@@ -6,7 +6,8 @@ import { JoinedCatalogControls } from "./joined-catalog-controls";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useDescriptionGuard, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { CatalogModelBlock, createCatalogObserver } from "./_catalog/model-library-block";
-import { catalogSearchIndex, filterCatalog, isFirstParty, libraryPublisher, objectTypes, searchCatalog } from "./_catalog/model-library-filter";
+import { combinationEvidenceLinks, type CombinationEvidenceLink } from "./_catalog/combination-evidence-links";
+import { archivedFallbackQueryNotice, catalogIdentityNotice, catalogSearchIndex, filterCatalog, isFirstParty, libraryPublisher, objectTypes, searchCatalog } from "./_catalog/model-library-filter";
 import { useModelLibraryPosition } from "./_catalog/use-model-library-position";
 import { initialCatalogSearch, useCatalogHistory, type CatalogSearch } from "./_catalog/use-catalog-history";
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
@@ -92,10 +93,15 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
     id, label, pages: catalogBlocks(groups),
   })), [groups]);
   const resultCount = sections.reduce((count, section) => count + section.models.length, 0);
+  const identityNotice = view==="objects" || view==="evaluations"
+    ? archivedFallbackQueryNotice(filters) || (view==="objects" ? catalogIdentityNotice(filters,sections) : "") : "";
   const detailSection = detail && categories.find(section => section.id === detail.category);
   const liveModel = detailSection && detailSection.models.find(model => model.id === detail?.original.id);
   const detailModel = liveModel ?? detail?.original;
   const detailId = detailModel?.id;
+  const shownId=detailModel?.family?.variants.find(v=>v.id===variantId)?.id ?? detailModel?.family?.base?.id ?? detailId;
+  const evidenceLinks=useMemo(()=>!modal && !participantOnly && liveModel && detailSection && shownId ?
+    combinationEvidenceLinks(detailSection.id,shownId,MODEL_CATEGORIES):[],[modal,participantOnly,liveModel,detailSection,shownId]);
   const editingBrand = providerBrand(editingProvider.trim());
 
   const filterKey = JSON.stringify([
@@ -169,6 +175,15 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
     setDetail({ original: model, category: section });
   }
 
+  function followEvidence(link:CombinationEvidenceLink) {
+    if(modal||participantOnly||!detailSection||!detailId||!evidenceLinks.includes(link))return;
+    const next:CatalogSearch={...initialCatalogSearch,view:link.view,category:link.section,modelScope:"all"};
+    const position={modelId:link.parent.id,trigger:"studio-model-detail-"+link.parent.id,offset:0};
+    if(!history.followEvidence({section:detailSection.id,modelId:detailId,variant:variantId},next,link.section,position,link.variantId))return;
+    setCurrentSearch(next); setDetail({original:link.parent,category:link.section}); setVariantId(link.variantId);
+    setNotice(""); setError("");
+  }
+
   async function saveModel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (customPending) return;
@@ -225,7 +240,8 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
   if (detailModel && detailSection) return <>
     {!modal && <JoinedCatalogControls disabled />}
     <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
-    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} participantOnly={participantOnly} onEdit={model => {
+    onBack={closeDetail} evidenceLinks={evidenceLinks} onEvidence={followEvidence}
+    evidenceCurrent={()=>history.evidenceCurrent({section:detailSection.id,modelId:detailModel.id,variant:variantId})} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} participantOnly={participantOnly} onEdit={model => {
       const source = actionSource(model);
       history.returnToList(() => showEditor(model, source));
     }} />
@@ -343,6 +359,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
     <div ref={resultsRef} className={styles.results} id={`${prefix}-results`}>
       <p className={styles.inventory} id={`${prefix}-counts`}>{category === UNIVERSITY_CATEGORY ? universityCount(resultCount) : `${view === "objects" ? "当前对象" : "当前记录"} ${resultCount} 项`}
         {view === "evaluations" && ` · 历史模型快照 ${historicalCount} 个仓库`}</p>
+      {!editing && identityNotice && <p className={styles.notice} id={`${prefix}-identity-search`} role="status">{identityNotice}</p>}
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {deleting && <div className={styles.confirmDelete} role="group" aria-label="确认删除自建模型卡">

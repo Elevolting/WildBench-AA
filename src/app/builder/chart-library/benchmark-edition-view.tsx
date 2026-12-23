@@ -32,7 +32,7 @@ export function BenchmarkEditionView({ spec, paletteMode, dark, figureStyle }: {
       </article>)}
     </div>
     {rows.length === 0 ? <p>暂无可见模型</p> : <>
-      <p className={styles.note}>{spec.valuesEdited ? "数据已编辑。" : "两版分别显示原始成绩。"}— 为该版本未报告。</p>
+      <p className={styles.note}>{spec.valuesEdited ? "含作者编辑。— 表示当前稿缺值；是否为发布方未报告，请核对原来源。" : "两版分别显示原始成绩。— 为该版本未报告。"}</p>
       <div className={styles.panels}>
         {spec.editionMetrics.map((metric, index) => {
           const first = index * 2;
@@ -57,7 +57,7 @@ export function BenchmarkEditionView({ spec, paletteMode, dark, figureStyle }: {
                     const label = value === null ? "—" : formatValue(value, axes[side].format);
                     const unit=axes[side].unit??metric.unit;
                     return <div key={side} className={styles.readout+(independent?" "+styles.independent:"")} data-testid="benchmark-edition-value" data-edition={side} data-model={row.name} data-value={value ?? undefined}
-                      aria-label={`${row.name} · ${spec.editions[side].label} · ${value === null ? "未报告" : `${label} ${unit}`}`}>
+                      aria-label={`${row.name} · ${spec.editions[side].label} · ${value === null ? (spec.valuesEdited ? "当前稿缺值" : "未报告") : `${label} ${unit}`}`}>
                       {!independent&&<span className={styles.track} aria-hidden="true">
                         {value !== null && <span className={styles.bar} data-edition={side}
                           style={{ width: `${value / metric.maximum * 100}%`, backgroundColor: colors[rowIndex], boxShadow: value > 0 ? edges[rowIndex] : undefined }} />}

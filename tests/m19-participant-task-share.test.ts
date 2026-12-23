@@ -17,7 +17,9 @@ const bindings=[
   {originalMeasurement:{score:0,cost:null,source:"原合成记录",sourceUrl:"#",participant:p}},
 ];
 test("a participant or its unresolved origin cannot inherit a similarly named single object's task measurements; explicit zero is retained",()=>{
-  const query=new URLSearchParams({minutes:"2"});assert.equal(taskReader(one)(r).minutes,1.5);assert.equal(rankingFilter(one,query)(r),true);
+  const query=new URLSearchParams({minutes:"2"});
+  // M20: a caller-supplied URL and alias are no longer sufficient historical provenance.
+  assert.equal(taskReader(one)(r).minutes,null);assert.equal(rankingFilter(one,query)(r),false);
   for(const binding of bindings){
     const typed={...r,...binding}, d=readDataset(JSON.stringify({...one,models:[typed]}));
     const row=d.models[0];assert.equal(taskReader(d)(row).minutes,null);assert.equal(rankingFilter(d,query)(row),false);
@@ -26,7 +28,7 @@ test("a participant or its unresolved origin cannot inherit a similarly named si
   const timed={...one,metric:"每任务耗时（分钟）",costLabel:"USD/task"};
   assert.deepEqual(taskReader(timed)({...r,participant:p,cost:0}),{cost:0,costSource:"row",minutes:0});
   const released=aaTaskSnapshot[0],alias={...r,name:released.name,provider:released.provider};
-  assert.equal(taskReader(timed)(alias).cost,released.costUsd);
+  assert.equal(taskReader(timed)(alias).cost,null);
   assert.deepEqual(taskReader(timed)({...alias,participant:p}),{cost:null,costSource:null,minutes:0});
 });
 test("built-in URLs never substitute a single object for a participant or include member settings; old clean preset is unchanged",()=>{

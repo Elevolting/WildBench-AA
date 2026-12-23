@@ -9,6 +9,7 @@ import { ModelAttributionMark, visibleBasePublishers } from "../model-attributio
 import { modelBrand } from "../model-brand";
 import { ModelCapsuleMark } from "../model-capsule-editor";
 import { resolveModelBrandColor, type ModelColorsSnapshot } from "../model-colors";
+import { observationFamily } from "../astra-standard-observations";
 import { splitModelLabel } from "../model-label";
 import { canRank, descriptionOverrideFor } from "./model-library-filter";
 import { modelLineage } from "../model-lineage";
@@ -144,7 +145,7 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
             </span>
             <span className={styles.cardContent}>
               <strong>{catalogDisplayName(model)}</strong>
-              {model.family && <small className={styles.effortCount}>{model.family.variants.length} 个思考档位</small>}
+              {model.family && <small className={styles.effortCount}>{observationFamily(category, model) === "6.3" ? "5 个推理档位 · 1 种运行模式" : `${model.family.variants.length} 个思考档位`}</small>}
               {category === "custom" && <small>自建卡</small>}
               {base && <small>基座 {base.repo.split("/").at(-1)}{basePublishers.length > 1 ? " 等" : ""}</small>}
               {average !== undefined && <span className={styles.historical} title="Hugging Face Open LLM Leaderboard v2 · 2025-03-20 快照 · 0–100">

@@ -27,7 +27,7 @@ export function rankingCsv(dataset: RankingDataset, models: readonly RankedModel
   if (typed) {header[0]=entryModelHeader("ranking");header.push(entryHeader);}
   const rows = models.map(row => [
     row.name, row.provider, String(row.score), String(row.cost ?? ""),
-    ...columns.map(([key]) => String(row[key] ?? "")),
+    ...columns.map(([key]) => key === "taskMinutes" && row[key] === null ? "—" : String(row[key] ?? "")),
     ...(typed ? [JSON.stringify({rowId:row.rowId??null,participant:row.participant??null})] : []),
   ]);
   return "\uFEFF" + [header, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n");

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isAstraPersistentAnalysis } from "./model-analysis-identity";
 import type { RankingDataset } from "../../../shared/ranking";
 import { changedMeasurement, measurementComparison, measurementHistoryRows, measurementSourcePath, type MeasuredRow } from "./measurement-comparison";
 import type { PublishedModel } from "./ranking-overview-data";
@@ -16,7 +17,8 @@ function HistoryEntry({ row, slot }: { row: MeasuredRow; slot: "first" | "second
     <p>模型版本 {evaluation.modelVersion}</p>
     {identity.endpoint && <p>端点 {identity.endpoint}</p>}
     {identity.serviceTier && <p>服务层级 {identity.serviceTier}</p>}
-    {evaluation.reasoningEffort && <p>档位 {evaluation.reasoningEffort}</p>}
+    {evaluation.reasoningEffort && <p>{!row.originalMeasurement.participant && isAstraPersistentAnalysis(identity, evaluation.reasoningEffort) ?
+      "运行模式" : "档位"} {evaluation.reasoningEffort}</p>}
     <p>原测副轴 {cost ?? "缺测"}</p>
     {changedMeasurement(row) && <p>已手改，以上为原测</p>}
     <div className={styles.definition}>

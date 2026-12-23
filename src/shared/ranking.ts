@@ -27,7 +27,8 @@ export interface RankedModel {
   originalIdentity?: MeasurementIdentity;
   endpoint?: string;
   serviceTier?: string;
-  taskMinutes?: number;
+  /** null is an explicitly unavailable/cleared task duration; undefined is a legacy unspecified field. */
+  taskMinutes?: number | null;
 }
 
 export interface RankingDataset {
@@ -360,7 +361,7 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
-        ...(row.taskMinutes === undefined ? {} : { taskMinutes: requireNumber(row.taskMinutes, `${field}.taskMinutes`, 0) }),
+        ...(row.taskMinutes === undefined ? {} : { taskMinutes: row.taskMinutes === null ? null : requireNumber(row.taskMinutes, `${field}.taskMinutes`, 0) }),
         ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
         ...(row.featured === undefined ? {} : { featured: row.featured }),
         ...(ci === undefined ? {} : { ci }),

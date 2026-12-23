@@ -7,7 +7,7 @@ import type { RankingDataset } from "../../../shared/ranking";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import motion from "../motion.module.css";
 import { retainDialogEntrance } from "../dialog-entry-motion";
-import { modelAnalysisIdentity } from "./model-analysis-identity";
+import { isAstraPersistentAnalysis, modelAnalysisIdentity } from "./model-analysis-identity";
 import { TierComparisonPanel } from "./tier-comparison-panel";
 import { MeasurementHistoryPanel } from "./measurement-history-panel";
 import type { PublishedModel } from "./ranking-overview-data";
@@ -32,6 +32,7 @@ function EvaluationRecord({ model, rows }: Pick<Props, "rows"> & { model: Publis
   const record = original?.evaluation;
   if (!original || !record) return null;
   const identity = model.originalIdentity ?? model;
+  const originalMode = !original.participant && isAstraPersistentAnalysis(identity, record.reasoningEffort);
   const valuesChanged = hasMeasurementEdit(model);
   const identityChanged = hasIdentityChange(model);
   const otherProtocol = rows.some(row => {
@@ -59,7 +60,7 @@ function EvaluationRecord({ model, rows }: Pick<Props, "rows"> & { model: Publis
       <div><dt>原测模型</dt><dd id="builder-evaluation-identity">{identity.name} · {identity.provider}</dd></div>
       <div><dt>模型版本</dt><dd id="builder-evaluation-model-version">{record.modelVersion}</dd></div>
       {identity.endpoint && <div><dt>原测端点</dt><dd id="builder-evaluation-endpoint">{identity.endpoint}</dd></div>}
-      {record.reasoningEffort && <div><dt>原测推理档位</dt><dd id="builder-evaluation-effort">{record.reasoningEffort}</dd></div>}
+      {record.reasoningEffort && <div><dt>{originalMode ? "原测运行模式" : "原测推理档位"}</dt><dd id="builder-evaluation-effort">{record.reasoningEffort}</dd></div>}
       {identity.serviceTier && <div><dt>原测服务层级</dt><dd id="builder-evaluation-service-tier">{identity.serviceTier}</dd></div>}
       {record.tools && <div><dt>工具 · 版本 · 模式</dt><dd id="builder-evaluation-tools"><ul>
         {record.tools.map(tool => <li key={tool.id}>{tool.id} · {tool.version} · {tool.mode}</li>)}
@@ -88,6 +89,7 @@ export function ModelAnalysisCard({ selection, dataset, rows, ranks, dismiss }: 
   }, [current]);
 
   const { name, version, effort, endpoint, serviceTier } = modelAnalysisIdentity(model);
+  const persistentMode = isAstraPersistentAnalysis(model, effort);
   const rank = ranks.get(model.score);
   const edited = hasMeasurementEdit(model) || hasIdentityChange(model);
   const secondary = dataset.costLabel ?? "每任务成本（USD）";
@@ -130,12 +132,13 @@ export function ModelAnalysisCard({ selection, dataset, rows, ranks, dismiss }: 
       <dl className={styles.facts}>
         {version && <div><dt>版本（原名标注）</dt><dd id="builder-analysis-version">{version}</dd></div>}
         {endpoint && <div><dt>端点</dt><dd id="builder-analysis-endpoint">{endpoint}</dd></div>}
-        {effort && <div><dt>推理档位</dt><dd id="builder-analysis-effort">{effort}</dd></div>}
+        {effort && <div><dt>{persistentMode ? "运行模式" : "推理档位"}</dt><dd id="builder-analysis-effort">{effort}</dd></div>}
         {serviceTier && <div><dt>服务层级</dt><dd id="builder-analysis-service-tier">{serviceTier}</dd></div>}
         {(dataset.costLabel || model.cost !== null || rows.some(row => row.cost !== null)) &&
           <div><dt>原表 · {secondary}</dt><dd id="builder-analysis-cost">{model.cost ?? "缺测"}</dd></div>}
       </dl>
-      <TierComparisonPanel model={model} rows={rows} dataset={dataset} />
+      {persistentMode ? <p id="builder-analysis-mode-scope">persistent 是独立运行模式，不参加 low 与 max 的固定档位对照。</p> :
+        <TierComparisonPanel model={model} rows={rows} dataset={dataset} />}
       <MeasurementHistoryPanel model={model} rows={rows} dataset={dataset} />
       <EvaluationRecord model={model} rows={rows} />
       <footer className={styles.source}>

@@ -1,3 +1,4 @@
+import { participantSettingView, restrictedMemberSetting, standardAstraMemberBrief } from "./astra-standard-identity";
 import type { BenchmarkMember, BenchmarkParticipant, ParticipantMode } from "./benchmark-participant";
 
 const modeText: Record<ParticipantMode, string> = {solo:"单项", sequence:"顺序协作", router:"路由协作", parallel:"并行协作"};
@@ -9,7 +10,7 @@ type DisplayRow = {name:string; rowId?:string; participant?:BenchmarkParticipant
 
 function publicMember(m:BenchmarkMember):string {
   return [m.kind === "harness" ? "Harness " + m.name : "模型 " + m.name, m.role,
-    m.version && "版本 " + m.version, m.effort && "档位 " + m.effort, m.serviceTier && "服务层 " + m.serviceTier].filter(Boolean).join(" · ");
+    m.version && "版本 " + m.version, participantSettingView(m, "档位").caption, m.serviceTier && "服务层 " + m.serviceTier].filter(Boolean).join(" · ");
 }
 function publicSignature(row:DisplayRow, p:BenchmarkParticipant):string {
   return JSON.stringify([row.name, p.displayName, p.mode, p.members.map(m=>[m.kind,m.name,m.role,m.version,m.effort,m.serviceTier])]);
@@ -58,11 +59,30 @@ export function participantCaption(row:DisplayRow):string|undefined {
   return [p.displayName!==row.name?p.displayName:"", modeText[p.mode]+"："+p.members.map(publicMember).join(joiner[p.mode]),
     row[ordinal]===undefined?"":"同名方案 "+row[ordinal]].filter(Boolean).join(" · ");
 }
-export function participantBrief(row:DisplayRow):string {
+const compactMemberLimit=20;
+function briefMembers(row:DisplayRow,compact:boolean):string {
   const p=row.participant;
   if(!p)return "";
-  return p.members.map(m=>m.name+(m.effort?" ("+m.effort+")":"")).join(joiner[p.mode])+(row[ordinal]===undefined?"":" #"+row[ordinal]);
+  const overrides:string[]=[];
+  const members=p.members.map((m,i)=>{
+    const restricted=restrictedMemberSetting(m);
+    if(restricted){
+      const parameter=m.effort??"未填";
+      const label=restricted==="fixed"?"固定参":"工具未核参";
+      overrides.push((p.members.length>1?(i+1)+":":"")+label+parameter);
+      return compact?m.name+"〔"+label+parameter+"〕":m.name+"〔"+participantSettingView(m,"档位").caption+"〕";
+    }
+    const special=standardAstraMemberBrief(m);
+    if(!special)return m.name+(m.effort?" ("+m.effort+")":"");
+    if(special.changed)overrides.push((p.members.length>1?(i+1)+":":"")+special.compact);
+    return compact?special.compact:special.text;
+  }).join(joiner[p.mode]);
+  // In a crowded group axis, keep the selected card → authored setting legible.
+  // The full caption still lists every member, in source order. Preserve the existing neutral roster tags.
+  const label=compact&&overrides.length&&Array.from(members).length>compactMemberLimit?overrides.join("／"):members;
+  return label+(row[ordinal]===undefined?"":" #"+row[ordinal]);
 }
+export function participantBrief(row:DisplayRow):string {return briefMembers(row,false);}
 const compactLimit=31;
 function shortenCompact(text:string,limit:number):string {
   const points=Array.from(text);
@@ -71,7 +91,7 @@ function shortenCompact(text:string,limit:number):string {
   return points.slice(0,head).join("")+"…"+points.slice(points.length-(limit-head-1)).join("");
 }
 function compactBase(row:DisplayRow):string {
-  const suffix=shortenCompact(participantBrief(row),20);
+  const suffix=shortenCompact(briefMembers(row,true),compactMemberLimit);
   return shortenCompact(row.name,compactLimit-3-Array.from(suffix).length)+" · "+suffix;
 }
 export function participantCompact(row:DisplayRow):string {

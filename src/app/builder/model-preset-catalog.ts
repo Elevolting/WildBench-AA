@@ -2,6 +2,7 @@ import { UNIVERSITY_CARDS, UNIVERSITY_CATEGORY, UNIVERSITY_LABEL } from "./unive
 import { CODING_PLAN_CARDS } from "./coding-plan-entries";
 import { ADDITIONAL_AGENT_CARDS, type AgentLibraryCategory } from "./agent-library-entries";
 import { SWE_BENCH_RUN_CARDS } from "./agent-benchmark-results";
+import { PUBLIC_COMBINATION_CARDS } from "./public-combination-observations";
 import { assembleObjectCategories, type ModelCategory } from "./catalog-entities";
 import { releasePresets } from "./chart-library/release-presets";
 import { DOCUMENT_TOOL_CARDS } from "./document-tools-library";
@@ -183,7 +184,27 @@ export const MODEL_CATEGORIES = assembleObjectCategories([
       ...AGENT_PROJECT_CARDS.filter(({ id }) => existingHarnessIds.has(id)),
       ...agentLibraryCards("harness"),
       { id: "Cognition:Devin Fusion CLI", name: "Devin Fusion CLI", provider: "Cognition",
-        note: "对比模板中的运行工具名称" },
+        keywords: "Devin Fusion Fusion in Devin CLI 多模型 Harness",
+        note: "Devin CLI 的 Fusion 多模型运行模式（非普通 Devin CLI 的同义词）",
+        timelineDate: { value: "2026-09-11", kind: "release" },
+        details: {
+          sourceKind: "first-party", sourceUrl: "https://cognition.com/blog/local-fusion",
+          purpose: "CLI/Desktop 中的多模型协作 Harness",
+          description: "Fusion 支持主模型负责规划与审查、协作模型负责执行。成员、角色及运行设置仍须按实际配置登记；产品公告日期不是测次或构建版本。",
+          facts: [
+            { label: "发布事件", value: "2026-09-11（Fusion 引入 CLI/Desktop）" },
+            { label: "来源核验", value: "2026-12-23 UTC" },
+            { label: "运行版本 / 端点 / 推理档位", value: "本卡未核实，按实际运行填写；不预填" },
+            { label: "公开聚合参考（非单次运行）", value: "AA Coding Agent Index v2.1：Claude Opus 5.5 Max + GPT-6 Luna High；页面展示指数 58、8.75 USD/任务、54.9 分钟/任务" },
+            { label: "历史保护", value: "公开聚合不等于所选测次；原 11/30 对比模板及已保存作品不自动更新，不据此填写新分数" },
+          ],
+          relatedSources: [
+            { label: "Cognition 产品说明", url: "https://devin.ai/cli" },
+            { label: "AA 具名组合公开评测", url: "https://artificialanalysis.ai/agents/coding-agents/devin-fusion-cli" },
+            { label: "AA Coding Agent Index 方法与榜单", url: "https://artificialanalysis.ai/agents/coding-agents" },
+          ],
+        },
+      },
     ]),
   },
   { id: "agent-sdk", label: "Agent SDK", models: modelNames(agentLibraryCards("agent-sdk")) },
@@ -198,6 +219,7 @@ export const RECORD_CATEGORIES: readonly ModelCategory[] = [
   { id: "release-history", label: "模型发布与版本记录", models: MODEL_RELEASE_HISTORY },
   { id: "swe-runs", label: "软件工程评测记录", models: SWE_BENCH_RUN_CARDS },
   { id: "agent-config", label: "Agent 评测运行配置", models: modelNames([...codingConfigurations(), ...sweBenchConfigurations]) },
+  { id: "public-combination", label: "公开组合聚合参考", models: PUBLIC_COMBINATION_CARDS },
   { id: "omnidoc", label: "文档解析评测记录", models: OMNIDOC_MODEL_CARDS },
   { id: "historical", label: "开放权重模型历史评测", models: HISTORICAL_MODEL_CARDS },
   { id: "openrouter", label: "API 端点", models: OPENROUTER_DIRECTORY },

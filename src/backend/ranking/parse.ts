@@ -164,7 +164,8 @@ export function parsePastedTable(
       ...(validVotes ? { votes } : {}),
       ...(endpoint ? { endpoint } : {}),
       ...(serviceTier ? { serviceTier } : {}),
-      ...(taskMinutes !== null ? { taskMinutes } : {}),
+      // Blank portable cells represent an unspecified field; a marked missing value is explicit.
+      ...(taskMinutes !== null || (map.taskMinutes >= 0 && Boolean(cells[map.taskMinutes]?.trim())) ? { taskMinutes } : {}),
       ...(featured === undefined ? {} : { featured }),
     });
   }

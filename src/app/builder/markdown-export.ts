@@ -26,7 +26,7 @@ function tableRow(cells: readonly string[]): string {
 export function rankingToMarkdown(dataset: RankingDataset, models: readonly RankedModel[]): string {
   const displayName=participantNameFor(dataset.models);
   const direction = dataset.sortDirection ?? "desc";
-  const details = [...serviceColumns, featuredColumn].filter(([key]) => models.some(row => row[key] != null));
+  const details = [...serviceColumns, featuredColumn].filter(([key]) => models.some(row => key === "taskMinutes" ? row[key] !== undefined : row[key] != null));
   const headers = ["排名", ...rankingHeaders(dataset), ...details.map(([, label]) => label)];
   const ranks = competitionRanks(models, direction);
   const { sourceUrl } = publicationAttribution(dataset, models);
@@ -48,6 +48,7 @@ export function rankingToMarkdown(dataset: RankingDataset, models: readonly Rank
         ...details.map(([key]) => {
           const value = model[key];
           if (typeof value === "boolean") return value ? "是" : "否";
+          if (key === "taskMinutes" && value === null) return "—";
           return escapeText(String(value ?? ""));
         }),
       ]);

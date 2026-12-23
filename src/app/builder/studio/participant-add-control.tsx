@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { participantSettingView } from "../../../shared/astra-standard-identity";
+import { participantSourceNotice } from "../_catalog/participant-member";
 import { readBenchmarkParticipant, type BenchmarkMember, type ParticipantMode } from "../../../shared/benchmark-participant";
 import {watchJoinedRead} from "../work-session-headers";
 import { ModelLibraryPicker } from "../model-library-picker";
@@ -102,13 +104,17 @@ export function ParticipantAddControl({kind,begin,offerRecipe=false}:{kind:"rank
         <label>协作方式<select id={prefix+"-mode"} value={mode} onChange={e=>setMode(e.currentTarget.value as ParticipantMode)}>
           <option value="solo">单项模型或 Harness</option><option value="sequence">顺序协作</option><option value="router">路由协作</option><option value="parallel">并行协作</option>
         </select></label>
-        {activeItems.map((s,i)=><fieldset key={s.key} className={styles.member}><legend>成员 {i+1}</legend>
+        {activeItems.map((s,i)=>{const setting=s.member && participantSettingView(s.member,"推理档位");
+          const sourceNotice=s.member && participantSourceNotice(s.member);
+          return <fieldset key={s.key} className={styles.member}><legend>成员 {i+1}</legend>
           <button type="button" id={prefix+"-pick-"+i} onClick={()=>setPicker(s.key)}>{s.member?"更换":"从库选择"}成员 {i+1}</button>
           {s.member && <><p>{s.member.kind==="harness"?"Harness":"模型"}：{s.member.name} · {s.member.provider} <small>卡片 ID：{s.member.catalogId}</small></p>
             <label>成员 {i+1} 角色<input value={s.member.role} required placeholder="例如：生成、复核或路由" onChange={e=>changeMember(s.key,"role",e.currentTarget.value)} /></label>
-            {settings.map(([field,label])=><label key={field}>成员 {i+1} {label}<input value={s.member![field]??""} placeholder="未披露时留空" onChange={e=>changeMember(s.key,field,e.currentTarget.value)} /></label>)}
+            {settings.map(([field,label])=><label key={field}>成员 {i+1} {field==="effort" ? setting!.fieldTitle : label}<input aria-describedby={field==="effort"&&setting?.notice?prefix+"-setting-note-"+i:(field==="endpoint"||field==="version")&&sourceNotice?prefix+"-source-note-"+i:undefined} value={s.member![field]??""} placeholder="未披露时留空" onChange={e=>changeMember(s.key,field,e.currentTarget.value)} /></label>)}
+            {setting?.notice && <p role="note" id={prefix+"-setting-note-"+i}>{setting.notice}</p>}
+            {sourceNotice && <p role="note" id={prefix+"-source-note-"+i}>{sourceNotice}</p>}
           </>}
-        </fieldset>)}
+        </fieldset>;})}
         {mode!=="solo" && <button type="button" id={prefix+"-swap"} onClick={()=>setItems(([a,b])=>[b,a])}>交换成员顺序（角色随成员）</button>}
       </fieldset>
       <fieldset disabled={disabled}><legend>{kind==="ranking"?"本次分数":"本次参评范围"}</legend>

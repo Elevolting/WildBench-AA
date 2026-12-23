@@ -115,6 +115,10 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   const byLocator = new Map<string, Set<CatalogEntity>>();
   const byReleaseIdentifier = new Map<string, CatalogEntity>();
   const byOmniDoc = new Map<string, CatalogEntity>();
+  // This family was introduced as six dated observed configurations, with no
+  // selectable base. Its verified release event is metadata, not a seventh
+  // participant or a reason to replace the existing effort-family ID.
+  const familyReleases = new Map<string,ModelPreset>();
 
   function getByName(model: ModelPreset, locator: string | undefined): CatalogEntity | undefined {
     const match = byName.get(modelKey(model));
@@ -171,6 +175,16 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   }
 
   for (const record of MODEL_RELEASE_HISTORY) {
+    if (record.id === "release:OpenAI:GPT-6.3 Astra") {
+      familyReleases.set("effort-family:openai/gpt 6.3 astra",record);
+      continue;
+    }
+    if (record.id === "release:Meta:Muse Wonder Full") {
+      // Full is a separate subscription service; the existing observed Max
+      // configuration is not proof of a selectable base or ordinary API route.
+      familyReleases.set("effort-family:meta/muse wonder full",record);
+      continue;
+    }
     const name = Object.hasOwn(releaseTargets, record.name) ? releaseTargets[record.name] : record.name;
     const locator = releaseRepo(record);
     const model = { ...record, name, id: `${record.provider}:${name}` };
@@ -232,7 +246,16 @@ export function assembleObjectCategories(categories: readonly ModelCategory[]): 
   return categories.map(category => ({
     ...category,
     models: modelCategoryIds.has(category.id)
-      ? groupReasoningModels((cards.get(category.id) ?? []).sort(byLabel), modelKey)
+      ? groupReasoningModels((cards.get(category.id) ?? []).sort(byLabel), modelKey).map(model=>{
+        const release=familyReleases.get(model.id);
+        if(!release||!model.family||model.family.base)return model;
+        const {purpose,description,sourceKind,sourceUrl,facts,relatedSources}=release.details??{};
+        return {...model,timelineDate:release.timelineDate,
+          details:{purpose,description,sourceKind,sourceUrl,facts,relatedSources},
+          references:{...model.references,releases:[...model.references?.releases??[],release]},
+          keywords:searchable(model,release),
+        };
+      })
       : (cards.get(category.id) ?? []).sort(byLabel),
   }));
 }
