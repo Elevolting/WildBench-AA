@@ -77,9 +77,12 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   const [history, setHistory] = useState<{ id: string; version: number; values: History }>();
   const [order, setOrder] = useState("opened");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
   const folders = useWorkFolders(library, list);
-  useEffect(()=>setFolderFilter("all"),[library]);
+  const [folderChoice, chooseFolder] = useState<{ epoch: number; value: FolderFilter }>();
+  const folderFilter = folderChoice && folderChoice.epoch === folders.epoch ? folderChoice.value : "all";
+  function setFolderFilter(value: FolderFilter) {
+    if (folders.epoch !== undefined) chooseFolder({ epoch: folders.epoch, value });
+  }
   const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
   const [chartCreate, setChartCreate] = useState(() => pendingChartCreate(library));
   const [chart, setChart] = useState(() => pendingCenterChart(library));
@@ -397,7 +400,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
     <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
-    {library && !trash && <WorkFoldersPanel key={"folder-panel-"+library} index={folders.index} filter={folderFilter} choose={setFolderFilter}
+    {library && !trash && <WorkFoldersPanel key={"folder-panel-"+folders.epoch} index={folders.index} filter={folderFilter} choose={setFolderFilter}
       target={target} disabled={disabled||metadataLocked||folders.busy} reason={folders.reason} pending={folders.pending} abandon={folders.abandon}
       verify={()=>void folders.verify()} create={name=>void folders.create(name)}
       move={id=>{if(target)void folders.move(target,id);}}/>}

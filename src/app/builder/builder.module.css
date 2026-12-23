@@ -28,6 +28,9 @@
 }
 
 .workspace {
+  --editor-control-height: 40px;
+  --editor-gap: 8px;
+  --editor-label: 500 14px/1.4 var(--body-face);
   min-height: 100vh;
   background: var(--surface);
   color: var(--ink);
@@ -350,11 +353,7 @@
   color: #ffffff;
 }
 
-.workspace :is(button, a, select, input, textarea):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
+.workspace :is(button, a, select, input, textarea):focus-visible,
 .pngAspectControl > summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -2647,12 +2646,6 @@
     min-height: 0;
     padding: 10px 0 12px;
     overflow: hidden;
-  }
-
-  .studioTopBar,
-  .studioTopBar .boardSwitcherRow,
-  .studioTopBar .toolRow {
-    flex-wrap: nowrap;
   }
 
   .studioGrid {

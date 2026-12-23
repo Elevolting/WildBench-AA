@@ -57,17 +57,13 @@
   grid-area: 1 / 1;
 }
 
-.bar[data-format] > :last-child {
-  flex-shrink: 0;
-}
-
-/* Finish a group before placing the next one; its buttons must not extend into it. */
-.bar[data-format="matrix"],
-.bar[data-format="matrix"] > :is(:first-child, :last-child) {
+/* Keep each group intact while there is room, then wrap before controls overlap. */
+.bar[data-format],
+.bar[data-format] > :is(:first-child, :last-child) {
   flex-wrap: wrap;
 }
 
-.bar[data-format="matrix"] > :is(:first-child, :last-child) {
+.bar[data-format] > :is(:first-child, :last-child) {
   flex: 0 0 auto;
   max-width: 100%;
 }
@@ -231,6 +227,13 @@
   }
 }
 
+.rankingExportData > small {
+  order: 1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .rankingExport, .rankingExportImages, .rankingExportData {
   display: flex;
   min-width: 0;
@@ -250,6 +253,11 @@
   }
 
   .rankingExportImages, .rankingExportData { gap: 5px 4px; }
+  .rankingExportData > small {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+
   .rankingExportData {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

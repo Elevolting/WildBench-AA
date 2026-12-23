@@ -10,6 +10,7 @@ import { readFrameShelf, updateFrameShelf, type FrameShelf } from "./figure-fram
 import styles from "./figure-frame-editor.module.css";
 import motion from "./motion.module.css";
 import { guardPointerContinuation } from "./board-action";
+import { authoredCanvasRect } from "./figure-canvas-viewport";
 import type { FigureAspectGeometry } from "./figure-frame-content";
 import { verifyExportHead, type ExportHead } from "./studio/live-export-head";
 import { exportChartPng } from "./chart-library/export-chart-png";
@@ -384,17 +385,25 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
     let target: number = rankColumnWidthRange[0];
     for (const cell of cells) {
       const css = win.getComputedStyle(cell);
-      const padding = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0);
+      const inset = parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) +
+        parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth);
+      const minimum = Number(cell.dataset.rankFitMin ?? 0);
       const parts = Array.from(cell.querySelectorAll<HTMLElement>(cell.tagName === "TH" ? "[data-rank-fit-text]" : "[data-rank-fit-value], b[data-figure-numeric-token]"));
       let width = 60;
       for (const part of parts.length ? parts : [cell]) {
+        const decimal = part.querySelector<HTMLElement>("[data-figure-decimal-value]");
+        if (decimal) {
+          // The inline grid reserves the longest fractional tail, even on whole numbers.
+          width = Math.max(width, authoredCanvasRect(decimal).width);
+          continue;
+        }
         const font = win.getComputedStyle(part);
         ctx.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
         const text = part.textContent?.trim() ?? "";
         const spacing = parseFloat(font.letterSpacing) || 0;
         width = Math.max(width, ctx.measureText(text).width + Math.max(0, Array.from(text).length - 1) * spacing);
       }
-      target = Math.max(target, Math.ceil(width + padding + 1));
+      target = Math.max(target, minimum, Math.ceil(width + inset));
     }
     const max = rankColumnWidthRange[1];
     const bounded = Math.min(max, target);

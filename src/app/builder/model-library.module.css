@@ -67,6 +67,7 @@
 }
 
 .filters {
+  gap: var(--editor-gap);
   flex: none;
   flex-wrap: wrap;
   padding: 0 20px 14px;
@@ -95,12 +96,11 @@
 .customForm input,
 .customForm textarea,
 .customToggle {
-  min-height: 40px;
-  border: 1px solid var(--line, #d9d9d9);
+  min-height: var(--editor-control-height);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface, #fff);
-  font: inherit;
-  font-size: 14px;
+  background: var(--surface);
+  font: var(--editor-label);
 }
 
 .search input::placeholder {
@@ -109,8 +109,8 @@
 }
 
 .search:focus-within {
-  outline: 2px solid var(--accent, #8842fd);
-  outline-offset: -2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* The labelled wrapper is the one visible focus indicator. Avoid a second
    workspace ring inside the field while keeping focus on the native input. */
@@ -286,6 +286,8 @@
 }
 
 .pickerCapsule {
+  min-height: var(--editor-control-height);
+  font: var(--editor-label);
   display: inline-flex;
   align-items: center;
   max-width: 100%;

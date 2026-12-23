@@ -50,7 +50,9 @@ export function FrameContent({ frame, children, referenceWidth, naturalPlotPrevi
       const vertical = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) + parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
       const available = referenceWidth ?? viewport.clientWidth;
       if (available <= 0 || !Number.isFinite(horizontal + vertical)) return;
-      const column = frame.layout === "report" ? limits.report : Math.min(limits[frame.layout], Math.max(272, available));
+      // A fixed sheet has its own ink column. Only automatic layouts follow the editor.
+      const limit = limits[frame.layout];
+      const column = aspect || frame.layout === "report" ? limit : Math.min(limit, Math.max(272, available));
       let inkWidth = frame.aspectInkWidth ?? Math.max(160, Math.ceil(column - horizontal));
       // Frame the entire authored plot, not the smaller live scrollport.
       // A fixed minimum (rather than the current responsive SVG width)

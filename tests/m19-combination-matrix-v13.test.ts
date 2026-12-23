@@ -1,4 +1,4 @@
-import {test,type TestContext} from "node:test";
+import {after,test} from "node:test";
 import {combinationPublicationClient,combinationPublicBody} from "../src/app/builder/studio/combination-publication-client";
 import {bindLibrary} from "../src/app/builder/work-session-headers";
 import {apiPrefix} from "../src/shared/import-api";
@@ -19,7 +19,10 @@ import {combinationMatrixPublicationRoute as matrixRoute,combinationRankingPubli
 import {combinationMatrixBody,decodeCombinationMatrix} from "../src/shared/participant-matrix-publication";
 const sqlite=process.getBuiltinModule("node:sqlite") as {DatabaseSync:new(path:string,opts?:{readOnly:boolean})=>DatabaseSync};
 const sha=(s:string)=>createHash("sha256").update(s,"utf8").digest("hex");
-function root(t:TestContext){const dir=mkdtempSync(join(tmpdir(),"m19-v13-matrix-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));return dir;}
+// Windows requires all test-local SQLite handles to close before directory removal.
+const suiteRoot=mkdtempSync(join(tmpdir(),"m19-v13-matrix-"));
+after(()=>rmSync(suiteRoot,{recursive:true,force:true}));
+function root(){return mkdtempSync(join(suiteRoot,"case-"));}
 function opened(path:string){
   const s=new WorkStore(path),lib=libraryIdentity(s).id,api=createApi({version:"synthetic",buildId:"matrix-13"},s);
   const hit=(route:string,body?:unknown,library:string|null=lib)=>api.request("http://localhost"+route,{method:body===undefined?"GET":"POST",
@@ -43,7 +46,7 @@ const decision=(lib:string,id:string,version:number,schema:number,digest:string,
 const readDb=(dir:string)=>new sqlite.DatabaseSync(join(dir,"workspace.sqlite"),{readOnly:true});
 const ddl=(db:DatabaseSync)=>JSON.stringify(db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name").all());
 test("existing v13 freezes only the chosen ordinary matrix version and source policy; no DDL or changes to earlier ranking and matrix editions",async t=>{
-  const parent=root(t),dir=join(parent,"original");let app=opened(dir);t.after(()=>app.s.close());const {s,lib,hit}=app,id="raw-matrix",rid="typed-rank",path=matrixRoute+"/"+id;
+  const parent=root(),dir=join(parent,"original");let app=opened(dir);t.after(()=>app.s.close());const {s,lib,hit}=app,id="raw-matrix",rid="typed-rank",path=matrixRoute+"/"+id;
   add(s,id,0,matrix(id,false));const legacy=s.publishMatrix(id,1);assert.ok(legacy);add(s,id,1,matrix(id,true));
   add(s,rid,0,rank(rid));const rankPreview=s.previewCombinationRankingPublication(rid,1,false)!;
   const oldRank=s.publishCombinationRanking(rid,decision(lib,rid,1,rankPreview.schema,rankPreview.digest,false));assert.ok(oldRank);
@@ -80,7 +83,7 @@ test("existing v13 freezes only the chosen ordinary matrix version and source po
   }finally{copy.s.close();}s.close();app=opened(dir);assert.deepEqual(await(await app.hit(path+"/2")).json(),first);
 });
 test("first matrix publication on v5 is a separately approved upgrade; declined choices, wrong scope and stale version create no edition",async t=>{
-  const dir=join(root(t),"first"),{s,lib,hit}=opened(dir),id="first-raw",path=matrixRoute+"/"+id;t.after(()=>s.close());
+  const dir=join(root(),"first"),{s,lib,hit}=opened(dir),id="first-raw",path=matrixRoute+"/"+id;t.after(()=>s.close());
   add(s,id,0,matrix(id,true));const db=readDb(dir);t.after(()=>db.close());const old=ddl(db);
   const left=await(await hit(path+"/preview/1")).json(),right=await(await hit(path+"/preview/1?sources=eligible")).json();
   assert.equal(left.schema,5);assert.notEqual(left.digest,right.digest);assert.deepEqual((await(await hit(path)).json()).publications,[]);
@@ -94,7 +97,7 @@ test("first matrix publication on v5 is a separately approved upgrade; declined 
 });
 
 test("ordinary shared client freezes a matrix in existing v13 with explicit eligible-source consent, lost response and restored historical identity",async t=>{
-  const parent=root(t),dir=join(parent,"client"),first=opened(dir),rid="other-rank",id="matrix-client";let live=first,owns=first.lib;
+  const parent=root(),dir=join(parent,"client"),first=opened(dir),rid="other-rank",id="matrix-client";let live=first,owns=first.lib;
   add(first.s,rid,0,rank(rid));const rprev=first.s.previewCombinationRankingPublication(rid,1,false)!;
   const old=first.s.publishCombinationRanking(rid,decision(owns,rid,1,rprev.schema,rprev.digest,false))!;assert.ok(old);
   add(first.s,id,0,matrix(id,true));

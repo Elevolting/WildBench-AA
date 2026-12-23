@@ -6,7 +6,15 @@
 .dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .dialog::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 35%)); backdrop-filter: blur(6px); }
 .dialog > *, .layout > *, .fields > * { min-width: 0; max-width: 100%; }
-.dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--editor-gap); }
+.folders { display: grid; gap: var(--editor-gap); grid-template-columns: minmax(0, 1fr); }
+.folders .inline > label { min-width: 0; flex: 1 1 14rem; font: var(--editor-label); }
+.folders .inline > label > select { flex: 1; }
+.dialog .folders :is(input, select, button) {
+  min-height: var(--editor-control-height);
+  font: var(--editor-label);
+  border-radius: 8px;
+}
 .dialog header, .dialog footer { padding: 14px 20px; }
 .dialog header { border-bottom: 1px solid var(--line); }
 .dialog footer { background: var(--surface-subtle); border-top: 1px solid var(--line); }

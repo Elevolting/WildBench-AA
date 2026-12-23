@@ -1,4 +1,4 @@
-import {test,type TestContext} from "node:test";
+import {after,test} from "node:test";
 import {combinationPublicationClient} from "../src/app/builder/studio/combination-publication-client";
 import {bindLibrary} from "../src/app/builder/work-session-headers";
 import {apiPrefix} from "../src/shared/import-api";
@@ -24,7 +24,10 @@ import {readNativePublicationIndex,verifyNativePublication} from "../src/app/bui
 import {readFolderDirectory} from "../src/shared/work-folders";
 const sha=(s:string)=>createHash("sha256").update(s,"utf8").digest("hex");
 const sqlite=process.getBuiltinModule("node:sqlite") as {DatabaseSync:new(path:string,opts?:{readOnly:boolean})=>DatabaseSync};
-const makeRoot=(t:TestContext)=>{const root=mkdtempSync(join(tmpdir(),"m19-schema13-"));t.after(()=>rmSync(root,{recursive:true,force:true}));return root;};
+// Windows requires all test-local SQLite handles to close before directory removal.
+const suiteRoot=mkdtempSync(join(tmpdir(),"m19-schema13-"));
+after(()=>rmSync(suiteRoot,{recursive:true,force:true}));
+function makeRoot(){return mkdtempSync(join(suiteRoot,"case-"));}
 const model={kind:"model",catalogId:"private-card-id",provider:"私有成员资料",name:"同名模型",role:"生成",version:"1",effort:"high",serviceTier:null,endpoint:"private-endpoint",configuration:"private-config"};
 const conf=(i:number)=>({schema:1,id:"private-entrant-"+i,displayName:"合成组合",mode:"sequence",members:[{...model,kind:"harness",name:"合成工具",role:"调度",catalogId:"private-harness"},model]});
 function board(id:string,typed:boolean,v=7){
@@ -47,7 +50,7 @@ function intent(lib:string,id:string,baseVersion:number,expectedSchema:number,ex
 }
 
 test("confirmed typed rank upgrades the same mixed library 12→13 once, keeps legacy bodies, separate choices, historical read, backup and isolation",async t=>{
-  const root=makeRoot(t),dir=join(root,"original");let live=start(dir);t.after(()=>live.s.close());
+  const root=makeRoot(),dir=join(root,"original");let live=start(dir);t.after(()=>live.s.close());
   const {s,lib,hit}=live,id="rank-source",chart="ordinary-chart";const path=route+"/"+id;
   add(s,id,0,board(id,false));const legacy=s.publishRanking(id,1,false);assert.ok(legacy);
   s.createFolder({folderId:"first-folder",name:"原文件夹",expectedSchema:8,confirmUpgrade:true});
@@ -95,7 +98,7 @@ test("confirmed typed rank upgrades the same mixed library 12→13 once, keeps l
   live.s.close();live=start(dir);const cold=await (await live.hit(path+"/2")).json();assert.deepEqual(cold,a);
 });
 test("a first confirmed v5→13 transaction rolls all DDL and both inserts back together; independent consent and exact historical reprojection are both necessary",t=>{
-  const root=makeRoot(t),dir=join(root,"library"),{s,lib}=start(dir),id="rank";add(s,id,0,board(id,true));s.close();
+  const root=makeRoot(),dir=join(root,"library"),{s,lib}=start(dir),id="rank";add(s,id,0,board(id,true));s.close();
   const db=new sqlite.DatabaseSync(join(dir,"workspace.sqlite"));t.after(()=>db.close());db.exec("PRAGMA foreign_keys=ON");
   const unpack=(row:Record<string,unknown>):Snapshot=>({id:String(row.id),version:Number(row.version),body:JSON.parse(String(row.body))});
   const snap=combinationPreview(db,id,1,false,unpack)!;const req=intent(lib,id,1,5,snap.digest,false),before=rows(db,"sqlite_schema");
@@ -113,8 +116,8 @@ test("a first confirmed v5→13 transaction rolls all DDL and both inserts back 
     "INSERT OR REPLACE INTO combination_publication_consents SELECT * FROM combination_publication_consents"])assert.throws(()=>db.exec(sql));
   assert.deepEqual(checkedCombinationRecord(db,row,source).snapshot,fresh);
 });
-test("each recognized intervening historical SQLite schema is left intact on preview and reaches v13 only on confirmed publication",t=>{
-  const root=makeRoot(t);
+test("each recognized intervening historical SQLite schema is left intact on preview and reaches v13 only on confirmed publication",()=>{
+  const root=makeRoot();
   for(const original of [6,7,8,9,10,11]){
     const dir=join(root,"format-"+original),initial=start(dir),id="board";add(initial.s,id,0,board(id,true));initial.s.close();
     const file=join(dir,"workspace.sqlite"),db=new sqlite.DatabaseSync(file);
@@ -134,7 +137,7 @@ test("each recognized intervening historical SQLite schema is left intact on pre
 });
 
 test("ordinary combination publication client and real local Hono agree on v13 consent, once-only POST and restored historical identity",async t=>{
-  const root=makeRoot(t),dir=join(root,"client"),first=start(dir),id="rank-client";add(first.s,id,0,board(id,true));
+  const root=makeRoot(),dir=join(root,"client"),first=start(dir),id="rank-client";add(first.s,id,0,board(id,true));
   let live=first,owns=first.lib;const originalFetch=globalThis.fetch,oldStorage=Object.getOwnPropertyDescriptor(globalThis,"localStorage"),markers=new Map<string,string>();
   Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:(k:string)=>markers.get(k)??null,setItem:(k:string,v:string)=>markers.set(k,v),removeItem:(k:string)=>markers.delete(k)}});
   bindLibrary(owns);t.after(()=>{bindLibrary();globalThis.fetch=originalFetch;if(oldStorage)Object.defineProperty(globalThis,"localStorage",oldStorage);else Reflect.deleteProperty(globalThis,"localStorage");live.s.close();});

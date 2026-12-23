@@ -112,18 +112,42 @@ function privateWorkIssue(c: Context, body?: Record<string, unknown>) {
   if (chart === "protected-paired" && c.req.header(intervalChartWorkHeader) !== pairedNativeChartWorkMode) return "PRIVATE_PAIRED_CHART_REQUIRED";
 }
 
+// Header and format errors precede restore requirements. Keep the same
+// wire code for a read-time refusal and its corresponding store exception.
+const restoreRules = [
+  { check: requiresPersonalityMatrixRestore, error: PersonalityMatrixRestoreRequired, code: "PRIVATE_PERSONALITY_RESTORE_REQUIRED" },
+  { check: requiresBenchmarkEditionMatrixRestore, error: BenchmarkEditionMatrixRestoreRequired, code: "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" },
+  { check: requiresQuarterMatrixRestore, error: QuarterMatrixRestoreRequired, code: "PRIVATE_QUARTER_RESTORE_REQUIRED" },
+  { check: requiresRawMetricMatrixRestore, error: RawMetricMatrixRestoreRequired, code: "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" },
+  { check: requiresPairedMatrixRestore, error: PairedMatrixRestoreRequired, code: "PRIVATE_PAIRED_RESTORE_REQUIRED" },
+  { check: requiresCalibrationMatrixRestore, error: CalibrationMatrixRestoreRequired, code: "PRIVATE_CALIBRATION_RESTORE_REQUIRED" },
+  { check: requiresLinkedMatrixRestore, error: LinkedMatrixRestoreRequired, code: "PRIVATE_LINKED_RESTORE_REQUIRED" },
+  { check: requiresProtectedIntervalRestore, error: ProtectedIntervalRestoreRequired, code: "PRIVATE_INTERVAL_RESTORE_REQUIRED" },
+  { check: requiresProtectedPairedChartRestore, error: ProtectedPairedChartRestoreRequired, code: "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" },
+  { check: requiresProtectedLinkedChartRestore, error: ProtectedLinkedChartRestoreRequired, code: "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" },
+] as const;
+
 function privateHeadIssue(c: Context, head: Snapshot | null) {
-  return privateWorkIssue(c, head?.body) ??
-    (requiresPersonalityMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PERSONALITY_RESTORE_REQUIRED" : undefined) ??
-    (requiresBenchmarkEditionMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" : undefined) ??
-    (requiresQuarterMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_QUARTER_RESTORE_REQUIRED" : undefined) ??
-    (requiresRawMetricMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" : undefined) ??
-    (requiresPairedMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PAIRED_RESTORE_REQUIRED" : undefined) ??
-    (requiresCalibrationMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_CALIBRATION_RESTORE_REQUIRED" : undefined) ??
-    (requiresLinkedMatrixRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_LINKED_RESTORE_REQUIRED" : undefined) ??
-    (requiresProtectedIntervalRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_INTERVAL_RESTORE_REQUIRED" : undefined) ??
-    (requiresProtectedPairedChartRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" : undefined) ??
-    (requiresProtectedLinkedChartRestore(head, c.req.header("X-WildBench-Library")) ? "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" : undefined);
+  const library = c.req.header("X-WildBench-Library");
+  return privateWorkIssue(c, head?.body) ?? restoreRules.find(rule => rule.check(head, library))?.code;
+}
+
+function privateWriteFailure(c: Context, issue: Error) {
+  const restore = restoreRules.find(rule => issue instanceof rule.error);
+  if (restore) return c.json({ error: restore.code }, 403);
+  if (issue instanceof PersonalityMatrixSourceConflict) return c.json({ error: "PERSONALITY_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof BenchmarkEditionSourceConflict) return c.json({ error: "BENCHMARK_EDITION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof RawMetricMatrixSourceConflict) return c.json({ error: "RAW_METRIC_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof QuarterSourceConflict) return c.json({ error: "QUARTER_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof PairedMatrixWorkConflict) return c.json({ error: "PAIRED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof CalibrationSourceConflict) return c.json({ error: "CALIBRATION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof LinkedMatrixWorkConflict) return c.json({ error: "LINKED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof ProtectedLinkedChartWorkConflict) return c.json({ error: "LINKED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof ProtectedPairedChartWorkConflict) return c.json({ error: "PAIRED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof ProtectedIntervalChartWorkConflict) return c.json({ error: "INTERVAL_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof ProtectedChartWorkConflict) return c.json({ error: "BOX_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof TimelineMatrixWorkConflict) return c.json({ error: "TIMELINE_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+  if (issue instanceof IntervalMatrixWorkConflict) return c.json({ error: "INTERVAL_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
 }
 
 export function workRoutes(store: WorkStore, items = false) {
@@ -625,29 +649,8 @@ export function workRoutes(store: WorkStore, items = false) {
       }
       throw new TypeError();
     } catch (issue) {
-      if (issue instanceof PersonalityMatrixRestoreRequired) return c.json({ error: "PRIVATE_PERSONALITY_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof PersonalityMatrixSourceConflict) return c.json({ error: "PERSONALITY_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof BenchmarkEditionMatrixRestoreRequired) return c.json({ error: "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof BenchmarkEditionSourceConflict) return c.json({ error: "BENCHMARK_EDITION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof RawMetricMatrixRestoreRequired) return c.json({ error: "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof RawMetricMatrixSourceConflict) return c.json({ error: "RAW_METRIC_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof QuarterMatrixRestoreRequired) return c.json({ error: "PRIVATE_QUARTER_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof QuarterSourceConflict) return c.json({ error: "QUARTER_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof PairedMatrixRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof PairedMatrixWorkConflict) return c.json({ error: "PAIRED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof CalibrationMatrixRestoreRequired) return c.json({ error: "PRIVATE_CALIBRATION_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof CalibrationSourceConflict) return c.json({ error: "CALIBRATION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof LinkedMatrixRestoreRequired) return c.json({ error: "PRIVATE_LINKED_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof LinkedMatrixWorkConflict) return c.json({ error: "LINKED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedLinkedChartRestoreRequired) return c.json({ error: "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedLinkedChartWorkConflict) return c.json({ error: "LINKED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedPairedChartRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedPairedChartWorkConflict) return c.json({ error: "PAIRED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedIntervalRestoreRequired) return c.json({ error: "PRIVATE_INTERVAL_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedIntervalChartWorkConflict) return c.json({ error: "INTERVAL_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedChartWorkConflict) return c.json({ error: "BOX_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof TimelineMatrixWorkConflict) return c.json({ error: "TIMELINE_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof IntervalMatrixWorkConflict) return c.json({ error: "INTERVAL_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      const refusal = issue instanceof Error && privateWriteFailure(c, issue);
+      if (refusal) return refusal;
       return failure(c, issue);
     }
   });
@@ -766,29 +769,8 @@ export function workRoutes(store: WorkStore, items = false) {
         modelBatch, providerBatch, library, intervalSource, timelineSource, pairedSource));
     } catch (issue) {
       if (issue instanceof MatrixDraftConflict) return c.json({ error: "BOX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof PersonalityMatrixRestoreRequired) return c.json({ error: "PRIVATE_PERSONALITY_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof PersonalityMatrixSourceConflict) return c.json({ error: "PERSONALITY_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof BenchmarkEditionMatrixRestoreRequired) return c.json({ error: "PRIVATE_BENCHMARK_EDITION_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof BenchmarkEditionSourceConflict) return c.json({ error: "BENCHMARK_EDITION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof RawMetricMatrixRestoreRequired) return c.json({ error: "PRIVATE_RAW_METRIC_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof RawMetricMatrixSourceConflict) return c.json({ error: "RAW_METRIC_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof QuarterMatrixRestoreRequired) return c.json({ error: "PRIVATE_QUARTER_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof QuarterSourceConflict) return c.json({ error: "QUARTER_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof PairedMatrixRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof PairedMatrixWorkConflict) return c.json({ error: "PAIRED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof CalibrationMatrixRestoreRequired) return c.json({ error: "PRIVATE_CALIBRATION_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof CalibrationSourceConflict) return c.json({ error: "CALIBRATION_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof LinkedMatrixRestoreRequired) return c.json({ error: "PRIVATE_LINKED_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof LinkedMatrixWorkConflict) return c.json({ error: "LINKED_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedLinkedChartRestoreRequired) return c.json({ error: "PRIVATE_LINKED_CHART_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedLinkedChartWorkConflict) return c.json({ error: "LINKED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedPairedChartRestoreRequired) return c.json({ error: "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedPairedChartWorkConflict) return c.json({ error: "PAIRED_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedIntervalRestoreRequired) return c.json({ error: "PRIVATE_INTERVAL_RESTORE_REQUIRED" }, 403);
-      if (issue instanceof ProtectedIntervalChartWorkConflict) return c.json({ error: "INTERVAL_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof ProtectedChartWorkConflict) return c.json({ error: "BOX_CHART_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof TimelineMatrixWorkConflict) return c.json({ error: "TIMELINE_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
-      if (issue instanceof IntervalMatrixWorkConflict) return c.json({ error: "INTERVAL_MATRIX_SOURCE_CONFLICT", message: issue.message }, 409);
+      const refusal = issue instanceof Error && privateWriteFailure(c, issue);
+      if (refusal) return refusal;
       return failure(c, issue, modelBatch === undefined && providerBatch === undefined ? () => {
         const latest = store.get(id);
         // A generic conflict reply is not the dedicated private read endpoint.

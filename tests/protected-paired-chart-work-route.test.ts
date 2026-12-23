@@ -136,21 +136,22 @@ test("production native paired reverse checks the actual active matrix before fi
   const foreignPath = join(root, "foreign");
   restore(backup, foreignPath);
   const foreign = new WorkStore(foreignPath, { create: false });
-  t.after(()=>foreign.close());
-  const newScope = libraryIdentity(foreign).id, foreignApp = createApi(build, foreign);
-  assert.notEqual(newScope, library);
-  assert.deepEqual(foreign.history(initial.id), store.history(initial.id));
-  assert.deepEqual(readFileSync(backup), backupBefore);
-  const foreignList = await expect(await request("", "GET", undefined, "public", newScope, foreignApp), 200);
-  assert.ok(!(foreignList.items as WorkSummary[]).some(row => row.id === initial.id));
-  assert.ok((foreignList.items as WorkSummary[]).some(row => row.id === sourceId));
-  await expect(await request(pathname, "GET", undefined, "native", newScope, foreignApp), 403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
-  await expect(await request(pathname + "/history", "GET", undefined, "native", newScope, foreignApp), 403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
-  await expect(await request(pathname + "/receipt", "GET", undefined, "native", newScope, foreignApp, receipt(update.operationId)),
-    403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
-  await expect(await request(pathname, "PUT", { ...update, baseVersion: 3 }, "native", newScope, foreignApp),
-    403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
-  assert.throws(() => foreign!.save({ id: initial.id, ...update, baseVersion: 3 }, undefined, undefined, newScope), ProtectedPairedChartRestoreRequired);
+  try {
+    const newScope = libraryIdentity(foreign).id, foreignApp = createApi(build, foreign);
+    assert.notEqual(newScope, library);
+    assert.deepEqual(foreign.history(initial.id), store.history(initial.id));
+    assert.deepEqual(readFileSync(backup), backupBefore);
+    const foreignList = await expect(await request("", "GET", undefined, "public", newScope, foreignApp), 200);
+    assert.ok(!(foreignList.items as WorkSummary[]).some(row => row.id === initial.id));
+    assert.ok((foreignList.items as WorkSummary[]).some(row => row.id === sourceId));
+    await expect(await request(pathname, "GET", undefined, "native", newScope, foreignApp), 403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
+    await expect(await request(pathname + "/history", "GET", undefined, "native", newScope, foreignApp), 403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
+    await expect(await request(pathname + "/receipt", "GET", undefined, "native", newScope, foreignApp, receipt(update.operationId)),
+      403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
+    await expect(await request(pathname, "PUT", { ...update, baseVersion: 3 }, "native", newScope, foreignApp),
+      403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
+    assert.throws(() => foreign.save({ id: initial.id, ...update, baseVersion: 3 }, undefined, undefined, newScope), ProtectedPairedChartRestoreRequired);
+  } finally { foreign.close(); }
 
   store.close();
   store = new WorkStore(base, { create: false });

@@ -206,13 +206,24 @@ export function ChartLibrary() {
         setError("");
       }
     }
-    openLinkedChart();
+    // Joining starts a directory read. Resolve a preset link only after that
+    // read, never over an explicit saved work, a new navigation or a draft.
+    const initialHash = window.location.hash;
+    const joining = shared?.read().status === "loading" && initialHash ? shared.pending()[0] : undefined;
+    let active = true;
+    if (joining) {
+      void joining.then(loaded => {
+        if (active && loaded && shared?.viewLibrary() && shared.read().status === "template" &&
+            window.location.hash === initialHash) openLinkedChart();
+      });
+    } else openLinkedChart();
     window.addEventListener("hashchange", openLinkedChart);
     return () => {
+      active = false;
       window.removeEventListener("hashchange", openLinkedChart);
       latestImport.current++;
     };
-  }, [preventDraftReplacement, select, setBlankDraft]);
+  }, [preventDraftReplacement, select, setBlankDraft, shared]);
 
   function revise(patch: Partial<Pick<LibraryCard, "appearance" | "spec">>) {
     if (newDraftActive.current) return; // Includes in-paper appearance, selection and weights.

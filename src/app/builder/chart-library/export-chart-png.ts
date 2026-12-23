@@ -46,6 +46,11 @@ function prepareClone(card: HTMLElement, imageSources: WeakMap<Element,string>):
   const clone = document.createElement("template").content.ownerDocument.importNode(card, true);
   if (!(clone instanceof HTMLElement)) throw new Error("无法复制图表卡片。");
   const framed = card.hasAttribute("data-figure-frame");
+  // A plain rank table reflows in the editor. Capture its intrinsic table
+  // width and paper insets, without inheriting the current scrollport.
+  const rankTable = !framed && card.dataset.chartKind === "matrix"
+    ? card.querySelector<HTMLElement>("table[data-rank-table]") : null;
+  const tableRail = rankTable?.parentElement;
   const clonedElements = [clone, ...Array.from(clone.querySelectorAll("*"))];
   let extraWidth = 0;
   originalElements.forEach((element, index) => {
@@ -87,6 +92,10 @@ function prepareClone(card: HTMLElement, imageSources: WeakMap<Element,string>):
       }
     }
     if (!(element instanceof HTMLElement) || !(copy instanceof HTMLElement)) return;
+    if (element === tableRail) {
+      copy.style.overflow = "visible";
+      return;
+    }
     if (size.horizontal) {
       extraWidth = Math.max(extraWidth, size.width - element.clientWidth);
       copy.style.width = `${size.width}px`;
@@ -100,7 +109,10 @@ function prepareClone(card: HTMLElement, imageSources: WeakMap<Element,string>):
     }
   });
   clone.style.position = "static";
-  clone.style.width = `${Math.ceil(authoredCanvasRect(card).width + extraWidth)}px`;
+  const captureWidth = tableRail
+    ? Number(tableRail.dataset.framePlotMinWidth) + card.offsetWidth - tableRail.clientWidth
+    : authoredCanvasRect(card).width + extraWidth;
+  clone.style.width = `${Math.ceil(captureWidth)}px`;
   clone.style.maxWidth = "none";
   clone.style.height = "auto";
   clone.style.margin = "0";

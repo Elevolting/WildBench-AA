@@ -135,14 +135,25 @@ export class PairedMatrixPublicationUnsupported extends Error {}
 export class RawMetricMatrixRestoreRequired extends Error {}
 export class RawMetricMatrixPublicationUnsupported extends Error {}
 
+// Only direct-source matrices share this rule. The decoder must validate
+// the complete private document before a matching library can admit it.
+function requiresSourceRestore(item: Snapshot | null, library: unknown,
+    read: (body: Snapshot['body']) => { source: { library: string } } | undefined): boolean {
+  if (item?.body.kind !== 'matrix') return false
+  try {
+    const document = read(item.body)
+    return document !== undefined && (!validId(library) || document.source.library !== library)
+  } catch {
+    return true
+  }
+}
+
 export function isRawMetricMatrixSnapshot(item: Snapshot | null): boolean {
   return item?.body.kind === 'matrix' && isRawMetricMatrixWorkText(item.body.document)
 }
 
 export function requiresRawMetricMatrixRestore(item: Snapshot | null, library: unknown): boolean {
-  if (!isRawMetricMatrixSnapshot(item)) return false
-  try { return !validId(library) || privateRawMetric(item?.body)?.source.library !== library }
-  catch { return true }
+  return requiresSourceRestore(item, library, privateRawMetric)
 }
 
 export class PersonalityMatrixRestoreRequired extends Error {}
@@ -153,9 +164,7 @@ export function isPersonalityMatrixSnapshot(item: Snapshot | null): boolean {
 }
 
 export function requiresPersonalityMatrixRestore(item: Snapshot | null, library: unknown): boolean {
-  if (!isPersonalityMatrixSnapshot(item)) return false
-  try { return !validId(library) || privatePersonality(item?.body)?.source.library !== library }
-  catch { return true }
+  return requiresSourceRestore(item, library, privatePersonality)
 }
 
 export class BenchmarkEditionMatrixRestoreRequired extends Error {}
@@ -166,9 +175,7 @@ export function isBenchmarkEditionMatrixSnapshot(item: Snapshot | null): boolean
 }
 
 export function requiresBenchmarkEditionMatrixRestore(item: Snapshot | null, library: unknown): boolean {
-  if (!isBenchmarkEditionMatrixSnapshot(item)) return false
-  try { return !validId(library) || privateBenchmarkEdition(item?.body)?.source.library !== library }
-  catch { return true }
+  return requiresSourceRestore(item, library, privateBenchmarkEdition)
 }
 
 export class QuarterMatrixRestoreRequired extends Error {}
@@ -210,9 +217,7 @@ export function isLinkedMatrixSnapshot(item: Snapshot | null): boolean {
 }
 
 export function requiresLinkedMatrixRestore(item: Snapshot | null, library: unknown): boolean {
-  if (!isLinkedMatrixSnapshot(item)) return false
-  try { return !validId(library) || privateLinked(item!.body)?.source.library !== library }
-  catch { return true }
+  return requiresSourceRestore(item, library, privateLinked)
 }
 
 /** Restored SQLite bytes are intact but membership in a new library is not

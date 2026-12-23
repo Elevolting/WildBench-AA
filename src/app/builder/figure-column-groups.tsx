@@ -21,7 +21,7 @@ export function FigureColumnGroups({ columns, tail = false, style }: {
  * on the same leaf columns instead of measuring the text of a group label. */
 export function FigureGroupedColumns({ columns, widths, headWidth, tailWidth }: {
   columns: readonly (FigureRankColumn | undefined)[];
-  widths?: readonly number[];
+  widths?: readonly (number | string)[];
   headWidth?: number;
   tailWidth?: number | null;
 }) {

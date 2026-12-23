@@ -100,16 +100,26 @@ function RankTable({ spec, ranks, rowColors, figureStyle, density, formats, tint
   const columns = visible.length;
   const customWidth = visible.some(index => options[index]?.width !== undefined);
   const modelWidth = freezeFirst ? 124 : 150;
-  const widths = visible.map(index => {
+  const minima = visible.map((index, position) => {
     const config = options[index];
     const measure = spec.measures[index];
     const values = config?.content !== "rank" ? spec.rows.flatMap(row => row.values[index] === null ? [] :
       [rankDisplay(row.values[index], measure.format, config?.digits)]) : [];
     const fonts = typeScale?.value?.size ?? density?.fontSize ?? 12;
-    return Math.max(60 + 2 * pad, config?.width ?? 0, figureNumericMinWidth(values, fonts, pad, tailWidths.get(index)));
+    const columnRule = position < columns - 1 && (decoration?.rules === "columns" || decoration?.rules === "both")
+      ? decoration.weight ?? 1 : 0;
+    return Math.max(60 + 2 * pad, figureNumericMinWidth(values, fonts, pad, tailWidths.get(index))) + columnRule;
   });
+  const widths = visible.map((index, position) => Math.max(minima[position], options[index]?.width ?? 0));
   const tableWidth = modelWidth + widths.reduce((sum, width) => sum + width, 0) + cellGap * (columns + 2);
   const tableMinWidth = Math.max(595, tableWidth) + 28;
+  // Keep authored widths exact. Share extra space with the model column
+  // and the remaining automatic columns without shrinking their minima.
+  const flexible = 1 + visible.filter(index => options[index]?.width === undefined).length;
+  const leafWidths = customWidth && !freezeFirst && !resizing
+    ? widths.map((width, i) => options[visible[i]]?.width === undefined
+      ? `calc(${width}px + (100% - ${tableWidth}px) / ${flexible})` : width)
+    : widths;
   const type = { header: figureTypeStyle(typeScale, "header"), model: figureTypeStyle(typeScale, "model"),
     rank: figureTypeStyle(typeScale, "rank"), value: figureTypeStyle(typeScale, "value") };
   const vars = {
@@ -128,28 +138,28 @@ function RankTable({ spec, ranks, rowColors, figureStyle, density, formats, tint
       <p className={styles.rankReaderNote} data-frame-role="sort">
         排序：{spec.measures[effectiveOrder]?.label} · {spec.measures[effectiveOrder]?.better === "lower" ? "越低越好" : "越高越好"}；并列同名次，— 为缺测。
       </p>
-      <table className={styles.matrix + (decoration || marks.size ? " " + paper.tableDecoration : "")} {...figureTableDecorationData(decoration)} style={freezeFirst || resizing ? { ...vars, tableLayout: "fixed", width: tableWidth, minWidth: tableWidth } : customWidth ? { ...vars, tableLayout: "fixed" } : vars} data-authored-density={density?.density} data-rank-tint={tint?.mode} aria-label="各能力指数的排名和分数">
+      <table data-rank-table="" className={styles.matrix + (decoration || marks.size ? " " + paper.tableDecoration : "")} {...figureTableDecorationData(decoration)} style={freezeFirst || resizing ? { ...vars, tableLayout: "fixed", width: tableWidth, minWidth: tableWidth } : customWidth ? { ...vars, tableLayout: "fixed", minWidth: tableWidth } : vars} data-authored-density={density?.density} data-rank-tint={tint?.mode} aria-label="各能力指数的排名和分数">
         {visible.some(i => options[i]?.headerGroup)
           ? <FigureGroupedColumns columns={visible.map(i => options[i])}
-            widths={freezeFirst || resizing || customWidth ? widths : undefined}
-            headWidth={freezeFirst || resizing || customWidth ? modelWidth : undefined} />
-          : (freezeFirst || resizing || customWidth) && <colgroup><col style={{ width: modelWidth }} />{widths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>}
+            widths={freezeFirst || resizing || customWidth ? leafWidths : undefined}
+            headWidth={freezeFirst || resizing ? modelWidth : undefined} />
+          : (freezeFirst || resizing || customWidth) && <colgroup><col style={{ width: freezeFirst || resizing ? modelWidth : undefined }} />{leafWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>}
         <thead>
           <FigureColumnGroups columns={visible.map(index => options[index])} style={type.header} />
           <tr>
             <th scope="col" style={type.header} data-figure-type={type.header ? "header" : undefined}>模型</th>
-            {visible.map(index => {
+            {visible.map((index, position) => {
               const measure = spec.measures[index];
               const alias = options[index]?.alias;
               const label = alias ?? measure.label;
               const units = figureHeaderUnit(label, options[index]?.showUnit ? measure.unit : undefined);
               const text = <><span data-rank-fit-text>{label}</span>{units && <small data-rank-fit-text className={styles.rankColumnUnit}>（{units}）</small>}</>;
               const accessible = alias ? `${alias}（原指标：${measure.label}）` : label;
-              return <th key={index} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), textAlign: figureNumberAlign(options[index]?.align), verticalAlign: options[index]?.vertical }} data-figure-type={type.header ? "header" : undefined} data-rank-fit-key={sample ? figureRankColumnKey(measure) : undefined} scope="col" title={measure.label}>
+              return <th key={index} data-rank-fit-min={sample ? minima[position] : undefined} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), textAlign: figureNumberAlign(options[index]?.align), verticalAlign: options[index]?.vertical }} data-figure-type={type.header ? "header" : undefined} data-rank-fit-key={sample ? figureRankColumnKey(measure) : undefined} scope="col" title={measure.label}>
                 {sample ? text : <button title={measure.label}
                   aria-label={alias || units ? accessible + (units ? `，单位：${units}` : "") : undefined} aria-pressed={effectiveOrder === index} style={type.header}
                   onClick={() => setOrder(index)} data-testid={`matrix-metric-${index}`}>{text}</button>}
-                {resizing && <FigureColumnGrip column={keys[index]} label={measure.label} width={widths[visible.indexOf(index)]} />}
+                {resizing && <FigureColumnGrip column={keys[index]} label={measure.label} width={widths[position]} />}
               </th>;
             })}
           </tr>
@@ -307,7 +317,7 @@ export function RankView({ spec, rowColors, figureStyle }: { figureStyle?: Figur
   const ranks = ranksFor(spec);
   return (
     <>
-      {!sample && <div data-frame-control="true" className={styles.viewChoices} aria-label="能力排名显示方式">
+      {!sample && <div data-export-exclude="true" data-frame-control="true" className={styles.viewChoices} aria-label="能力排名显示方式">
         <button id="rank-lines-view" aria-pressed={mode === "lines"} onClick={() => setMode("lines")}>排名连线</button>
         <button id="rank-table-view" aria-pressed={mode === "table"} onClick={() => setMode("table")}>数值表</button>
       </div>}

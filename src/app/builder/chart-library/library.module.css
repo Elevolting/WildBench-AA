@@ -204,7 +204,55 @@
 .matrix { border-collapse: separate; border-spacing: 3px; width: calc(100% - 28px); margin: 0 14px 12px; min-width: 595px; font-size: 12px; }
 .matrix :is(th, td) { padding: 8px; border-radius: 4px; }
 .matrix thead th { text-align: center; color: var(--ink); background: var(--control); font-weight: 600; }
+/* Browser zoom snaps borders to device pixels. Reserve the logical CSS
+   space in padding so it cannot change the fitted sheet by a ratio step. */
+.card:has([data-rank-table]) {
+  &:not([data-figure-frame]) {
+    border: 0;
+    padding: 1px;
+    box-shadow: inset 0 0 0 1px var(--line), var(--shadow-sm);
+  }
+  .modelSelection summary {
+    border: 0;
+    padding: 6px 11px;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .viewChoices {
+    border: 0;
+    padding: 4px;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .cardHead {
+    border-bottom: 0;
+    box-shadow: inset 0 -1px var(--soft-line);
+    padding-bottom: 15px;
+  }
+  .source {
+    border-top: 0;
+    box-shadow: inset 0 1px var(--soft-line);
+    padding-top: 13px;
+  }
+  &[data-figure-frame] .cardHead { padding-bottom: 9px; }
+  &[data-figure-frame] .source { padding-top: 9px; }
+  &[data-figure-frame][data-frame-source="top"] .source {
+    padding-block: 0 9px;
+    box-shadow: inset 0 -1px var(--soft-line);
+    border-bottom: 0;
+  }
+}
+:global([data-png-capture]) .card:has([data-rank-table]) {
+  &:not([data-figure-frame]) .cardHead {
+    --gallery-title-size: 24px;
+    padding-inline: 24px;
+  }
+  /* The encoder paints the final frame once around the complete bitmap. */
+  &[data-figure-frame] {
+    border-width: 0;
+    padding: calc(var(--frame-pad) + var(--frame-border));
+  }
+}
 .matrix thead th:first-child { text-align: left; min-width: 150px; }
+.matrix thead button:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .matrix thead button { min-width: 60px; cursor: pointer; color: inherit; overflow-wrap: anywhere; white-space: normal; }
 .matrix thead button[aria-pressed="true"] { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 .matrix tbody th { overflow-wrap: anywhere; text-align: left; font-weight: 600; background: var(--control); }
