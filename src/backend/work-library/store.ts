@@ -53,7 +53,9 @@ import * as ledger from './evaluation-ledger'
 import * as images from './images'
 import { libraryUsage } from './maintenance'
 import * as publications from './publications'
+import * as nativePublications from './native-publications'
 import * as metadata from './metadata'
+import * as folders from './folders'
 import * as catalog from './catalog'
 import * as migration from './migration'
 import { createHash, randomUUID } from 'node:crypto'
@@ -360,13 +362,14 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 10) fail('INVALID')
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 12) fail('INVALID')
   if (version >= 3) expected.push(catalog.catalogSchema)
   if (version >= 4) expected.push(...images.imageSchema)
   if (version >= 5) expected.push(metadata.metadataSchema)
   if (version >= 6) expected.push(...publications.publicationSchema)
   if (version >= 9) expected.push(...ledger.evaluationSchema)
   if (version >= 10) expected.push(...reviews.reviewSchema)
+  if (version >= 11) expected.push(...folders.folderSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
@@ -380,6 +383,7 @@ function verify(db: DatabaseSync, deep = false) {
   const version = verifySchema(db)
   if (version >= 3) catalog.validateCatalog(db)
   if (version >= 5) metadata.validateMetadata(db)
+  if (version >= 11) folders.verifyFolders(db)
   checkHistory(db)
   if (version >= 9) ledger.verifyLedger(db, row => snapshot(row, db), deep)
   if (version >= 10) reviews.verifyReviews(db, row => snapshot(row, db), deep)
@@ -737,6 +741,12 @@ export class WorkStore {
     ).all(target, target, pairedMatrixWorkEnvelope, scope, scope).map(row => String(row.id)))
   }
 
+  /** v12 native data editions: the HTTP router first verifies the explicitly joined library. */
+  nativeChartPublications(id:string){return nativePublications.nativeIndex(this.db,id,row=>snapshot(row,this.db))}
+  previewNativeChartPublication(id:string,version:number){return nativePublications.nativePreview(this.db,id,version,row=>snapshot(row,this.db))}
+  nativeChartPublication(id:string,version:number){return nativePublications.nativeRead(this.db,id,version,row=>snapshot(row,this.db))}
+  publishNativeChart(id:string,raw:unknown){return nativePublications.saveNative(this.db,id,raw,row=>snapshot(row,this.db),()=>verify(this.db,true))}
+
   publications(id: string, kind: 'matrix' | 'ranking' = 'matrix') { return publications.index(this.db, id, kind) }
   publication(id: string, version: number, kind: 'matrix' | 'ranking' = 'matrix') {
     return publications.read(this.db, id, version, kind)
@@ -767,6 +777,38 @@ export class WorkStore {
       return item
     })
   }
+
+  // The public directory builds the hidden-pair set once for a whole list;
+  // a direct lookup limits that query to the exact requested work.
+  canListDirectoryItem(id: string, library: unknown, hiddenPairs?: ReadonlySet<string>) {
+    const denied = hiddenPairs ?? this.unscopedPairedSummaries(library, id)
+    return !denied.has(id) && this.canListCalibrationSummary(id, library) &&
+      this.canListQuarterSummary(id, library) && this.canListRawMetricSummary(id, library) &&
+      this.canListBenchmarkEditionSummary(id, library) && this.canListPersonalitySummary(id, library) &&
+      this.canListProtectedLinkedChartSummary(id, library) && this.canListProtectedPairedChartSummary(id, library)
+  }
+  visibleFolderHead(id: string, kind: import('../../shared/work-folders').FolderWorkKind, library: string) {
+    if (!validId(id) || !validId(library)) return undefined
+    const row = this.db.prepare('SELECT version FROM work_catalog WHERE id=? AND kind=? AND trashed=0').get(id,kind)
+    if (!row || typeof row.version !== 'number' || !Number.isSafeInteger(row.version) || row.version < 1) return undefined
+    if (kind !== 'ranking' && !this.canListDirectoryItem(id,library)) return undefined
+    return row.version
+  }
+
+  allFolderPlacements(library: string) {
+    if (!validId(library)) fail('INVALID')
+    return folders.allPlacements(this.db, () => {
+      const denied = this.unscopedPairedSummaries(library)
+      return (id,kind) => kind === 'ranking' || this.canListDirectoryItem(id,library,denied)
+    })
+  }
+  folderDirectory() { return folders.listFolders(this.db) }
+  createFolder(input: unknown) { return folders.createFolder(this.db, input, () => verify(this.db, true)) }
+  // These take a *server-owned*, joined-library metadata visibility guard; not a client argument.
+  folderForWork(id: string, kind: import('../../shared/work-folders').FolderWorkKind, visible: folders.VisibleHead) {
+    return folders.folderPlacement(this.db, id, kind, visible)
+  }
+  moveWorkToFolder(input: unknown, visible: folders.VisibleHead) { return folders.moveFolderWork(this.db, input, visible) }
 
   recentEdits(items: boolean) { return metadata.recentEdits(this.db, items) }
   workMetadata(id: string, items: boolean) {

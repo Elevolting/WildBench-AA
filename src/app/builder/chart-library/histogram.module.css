@@ -1,0 +1,10 @@
+.chart { width: 100%; min-width: 0; }
+.chart p { margin: .35rem 0; line-height: 1.5; overflow-wrap: anywhere; }
+.plot { display: block; width: 100%; height: auto; margin-block-start: .75rem; }
+.ends { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.binDetail { min-width: 0; margin-block-start: .75rem; }
+.bins { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.bins caption { text-align: start; padding-block: .35rem; }
+.bins td, .bins th { padding: .35rem .5rem; border-bottom: 1px solid var(--line, #c8cbd3); text-align: start; overflow-wrap: anywhere; }
+.bins td:last-child, .bins thead th:last-child { text-align: end; }
+.thumbnail { width: 2.4rem; height: 1.05rem; margin-inline-end: .35rem; vertical-align: middle; }

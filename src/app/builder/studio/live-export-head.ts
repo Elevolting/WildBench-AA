@@ -7,7 +7,8 @@ export type ExportHead = { library: string; kind: "ranking" | "matrix" | "chart"
 
 // A successful save receipt is not a statement about the current head. Only
 // live Studio and chart outputs need this check; explicitly chosen snapshots stay pinned.
-export async function verifyExportHead({ library, kind, id, version }: ExportHead) {
+export async function verifyExportHead({ library, kind, id, version }: ExportHead, parentSignal?: AbortSignal) {
+  parentSignal?.throwIfAborted();
   const headers = joinedHeaders();
   const mismatch = "工作库或作品已变化，请刷新后核对预览。";
   if (!validId(library) || headers["X-WildBench-Library"] !== library || !validId(id) ||
@@ -15,13 +16,16 @@ export async function verifyExportHead({ library, kind, id, version }: ExportHea
       (kind !== "ranking" && kind !== "matrix" && kind !== "chart")) throw new Error(mismatch);
   let rows: WorkSummary[];
   try {
+    const timeout=AbortSignal.timeout(7000);
+    const signal=parentSignal?AbortSignal.any([parentSignal,timeout]):timeout;
     const response = await fetch(apiPrefix + (kind === "ranking" ? workRoute : itemsRoute), {
-      headers, cache: "no-store", signal: AbortSignal.timeout(7000),
+      headers, cache: "no-store", signal,
     });
     if (!response.ok) throw new Error("directory unavailable");
     const { items }: { items: WorkSummary[] } = await response.json();
     rows = items.filter(row => row.id === id);
   } catch (cause) {
+    parentSignal?.throwIfAborted();
     throw new Error("无法核实工作库版本，请检查连接后重试。", { cause });
   }
   if (joinedHeaders()["X-WildBench-Library"] !== library || rows.length !== 1 || rows[0].kind !== kind ||

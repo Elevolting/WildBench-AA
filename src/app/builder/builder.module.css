@@ -1183,6 +1183,22 @@
   gap: 10px;
 }
 
+.nativePasteActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nativePasteActions > button {
+  height: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: normal;
+}
+.nativePasteActions > button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
 .editorSection h3 {
   margin: 0;
   font-size: 13px;

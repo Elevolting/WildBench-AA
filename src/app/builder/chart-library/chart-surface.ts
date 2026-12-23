@@ -1,4 +1,7 @@
 import { paints, paintValue, resolveFigure, type FigureStyle } from "../../../shared/figure-style";
+import { activeFigurePaper } from "../../../shared/figure-frame";
+import type { NativeObservationKind } from "../../../shared/charts/native-observation-order";
+import type { NativeHistogramSvgStyle } from "../../../shared/charts/histogram-native-svg";
 import type { ChartAppearance } from "./chart-document";
 import type { ChartSpec } from "./chart-spec";
 import { figureDark, figureInk } from "../figure-paint";
@@ -80,6 +83,19 @@ export function chartDefaults({ theme, labelPosition }: ChartAppearance, kind?: 
   if (kind === "heatmap") return { ...defaults, ...heatDefaults(defaults.background) };
   if (kind === "rank-correlation") return { ...defaults, positive: "#5480aa", negative: "#b57745" };
   return defaults;
+}
+
+/** Native SVG/PDF data pages have an opaque paper. Resolve ink on that actual
+ * paper, never on a hidden swatch or on an assumed transparent PNG matte. */
+export function nativeVectorPaper(appearance: ChartAppearance, kind: NativeObservationKind): NativeHistogramSvgStyle {
+  const paper = chartBackground(appearance), style = appearance.figureStyle;
+  const defaults = chartDefaults(appearance, kind), frame = activeFigurePaper(style?.frame);
+  const requested = paintValue(style, "text") ?? defaults.text ?? "#111318";
+  return {
+    paper, text: style ? figureInk({ ...style, background: paper, text: requested }, requested) : requested,
+    accent: paintValue(style, "accent") ?? "#7c3aed", grid: defaults.grid ?? "#c8cbd3",
+    showTitle: frame?.title !== "hidden", showSubtitle: frame?.subtitle !== "hidden", showSource: frame?.source !== "hidden",
+  };
 }
 
 /** Renaming a source removes its old key from the drawing, not the document.

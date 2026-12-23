@@ -1,5 +1,6 @@
 import { figureHeaderUnit } from "../../../shared/figure-frame";
 import { useStylePreview } from "./chart-preview";
+import { CumulativePaperTool } from "./cumulative-paper-controls";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { markEdge, markRing } from "./metric-paint";
 import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
@@ -64,8 +65,8 @@ export function CumulativeView({ spec, style }: { spec: MetricChartSpec; style?:
   const axis = spec.measures[0];
   const values = rows.flatMap(row => row.values[0] === null ? [] : [row.values[0]]);
   const steps = cumulativeCounts(values);
-  const { ref, width } = usePlotWidth(250);
-  if (!steps.length) return <div className={styles.panel} ref={ref} data-testid="library-cumulative">
+  const { ref, width, measuredWidth } = usePlotWidth(250);
+  if (!steps.length) return <div className={styles.panel} ref={ref} data-testid="library-cumulative" data-cumulative-measured-width={measuredWidth || undefined}>
     <p role="status">所选范围内没有「{axis.label}」的有效测量。</p>
   </div>;
   const wholeDates = axis.format === "date" && steps.every(step => step.value % 86400000 === 0);
@@ -85,7 +86,7 @@ export function CumulativeView({ spec, style }: { spec: MetricChartSpec; style?:
   const path = steps.map(step => `H${x(step.value)} V${184 - 164 * step.count / values.length}`).join(" ");
   const edge = style && markEdge(style, style.accent);
   const start = axis.reversed ? plotRight : plotLeft, end = axis.reversed ? plotLeft : plotRight;
-  return <div className={styles.panel} ref={ref} data-testid="library-cumulative">
+  return <div className={styles.panel} ref={ref} data-testid="library-cumulative" data-cumulative-measured-width={measuredWidth || undefined}>
     <p>纵轴为观测值小于或等于横轴数值的比例。有值 {values.length} / {rows.length} 项{axis.scale === "log" ? "，横轴采用对数刻度" : ""}。</p>
     <svg className={styles.curve} viewBox={`0 0 ${width} 197`} role="img" aria-label={axis.label + "累计分布"}>
       {[0, 25, 50, 75, 100].map(percent => <g key={percent}>
@@ -95,7 +96,7 @@ export function CumulativeView({ spec, style }: { spec: MetricChartSpec; style?:
       {edge && <path aria-hidden d={`M${start} 184 ${path} H${end}`} style={{ stroke: edge, strokeWidth: 4.4 }} />}
       <path d={`M${start} 184 ${path} H${end}`} style={style && { stroke: style.accent }} />
       {steps.map(step => <circle key={step.value} cx={x(step.value)} cy={184 - 164 * step.count / values.length} r="3" style={style && { fill: style.accent, stroke: edge }}>
-        <title>{formatExactValue(step.value, axis.format)} · {step.count}/{values.length}</title>
+        <title>{`${formatExactValue(step.value, axis.format)} · ${step.count}/${values.length}`}</title>
       </circle>)}
     </svg>
     <div className={styles.bounds} data-single={first === last ? "" : undefined}>
@@ -103,11 +104,11 @@ export function CumulativeView({ spec, style }: { spec: MetricChartSpec; style?:
       {last !== first && <span>{boundLabel(axis.reversed ? first : last)}</span>}
     </div>
     <p className={styles.axisTitle}>{axis.label}{figureHeaderUnit(axis.label, axis.unit) ? "（" + axis.unit + "）" : ""} · {axis.better === "lower" ? "越低越好" : "越高越好"} · {axis.reversed ? "反向轴" : "正向轴"}</p>
-    <details className={styles.values} data-export-exclude="true">
+    <CumulativePaperTool name="thresholds" className={styles.panel}><details className={styles.values} data-export-exclude="true">
       <summary id={sample ? undefined : "library-cumulative-values"}>查看 {steps.length} 个阈值</summary>
       <table><thead><tr><th>阈值</th><th>累计项数</th><th>占比</th></tr></thead>
         <tbody>{steps.map(step => <tr key={step.value}><td>{formatExactValue(step.value, axis.format)}</td><td>{step.count}</td><td>{formatValue(100 * step.count / values.length, "percent")}</td></tr>)}</tbody>
       </table>
-    </details>
+    </details></CumulativePaperTool>
   </div>;
 }

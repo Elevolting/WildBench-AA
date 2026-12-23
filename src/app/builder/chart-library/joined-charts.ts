@@ -1,10 +1,11 @@
 import { asStaticChartTemplate } from "./template-captions";
+import { isNativeObservationSpec } from "../../../shared/charts/native-observation-order";
 import type { Item } from "../../../shared/work-items";
 import type { WorkSummary } from "../../../shared/work-library";
 import { joinedDirectory, saveJoinedChange, type JoinedChange } from "../joined-item";
 import { ownedFigureUndo, type ConfirmedFigureUndo } from "../figure-undo";
 import { saveChartFigure, saveChartTheme, saveChartTitle } from "../joined-chart-theme";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkDestination } from "../work-session-headers";
 import { stageFigure, stageTitle, sameExceptTitle, applyValue, forgetEdit, manualClear, readEdits, stageTheme, verifyEdit, withTheme, type ChartEdit, type Theme } from "./theme-recovery";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { warnUntilSaved } from "../use-unsaved-warning";
@@ -349,6 +350,10 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
         (state.dirty && state.copying?.operationId !== file.operationId)))) return;
     const prior = file ?? state.copying ?? state.copies?.files.find(f => f.source === card?.id);
     const base = state.base;
+    // A fresh copy of a saved native chart is authorized in this binding.
+    // Existing recovery markers retain their original reconciliation protocol.
+    const beforeNewMarker = !prior && card && base && base.version > 0 && base.id === card.id &&
+      !state.dirty && isNativeObservationSpec(card.spec) ? pinWorkDestination(library) : undefined;
     run(!!card, async () => {
       let view = state;
       const verify = () => {
@@ -361,7 +366,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
       const saved = await chartCopy(library, prior, input, verify, intent => {
         change({ dirty: true, dirtyBeforeCopy: state.dirtyBeforeCopy ?? state.dirty, copying: intent, copies: pendingCopies(library) });
         view = state;
-      });
+      }, beforeNewMarker);
       verify();
       // chartCopy has confirmed the exact operation, v1 document and active
       // head. Only that template transition may carry an in-page view across IDs.
@@ -399,6 +404,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     if (pending) return;
     if (fork) return forkChart(card);
     if (state.copying) return;
+    const stillHere = pinWorkDestination(library);
+    const changed = "工作库已切换，未发送本次保存。请在目标工作库重新选择。";
+    if (!library || !stillHere()) return fail(changed);
     const copy = !state.base || card.id !== state.base.id;
     if (!copy && state.edits?.files.length) return fail("请先处理待核对的图表修改。此次修改未保存。");
     const id = copy ? (card.source === null ? "custom-" + crypto.randomUUID() : card.id) : card.id;
@@ -408,6 +416,9 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { ...state, base, undo: last, dirty: true, edits: undefined, review: undefined };
     show(draft);
     run(true, async () => {
+      // run() schedules this job in a microtask. Once dispatched, preserve the
+      // original save/receipt semantics; never retry under the later binding.
+      if (!stillHere()) throw new WorkConflict(changed);
       const result = await saveJoinedChange(base, serializeChartDocument(draft));
       loaded(result.after, result.before === result.after ? last : result.before.version ? result : undefined);
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -477,6 +488,7 @@ export function joinedCharts(show: (card: LibraryCard) => void, notify: () => vo
     state = { rows: state.rows, copies: state.copies, status: "template", error: "", dirty: false };
   }
   return {
+    viewLibrary: () => library && joinedHeaders()["X-WildBench-Library"] === library ? library : undefined,
     read: () => state, refresh, save, saveProtected, saveProtectedInterval, abandonCopy, reviewTemplate, checkCopy: (file: CopyIntent) => forkChart(undefined, file), reset, undo, setTheme, setFigure, applyVisual, preview, reviewEdit, retryEdit, discardEdit,
     blocked: () => !!pending || state.dirty,
     pending: () => pending ? [pending] : [],

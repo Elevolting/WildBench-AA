@@ -212,7 +212,7 @@ export function EvaluationBatchPanel({ children, library, list, locked, writing,
       })}
       {!!targets.length && <>
         <p>仅提交上述作品，一份失败则整批不写入。工作库会记录映射、文件摘要、已映射的测量、来源与跳过项。
-          首次成功将升级至格式 9，旧版不可直接打开。请先保留备份。</p>
+          导入记录需要库格式 9 或更高。低于 9 时，确认写入会升级；请先整库备份，旧程序可能无法打开升级后的库。</p>
         <div className={panel.controls}>
           <button type="button" id="evaluation-submit" disabled={block}
             onClick={e => { if (e.detail < 2) void run(() => send(), true); }}>确认写入这 {targets.length} 份作品</button>

@@ -1,0 +1,20 @@
+/* This notice is a sibling of the workspace, not part of its toolbar or image.
+   Empty live region stays mounted; it has no text, padding, margin or landmark. */
+.notice { margin: 0; padding: 0; border: 0; }
+.notice[data-active="true"] {
+  display: block; position: static; box-sizing: border-box;
+  max-inline-size: 100%; padding: 8px 12px;
+  overflow-wrap: anywhere; line-height: 1.45;
+  background: var(--ui-surface, #fff); color: var(--ui-ink, #111318);
+  border-block-end: 1px solid var(--ui-line, #caceD5);
+}
+.notice p { margin: 4px 0; }
+.notice button {
+  min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%;
+  box-sizing: border-box; padding: 4px 12px; font: inherit;
+  color: inherit; background: var(--ui-control, #f5f6fa);
+  border: 1px solid currentColor; border-radius: 6px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.notice button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media print { .notice { display: none !important; } }

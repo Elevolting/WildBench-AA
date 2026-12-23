@@ -1,3 +1,4 @@
+import {isSchema4Body,checkedNativeRecord,sourceVersion} from "./native-visible-row";
 import { createHash } from "node:crypto";
 import { publishRankingBoard } from "../../shared/ranking-publication-snapshot";
 import type { JsonObject } from "../../shared/document-json";
@@ -31,7 +32,7 @@ function invalid(code: "INVALID" | "VERSION_CONFLICT" = "INVALID"): never {
 
 function installed(db: DatabaseSync) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10) invalid();
+  if (typeof version!=="number" || !Number.isSafeInteger(version) || version<5 || version>12) invalid();
   return version >= 6;
 }
 
@@ -79,6 +80,11 @@ export function verifyPublications(db: DatabaseSync, read: (row: Record<string, 
   const format = db.prepare("PRAGMA user_version").get()?.user_version;
   const source = db.prepare("SELECT id,version,body FROM revisions WHERE id=? AND version=?");
   for (const row of db.prepare("SELECT * FROM work_publications").iterate()) {
+    if(isSchema4Body(row.body)){
+      if(format!==12 || !validId(row.id) || !sourceVersion(row.version))invalid();
+      const revision=source.get(row.id,row.version)??invalid();
+      checkedNativeRecord(row,read(revision));continue;
+    }
     const { id, version, snapshot } = decode(row);
     if (snapshot.schema === 2 && Number(format) < 7 || snapshot.schema === 3 && Number(format) < 8) invalid();
     const revision = source.get(id, version) ?? invalid();

@@ -146,3 +146,18 @@ export async function updateShelf(shelf: Shelf, action: ShelfAction, store: Pick
     return { shelf: { key: shelf.key, raw, items }, id };
   });
 }
+
+export function figureStyleMessage(error: unknown) {
+  return error instanceof Error ? error.message : "无法读写此浏览器的个人预设。";
+}
+
+export function figureShelfError(error: unknown) {
+  if (error instanceof DOMException && error.name === "QuotaExceededError") {
+    return "此浏览器存储空间不足，预设未保存。作品未改动，请整理预设后重试。";
+  }
+  if (error instanceof DOMException || error instanceof TypeError) {
+    return "此浏览器无法使用本地存储，个人预设未更新。仍可把样式应用到作品。";
+  }
+  if (error instanceof SyntaxError) return "个人预设格式无法读取，原记录未改动。";
+  return figureStyleMessage(error);
+}

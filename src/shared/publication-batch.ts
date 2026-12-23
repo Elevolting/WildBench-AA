@@ -63,13 +63,23 @@ export async function runPublicationBatch(input: BatchJob[], options: {
   render: (record: PublicationRecord, template: BatchTemplate) => Promise<Blob>;
   update: (jobs: BatchJob[]) => void;
   library: string;
+  /** Retry one settled, unsuccessful item without changing other queue entries. */
+  onlyOrdinal?: number;
 }) {
-  const { active, read, render, update, library } = options;
-  const jobs = input.map((job): BatchJob => job.status === "success" ? job : { ...job, status: "queued", error: undefined });
+  const { active, read, render, update, library, onlyOrdinal } = options;
+  if (onlyOrdinal !== undefined && (!Number.isSafeInteger(onlyOrdinal) || onlyOrdinal < 1 ||
+    input.some(job => job.status === "queued" || job.status === "running") ||
+    input.filter(job => job.ordinal === onlyOrdinal).length !== 1 ||
+    !input.some(job => job.ordinal === onlyOrdinal && (job.status === "failed" || job.status === "cancelled")))) {
+    throw new TypeError("请选择已结束且未成功的单项。");
+  }
+  const selected = (job: BatchJob) => onlyOrdinal === undefined || job.ordinal === onlyOrdinal;
+  const jobs = input.map((job): BatchJob => !selected(job) || job.status === "success" ? job :
+    { ...job, status: "queued", error: undefined });
   let used = jobs.reduce((total, j) => total + (j.result?.png.length ?? 0), 0);
   update([...jobs]);
   for (const [index, job] of jobs.entries()) {
-    if (job.status === "success") continue;
+    if (!selected(job) || job.status === "success") continue;
     if (!active()) break;
     jobs[index] = { ...job, status: "running", attempts: job.attempts + 1 };
     update([...jobs]);
@@ -110,7 +120,7 @@ export async function runPublicationBatch(input: BatchJob[], options: {
     }
     update([...jobs]);
   }
-  const settled = jobs.map((job): BatchJob => job.status === "queued" || job.status === "running"
+  const settled = jobs.map((job): BatchJob => selected(job) && (job.status === "queued" || job.status === "running")
     ? { ...job, status: "cancelled" } : job);
   update(settled);
   return settled;

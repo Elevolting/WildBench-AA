@@ -192,6 +192,8 @@ export function rollback(db: DatabaseSync, batchId: string): MigrationBatch {
     const last = db.prepare("SELECT version, operation_id FROM revisions WHERE id=? ORDER BY version DESC LIMIT 1");
     const remove = db.prepare("DELETE FROM revisions WHERE id=? AND version=1");
     const marked = db.prepare("SELECT 1 FROM work_metadata WHERE id=? AND (favorite=1 OR tags<>'[]')");
+    const foldered = Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 11
+      ? db.prepare("SELECT 1 FROM work_folder_members WHERE id=?") : null;
     const published = Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 6
       ? db.prepare("SELECT 1 FROM work_publications WHERE id=?") : null;
     const retire = db.prepare("INSERT INTO migration_retired VALUES (?, ?, ?)");
@@ -200,7 +202,7 @@ export function rollback(db: DatabaseSync, batchId: string): MigrationBatch {
       if (row.status !== "duplicate") retire.run(row.id, identity(batch.source, row.key), batchId);
       if (row.status !== "new") continue;
       const head = last.get(row.id);
-      if (published?.get(row.id) || marked.get(row.id) || head?.version !== 1 || head.operation_id !== "import:" + batchId + ":" + row.id) fail("VERSION_CONFLICT");
+      if (foldered?.get(row.id) || published?.get(row.id) || marked.get(row.id) || head?.version !== 1 || head.operation_id !== "import:" + batchId + ":" + row.id) fail("VERSION_CONFLICT");
       db.prepare("DELETE FROM work_catalog WHERE id=?").run(row.id);
       remove.run(row.id);
     }

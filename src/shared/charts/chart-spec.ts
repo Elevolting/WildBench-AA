@@ -1,3 +1,7 @@
+import { checkBandObservation, type BandObservation } from "./band-line";
+import type { BubbleObservation } from "./area-bubble";
+import { readBulletBands, type BulletBand, type BulletObservation } from "./bullet";
+import { readHistogramEdges } from "./histogram";
 import { galleryColumnIdPattern } from "./gallery-column-presentation";
 import { readDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
 import { calibrationPoints, thresholdPoints } from "./aggregate-series";
@@ -147,7 +151,36 @@ export interface BoxChartSpec extends ChartInfo {
   rows: BoxRow[];
 }
 
-export type ChartSpec = BenchmarkEditionsChartSpec | MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec;
+export interface BandLineChartSpec extends ChartInfo {
+  kind: "band-line";
+  x: ChartMeasure;
+  measure: ChartMeasure;
+  rows: BandObservation[];
+}
+
+export interface AreaBubbleChartSpec extends ChartInfo {
+  kind: "area-bubble";
+  x: ChartMeasure;
+  y: ChartMeasure;
+  measure: ChartMeasure;
+  rows: BubbleObservation[];
+}
+
+export interface BulletChartSpec extends ChartInfo {
+  kind: "bullet";
+  measure: ChartMeasure;
+  bands: BulletBand[];
+  rows: BulletObservation[];
+}
+
+export interface HistogramChartSpec extends ChartInfo {
+  kind: "histogram";
+  measure: ChartMeasure;
+  edges: number[];
+  rows: { id: string; name: string; provider: string; value: number | null }[];
+}
+
+export type ChartSpec = BenchmarkEditionsChartSpec | MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec | HistogramChartSpec | BulletChartSpec | AreaBubbleChartSpec | BandLineChartSpec;
 
 const decimal = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const smallDecimal = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5, useGrouping: false });
@@ -235,6 +268,14 @@ function chartInfo(raw: JsonObject): ChartInfo {
     source: string(raw.source, "source", 200),
     referenceUrl: url,
   };
+}
+
+function observationId(value: Json | undefined, path: string, seen: Set<string>): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value) || seen.has(value)) {
+    throw new TypeError(path + ".id 须为唯一、稳定的观测标识。");
+  }
+  seen.add(value);
+  return value;
 }
 
 function rowName(row: JsonObject, path: string) {
@@ -371,6 +412,60 @@ export function readChartSpec(text: string): ChartSpec {
         return { ...info, kind, x, y, points, quarterAggregation, seriesRole };
       }
       return { ...info, kind, x, y, points, seriesRole };
+    }
+    case "band-line": {
+      const x = measure(raw.x, "x"), y = measure(raw.measure, "measure");
+      if (x.scale !== "linear" || y.scale !== "linear" || y.format === "date") throw new TypeError("区间带折线使用线性轴，纵轴须为数值。");
+      const ids = new Set<string>(), positions = new Set<number>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path="rows[" + i + "]", row=object(item,path), xValue=number(row.x,path+".x");
+        if (positions.has(xValue)) throw new RangeError(path + ".x 与另一观测重复，不能确定一条连续轨迹。");
+        positions.add(xValue);
+        if (row.breakBefore !== undefined && typeof row.breakBefore !== "boolean") throw new TypeError(path + ".breakBefore 应为布尔值。");
+        const val=(key:string) => row[key]===null ? null : number(row[key],path+"."+key);
+        const entry={id:observationId(row.id,path,ids), ...rowName(row,path), x:xValue, low:val("low"), value:val("value"), high:val("high"),
+          ...(row.breakBefore===undefined ? {} : {breakBefore:row.breakBefore}) };
+        checkBandObservation(entry,path);
+        return entry;
+      });
+      return {...info,kind,x,measure:y,rows};
+    }
+    case "area-bubble": {
+      const x = measure(raw.x, "x"), y = measure(raw.y, "y"), size = measure(raw.measure, "measure");
+      if ([x,y,size].some(m => m.scale !== "linear" || m.format === "date") || size.reversed) throw new TypeError("气泡的三个量须用线性数值轴；面积不可反转。");
+      const ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path = "rows[" + i + "]", row = object(item, path);
+        const val = (key: string) => row[key] === null ? null : number(row[key], path + "." + key);
+        const area = val("area");
+        if (area !== null && area < 0) throw new RangeError(path + ".area 不能为负。");
+        return { id: observationId(row.id, path, ids), ...rowName(row, path), x: val("x"), y: val("y"), area };
+      });
+      return { ...info, kind, x, y, measure: size, rows };
+    }
+    case "bullet": {
+      const axis = measure(raw.measure, "measure");
+      if (axis.scale !== "linear" || axis.format === "date") throw new TypeError("子弹图使用线性数值轴。");
+      const bands = readBulletBands(raw.bands), ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path = "rows[" + i + "]", row = object(item, path);
+        return { id: observationId(row.id, path, ids), ...rowName(row, path),
+          actual: row.actual === null ? null : number(row.actual, path + ".actual"),
+          target: row.target === null ? null : number(row.target, path + ".target") };
+      });
+      return { ...info, kind, measure: axis, bands, rows };
+    }
+    case "histogram": {
+      const axis = measure(raw.measure, "measure");
+      if (axis.scale !== "linear" || axis.format === "date") throw new TypeError("自定义直方图使用线性数值轴。");
+      const edges = readHistogramEdges(raw.edges);
+      const ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((input, index) => {
+        const path = `rows[${index}]`, row = object(input, path);
+        return { id: observationId(row.id, path, ids), ...rowName(row, path),
+          value: row.value === null ? null : number(row.value, path + ".value") };
+      });
+      return { ...info, kind, measure: axis, edges, rows };
     }
     case "interval": {
       const axis = measure(raw.measure, "measure");

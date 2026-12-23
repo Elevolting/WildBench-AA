@@ -1,0 +1,21 @@
+.launch{min-height:44px;padding:8px 12px;border:1px solid var(--line,currentColor);border-radius:8px;background:var(--surface,Canvas);color:var(--ink,CanvasText);white-space:normal}
+.dialog{position:fixed;inset:0;margin:auto;height:fit-content;box-sizing:border-box;width:min(37rem,calc(100vw - 1.25rem));max-width:100%;max-height:85dvh;overflow:auto;overscroll-behavior:contain;padding:1rem;border:1px solid currentColor;border-radius:.875rem;background:Canvas;color:CanvasText;line-height:1.45;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.dialog::backdrop{background:rgb(0 0 0/.45)}
+.dialog fieldset{min-width:0;margin:.8rem 0;padding:.65rem}
+.dialog label{display:grid;gap:.3rem;min-width:0;margin:.45rem 0}
+.dialog input,.dialog select{max-width:100%;box-sizing:border-box;min-width:0}
+.dialog button{white-space:normal;min-height:44px;max-width:100%;border:1px solid currentColor;border-radius:8px;padding:8px 12px}
+.dialog button:disabled,.launch:disabled{opacity:.55;cursor:not-allowed}
+.actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+.summary p,.summary ul{margin:.3rem 0}.summary ul{padding-inline-start:1.3rem}
+
+/* Modal controls are interface chrome, not authored artwork. */
+.dialog{color-scheme:light}
+:global(html[data-ui-theme="dark"]) .dialog{color-scheme:dark}
+.dialog button{background:ButtonFace!important;color:ButtonText!important}
+
+.paintDetails summary{box-sizing:border-box;min-block-size:44px;padding-block:.55rem;cursor:pointer}
+.paintDetails dl{margin:.25rem 0}.paintDetails dl>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .75rem;margin-block:.25rem}
+.paintDetails dt{font-weight:600}.paintDetails dd{margin:0;min-inline-size:0;max-inline-size:100%}
+.paintPalette{display:flex;flex-wrap:wrap;gap:.25rem .65rem;list-style:none;margin:0;padding:0}
+.paintColor{display:inline-flex;align-items:center;gap:.3em;color:inherit}.paintSwatch{inline-size:.9em;block-size:.9em;border:1px solid currentColor;flex:none}

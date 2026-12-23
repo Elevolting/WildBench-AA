@@ -248,8 +248,8 @@ export function WorkPublicationPanel({ library, target }: { library: string; tar
         {issue && <p role="alert">{issue}</p>}
         {pending && <p role="status">{pending === "save" ? "正在保存并回读…" : "正在核对发布记录…"}</p>}
         {canSave && !record && !report && <p>{target.kind === "ranking" ?
-          "首次保存单榜快照会升级至库格式 8，旧版无法打开，请先备份。" + (includeSources ? "将包含已核对的出处。" : "本期不含外部出处。") :
-          "本库首次保存快照会升级库格式；首次冻结公开测量出处会升级至格式 7，旧版程序将无法打开。请先备份。"}</p>}
+          "单榜快照需要库格式 8 或更高。低于 8 时，保存会升级；请先整库备份，旧程序可能无法打开升级后的库。" + (includeSources ? "将包含已核对的出处。" : "本期不含外部出处。") :
+          "矩阵快照至少需要库格式 6；包含公开测量出处时至少需要格式 7。仅在当前库格式较低时升级，请先整库备份，旧程序可能无法打开升级后的库。"}</p>}
         <div className={styles.controls}>
           {record && <button type="button" id="publication-download"
             disabled={!!busy && busy !== "json"} aria-disabled={busy === "json" || undefined} aria-busy={busy === "json" || undefined}

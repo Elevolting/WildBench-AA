@@ -108,3 +108,52 @@ test("wrong work, version, digest and library never render; unsafe or repeated e
   assert.throws(() => publicationArchive([["A.png", ""], ["a.png", ""]], 5000));
   assert.throws(() => publicationArchive([["a.png", ""]], 30));
 });
+
+test("single-item retry leaves other failed/cancelled rows and earlier success byte-identical", async () => {
+  let live = true;
+  let calls: number[] = [];
+  const partial = await runPublicationBatch(initial(), {
+    library, active: () => live, update: jobs => { if (jobs[2].status === "failed") live = false; },
+    read: async job => {
+      calls.push(job.ordinal);
+      if (job.ordinal === 2 || job.ordinal === 3) throw new Error("failed");
+      return record(job.work.id);
+    },
+    render: async () => png(),
+  });
+  assert.deepEqual(calls, [1, 2, 3]);
+  assert.deepEqual(partial.map(j => j.status), ["success", "failed", "failed", "cancelled"]);
+  assert.deepEqual(partial.map(j => j.attempts), [1, 1, 1, 0]);
+  // D never started. It must not be retried with B.
+  const first = partial[0].result!;
+  calls = [];
+  live = true;
+  const options = {
+    library, active: () => live, update: (jobs: BatchJob[]) => {
+      assert.equal(jobs[0], partial[0]);
+      assert.equal(jobs[2], partial[2]);
+      assert.equal(jobs[3], partial[3]);
+    },
+    read: async (job: BatchJob) => { calls.push(job.ordinal); return record(job.work.id); },
+    render: async () => png(),
+  };
+  const next = await runPublicationBatch(partial, { ...options, onlyOrdinal: 2 });
+  assert.deepEqual(calls, [2]);
+  assert.deepEqual(next.map(j => j.status), ["success", "success", "failed", "cancelled"]);
+  assert.equal(next[1].attempts, partial[1].attempts + 1);
+  assert.equal(next[0].result, first);
+  assert.notEqual(next[0].result!.file, next[1].result!.file);
+  await assert.rejects(runPublicationBatch(next, { ...options, onlyOrdinal: 1 }), /单项/);
+  await assert.rejects(runPublicationBatch(next, { ...options, onlyOrdinal: 999 }), /单项/);
+  assert.deepEqual(calls, [2]);
+  const interrupted = await runPublicationBatch(partial, {
+    ...options, onlyOrdinal: 2, render: async () => { live = false; return png(); }
+  });
+  assert.deepEqual(interrupted.map(j => j.status), ["success", "cancelled", "failed", "cancelled"]);
+  assert.equal(interrupted[1].attempts, 2);
+  assert.equal(interrupted[1].result, undefined);
+  assert.equal(interrupted[0], partial[0]);
+  assert.equal(interrupted[2], partial[2]);
+  assert.equal(interrupted[3], partial[3]);
+  assert.deepEqual(calls, [2, 2]);
+});

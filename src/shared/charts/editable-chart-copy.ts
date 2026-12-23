@@ -51,6 +51,10 @@ function copyableRawTable(spec: ChartSpec): spec is MetricChartSpec {
   return "measures" in spec && rawTableKinds.has(spec.kind);
 }
 function copyBlock(spec: ChartSpec): string {
+  if (spec.kind === "band-line") return "区间带的上下界、中值和显式断点不能映成普通矩阵；请在图表库另存可编辑副本，原图未更改。";
+  if (spec.kind === "area-bubble") return "面积气泡的独立 X、Y、面积和观测标识不能映成原值矩阵；请在图表库另存可编辑副本，原图未更改。";
+  if (spec.kind === "bullet") return "子弹图保留逐项目标与命名区段，不能投影为普通矩阵；请在图表库另存可编辑副本，原图未更改。";
+  if (spec.kind === "histogram") return "直方图含原观测标识和自定义分箱。矩阵不能保留这些信息；请在图表库另存可编辑副本，原图未更改。";
   if (spec.kind === "calibration") return "校准图的置信度、答题结果和分箱不能冒作评分列。原始观测可在图表库可视化编辑。";
   if (spec.kind === "step" && (spec.thresholdHistory || spec.seriesRole === "metric")) return "门槛派生或指标阶梯不等于原始模型观察，不能把生成点当矩阵原值。";
   if (spec.kind === "step" && spec.points.some(point => point.samples !== undefined || point.order !== undefined)) {

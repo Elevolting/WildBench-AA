@@ -68,7 +68,8 @@ function operation(id: string, baseVersion: number, review: OfflineReview) {
 }
 
 function accepted(db: DatabaseSync, id: string, version: number): ReviewState["accepted"] {
-  if (db.prepare("PRAGMA user_version").get()?.user_version !== 10) return [];
+  const fmt = db.prepare("PRAGMA user_version").get()?.user_version;
+  if (fmt !== 10 && fmt !== 11 && fmt !== 12) return [];
   return db.prepare(`SELECT annotation_id AS id,row_id AS rowId,note AS text,revision
     FROM work_reviews WHERE id=? AND version=? ORDER BY revision,annotation_id`).all(id, version)
     .map(row => ({ id: String(row.id), rowId: String(row.rowId), text: String(row.text), revision: Number(row.revision) }));

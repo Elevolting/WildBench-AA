@@ -32,7 +32,7 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
     return !!modal.current?.open && joinedHeaders()["X-WildBench-Library"] === library;
   }
 
-  async function execute(command: keyof typeof busyLabels, id = "") {
+  async function execute(command: keyof typeof busyLabels, id = "", onlyOrdinal?: number) {
     if (operation.current || !modal.current?.open) return;
     if (!joined()) return setIssue("工作库已切换，请回原库重新选择。");
     const token = Symbol(command);
@@ -59,7 +59,7 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
         if (active()) setJobs(enqueuePublication(jobs, target, pinned, included));
       } else if (command === "run") {
         await runPublicationBatch(jobs, {
-          library, active, render: renderBatchPng,
+          library, active, render: renderBatchPng, onlyOrdinal,
           read: job => publicationClient(library, job.work, active).read(job.version),
           update: next => { if (operation.current === token) setJobs(next); },
         });
@@ -153,6 +153,9 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
           <p>{job.work.title} · {job.work.id} · 快照 {job.digest.slice(0, 12)}</p>
           {job.error && <p>{job.error}</p>}
           {job.result && <p>{job.result.file} · {job.result.png.length} B</p>}
+          {finished && (job.status === "failed" || job.status === "cancelled") &&
+            <button type="button" disabled={!!busy} aria-label={`仅重试第 ${job.ordinal} 项`}
+              onClick={event => { if (event.detail < 2) void execute("run", "", job.ordinal); }}>重试该项</button>}
         </section>)}
       </div>
       <div className={styles.bottom}>

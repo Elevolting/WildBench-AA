@@ -164,6 +164,14 @@ export function figureHeaderUnit(label: string, unit: string | undefined): strin
   return suffix === unit.normalize("NFKC").trim() ? undefined : unit;
 }
 
+/** Caption for an explicitly registered native chart axis. Never infer a unit or convert values. */
+export function nativeAxisCaption(measure: {label:string; unit?:string}): string {
+  const {label,unit}=measure;
+  if (!figureHeaderUnit(label,unit)) return label;
+  // Parentheses can also be a qualifier (e.g. 阶段一), not another unit.
+  return /[）)]$/u.test(label.trimEnd()) ? label+" · 登记单位："+unit : label+"（"+unit+"）";
+}
+
 export const rankColumnWidthRange = [64, 360] as const;
 export function validRankColumnWidth(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) &&

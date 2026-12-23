@@ -1,20 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { numericText, parseDecimalNumber, parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
+import { parseChartDateInput as dateInput } from "../../../shared/charts/chart-date-input";
+import { parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
 import type { ValueFormat } from "./chart-spec";
-
-function dateInput(value: string): number | null {
-  const input = value.trim();
-  if (input === "") return null;
-  const iso = /^(\d{4}-\d{2}-\d{2})(?:T((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2})?)?$/i.exec(input);
-  if (!iso) return parseDecimalNumber(numericText(input)) ?? Number.NaN;
-
-  const [, day, time, zone] = iso;
-  const midnight = new Date(`${day}T00:00:00Z`);
-  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return Number.NaN;
-  return time === undefined ? midnight.getTime() : Date.parse(`${day}T${time}${zone ?? "Z"}`);
-}
 
 function showNumber(value: number): string {
   return Number.isFinite(value) ? String(value) : "";
@@ -31,25 +20,30 @@ function showDate(value: number | null): string {
   return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
 }
 
-export function DateField({ value, label, required, onChange }: {
+export function DateField({ value, label, required, onChange, parseInput = dateInput }: {
   value: number | null;
   label: string;
   required: boolean;
+  parseInput?: (raw: string) => number | null;
   onChange: (value: number | null) => void;
 }) {
   const [text, setText] = useState(() => showDate(value));
   const [previousValue, setPreviousValue] = useState(value);
   if (!Object.is(previousValue, value)) {
     setPreviousValue(value);
-    if (!Object.is(dateInput(text), value)) setText(showDate(value));
+    if (!Object.is(parseInput(text), value)) setText(showDate(value));
   }
   return <input type="text" aria-label={label} placeholder="YYYY-MM-DD、ISO 时间或毫秒（UTC）" required={required} value={text}
     onChange={event => {
       const input = event.currentTarget;
       setText(input.value);
-      const parsed = dateInput(input.value);
+      const parsed = parseInput(input.value);
       const invalid = parsed !== null && (!Number.isFinite(parsed) || Math.abs(parsed) > 1e15);
-      input.setCustomValidity(invalid ? "请输入有效的 UTC 日期、ISO 时间或时间戳（毫秒）。" : "");
+      // Native required text rejects "", not a string of spaces. Keep that
+      // unfinished UTC edit visible on blur and in the parent :invalid gate.
+      const blankRequired = required && parsed === null && input.value !== "";
+      input.setCustomValidity(blankRequired ? "必填的 UTC 日期或毫秒时间戳不能只含空白。" :
+        invalid ? "请输入有效的 UTC 日期、ISO 时间或时间戳（毫秒）。" : "");
       if (!invalid && (parsed !== null || !required)) onChange(parsed);
     }}
     onBlur={event => {

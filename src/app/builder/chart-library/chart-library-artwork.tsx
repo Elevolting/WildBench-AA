@@ -15,11 +15,17 @@ import { CorrelationView, CumulativeView } from "./sample-statistics-views";
 import { BenchmarkEditionView } from "./benchmark-edition-view";
 import { BaselineView, PairedView, QuarterView } from "./comparison-views";
 import { PersonalityView } from "./personality-views";
+import { BandLineView } from "./band-line-view";
+import { AreaBubbleView } from "./area-bubble-view";
+import { BulletView } from "./bullet-view";
+import { HistogramView } from "./histogram-view";
 import { BoxView, IntervalView } from "./interval-views";
 import { FrameLegend, FrameTable, FrameTableFreezePreview, FrameTableResizePreview, TightPaperControls, useStylePreview } from "./chart-preview";
 import { chartStyleMode, metricKey } from "./metric-paint";
 import { MetricView, type MetricAppearance } from "./metric-views";
 import { ModelSelection } from "./model-selection";
+import { CumulativePaperBoundary, CumulativePaperTool } from "./cumulative-paper-controls";
+import { separatesCumulativeControls } from "../../../shared/charts/cumulative-paper";
 import { TernaryView } from "./ternary-view";
 import { xyGroups, XYView } from "./xy-view";
 import type { ChartAppearance } from "./chart-document";
@@ -88,7 +94,7 @@ function ChartArtwork({ spec, onWeightsChange, onSelect, selectionVisible, autho
   const style = chartArtwork(spec.kind, appearance.library?.settings);
   const selection = selectionVisible && supportsModelSelection(spec) && <ModelSelection spec={spec} onSelect={onSelect} />;
   if (spec.kind === "ternary") return <>{selection}<TernaryView spec={spec} style={style} /></>;
-  if (spec.kind === "cumulative") return <>{selection}<CumulativeView spec={spec} style={style} /></>;
+  if (spec.kind === "cumulative") return <><CumulativePaperTool name="selection">{selection}</CumulativePaperTool><CumulativeView spec={spec} style={style} /></>;
   if (spec.kind === "rank-correlation") return <>{selection}<CorrelationView spec={spec} style={style} /></>;
   if (spec.kind === "benchmark-editions") return <BenchmarkEditionView spec={spec} figureStyle={style} paletteMode={appearance.paletteMode} dark={!!appearance.dark} />;
   if (spec.kind === "quarter") return <QuarterView spec={spec} style={style} />;
@@ -100,6 +106,10 @@ function ChartArtwork({ spec, onWeightsChange, onSelect, selectionVisible, autho
   if ("points" in spec && !spec.points.length) {
     return <p className={styles.empty}>{spec.kind === "calibration" ? "当前观测中没有达到 20 个有效回答的分箱。" : "当前观测中没有达到所设能力门槛的对象。"}</p>;
   }
+  if (spec.kind === "band-line") return <BandLineView spec={spec} style={style} />;
+  if (spec.kind === "area-bubble") return <AreaBubbleView spec={spec} style={style} />;
+  if (spec.kind === "bullet") return <BulletView spec={spec} style={style} />;
+  if (spec.kind === "histogram") return <HistogramView spec={spec} style={style} />;
   if (spec.kind === "box") return <BoxView spec={spec} style={style} registeredUnits={appearance.library?.settings.showRegisteredAxisUnits}
     surface={appearance.library && chartBackground(appearance.library.settings)} />;
   if (spec.kind === "interval") return <IntervalView spec={spec} style={style} registeredUnits={appearance.library?.settings.showRegisteredAxisUnits}
@@ -161,6 +171,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
   const readingPreview = useContext(FrameTableFreezePreview);
   const sizingPreview = Boolean(useContext(FrameTableResizePreview));
   const frame = place === "sample" && (readingPreview || sizingPreview) ? undefined : activeFigurePaper(documentFrame);
+  const separateTools = separatesCumulativeControls(spec, frame);
   const gallery = place === "gallery";
   const sample = place === "sample";
   const tightGallery = Boolean(frame?.trimExtraPaper && (gallery || sample));
@@ -183,8 +194,11 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
     {frame?.watermark === "top" && watermark}
     {(useTitle || useCaption) && <Head className={styles.cardHead}>
       <div inert={locked}>
-        {useTitle && (inlineTitle?.value !== undefined ? <div className={styles.inlineTitleForm} data-export-exclude="true">
-          <h2 id={titleId} className={styles.inlineTitleLabel}>更改图表标题</h2>
+        {useTitle && <>
+          {(separateTools || inlineTitle?.value === undefined) && <h2 data-frame-role="title" id={titleId} {...titleType} onDoubleClick={inlineTitle?.available ? inlineTitle.start : undefined}>
+            <span aria-hidden="true" />{spec.title.includes("\n") ? <b className={styles.authoredTitleBreaks}>{spec.title}</b> : spec.title}</h2>}
+          <CumulativePaperTool name="title">{inlineTitle?.value !== undefined ? <div className={styles.inlineTitleForm} data-export-exclude="true">
+          <h2 id={separateTools ? undefined : titleId} className={styles.inlineTitleLabel}>更改图表标题</h2>
           <textarea autoFocus rows={2} aria-label="更改图表标题" maxLength={100} value={inlineTitle.value}
             onChange={event=>inlineTitle.change(event.target.value)}
             onKeyDown={event=>{
@@ -197,12 +211,10 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
           <small className={styles.inlineTitleHint}>Shift + Enter 换行。保存前不改原图。</small>
           <button type="button" onClick={inlineTitle.cancel}>取消</button>
           <button type="button" onClick={inlineTitle.save} disabled={!inlineTitle.value.trim()}>保存标题</button>
-        </div> : <>
-          <h2 data-frame-role="title" id={titleId} {...titleType} onDoubleClick={inlineTitle?.available ? inlineTitle.start : undefined}>
-            <span aria-hidden="true" />{spec.title.includes("\n") ? <b className={styles.authoredTitleBreaks}>{spec.title}</b> : spec.title}</h2>
-          {inlineTitle && <button ref={inlineTitleTrigger} data-export-exclude="true" type="button" className={styles.titleQuickEdit}
-            onClick={inlineTitle.start} disabled={!inlineTitle.available}>改标题</button>}
-        </>)}
+        </div> :
+            inlineTitle && <button ref={inlineTitleTrigger} data-export-exclude="true" type="button" className={styles.titleQuickEdit}
+            onClick={inlineTitle.start} disabled={!inlineTitle.available}>改标题</button>}</CumulativePaperTool>
+        </>}
         {useCaption && <p data-frame-role="subtitle">{customMarks || (spec.kind === "linked" && changesLine(projected))
           ? chartCaption(spec, builtInId) : spec.description}</p>}
       </div>
@@ -218,10 +230,12 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
     {frame?.watermark === "bottom" && watermark}
     </FrameContent>
   </section>;
-  return tightGallery ? <TightPaperControls.Provider value={sample ? null : rangeControlHost === undefined ? tightControls : rangeControlHost}>
+  const framedArtwork = tightGallery ? <TightPaperControls.Provider value={sample ? null : rangeControlHost === undefined ? tightControls : rangeControlHost}>
     {artwork}
     {!sample && rangeControlHost === undefined && <div ref={setTightControls} data-export-exclude="true"
       className={styles.tightPaperControls} inert={locked || pending} />}
   </TightPaperControls.Provider> : artwork;
+  return separateTools ? <CumulativePaperBoundary proof={sample} external={gallery ? rangeControlHost : undefined}
+    locked={locked} pending={pending}>{framedArtwork}</CumulativePaperBoundary> : framedArtwork;
 }
 

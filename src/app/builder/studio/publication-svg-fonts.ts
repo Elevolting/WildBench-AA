@@ -160,20 +160,24 @@ export async function publicationWoff2Bytes(response: Response, limit: number) {
   return bytes.slice(0, offset);
 }
 
-export async function loadPublicationSvgFonts(chars: string) {
+export async function loadPublicationSvgFonts(chars: string, attempt?: AbortSignal) {
+  attempt?.throwIfAborted();
   const rules = localRules();
   await verifyPublicationFontInventory(rules, location.origin);
   const plan = publicationSvgFontPlan(chars, rules, location.origin);
   const fonts = [];
   let remaining = maxTotal;
-  const signal = AbortSignal.timeout(30000);
+  const transportDeadline=AbortSignal.timeout(30000);
+  const signal=attempt ? AbortSignal.any([attempt,transportDeadline]) : transportDeadline;
   for (const { url, unicodeRange } of plan) {
     const response = await fetch(url, { signal, mode: "same-origin", redirect: "error", credentials: "omit" });
     if (response.url !== url) throw new Error(assetError);
     const bytes = await publicationWoff2Bytes(response, remaining);
     await verifyPublicationFontBytes(url, bytes);
     remaining -= bytes.length;
+    attempt?.throwIfAborted();
     await new FontFace("WildBenchPublication", bytes.buffer).load();
+    attempt?.throwIfAborted(); // Browser decode may finish late; never start the next shard after cancellation.
     let raw = "";
     for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
     fonts.push({ unicodeRange, base64: btoa(raw) });

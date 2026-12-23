@@ -140,3 +140,6 @@ export function publicationNativeSvg(record: PublicationRecord, fonts: readonly 
     '" viewBox="0 0 1140 ' + height + '" font-family="' + svgFace + ', sans-serif">' + (css ? "<metadata>" + xml(publicationFontLicense) + "</metadata><style>" + css + "</style>" : "") +
     '<rect width="100%" height="100%" fill="' + ink.paper + '"/>' + markup.join("") + "</svg>";
 }
+
+// Shared safe escaping and verified embedded font CSS for additional native vector layouts.
+export { xml as escapeNativeSvgXml, fontCss as embeddedNativeSvgFontCss };

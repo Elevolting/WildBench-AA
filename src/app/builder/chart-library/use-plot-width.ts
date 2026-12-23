@@ -12,5 +12,5 @@ export function usePlotWidth(minimum: number) {
     observer.observe(viewport);
     return () => observer.disconnect();
   }, []);
-  return { ref, width: Math.max(minimum, viewportWidth) };
+  return { ref, width: Math.max(minimum, viewportWidth), measuredWidth: viewportWidth };
 }

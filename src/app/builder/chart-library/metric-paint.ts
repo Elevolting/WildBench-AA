@@ -1,8 +1,9 @@
-import { paints, seriesPaint, type FigureStyle } from "../../../shared/figure-style";
+import { paints, seriesPaint, validFigureOverrideId, type FigureStyle } from "../../../shared/figure-style";
 import { distinguishSeries, modelSeriesStyle } from "./series-identity";
 import { markContrast } from "./chart-bar-fill";
 import { figureRows, figureInk } from "../figure-paint";
-import type { MetricRow } from "./chart-spec";
+import type { ChartSpec, MetricRow } from "./chart-spec";
+import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 
 // Legacy chart rows have no permanent row IDs. Keep slots stable across value
 // changes, visibility, sorting and selection; identical identities share a slot.
@@ -97,6 +98,19 @@ export function providerPalette(style: FigureStyle | undefined, rows: readonly {
   return style && paints(style, "palette") ? figureRows(style, rows.map(row => row.provider)).colors : undefined;
 }
 
+/** Current colors are an input, not a cache: the joined provider palette may change without changing the chart. */
+export function galleryStyleSlots(spec: ChartSpec, groups: readonly { label: string; originalColor?: string }[] | undefined,
+  radarColors: readonly string[] | undefined, byMeasure: boolean, choices: { first?: number; second?: number }) {
+  const entries = groups ? groups.map(({ label, originalColor }) => ({ id: label, label, originalColor })) :
+    spec.kind === "radar" ? spec.rows.map((row, i) => ({ id: metricKey(row), originalColor: radarColors?.[i], label: metricLabel(row) })) : undefined;
+  const slots = "measures" in spec && spec.kind !== "radar" && chartDefinitions[spec.kind].palette
+    ? metricSlots(spec, byMeasure) : nominalSlots(spec, choices);
+  if (!entries) return slots;
+  return [...new Map(entries.map(item => [item.id, item])).values()].map(item => ({
+    ...item, paletteOnly: !validFigureOverrideId(item.id, "series"),
+  }));
+}
+
 export function markEdge(style: FigureStyle | undefined, color: string) {
   return style && markContrast(color, style.background) < 3 ? figureInk(style, style.text) : undefined;
 }
@@ -133,7 +147,7 @@ export function chartStyleMode(kind: import("./chart-spec").ChartSpec["kind"]) {
     case "linked": case "line": case "calibration": case "step": case "radar": return "series";
     case "heatmap": return "heatmap";
     case "rank-correlation": return "correlation";
-    case "ternary": case "personality-tree": case "fingerprint": case "cumulative": return "ink";
+    case "ternary": case "personality-tree": case "fingerprint": case "cumulative": case "histogram": case "bullet": case "area-bubble": case "band-line": return "ink";
     case "group": case "stack": case "share": case "matrix": case "benchmark-editions":
     case "paired": case "baseline": case "quarter": case "interval": case "box":
     case "personality-ranking": case "trait-elo": return "palette";

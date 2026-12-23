@@ -115,6 +115,12 @@ function number(value: unknown, key: keyof typeof figureLimits): number {
 
 const line = (value: unknown) => choice(value, ["auto", "solid", "dashed", "dotted"], "线型");
 const point = (value: unknown) => choice(value, ["auto", "circle", "square", "diamond"], "点形");
+/** Style editor and decoder must agree on bindable IDs; measure UTF-16 as older files did. */
+export function validFigureOverrideId(id: unknown, key: "rowColors" | "series"): id is string {
+  return typeof id === "string" && id.length > 0 && id === id.trim() && id.length <= (key === "rowColors" ? 128 : 240) &&
+    !Array.from(id).some(c => c.charCodeAt(0) < 32);
+}
+
 function overrides<T>(value: unknown, key: "rowColors" | "series", parse: (data: Record<string, unknown>, id: string) => T): T[] {
   if (!Array.isArray(value)) invalid(key);
   within(value.length, key);
@@ -122,8 +128,7 @@ function overrides<T>(value: unknown, key: "rowColors" | "series", parse: (data:
   return value.map(item => {
     const data = record(item, key === "rowColors" ? ["id", "color"] : ["id", "color", "lineStyle", "pointShape"]);
     const id = data.id;
-    if (typeof id !== "string" || !id || id !== id.trim() || id.length > (key === "rowColors" ? 128 : 240) ||
-        seen.has(id) || Array.from(id).some(c => c.charCodeAt(0) < 32)) invalid(key);
+    if (!validFigureOverrideId(id, key) || seen.has(id)) invalid(key);
     seen.add(id);
     return parse(data, id);
   });

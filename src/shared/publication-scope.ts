@@ -12,6 +12,11 @@ const privateLocation = [
 ];
 const credential = /(?:bearer\s+|(?:key|token|password|secret|signature)\s*[=:]|\b(?:sk-|ghp_|github_pat_)[a-z0-9_-]{16,})/i;
 
+/** Detection only. Never rewrite author text or persist a supposedly redacted copy. */
+export function unsafePublicationText(value:string, citationUrl=false):boolean {
+  const text=value.normalize("NFKC").replace(/\p{Cf}/gu,"");
+  return /[\p{Cc}\p{Cs}]/u.test(text) || credential.test(text) || (!citationUrl && privateLocation.some(pattern=>pattern.test(text)));
+}
 export const publicationExportLabels = { standard: "复算包", offline: "离线包", json: "快照 JSON" } as const;
 export type PublicationExport = keyof typeof publicationExportLabels;
 const imageLabels = { svg: "SVG", png: "PNG", pdf: "图像版 PDF", batch: "批量图片" } as const;
@@ -36,9 +41,7 @@ function inspectProjection(snapshot: PublicationSnapshot, mode: ScopeMode, prefi
   function checkText(value: string | null | undefined, label: string, citationUrl = false) {
     if (!value) return;
     // Normalization is for detection only. Preserve the original bytes and IDs.
-    const text = value.normalize("NFKC").replace(/\p{Cf}/gu, "");
-    if (/[\p{Cc}\p{Cs}]/u.test(text) || credential.test(text) ||
-        (!citationUrl && privateLocation.some(pattern => pattern.test(text)))) {
+    if (unsafePublicationText(value,citationUrl)) {
       throw new PublicationScopeError(mode, prefix + label);
     }
   }

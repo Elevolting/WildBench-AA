@@ -1,4 +1,8 @@
 import { chartDefinitions, chartFamilies } from "../../../shared/charts/chart-definitions";
+import { BandLineThumbnail } from "./band-line-view";
+import { AreaBubbleThumbnail } from "./area-bubble-view";
+import { BulletThumbnail } from "./bullet-view";
+import { HistogramThumbnail } from "./histogram-view";
 import motion from "../motion.module.css";
 import { projectMenuLabels } from "../project-menu-labels";
 import type { ChartExample } from "./chart-examples";
@@ -133,6 +137,10 @@ export function ChartLibraryNavigation({ cards, current, spec, joined, locked, s
             aria-current={current.id === item.id ? "true" : undefined}
             onClick={() => selectChart(item)}
           >
+            {item.spec.kind === "histogram" && <HistogramThumbnail spec={item.spec} />}
+            {item.spec.kind === "bullet" && <BulletThumbnail spec={item.spec} />}
+            {item.spec.kind === "area-bubble" && <AreaBubbleThumbnail spec={item.spec} />}
+            {item.spec.kind === "band-line" && <BandLineThumbnail spec={item.spec} />}
             {chartDefinitions[item.spec.kind].label}{item.id === "capability" ? " · 11-29/30 历史快照" : ""}
           </button>
         ))}

@@ -1,6 +1,9 @@
 import { Frame, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { figureLayoutSlots, figureLayoutSnapshot, updateFigureLayouts, type FigureLayoutSlot, figureTypeRoles, figureTypeWeights, validFigureTypeSize, type FigureTypeRole, type FigureTypeStyle, unframedTable, figureColumnVisualOrder, figureTablePreset, frameLimits, framePresets, parseFigureFrame, rankColumnWidthRange, tableDensityPresets, tableNumberLimits, validRankColumnWidth, validTableNumber, type FigureFrame, type FigureRankColumn, type FigureTable, type FigureTableDecoration, type FigureRowEmphasis } from "../../shared/figure-frame";
+import { figureLayoutSlots, figureLayoutSnapshot, updateFigureLayouts, type FigureLayoutSlot, validFigureTypeSize, type FigureTypeRole, type FigureTypeStyle, unframedTable, figureColumnVisualOrder, figureTablePreset, framePresets, parseFigureFrame, rankColumnWidthRange, tableNumberLimits, validRankColumnWidth, validTableNumber, type FigureFrame, type FigureRankColumn, type FigureTable, type FigureTableDecoration, type FigureRowEmphasis } from "../../shared/figure-frame";
+import { updateFrameField, updateFramePlotSize, tightenFramePaper, updateFrameType, updateFrameColumn, updateFrameEmphasis, updateFrameDecoration } from "./figure-frame-draft";
+import { FramePaperAppearanceFields, hasInvalidFrameNumber, type FrameNumberText } from "./frame-paper-appearance-fields";
+import { FrameTableAppearanceFields, tableFields, type TableNumberField } from "./frame-table-appearance-fields";
 import { ChoiceSelect } from "./choice-select";
 import { FrameTableFitPreview, FrameTableFreezePreview, FrameTableResizePreview } from "./chart-library/chart-preview";
 import { readFrameShelf, updateFrameShelf, type FrameShelf } from "./figure-frame-presets";
@@ -39,25 +42,6 @@ type Props = {
 
 const ratios = [{ value: "auto", label: "原始画布" }, ...["16:9", "1:1", "9:16"].map(value => ({ value, label: value }))];
 const layoutName: Record<FigureLayoutSlot, string> = { "16:9": "横版", "1:1": "方版", "9:16": "竖版" };
-const positions = [{ value: "top", label: "上方" }, { value: "bottom", label: "下方" }, { value: "hidden", label: "隐藏" }];
-const titleSizes = [{ value: "normal", label: "常规" }, { value: "large", label: "强调" }, { value: "small", label: "紧凑" }, { value: "hidden", label: "隐藏" }];
-const tableFields = [
-  ["rowHeight", "数据行最小高度"], ["headerHeight", "表头最小高度"], ["fontSize", "表格字号"],
-  ["lineHeight", "文字行距"], ["paddingY", "单元格上下内边距"], ["paddingX", "单元格左右内边距"],
-  ["gap", "格间距"], ["rankGap", "排名与分数间距"], ["logo", "模型图标尺寸"],
-] as const;
-const numberFields = [
-  ["padding", "纸张内边距"], ["gap", "区块间距"], ["plotHeight", "绘图区最小高度（0 自动）"],
-  ["borderWidth", "边框宽度"], ["radius", "外框圆角"],
-] as const;
-
-type FrameNumber = typeof numberFields[number][0];
-function validNumber(field: FrameNumber, raw: string) {
-  const [min, max] = frameLimits[field];
-  const value = Number(raw);
-  return raw !== "" && Number.isInteger(value) && value >= min && value <= max;
-}
-
 /** Scale an inspection copy only. Preserve the author's unscaled geometry
  * so neither advice nor a narrow dialog changes actual export layout. */
 function ShareWidthSample({ authorWidth, children }: { authorWidth?: number; children: ReactNode }) {
@@ -108,7 +92,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   const [draft, setDraft] = useState<FigureFrame>(() => figureLayoutSnapshot(value ?? startingFrame()));
   const [slot, setSlot] = useState<FigureLayoutSlot>();
   const slotBaseline = useRef("");
-  const [numberText, setNumberText] = useState<Partial<Record<FrameNumber, string>>>({});
+  const [numberText, setNumberText] = useState<FrameNumberText>({});
   const [tableText, setTableText] = useState<Partial<Record<keyof typeof tableNumberLimits, string>>>({});
   const [rankKey, setRankKey] = useState("");
   const [emphasisKey, setEmphasisKey] = useState("");
@@ -160,8 +144,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   const chosenColumn = draft.rankColumns?.find(item => item.key === rankKey);
   const widthsValid = Object.values(widthText).every(raw => raw === "" || validRankColumnWidth(Number(raw)));
   const validType = Object.values(typeText).every(raw => raw === "" || validFigureTypeSize(Number(raw)));
-  const validDraft = !widthsValid || !validType || numberFields.some(([field]) =>
-    numberText[field] !== undefined && !validNumber(field, numberText[field])) || tableFields.some(([field]) =>
+  const validDraft = !widthsValid || !validType || hasInvalidFrameNumber(numberText) || tableFields.some(([field]) =>
     tableText[field] !== undefined && (tableText[field] === "" || !validTableNumber(field, Number(tableText[field])))) ? null : preview;
 
   const [exporting, setExporting] = useState(false);
@@ -292,60 +275,52 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   }
 
   function change<K extends keyof FigureFrame>(field: K, next: FigureFrame[K]) {
-    setDraft(prior => {
-      const changed = { ...prior, [field]: next };
-      if (field !== "rankTint") delete changed.tableOnly;
-      if (field === "ratio") {
-        delete changed.trimExtraPaper;
-        delete changed.naturalPlotSize;
-        if (next === "auto") { delete changed.aspectInkWidth; delete changed.aspectPlotHeight; }
-      }
-      return changed;
-    });
+    setDraft(prior => updateFrameField(prior,field,next));
     setDeleting(false);
   }
 
   function changePlotSize({ width, height }: PlotSize) {
     if (stale || disabled) return;
-    setDraft(prior => {
-      const next = { ...prior };
-      if (width === undefined) delete next.aspectInkWidth;
-      else next.aspectInkWidth = width;
-      if (height === undefined || width === undefined) delete next.aspectPlotHeight;
-      else next.aspectPlotHeight = height;
-      if (prior.ratio === "auto" && !prior.trimExtraPaper) {
-        if (width !== undefined && height !== undefined) next.naturalPlotSize = true;
-        else delete next.naturalPlotSize;
-      }
-      return next;
-    });
+    setDraft(prior => updateFramePlotSize(prior,{width,height}));
   }
 
   function tightenPaper() {
     if (!aspectSource || !draft || draft.tableOnly || stale || disabled) return;
     const geometry = aspectSource;
     setNaturalPlotEdit(false);
-    setDraft(prior => {
-      const next: FigureFrame = { ...prior, ratio: "auto", trimExtraPaper: true, aspectInkWidth: geometry.width };
-      delete next.naturalPlotSize;
-      if (geometry.plotHeight !== undefined) next.aspectPlotHeight = geometry.plotHeight;
-      else delete next.aspectPlotHeight;
-      return next;
-    });
+    setDraft(prior => tightenFramePaper(prior,geometry));
     setDeleting(false);
   }
 
-  function changeType(role: FigureTypeRole, patch: FigureTypeStyle) {
+  function changeDensity(next: string) {
+    setTableText({});
     setDraft(prior => {
-      const next = { ...prior.tableType };
-      const item = { ...next[role], ...patch };
-      if (item.size === undefined && item.weight === undefined) delete next[role];
-      else next[role] = { ...(item.size !== undefined ? { size: item.size } : {}),
-        ...(item.weight !== undefined ? { weight: item.weight } : {}) };
-      const { tableType, ...rest } = prior;
-      void tableType;
-      return Object.keys(next).length ? { ...rest, tableType: next } : rest;
+      if (next) return { ...prior, table: figureTablePreset(next as FigureTable["density"]) };
+      const { table: _table, ...frame } = prior;
+      void _table;
+      return frame;
     });
+  }
+
+  function editTableNumber(field: TableNumberField, raw: string) {
+    setTableText(prior => ({ ...prior, [field]: raw }));
+    if (raw !== "" && validTableNumber(field, Number(raw))) {
+      setDraft(prior => prior.table ? { ...prior, table: { ...prior.table, [field]: Number(raw) } } : prior);
+    }
+  }
+
+  function resetTableNumber(field: TableNumberField) {
+    setTableText(prior => ({ ...prior, [field]: undefined }));
+    setDraft(prior => prior.table ? { ...prior, table: { ...prior.table, [field]: figureTablePreset(prior.table.density)[field] } } : prior);
+  }
+
+  function editTypeSize(role: FigureTypeRole, raw: string) {
+    setTypeText(prior => ({ ...prior, [role]: raw }));
+    if (raw === "" || validFigureTypeSize(Number(raw))) changeType(role, { size: raw ? Number(raw) : undefined });
+  }
+
+  function changeType(role: FigureTypeRole, patch: FigureTypeStyle) {
+    setDraft(prior => updateFrameType(prior,role,patch));
   }
 
   function moveRank(from: string, to: string) {
@@ -363,20 +338,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
 
   function changeColumn(patch: Partial<Omit<FigureRankColumn, "key">>, key = rankKey) {
     if (!key || !rankKeyCounts.has(key)) return;
-    setDraft(prior => {
-      const old = prior.rankColumns ?? [];
-      const existing = old.find(item => item.key === key);
-      const next = { ...existing, ...patch, key };
-      const kept = old.filter(item => item.key !== key);
-      const col = { key, ...(next.alias ? { alias: next.alias } : {}), ...(next.headerGroup ? { headerGroup: next.headerGroup } : {}), ...(next.width !== undefined ? { width: next.width } : {}),
-        ...(next.digits !== undefined ? { digits: next.digits } : {}), ...(next.showUnit ? { showUnit: next.showUnit } : {}),
-        ...(next.content ? { content: next.content } : {}), ...(next.align ? { align: next.align } : {}),
-        ...(next.vertical ? { vertical: next.vertical } : {}), ...(next.hidden ? { hidden: next.hidden } : {}) };
-      if (Object.keys(col).length > 1) kept.push(col);
-      const { rankColumns: _old, ...paper } = prior;
-      void _old;
-      return kept.length ? { ...paper, rankColumns: kept } : paper;
-    });
+    setDraft(prior => updateFrameColumn(prior,key,patch));
   }
 
   function updateRankWidth(raw: string, key = rankKey) {
@@ -388,34 +350,11 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
   }
   function changeEmphasis(flag?: Exclude<keyof FigureRowEmphasis, "key">, enabled?: boolean) {
     if (!activeEmphasisKey) return;
-    setDraft(prior => {
-      const entries = (prior.rowEmphasis ?? []).filter(row => row.key !== activeEmphasisKey);
-      if (flag) {
-        const entry = { ...prior.rowEmphasis?.find(row => row.key === activeEmphasisKey), key: activeEmphasisKey };
-        if (enabled) entry[flag] = true;
-        else delete entry[flag];
-        if (entry.bold || entry.outline || entry.highlight) entries.push(entry);
-      }
-      const next = { ...prior };
-      if (entries.length) next.rowEmphasis = entries;
-      else delete next.rowEmphasis;
-      return next;
-    });
+    setDraft(prior => updateFrameEmphasis(prior,activeEmphasisKey,flag,enabled));
   }
 
   function decorateTable(patch: Partial<FigureTableDecoration>) {
-    setDraft(prior => {
-      const next = { ...prior.tableDecoration, ...patch };
-      if (!next.rules || next.rules === "none") {
-        delete next.weight;
-        delete next.dash;
-      }
-      const tableDecoration = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as FigureTableDecoration;
-      const updated = { ...prior };
-      if (Object.keys(tableDecoration).length) updated.tableDecoration = tableDecoration;
-      else delete updated.tableDecoration;
-      return updated;
-    });
+    setDraft(prior => updateFrameDecoration(prior,patch));
   }
 
   function resizeColumn(key: string, width: number) {
@@ -721,105 +660,9 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
           <FigurePlotResize preview={previewRoot} value={{ width: draft.aspectInkWidth, height: draft.aspectPlotHeight }}
             disabled={Boolean(stale || disabled || placement || showShare)} change={changePlotSize} />}
         </div>
-        {rankMeasures && <fieldset className={styles.full}>
-          <legend>数值表排版</legend>
-          <label>表格密度
-            <ChoiceSelect id={id + "-table-density"} aria-label="表格密度" value={draft.table?.density ?? ""}
-              options={[{ value: "", label: "沿用旧稿外观" }, ...tableDensityPresets.map(p => ({ value: p.id, label: p.label }))]}
-              onChange={next => {
-                setTableText({});
-                setDraft(prior => {
-                  if (next) return { ...prior, table: figureTablePreset(next as FigureTable["density"]) };
-                  const { table: _table, ...frame } = prior;
-                  void _table;
-                  return frame;
-                });
-              }} />
-          </label>
-          {draft.table && tableFields.filter(([field]) => !nativeMatrixTable || !["gap", "rankGap"].includes(field)).map(([field, label]) => {
-            const value = draft.table![field];
-            const [min, max] = tableNumberLimits[field];
-            return <label key={field}>{label}
-              <input aria-label={label} type="number" min={min} max={max} step={1}
-                value={tableText[field] ?? value} onChange={event => {
-                  const raw = event.currentTarget.value;
-                  setTableText(prior => ({ ...prior, [field]: raw }));
-                  if (raw !== "" && validTableNumber(field, Number(raw))) {
-                    setDraft(prior => prior.table ? { ...prior, table: { ...prior.table, [field]: Number(raw) } } : prior);
-                  }
-                }} />
-              <button type="button" aria-label={label + "复位"} onClick={() => {
-                setTableText(prior => ({ ...prior, [field]: undefined }));
-                setDraft(prior => prior.table ? { ...prior, table: { ...prior.table, [field]: figureTablePreset(prior.table.density)[field] } } : prior);
-              }}>复位</button>
-            </label>;
-          })}
-        </fieldset>}
-        {rankMeasures && <fieldset className={styles.full}>
-          <legend>表格文字样式</legend>
-          <details className={styles.full}>
-            <summary>分项字号与字重</summary>
-            <p>留空表示沿用当前图表。Studio 原生矩阵没有逐指标名次，只有图库显示该项。</p>
-            {figureTypeRoles.filter(role => !nativeMatrixTable || role !== "rank").map(role => {
-              const label = { title: "榜单标题", header: "表头", model: "模型名", rank: "名次", value: "数值" }[role];
-              const text = typeText[role];
-              const invalid = text !== undefined && text !== "" && !validFigureTypeSize(Number(text));
-              return <div key={role} className={styles.typeRow}>
-                <label>{label}字号
-                  <input type="number" min={10} max={42} step={1} placeholder="沿用"
-                    aria-label={label + "字号"} value={text ?? draft.tableType?.[role]?.size ?? ""}
-                    aria-invalid={invalid || undefined} onChange={event => {
-                      const raw = event.currentTarget.value;
-                      setTypeText(prior => ({ ...prior, [role]: raw }));
-                      if (raw === "" || validFigureTypeSize(Number(raw))) changeType(role, { size: raw ? Number(raw) : undefined });
-                    }} />
-                </label>
-                <label>{label}字重
-                  <ChoiceSelect id={id + "-table-weight-" + role} aria-label={label + "字重"} value={draft.tableType?.[role]?.weight?.toString() ?? ""}
-                    options={[{ value: "", label: "沿用" }, ...figureTypeWeights.map(weight => ({ value: String(weight), label: String(weight) }))]}
-                    onChange={next => changeType(role, { weight: figureTypeWeights.find(weight => String(weight) === next) })} />
-                </label>
-                {invalid && <small>字号须为 10 到 42 的整数。</small>}
-              </div>;
-            })}
-          </details>
-        </fieldset>}
-        {rankMeasures && <fieldset className={styles.full}>
-          <legend>表格线与底色</legend>
-          <label>格线方向
-            <ChoiceSelect id={id + "-table-rules"} aria-label="格线方向" value={draft.tableDecoration?.rules ?? ""}
-              options={[{ value: "", label: "沿用原表" }, { value: "none", label: "无格线" }, { value: "rows", label: "仅横线" },
-                { value: "columns", label: "仅纵线" }, { value: "both", label: "横线和纵线" }]}
-              onChange={value => decorateTable({ rules: value ? value as FigureTableDecoration["rules"] : undefined })} />
-          </label>
-          {draft.tableDecoration?.rules && draft.tableDecoration.rules !== "none" && <>
-            <label>格线粗细
-              <ChoiceSelect id={id + "-table-rule-weight"} aria-label="格线粗细" value={String(draft.tableDecoration.weight ?? 1)}
-                options={[1, 2, 3, 4].map(n => ({ value: String(n), label: n + " 像素" }))}
-                onChange={value => decorateTable({ weight: Number(value) })} />
-            </label>
-            <label>格线线型
-              <ChoiceSelect id={id + "-table-rule-dash"} aria-label="格线线型" value={draft.tableDecoration.dash ?? "solid"}
-                options={[{ value: "solid", label: "实线" }, { value: "dashed", label: "虚线" }]}
-                onChange={value => decorateTable({ dash: value as FigureTableDecoration["dash"] })} />
-            </label>
-          </>}
-          <label>单元格圆角
-            <ChoiceSelect id={id + "-table-cell-radius"} aria-label="单元格圆角" value={String(draft.tableDecoration?.radius ?? "")}
-              options={[{ value: "", label: "沿用原表" }, ...[0, 4, 8, 12, 16].map(n => ({ value: String(n), label: n + " 像素" }))]}
-              onChange={value => decorateTable({ radius: value === "" ? undefined : Number(value) })} />
-          </label>
-          <label><input type="checkbox" checked={draft.tableDecoration?.striped === true}
-            onChange={event => decorateTable({ striped: event.currentTarget.checked ? true : undefined })} />隔行底色</label>
-          <label><input type="checkbox" checked={draft.tableDecoration?.groupFill !== undefined}
-            onChange={event => decorateTable({ groupFill: event.currentTarget.checked ? "#694795" : undefined })} />自定分组底色</label>
-          {draft.tableDecoration?.groupFill && <label>分组底色
-            <input type="color" aria-label="分组底色" value={draft.tableDecoration.groupFill}
-              onChange={event => decorateTable({ groupFill: event.currentTarget.value })} />
-          </label>}
-          <button type="button" onClick={() => decorateTable({ rules: undefined, radius: undefined, striped: undefined, groupFill: undefined })}>复位表格线与底色</button>
-          <small>只更改表格外观。隔行底色不会取代指标色阶；分组底色只用于已命名的分组表头。</small>
-        </fieldset>}
+        {rankMeasures && <FrameTableAppearanceFields id={id} nativeMatrixTable={nativeMatrixTable} draft={draft}
+          tableText={tableText} typeText={typeText} changeDensity={changeDensity} editTableNumber={editTableNumber}
+          resetTableNumber={resetTableNumber} editTypeSize={editTypeSize} changeType={changeType} decorateTable={decorateTable} />}
         {tableRows && <fieldset className={styles.full}>
           <legend>指定模型行强调</legend>
           <label>强调哪一行
@@ -964,45 +807,8 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
             <p>仅改变图上的写法，不改原值、单位或名次。</p>
           </>}
         </fieldset>}
-        <label>标题
-          <ChoiceSelect id={id + "-title"} aria-label="标题层级" value={draft.title} options={titleSizes}
-            onChange={next => change("title", next as FigureFrame["title"])} />
-        </label>
-        <label>副标题
-          <ChoiceSelect id={id + "-subtitle"} aria-label="副标题层级" value={draft.subtitle} options={titleSizes.filter(item => item.value !== "large")}
-            onChange={next => change("subtitle", next as FigureFrame["subtitle"])} />
-        </label>
-        {(["watermark", "source", "legend"] as const).map(field => <label key={field}>
-          {{ watermark: "水印", source: "来源", legend: "图例" }[field]}
-          <ChoiceSelect id={id + "-" + field} aria-label={{ watermark: "水印位置", source: "来源位置", legend: "图例位置" }[field]}
-            value={draft[field]} options={field === "legend" ? [{ value: "auto", label: "原位置" }, ...positions] : positions}
-            onChange={next => change(field, next as FigureFrame[typeof field])} />
-        </label>)}
-        {numberFields.map(([field, label]) => {
-          const text = numberText[field];
-          const invalid = text !== undefined && !validNumber(field, text);
-          const describedBy = invalid ? id + "-" + field + "-range" : undefined;
-          const [min, max] = frameLimits[field];
-          return <label key={field}>{label}
-            <input type="number" name={field} min={min} max={max} step={1}
-              value={text ?? draft[field]} aria-label={label}
-              aria-invalid={invalid || undefined} aria-describedby={describedBy}
-              onChange={event => {
-                const raw = event.currentTarget.value;
-                setNumberText(prior => ({ ...prior, [field]: raw }));
-                if (validNumber(field, raw)) change(field, Number(raw));
-              }} />
-            {invalid && <small id={describedBy}>请输入 {min} 至 {max} 的整数。</small>}
-          </label>;
-        })}
-        <label>边框颜色
-          <input type="color" aria-label="边框颜色" value={draft.borderColor} onChange={event => change("borderColor", event.currentTarget.value)} />
-        </label>
-        <label>纸张颜色
-          <input type="color" aria-label="纸张颜色" value={draft.background === "auto" ? "#ffffff" : draft.background}
-            onChange={event => change("background", event.currentTarget.value)} />
-        </label>
-        <button type="button" onClick={() => change("background", "auto")} disabled={draft.background === "auto"}>沿用作品底色</button>
+        <FramePaperAppearanceFields id={id} draft={draft} numberText={numberText} change={change}
+          recordNumberText={(field, raw) => setNumberText(prior => ({ ...prior, [field]: raw }))} />
         <label className={styles.full}>个人外框名称
           <input value={name} maxLength={48} onChange={event => { setName(event.currentTarget.value); setDeleting(false); }} />
         </label>

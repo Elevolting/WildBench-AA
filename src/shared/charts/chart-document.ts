@@ -34,6 +34,7 @@ export interface ChartDocument {
 export const defaultChartAppearance: ChartAppearance = { theme: "aa", paletteMode: "provider", labelPosition: "auto" };
 
 export function supportsVisibleRegisteredUnits(spec: ChartSpec): boolean {
+  if (spec.kind === "histogram" || spec.kind === "bullet" || spec.kind === "area-bubble" || spec.kind === "band-line") return false; // These quantitative plots always label the unit.
   if ("points" in spec) return Boolean(spec.x.unit || spec.y.unit);
   if ("measure" in spec) return Boolean(spec.measure.unit);
   if (spec.kind==="stack" || spec.kind==="share") {

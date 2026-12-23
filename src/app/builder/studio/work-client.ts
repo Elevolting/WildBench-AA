@@ -11,30 +11,52 @@ import {WorkConflict} from "./work-conflict";
 export {WorkConflict} from "./work-conflict";
 export class ItemListUnavailable extends Error {}
 
+/** Only a joined, ordinary GET of this exact saved item can issue this challenge.
+ * Keep the legacy error text for existing callers; don't infer a challenge from text. */
+export class ProtectedChartDetailRequired extends Error {
+  constructor(readonly library:string,readonly itemId:string,code:string) { super("请求未完成："+code); }
+}
+
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
-    verify?: () => void): Promise<T> {
-  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
+    verify?: () => void, readSignal?: AbortSignal): Promise<T> {
+  const headers:Record<string,string> = { ...joinedHeaders(), "Content-Type": "application/json" };
   const write = data !== undefined;
+  // Cancellation is a read option only. A mutating call with an unclear
+  // receipt keeps its existing protocol and operation-ID retry rules.
+  if(write && readSignal)throw new TypeError("取消信号仅用于只读请求。");
+  readSignal?.throwIfAborted();
   const payload = write ? await stagePayload(JSON.stringify(data), transfer) : undefined;
   for (let attempt = 0; ; attempt++) {
+    readSignal?.throwIfAborted();
     let response: Response;
     let json;
     try {
+      const timeout=AbortSignal.timeout(8000);
       response = await fetch(apiPrefix + path, {
         method: write ? method : "GET", headers,
-        body: payload, cache: "no-store", signal: AbortSignal.timeout(8000),
+        body: payload, cache: "no-store", signal: readSignal ? AbortSignal.any([readSignal,timeout]) : timeout,
       });
       json = await response.json();
     } catch (error) {
+      readSignal?.throwIfAborted(); // A cancelled GET must not start its normal retry.
       verify?.();
       if (!attempt) continue;
       throw new Error("未收到工作库回执，请先核对已保存版本。", { cause: error });
     }
+    readSignal?.throwIfAborted();
     if (response.status === 409) throw new WorkConflict("工作库已变化，未覆盖其他修改。");
     if (!write && path === itemsRoute && response.status === 503) {
       throw new ItemListUnavailable("请求未完成：" + (json.error ?? response.status));
     }
-    if (!response.ok) throw new Error("请求未完成：" + (json.error ?? response.status));
+    if (!response.ok) {
+      const code=json?.error, library=headers["X-WildBench-Library"];
+      const itemId=path.startsWith(itemsRoute+"/") ? path.slice(itemsRoute.length+1) : undefined;
+      if(!write && response.status===403 && validId(library) && validId(itemId) &&
+        (code==="PRIVATE_INTERVAL_CHART_REQUIRED" || code==="PRIVATE_LINKED_CHART_REQUIRED" || code==="PRIVATE_PAIRED_CHART_REQUIRED")){
+        throw new ProtectedChartDetailRequired(library,itemId,code);
+      }
+      throw new Error("请求未完成：" + (json.error ?? response.status));
+    }
     return json;
   }
 }
@@ -50,7 +72,7 @@ function activeTarget(items: WorkSummary[], id: string) {
 
 type ImportSource = { source: string; entries: LegacyEntry[] };
 export const workClient = {
-  read: (id: string) => request<Item>(itemsRoute + "/" + id),
+  read: (id: string, signal?: AbortSignal) => request<Item>(itemsRoute + "/" + id, undefined, "GET", undefined, undefined, signal),
   async directory(id?: string, mode?: "exact" | "list" | "studio-exact") {
     const library = mode ? joinedHeaders()["X-WildBench-Library"] : undefined;
     function verifyLibrary() {

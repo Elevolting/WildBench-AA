@@ -3,6 +3,7 @@ import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-item
 import { validId, type WorkSummary } from "../../shared/work-library";
 import { readMatrixFile, serializeMatrixDraft, type MatrixDraft } from "../../shared/matrix-document";
 import { request, workClient, WorkConflict } from "./studio/work-client";
+import { nativeObservationUnitConflict } from "../../shared/charts/native-observation-unit-merge";
 import { defaultChartAppearance } from "../../shared/charts/chart-document";
 import { joinedHeaders } from "./work-session-headers";
 
@@ -98,6 +99,10 @@ export async function saveJoinedChange(base: Item, document: string, operation?:
     check();
     if (current.id !== base.id || current.body.id !== base.id || current.version < base.version || current.body.kind !== kind) throw new WorkConflict("作品身份不匹配。");
     const latest = current.version ? comparable(kind, current.body.document) : null;
+    if (kind === "chart" && current.version !== base.version) {
+      const axis = nativeObservationUnitConflict(before, mine, latest);
+      if (axis) throw new WorkConflict(`${axis}的登记单位与另一版本的原值或界线同时改变，不能跨版本合并。本次未提交；请保留草稿，刷新核对后再保存。数值不会自动换算。`);
+    }
     let stableMatrix = false;
     if (kind === "matrix" && isMap(before) && isMap(mine) && isMap(latest)) {
       stableMatrix = ["rowIds", "columnIds"].every(key => Array.isArray(before[key]) &&

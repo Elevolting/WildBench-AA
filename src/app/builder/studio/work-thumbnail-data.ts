@@ -1,7 +1,8 @@
 import { readChartDocument } from "../../../shared/charts/chart-document";
 import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
 import { readDocumentJson } from "../../../shared/document-json";
-import { chartLabels, isScoreMeasure } from "../../../shared/charts/chart-spec";
+import { chartLabels, formatExactValue, isScoreMeasure } from "../../../shared/charts/chart-spec";
+import { histogramCounts } from "../../../shared/charts/histogram";
 import { apiPrefix } from "../../../shared/import-api";
 import { readMatrixFile } from "../../../shared/matrix-document";
 import { defaultMatrixPresentation } from "../../../shared/matrix-presentation";
@@ -68,6 +69,20 @@ export function thumbnailData(target: ThumbnailTarget, text: string) {
     spec.rows.slice(0, 4).map(({ name, median }) => ({ name, value: median })));
   if (spec.kind === "interval") return sample(appearance.theme, kind + spec.measure.label,
     spec.rows.slice(0, 4).map(({ name, value }) => ({ name, value })));
+  if (spec.kind === "band-line") return sample(appearance.theme, kind + "中线 · " + spec.measure.label + (spec.measure.unit ? "（" + spec.measure.unit + "）" : ""),
+    spec.rows.slice(0, 4).map(({ name, value }) => ({ name, value })));
+  if (spec.kind === "area-bubble") return sample(appearance.theme, kind + "面积量 · " + spec.measure.label + (spec.measure.unit ? "（" + spec.measure.unit + "）" : ""),
+    spec.rows.slice(0, 4).map(({ name, area }) => ({ name, value: area })));
+  if (spec.kind === "bullet") return sample(appearance.theme, kind + "实际值 · " + spec.measure.label + (spec.measure.unit ? "（" + spec.measure.unit + "）" : ""),
+    spec.rows.slice(0, 4).map(({ name, actual }) => ({ name, value: actual })));
+  if (spec.kind === "histogram") {
+    const { bins } = histogramCounts(spec.edges, spec.rows.map(row => row.value));
+    if (spec.measure.reversed) bins.reverse();
+    const format = (value: number) => formatExactValue(value, spec.measure.format);
+    return sample(appearance.theme, kind + "分箱频数", bins.slice(0, 4).map(bin => ({
+      name: "[" + format(bin.low) + ", " + format(bin.high) + (bin.closedRight ? "]" : ")"), value: bin.count,
+    })));
+  }
   const index = spec.measures.findIndex(measure => appearance.metricLabel !== undefined
     ? measure.label === appearance.metricLabel : isScoreMeasure(measure));
   if (index < 0) return sample(appearance.theme, chartLabels[spec.kind], []);

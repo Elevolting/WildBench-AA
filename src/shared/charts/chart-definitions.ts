@@ -4,7 +4,7 @@ export const personalityKinds = ["heatmap", "personality-tree", "personality-ran
 export const chartKinds = [
   "column", "category", "group", "stack", "share", "ternary", "matrix", "multiples", "radar",
   "scatter", "frontier", "linked", "line", "step", "calibration", "box", "interval",
-  "benchmark-editions",
+  "benchmark-editions", "histogram", "bullet", "area-bubble", "band-line",
   "paired", "baseline", "quarter", "cumulative", "rank-correlation", ...personalityKinds,
 ] as const satisfies readonly ChartSpec["kind"][];
 
@@ -28,6 +28,7 @@ export const chartDefinitions = {
   stack: { label: "堆叠柱图", family: "排名与构成", selection: "all", palette: true, tracksEditedValues: false },
   share: { label: "百分比堆叠", family: "排名与构成", selection: "all", palette: true, tracksEditedValues: false },
   ternary: { label: "三元构成图", family: "排名与构成", selection: "visible", palette: false, tracksEditedValues: true },
+  bullet: { label: "子弹图", family: "排名与构成", selection: "none", palette: false, tracksEditedValues: false },
   baseline: { label: "参考线对照榜", family: "排名与构成", selection: "none", palette: false, tracksEditedValues: false },
 
   matrix: { label: "能力排名连线", family: "能力与基准", selection: "all", palette: true, tracksEditedValues: false },
@@ -41,6 +42,7 @@ export const chartDefinitions = {
   fingerprint: { label: "模型个性指纹", family: "个性与特质", selection: "none", palette: false, tracksEditedValues: false },
   "trait-elo": { label: "双模型特质对比", family: "个性与特质", selection: "none", palette: false, tracksEditedValues: false },
 
+  "area-bubble": { label: "面积气泡图", family: "指标关系", selection: "none", palette: false, tracksEditedValues: false },
   scatter: { label: "关系散点图", family: "指标关系", selection: "none", palette: false, tracksEditedValues: false },
   frontier: { label: "帕累托前沿", family: "指标关系", selection: "none", palette: false, tracksEditedValues: false },
   linked: { label: "档位连线散点", family: "指标关系", selection: "none", palette: false, tracksEditedValues: false },
@@ -48,11 +50,13 @@ export const chartDefinitions = {
   calibration: { label: "概率校准图", family: "指标关系", selection: "none", palette: false, tracksEditedValues: false },
   "rank-correlation": { label: "指标秩相关", family: "指标关系", selection: "visible", palette: false, tracksEditedValues: true },
 
+  "band-line": { label: "区间带折线", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   line: { label: "时序折线图", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   step: { label: "历史阶梯图", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   quarter: { label: "季度聚合图", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   box: { label: "箱线图", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   interval: { label: "Elo 区间榜", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
+  histogram: { label: "自定义直方图", family: "趋势与分布", selection: "none", palette: false, tracksEditedValues: false },
   cumulative: { label: "经验累计分布", family: "趋势与分布", selection: "visible", palette: false, tracksEditedValues: true },
 } as const satisfies { [K in ChartSpec["kind"]]: ChartDefinition<K> };
 

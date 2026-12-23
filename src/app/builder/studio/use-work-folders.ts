@@ -1,0 +1,137 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiPrefix } from "../../../shared/import-api";
+import type { WorkSummary } from "../../../shared/work-library";
+import { folderName, readFolderIndex, readFolderCreate, readFolderMove, workFoldersRoute, type FolderCreate, type FolderMove } from "../../../shared/work-folders";
+import { joinedHeaders } from "../work-session-headers";
+import type { FolderIndex } from "./work-folders-panel";
+
+class FolderHttpFailure extends Error {
+  constructor(readonly status:number){super(status===409?"版本或目录已变化，请先只读核对。":"本次目录操作未获确认。");}
+}
+async function call(library:string,path:string,body?:object,signal?:AbortSignal) {
+  const headers=joinedHeaders();
+  if(headers["X-WildBench-Library"]!==library)throw new Error("工作库已切换。");
+  const timeout=AbortSignal.timeout(10000);
+  // Never auto-retry a write. Any unknown outcome retains the exact intent.
+  const response=await fetch(apiPrefix+workFoldersRoute+path,{
+    method:body?"POST":"GET",headers:{...headers,...(body?{"Content-Type":"application/json"}:{})},cache:"no-store",
+    ...(body?{body:JSON.stringify(body)}:{}),signal:signal?AbortSignal.any([signal,timeout]):timeout,redirect:"error",
+  });
+  if(!response.ok)throw new FolderHttpFailure(response.status);
+  const data=await response.json();
+  if(joinedHeaders()["X-WildBench-Library"]!==library||data?.library!==library)throw new Error("工作库或回执身份不一致。");
+  return data;
+}
+type Pending = {kind:"create";request:FolderCreate}|{kind:"move";request:FolderMove};
+const pendingMemory=new Map<string,Pending>();
+const key=(library:string)=>"wildbench.folder-intent.v1:"+library;
+function pendingRead(library:string):Pending|undefined {
+  const cached=pendingMemory.get(library);if(cached)return cached;
+  try{
+    const raw=sessionStorage.getItem(key(library));if(!raw)return;
+    const p=JSON.parse(raw);
+    if(p?.kind==="create")return {kind:"create",request:readFolderCreate(p.request)};
+    if(p?.kind==="move")return {kind:"move",request:readFolderMove(p.request)};
+  }catch{/* an unavailable tab cache must not block reading the directory */}
+}
+function pendingWrite(library:string,value:Pending|undefined) {
+  if(value)pendingMemory.set(library,value);else pendingMemory.delete(library);
+  try{if(value)sessionStorage.setItem(key(library),JSON.stringify(value));else sessionStorage.removeItem(key(library));}catch{/* Unique name and assignment CAS still prevent duplicate writes */}
+}
+type Captured={library:string;works:WorkSummary[]};
+function matchIntent(next:FolderIndex,intent:Pending) {
+  if(intent.kind==="create")return next.folders.some(f=>f.id===intent.request.folderId&&f.name===intent.request.name);
+  const r=intent.request,a=next.placements.get(r.id);
+  return !!a&&a.kind===r.kind&&a.baseVersion===r.baseVersion&&a.assignmentVersion===r.expectedAssignmentVersion+1&&a.folderId===r.folderId;
+}
+export function useWorkFolders(library:string,works:WorkSummary[]){
+  const [record,setRecord]=useState<{library:string;works:WorkSummary[];index:FolderIndex}>();
+  const [busy,setBusy]=useState(false);
+  const [reason,setReason]=useState("");
+  const [pending,setPending]=useState<Pending>();
+  const requestId=useRef(0),operation=useRef<symbol|null>(null);
+  const live=useRef({library,works});live.current={library,works};
+  const index=record?.library===library&&record.works===works?record.index:undefined;
+  const current=useCallback((c:Captured)=>live.current.library===c.library&&live.current.works===c.works&&joinedHeaders()["X-WildBench-Library"]===c.library,[]);
+  const read=useCallback(async(captured:Captured,signal?:AbortSignal)=>{
+    if(!current(captured))throw new Error("作品列表或工作库已变化。");
+    const id=++requestId.current;
+    const data=await call(captured.library,"/placements",undefined,signal);
+    const next=readFolderIndex(data,captured.works,captured.library);
+    if(!current(captured)||requestId.current!==id)throw new Error("目录读取期间作品列表已变化。");
+    setRecord({...captured,index:next});return next;
+  },[current]);
+  useEffect(()=>{
+    if(!library)return;
+    const abort=new AbortController(),c={library,works};
+    void read(c,abort.signal).catch(error=>{if(!abort.signal.aborted&&current(c)){setRecord(undefined);setReason(error instanceof Error?error.message:"目录未核对。");}});
+    return ()=>abort.abort();
+  },[library,works,read,current]);
+  useEffect(()=>{
+    operation.current=null;setPending(library?pendingRead(library):undefined);setReason("");setBusy(false);
+    return ()=>{operation.current=null;};
+  },[library]);
+  function begin(){
+    if(operation.current)return;
+    const c=live.current;if(!current(c))return;
+    const token=Symbol();operation.current=token;setBusy(true);return {c,token};
+  }
+  function relevant(op:{c:Captured;token:symbol}){return operation.current===op.token&&current(op.c);}
+  function done(op:{c:Captured;token:symbol}){
+    if(operation.current===op.token){operation.current=null;setBusy(false);}
+  }
+  function persist(op:{c:Captured;token:symbol},intent:Pending|undefined){
+    pendingWrite(op.c.library,intent);if(relevant(op))setPending(intent);
+  }
+  async function verify(){
+    const op=begin();if(!op)return;
+    try{
+      const next=await read(op.c),saved=pendingRead(op.c.library);
+      if(!relevant(op))return;
+      if(saved&&matchIntent(next,saved)){
+        persist(op,undefined);setReason("已按原目录/作品标识及版本真实读回。");
+      }else if(saved)setReason("尚未核准原操作。继续只读核对，或明确放弃此记录；不会自动重试。");
+      else setReason("目录已核对。");
+    }catch(e){if(relevant(op))setReason(e instanceof Error?e.message:"无法核对目录。");}
+    finally{done(op);}
+  }
+  async function perform(op:{c:Captured;token:symbol},intent:Pending){
+    persist(op,intent);setReason("已提交原参数，正只读核对，不会重复发送。");
+    let definiteFailure=false;
+    try{
+      const r=intent.request;
+      await call(op.c.library,intent.kind==="create"?"":"/works/"+(r as FolderMove).kind+"/"+encodeURIComponent((r as FolderMove).id),r);
+    }catch(e){definiteFailure=e instanceof FolderHttpFailure&&e.status>=400&&e.status<500;}
+    try{
+      if(!relevant(op))return;
+      const next=await read(op.c);if(!relevant(op))return;
+      if(matchIntent(next,intent)){
+        persist(op,undefined);setReason(intent.kind==="create"?"文件夹已创建并读回。":"已核对目录归属，作品内容版本不变。");
+      }else if(definiteFailure){
+        persist(op,undefined);setReason("服务拒绝此操作，且只读核对未见所请求变更。请重新选择。");
+      }else setReason("暂不能确认原操作，已保留待核记录。不要重复创建或移动。");
+    }catch{if(relevant(op))setReason("回执未能核对，请先只读核对原目录和作品版本。");}
+    finally{done(op);}
+  }
+  async function create(raw:string){
+    if(!index||busy||pending||pendingRead(library))return;
+    let name:string;try{name=folderName(raw);}catch{setReason("目录名须为有效的 1–60 字符。");return;}
+    const upgrade=index.schema<11;
+    if(upgrade&&!window.confirm("首次新建目录将升级工作库格式至 11；旧软件可能不能读取。请先保留整库备份。确认升级并创建此目录？"))return;
+    const op=begin();if(!op)return;
+    await perform(op,{kind:"create",request:{folderId:"folder-"+crypto.randomUUID(),name,expectedSchema:index.schema,confirmUpgrade:upgrade}});
+  }
+  async function move(target:WorkSummary,destination:string|null){
+    if(!index||busy||pending||pendingRead(library)||target.trashed)return;
+    const before=index.placements.get(target.id);
+    if(!before||before.kind!==target.kind||before.baseVersion!==target.version||before.folderId===destination||
+      (destination!==null&&!index.folders.some(f=>f.id===destination)))return;
+    const op=begin();if(!op)return;
+    await perform(op,{kind:"move",request:{id:before.id,kind:before.kind,baseVersion:before.baseVersion,expectedAssignmentVersion:before.assignmentVersion,folderId:destination}});
+  }
+  function abandon(){
+    if(busy||!pending||!window.confirm("仅放弃本浏览器对原操作的核对记录，不撤销已写入的目录；之后重新操作可能会冲突。确认放弃？"))return;
+    pendingWrite(library,undefined);setPending(undefined);setReason("已放弃本地核对记录，未修改工作库。请先只读核对。");
+  }
+  return {index,busy,reason,pending,verify,create,move,abandon};
+}

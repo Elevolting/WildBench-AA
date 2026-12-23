@@ -1,4 +1,7 @@
 import { modelBrand } from "../model-brand";
+import { useMemo } from "react";
+import { shortQuarterAxes,quarterMargins,quarterYAxisWidth,quarterXAxisHeight } from "../../../shared/charts/quarter-metric-axes";
+import { QuarterAxisProbe,useQuarterAxes } from "./quarter-axis-proof";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { figureHeaderUnit } from "../../../shared/figure-frame";
@@ -153,12 +156,14 @@ export function BaselineView({ spec, style }: { spec: MetricChartSpec; style?: F
 
 export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: FigureStyle }) {
   const legendPosition = useLegendPosition();
-  const {series:groups,quarters}=aggregateNativeQuarterSeries(spec.points,spec.quarterAggregation==="sum"?"sum":"median");
+  const aggregated=useMemo(()=>aggregateNativeQuarterSeries(spec.points,spec.quarterAggregation==="sum"?"sum":"median"),[spec.points,spec.quarterAggregation]);
+  const {series:groups,quarters}=aggregated, plan=useMemo(()=>shortQuarterAxes(spec,aggregated),[spec,aggregated]);
+  const {plot,full}=useQuarterAxes(plan), axes=full?plan:undefined;
   const colors = style && paints(style, "palette") ? figureRows(style, groups).colors : undefined;
   const series = groups.map((name) => {
     const points = spec.points.filter((point) => point.series === name);
     const providers = [...new Set(points.map((point) => point.provider))];
-    const inferredModel = providers.length === 1 && points.every((point) => point.name === name)
+    const inferredModel = spec.seriesRole === undefined && providers.length === 1 && points.every((point) => point.name === name)
       && Boolean(modelBrand({ name, provider: providers[0] }).logo);
     const provider = providers.length === 1 && spec.seriesRole !== "metric" && (spec.seriesRole === "model" || inferredModel)
       ? providers[0] : undefined;
@@ -185,11 +190,15 @@ export function QuarterView({ spec, style }: { spec: XYChartSpec; style?: Figure
     <p className={styles.reference}>按 UTC 自然季度汇总 · {spec.quarterAggregation === "sum" ? "求和" : "中位数"} · 缺失季度留空</p>
     {legendPosition === "top" && legend}
     <div className={styles.scroll} data-frame-plot-min-width={quarterPlotWidth}>
-      <div className={styles.quarterPlot} style={{ minWidth: quarterPlotWidth }} data-testid="quarter-plot">
-      <ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 15, right: 28, bottom: 22, left: 25 }}>
+      <div ref={plot} className={styles.quarterPlot} style={{ minWidth: quarterPlotWidth }} data-testid="quarter-plot"
+        data-quarter-axis={plan?(axes?"full":"auto"):undefined}>
+      {plan && <QuarterAxisProbe plan={plan}/>}
+      <ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={quarterMargins}>
         <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
-        <XAxis dataKey="quarter" tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} />
-        <YAxis domain={isSum ? [(dataMin: number) => Math.min(0, dataMin), (dataMax: number) => Math.max(0, dataMax)] : ["auto", "auto"]} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} reversed={spec.y.reversed} tickFormatter={(value: number) => formatValue(value, spec.y.format)} label={{ value: spec.y.label, angle: -90, position: "insideLeft", fill: "var(--ink-secondary)", fontSize: 12 }} />
+        {/* On this measured short metric only, separate the first quarter label from the last Y tick.
+            Recharts' tickMargin moves the text, not the plot or the data points. */}
+        <XAxis dataKey="quarter" {...(plan?{tickMargin:8}:{})} {...(axes?{ticks:axes.x,interval:0,height:quarterXAxisHeight}:{})} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} />
+        <YAxis {...(axes?{ticks:axes.y,interval:0,width:quarterYAxisWidth}:{})} domain={axes?[axes.y[0],axes.y[axes.y.length-1]]:isSum ? [(dataMin: number) => Math.min(0, dataMin), (dataMax: number) => Math.max(0, dataMax)] : ["auto", "auto"]} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} reversed={spec.y.reversed} tickFormatter={(value: number) => axes?(axes.yt[axes.y.indexOf(value)]??String(value)):formatValue(value, spec.y.format)} label={{ value: plan?.caption??spec.y.label, angle: -90, position: "insideLeft", fill: "var(--ink-secondary)", fontSize: 12 }} />
         <Tooltip cursor={false} contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }} itemStyle={{ color: "var(--ink)" }} formatter={(value) => typeof value === "number" ? formatValue(value, spec.y.format) : "缺测"} />
         {isSum && <ReferenceLine y={0} stroke="var(--ink)" />}
         {!isSum && styledSeries.map((item, index) => item.edge && (

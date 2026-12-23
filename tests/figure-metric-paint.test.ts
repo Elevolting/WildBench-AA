@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { barOutline, chartStyleMode, heatCell, markEdge, markRing, providerPalette } from "../src/app/builder/chart-library/metric-paint";
 import { chartKinds } from "../src/shared/charts/chart-definitions";
 import { markContrast } from "../src/app/builder/chart-library/chart-bar-fill";
-import { metricKey, metricLabel, metricPalette, metricSlots, nominalSlots, radarSeries } from "../src/app/builder/chart-library/metric-paint";
-import { figurePresets, seriesPaint } from "../src/shared/figure-style";
+import { galleryStyleSlots, metricKey, metricLabel, metricPalette, metricSlots, nominalSlots, radarSeries } from "../src/app/builder/chart-library/metric-paint";
+import { figurePresets, readFigureStyle, seriesPaint, validFigureOverrideId } from "../src/shared/figure-style";
+
+import type { MetricChartSpec } from "../src/shared/charts/chart-spec";
 
 const style = figurePresets[2].style;
 const rows = [
@@ -300,4 +302,47 @@ test("unrounded native heat cells choose ink for the actual surface, not quantiz
   assert.equal(nativeHeatInk({ ...style, background: "#ffffff", text: "#122334", applied: ["text"] })!(.496), "#122334");
   assert.equal(nativeHeatInk({ ...style, applied: ["positive"] }), undefined);
   assert.equal(nativeHeatInk(), undefined);
+});
+
+test("gallery style slots retain first position/last paint, distinguish absent and empty, and read the caller's current radar colors", () => {
+  const spec: MetricChartSpec = { kind: "group", title: "合成", description: "", source: "", referenceUrl: "#", rows,
+    measures: [{ label: "成本", format: "number", better: "lower", scale: "linear", reversed: false }] };
+  const project = (groups: { label: string; originalColor: string }[] | undefined) => galleryStyleSlots(spec, groups, undefined, true, {});
+  assert.deepEqual(project(undefined), metricSlots(spec, true));
+  assert.deepEqual(project([]), []); // Not the metric fallback.
+  const groups = ["A", "B", "A"].map((label, i) => ({ label, originalColor: ["#111111","#222222","#333333"][i] }));
+  assert.deepEqual(project(groups), [
+    { id: "A", label: "A", originalColor: "#333333", paletteOnly: false },
+    { id: "B", label: "B", originalColor: "#222222", paletteOnly: false },
+  ]);
+  const radar: MetricChartSpec = { ...spec, kind: "radar", rows: [rows[0], rows[1], { ...rows[0], values: [9,7] }] };
+  const before=JSON.stringify(radar);
+  for (const last of ["#114477","#775511"]) {
+    assert.deepEqual(galleryStyleSlots(radar, undefined, ["#111111","#222222",last], false, {}), [
+      { id: metricKey(rows[0]), label: metricLabel(rows[0]), originalColor: last, paletteOnly: false },
+      { id: metricKey(rows[1]), label: metricLabel(rows[1]), originalColor: "#222222", paletteOnly: false },
+    ]);
+  }
+  assert.equal(JSON.stringify(radar),before);
+  const paired: MetricChartSpec = { ...spec, kind: "paired" };
+  assert.deepEqual(galleryStyleSlots(paired, undefined, undefined, false, {}), nominalSlots(paired, {}));
+});
+
+test("gallery bindings and the saved style agree on exact characters; row and series limits, duplicate rejection stay distinct", () => {
+  const spec: MetricChartSpec = { kind: "group", title: "合成", description: "", source: "", referenceUrl: "#", rows, measures: [] };
+  const cases: [string,boolean,boolean][]=[
+    ["",false,false],[" 前",false,false],["后 ",false,false],["a\nb",false,false],["a\0b",false,false],
+    ["A/B",true,true],["a\u007fb",true,true],["🙂".repeat(64),true,true],
+    ["🙂".repeat(64)+"a",false,true],["🙂".repeat(120),false,true],["🙂".repeat(120)+"a",false,false],
+  ];
+  for (const [id,rowOK,seriesOK] of cases) {
+    const slots=galleryStyleSlots(spec,[{label:id,originalColor:"#aaaaaa"}],undefined,false,{});
+    assert.deepEqual(slots,[{id,label:id,originalColor:"#aaaaaa",paletteOnly:!seriesOK}]);
+    for (const [key,allowed] of [["rowColors",rowOK],["series",seriesOK]] as const) {
+      assert.equal(validFigureOverrideId(id,key),allowed);
+      const item={id,color:"#112233"}, read=()=>readFigureStyle({...style,[key]:[item]});
+      if (allowed) { assert.equal(read()[key]?.[0].id,id); assert.throws(()=>readFigureStyle({...style,[key]:[item,item]}),TypeError); }
+      else assert.throws(read,TypeError);
+    }
+  }
 });

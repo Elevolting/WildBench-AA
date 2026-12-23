@@ -6,14 +6,25 @@ import { getCustomProvider, useCustomProviders } from "../custom-logos";
 import { ProviderCapsuleField } from "../provider-capsule-picker";
 import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
+import { bandColumns, bandUtcColumns, bulletColumns, bubbleColumns, nativePasteRowLimit } from "../../../shared/charts/native-observation-table";
+import { isNativeObservationSpec, reindexObservations } from "../../../shared/charts/native-observation-order";
+import { NativeObservationOrder } from "./native-observation-order";
+import { nativeManualRowCapacity } from "./native-manual-row-capacity";
+import { bandBreakDraft } from "./band-break-draft";
+import { appendBlankNativeRow, nativeEditorColumns, pasteHistogramRows, pasteNativeTableRows } from "../../../shared/charts/native-observation-edit";
+import { NativeObservationCells, NativeObservationHeaders } from "./native-observation-cells";
+import { NativeObservationPaste } from "./native-observation-paste";
+import { BulletBandFields } from "./bullet-band-fields";
+import { HistogramPasteField } from "./histogram-paste-field";
+import { HistogramEdgeField } from "./histogram-edge-field";
 import { boxColumns } from "./box-columns";
 import { compositionAuthoringIssue } from "../../../shared/charts/matrix-chart-compatibility";
 import { supportsModelSelection } from "../../../shared/charts/chart-definitions";
 import { DateField, NumericTextInput } from "./chart-edit-inputs";
 import { ModelSelection } from "./model-selection";
-import { BenchmarkEditionFields } from "./benchmark-edition-editor";
+import { ChartMeasureFields } from "./chart-measure-fields";
 import { CalibrationObservationFields, ThresholdObservationFields } from "./chart-observation-fields";
-import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
+import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow } from "./chart-spec";
 import styles from "./library.module.css";
 
 type Mode = "visual" | "json";
@@ -39,71 +50,34 @@ function commonComposition(measures: readonly ChartMeasure[], field: "unit" | "c
   return first && measures.every(m=>m[field]===first) ? first : "";
 }
 
-function AxisCard({ title, axis, reversed, onChange }: { title: string; axis: ChartMeasure; reversed: boolean; onChange: (axis: ChartMeasure) => void }) {
-  return <fieldset className={builderStyles.editorSection}>
-    <legend>{title}</legend>
-    <div className={builderStyles.fieldGrid}>
-      <label className={builderStyles.field}>标签<input type="text" value={axis.label} onChange={event => onChange({ ...axis, label: event.target.value })} /></label>
-      <label className={builderStyles.field}>登记单位（不换算）
-        <input type="text" maxLength={32} value={axis.unit ?? ""}
-          onChange={event => onChange({ ...axis, unit: event.target.value || undefined })} />
-      </label>
-      <label className={builderStyles.field}>格式<select value={axis.format} onChange={event => onChange({ ...axis, format: event.target.value as ValueFormat })}>
-        <option value="number">数字</option><option value="usd">美元</option><option value="percent">百分比</option><option value="date">日期</option>
-      </select></label>
-      <label className={builderStyles.field}>尺度<select value={axis.scale} onChange={event => onChange({ ...axis, scale: event.target.value as ChartMeasure["scale"] })}>
-        <option value="linear">线性</option><option value="log">对数</option>
-      </select></label>
-      <label className={builderStyles.field}>表现方向<select value={axis.better} onChange={event => onChange({ ...axis, better: event.target.value as ChartMeasure["better"] })}>
-        <option value="higher">越高越好</option><option value="lower">越低越好</option>
-      </select></label>
-      {reversed && <label><input type="checkbox" checked={axis.reversed} onChange={event => onChange({ ...axis, reversed: event.target.checked })} /> 反转坐标轴</label>}
-    </div>
-  </fieldset>;
-}
-
-function TernaryMeasureFields({ measures, onChange }: { measures: readonly ChartMeasure[]; onChange: (measures: ChartMeasure[]) => void }) {
-  return <section className={builderStyles.editorSection}><h3>三个组成项</h3>
-    <div className={builderStyles.fieldGrid}>
-      <label className={builderStyles.field}>所属总量<input id="chart-ternary-component" type="text" maxLength={80}
-        value={measures[0].componentOf ?? ""}
-        onChange={event => onChange(measures.map(measure => ({ ...measure, componentOf: event.target.value })))} /></label>
-      <label className={builderStyles.field}>共同单位<input id="chart-ternary-unit" type="text" maxLength={32}
-        value={measures[0].unit ?? ""}
-        onChange={event => onChange(measures.map(measure => ({ ...measure, unit: event.target.value })))} /></label>
-      {measures.map((measure, index) => <label key={index} className={builderStyles.field}>组成项 {index + 1}
-        <input id={`chart-ternary-measure-${index}`} type="text" value={measure.label}
-          onChange={event => onChange(measures.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} />
-      </label>)}
-      <label className={builderStyles.field}>数值格式<select id="chart-ternary-format" value={measures[0].format}
-        onChange={event => onChange(measures.map(measure => ({ ...measure, format: event.target.value as ValueFormat })))}>
-        <option value="number">数字</option><option value="usd">美元</option><option value="percent">百分比</option>
-      </select></label>
-    </div>
-  </section>;
-}
-
-export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, onDraftChange }: {
+export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, onDraftChange, initialMode = "visual", onModeChange }: {
   spec: ChartSpec;
   active: boolean;
   onApply: (next: ChartSpec) => void;
   onClose: () => void;
   onDraftChange: (dirty: boolean) => void;
   logoWrites: ProviderLogoWrites;
+  initialMode?: Mode;
+  onModeChange?: (mode:Mode) => void;
 }) {
   const [draft, setDraft] = useState<ChartSpec>(spec);
+  const [breakDraft] = useState(() => bandBreakDraft(spec.kind==="band-line" ? spec.rows : []));
   const initialRowCount = "points" in spec ? spec.points.length : spec.rows.length;
   const nextId = useRef(initialRowCount);
   const editor = useRef<HTMLDivElement>(null);
   const [rowIds, setRowIds] = useState(() => Array.from({ length: initialRowCount }, (_, index) => index));
-  const [mode, setMode] = useState<Mode>("visual");
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const nativeRows = isNativeObservationSpec(draft) ? draft.rows : undefined;
+  const [addCapacity] = useState(() => nativeManualRowCapacity(nativeRows));
+  useLayoutEffect(() => { addCapacity.commit(nativeRows); }, [addCapacity, nativeRows]);
+  const fullNativeTable = !!nativeRows && nativeRows.length >= nativePasteRowLimit;
   const [json, setJson] = useState(() => JSON.stringify(spec, null, 2));
   const [error, setError] = useState("");
   const [inputInvalid, setInputInvalid] = useState(false);
   const original = JSON.stringify(spec, null, 2);
   const edited = mode === "json" ? json : JSON.stringify(draft, null, 2);
   useLayoutEffect(() => {
-    const invalid = mode === "visual" && Boolean(editor.current?.querySelector("input:invalid"));
+    const invalid = mode === "visual" && Boolean(editor.current?.querySelector("input:invalid, textarea:invalid"));
     onDraftChange(edited !== original || invalid);
   }, [edited, inputInvalid, mode, onDraftChange, original]);
   useCustomProviders();
@@ -112,16 +86,20 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   function changeMode(next: Mode): void {
     if (next === mode) return;
     if (next === "json") {
-      if (editor.current?.querySelector<HTMLInputElement>("input:invalid")?.reportValidity() === false) return;
+      if (editor.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input:invalid, textarea:invalid")?.reportValidity() === false) return;
       if ("points" in draft && (draft.thresholdHistory || draft.calibrationObservations)) {
         try { setJson(JSON.stringify(readChartSpec(JSON.stringify(draft)), null, 2)); }
         catch (issue) { setError(`请先更正原始观测：${errorMessage(issue)}`);return; }
       } else setJson(JSON.stringify(draft, null, 2));
+      if(draft.kind==="band-line")breakDraft.leaveVisual();
     } else {
       try {
         const parsed = readChartSpec(json);
         const count = "points" in parsed ? parsed.points.length : parsed.rows.length;
         const ids = Array.from({ length: count }, () => nextId.current++);
+        if(draft.kind==="band-line" || parsed.kind==="band-line"){
+          breakDraft.readJson(draft.kind==="band-line"?draft.rows:[],parsed.kind==="band-line"?parsed.rows:[]);
+        }
         setDraft(parsed);
         setRowIds(ids);
       } catch (caught) {
@@ -130,7 +108,9 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       }
     }
     setError("");
+    addCapacity.changing(nativeRows);
     setMode(next);
+    onModeChange?.(next);
   }
 
   function apply(): void {
@@ -138,7 +118,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       setError("已删除所有已选对象，请至少勾选一项再应用。");
       return;
     }
-    if (editor.current?.querySelector<HTMLInputElement>("input:invalid")?.reportValidity() === false) return;
+    if (editor.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input:invalid, textarea:invalid")?.reportValidity() === false) return;
     try {
       const validated = readChartSpec(mode === "json" ? json : JSON.stringify(draft));
       if (validated.kind === "stack" || validated.kind === "share") {
@@ -176,17 +156,28 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   }
 
   function addRow(): void {
+    if (!addCapacity.take(nativeRows)) return;
     const id = nextId.current++;
+    const observationId = isNativeObservationSpec(draft) ? crypto.randomUUID() : undefined;
     setRowIds(current => [...current, id]);
     setDraft(current => {
       if ("points" in current) return { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: [...current.points, { name: "", provider: "", series: "", x: Number.NaN, y: Number.NaN }] };
       if ("measures" in current) return { ...current, rows: [...current.rows, { name: "", provider: "", group: "", values: current.measures.map(() => null), publicApi: null }] };
+      if (isNativeObservationSpec(current)) return appendBlankNativeRow(current,id+1,observationId!);
       if (current.kind === "interval") return { ...current, rows: [...current.rows, { name: "", provider: "", low: Number.NaN, value: Number.NaN, high: Number.NaN, samples: null, rankRange: "" }] };
       return { ...current, rows: [...current.rows, { name: "", provider: "", low: Number.NaN, q1: Number.NaN, median: Number.NaN, q3: Number.NaN, high: Number.NaN }] };
     });
   }
 
+  function acceptPaste<T>(items:T[],append:boolean,project:(current:ChartSpec,rows:T[],append:boolean)=>ChartSpec):void {
+    addCapacity.changing(nativeRows);
+    const keys=items.map(()=>nextId.current++);
+    setRowIds(before=>append?[...before,...keys]:keys);
+    setDraft(current=>project(current,items,append));
+  }
+
   function deleteRow(index: number): void {
+    addCapacity.changing(nativeRows);
     setRowIds(current => current.filter((_, i) => i !== index));
     setDraft(current => {
       if ("points" in current) return { ...current, calibrationObservations: undefined, thresholdHistory: undefined, points: current.points.filter((_, i) => i !== index) };
@@ -199,9 +190,11 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   }
 
   const rows = "points" in draft ? draft.points : draft.rows;
+  const nativeColumns = isNativeObservationSpec(draft) ? nativeEditorColumns(draft) : [];
+  const breakOff = draft.kind==="band-line" ? breakDraft.capture() : undefined;
   const boxFields = draft.kind === "box" ? boxColumns(draft.whiskerPercentiles) : [];
   return <div ref={editor} className={styles.jsonEditorPanel} data-export-exclude="true"
-    onChange={() => setInputInvalid(Boolean(editor.current?.querySelector("input:invalid")))}>
+    onChange={() => setInputInvalid(Boolean(editor.current?.querySelector("input:invalid, textarea:invalid")))}>
     <div className={styles.groupPicker} role="group" aria-label="编辑模式">
       <button type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>可视化排榜与坐标轴配置</button>
       <button type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
@@ -239,12 +232,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
           </label>
         </div>
       </section>}
-      {draft.kind === "benchmark-editions" ? <BenchmarkEditionFields spec={draft} onChange={update => setDraft(current => current.kind === "benchmark-editions" ? update(current) : current)} /> :
-        draft.kind === "ternary" ? <TernaryMeasureFields measures={draft.measures}
-          onChange={measures => setDraft(current => current.kind === "ternary" ? { ...current, measures } : current)} /> :
-      <section className={builderStyles.editorSection}><h3>坐标轴配置</h3>
-        {"points" in draft ? <div className={builderStyles.metaGrid}>{(["x", "y"] as const).map(key => <div key={key} className={builderStyles.axisCard}><AxisCard title={key === "x" ? "X 轴配置" : "Y 轴配置"} axis={draft[key]} reversed={true} onChange={axis => setDraft(current => "points" in current ? { ...current, [key]: axis } : current)} /></div>)}</div> : "measures" in draft ? <div className={builderStyles.metaGrid}>{draft.measures.map((axis, index) => <div key={index} className={builderStyles.axisCard}><AxisCard title={`指标 ${index + 1}`} axis={axis} reversed={draft.kind === "baseline" || draft.kind === "paired" || draft.kind === "cumulative"} onChange={next => setDraft(current => "measures" in current ? { ...current, measures: current.measures.map((item, i) => i === index ? next : current.kind === "paired" ? { ...item, reversed: next.reversed } : item) } : current)} /></div>)}</div> : <div className={builderStyles.axisCard}><AxisCard title="指标配置" axis={draft.measure} reversed={true} onChange={axis => setDraft(current => "measure" in current ? { ...current, measure: axis } : current)} /></div>}
-      </section>}
+      <ChartMeasureFields draft={draft} setDraft={setDraft}/>
       {"points" in draft && !draft.thresholdHistory && <>
         <label className={builderStyles.field}>系列含义 <select value={draft.seriesRole??""}
           onChange={e=>{const value=e.target.value;setDraft(current=>"points" in current?{...current,seriesRole:value==="model"||value==="metric"?value:undefined}:current);}}>
@@ -254,6 +242,20 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
           onChange={e=>{const value=e.target.value==="median"?"median":"sum";setDraft(current=>current.kind==="quarter"?{...current,quarterAggregation:value}:current);}}>
           <option value="sum">求和</option><option value="median">中位数</option>
         </select></label>}
+      </>}
+      {(draft.kind === "bullet" || draft.kind === "area-bubble" || draft.kind === "band-line") &&
+        <NativeObservationPaste count={draft.rows.length} bandRows={draft.kind==="band-line"?draft.rows:undefined} columns={draft.kind === "bullet" ? bulletColumns : draft.kind === "area-bubble" ? bubbleColumns : draft.x.format === "date" ? bandUtcColumns : bandColumns}
+          onPending={pending => setInputInvalid(pending)} apply={(items,append)=>{
+            if(draft.kind==="band-line")breakDraft.paste(draft.rows,items,append);
+            acceptPaste(items,append,pasteNativeTableRows);
+          }} />}
+      {draft.kind === "bullet" && <BulletBandFields bands={draft.bands} measure={draft.measure}
+        change={bands => setDraft(current => current.kind === "bullet" ? { ...current, bands } : current)} />}
+      {draft.kind === "histogram" && <>
+        <HistogramEdgeField edges={draft.edges}
+          change={edges => setDraft(current => current.kind === "histogram" ? { ...current, edges } : current)} />
+        <HistogramPasteField count={draft.rows.length} onPending={pending => setInputInvalid(pending)}
+          apply={(rows,append)=>acceptPaste(rows,append,pasteHistogramRows)} />
       </>}
       {draft.kind==="baseline"&&<section className={builderStyles.editorSection}>
         <h3>参考值</h3>
@@ -276,13 +278,24 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
             bounds[index]=value??Number.NaN;return {...current,whiskerPercentiles:bounds};
           })}/>)}
       </section>}
+      {isNativeObservationSpec(draft) && <NativeObservationOrder key={draft.kind} spec={draft} apply={order=>{
+        if(editor.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input:invalid, textarea:invalid")?.reportValidity()===false) return false;
+        addCapacity.changing(nativeRows);
+        setRowIds(previous=>order.map(i=>previous[i]));
+        setDraft(current=>isNativeObservationSpec(current) && current.kind===draft.kind ? reindexObservations(current,order) : current);
+        return true;
+      }}/>}
       {"points" in draft && draft.thresholdHistory ? <ThresholdObservationFields key="threshold" draft={{...draft,thresholdHistory:draft.thresholdHistory}} onChange={setDraft} />
         : "points" in draft && draft.calibrationObservations ? <CalibrationObservationFields key="calibration" draft={{...draft,calibrationObservations:draft.calibrationObservations}} onChange={setDraft} />
         : <section className={builderStyles.editorSection}><h3>可视化数据表</h3>
-        <button type="button" className={builderStyles.chipBtn} onClick={addRow}>添加行</button>
+        <button type="button" className={builderStyles.chipBtn} onClick={addRow} disabled={fullNativeTable || undefined}
+          aria-describedby={fullNativeTable ? "native-add-row-limit" : undefined}>添加行</button>
+        {fullNativeTable && <p id="native-add-row-limit" role="status" className={styles.inlineNote}>
+          已达 {nativePasteRowLimit} 条观测上限，仍可编辑现有行。要新增，请先删除一行；也可在粘贴区明确选择替换全部草稿观测。
+        </p>}
         <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
-          <th>{"points" in draft ? "名称" : "模型名"}</th><th>厂商</th>
-          {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th><th>样本量</th>{draft.kind==="linked"&&<th>连线顺序</th>}{(draft.kind==="line"||draft.kind==="step")&&<th>断开前一段</th>}</> : "measures" in draft ? <><th>分组</th>{draft.measures.map((_, index) => <th key={index}>{metricColumnLabel(draft, index)}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : boxFields.map(({ key, label }) => <th key={key} scope="col" data-box-column={key}>{label}</th>)}
+          <th>{"points" in draft || isNativeObservationSpec(draft) ? "名称" : "模型名"}</th><th>厂商</th>
+          {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th><th>样本量</th>{draft.kind==="linked"&&<th>连线顺序</th>}{(draft.kind==="line"||draft.kind==="step")&&<th data-break-before-heading>断开前一段</th>}</> : "measures" in draft ? <><th>分组</th>{draft.measures.map((_, index) => <th key={index}>{metricColumnLabel(draft, index)}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : isNativeObservationSpec(draft) ? <NativeObservationHeaders spec={draft} columns={nativeColumns}/> : boxFields.map(({ key, label }) => <th key={key} scope="col" data-box-column={key}>{label}</th>)}
           <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}>
             <td><input type="text" aria-label={`第 ${index + 1} 行名称`} value={row.name} onChange={event => updateText(index, "name", event.target.value)} /></td>
             <td><ProviderCapsuleField id={`chart-editor-provider-${index}`} compact ariaLabel={`第 ${index + 1} 行厂商`}
@@ -317,18 +330,20 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
               {(["low", "value", "high"] as const).map(key => <td key={key}><NumericTextInput format={draft.measure.format} label={`第 ${index + 1} 行${intervalFieldLabels[key]}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>)}
               <td><NumericTextInput format="number" label={`第 ${index + 1} 行样本数`} value={row.samples} onChange={value => { setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, samples: value } : item) } : current); }} /></td>
               <td><input type="text" aria-label={`第 ${index + 1} 行名次区间`} value={row.rankRange} onChange={event => { const value = event.target.value; setDraft(current => current.kind === "interval" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, rankRange: value } : item) } : current); }} /></td>
-            </> : draft.kind === "box" && "q1" in row ? boxFields.map(({ key, label }) => <td key={key} data-box-column={key}><NumericTextInput format={draft.measure.format} label={`第 ${index + 1} 行 ${label}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
+            </> : isNativeObservationSpec(draft) ? <NativeObservationCells spec={draft} index={index} columns={nativeColumns} setDraft={setDraft} breakOff={breakOff}/> : draft.kind === "box" && "q1" in row ? boxFields.map(({ key, label }) => <td key={key} data-box-column={key}><NumericTextInput format={draft.measure.format} label={`第 ${index + 1} 行 ${label}`} value={row[key]} onChange={value => updateNumber(index, key, value)} /></td>) : null}
             <td>
               {draft.kind === "ternary" && "values" in row && <label><input id={`chart-ternary-hidden-${index}`} type="checkbox" checked={row.hidden === true}
                 onChange={event => {
                   const hidden = event.target.checked;
                   setDraft(current => current.kind === "ternary" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, hidden } : item) } : current);
                 }} /> 隐藏</label>}
-              <button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn}`} aria-label={`删除第 ${index + 1} 行`} onClick={() => deleteRow(index)}>删除</button>
+              <button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn} ${styles.rowDelete}`} aria-label={`删除第 ${index + 1} 行`} onClick={() => deleteRow(index)}>删除</button>
             </td>
           </tr>)}</tbody></table></div>
       </section>}
-      <section className={builderStyles.editorSection}><h3>自定义厂商 Logo</h3><div className={builderStyles.colorSwatches}>{providers.map(provider => {
+      {isNativeObservationSpec(draft) ? <p id="native-chart-provider-logo-scope" className={styles.inlineNote}>
+        本图成品不嵌入厂商 Logo。行内厂商名称仍可改；共享 Logo 请在页顶「厂商库」管理。
+      </p> : <section className={builderStyles.editorSection}><h3>自定义厂商 Logo</h3><div className={builderStyles.colorSwatches}>{providers.map(provider => {
         const entry = getCustomProvider(provider);
         const logo = providerBrand(provider).logo;
         return (
@@ -340,7 +355,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
             {entry?.logo && <button type="button" className={builderStyles.logoResetBtn} disabled={logoWrites.pending} onClick={() => logoWrites.remove(provider, entry)} aria-label={`重置 ${provider} Logo`}>×</button>}
           </div>
         );
-      })}</div></section>
+      })}</div></section>}
     </>}
     <div className={styles.jsonEditorActions}><button type="button" id="library-visual-cancel" disabled={logoWrites.pending} className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" disabled={logoWrites.pending} className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
   </div>;

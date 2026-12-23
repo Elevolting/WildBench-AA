@@ -1,4 +1,8 @@
 import { evaluationBatchRoute } from "../shared/evaluation-batch";
+import { workFoldersRoute } from "../shared/work-folders";
+import { folderRoutes } from "./work-library/folder-routes";
+import { nativeChartPublicationRoute } from "../shared/native-chart-publication-route";
+import { nativeChartPublicationRoutes } from "./work-library/native-chart-publication-routes";
 import { evaluationRoutes } from "./work-library/evaluation-routes";
 import { Hono, type Handler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -67,6 +71,8 @@ export function createApi(build: BuildInfo, store?: WorkStore) {
       try { return context.json({ library: identity.id, usage: store.libraryUsage() }); }
       catch { return context.json({ error: "USAGE_UNAVAILABLE" }, 503); }
     });
+    api.route(workFoldersRoute, folderRoutes(store, identity.id));
+    api.route(nativeChartPublicationRoute, nativeChartPublicationRoutes(store, identity.id));
     api.route(evaluationBatchRoute, evaluationRoutes(store, identity.id));
     api.route("/packs", packRoutes(store));
     api.route(workRoute, workRoutes(store));

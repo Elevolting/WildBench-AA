@@ -117,11 +117,7 @@ export function workRoutes(store: WorkStore, items = false) {
   routes.get("/", c => {
     const library = c.req.header("X-WildBench-Library");
     const hiddenPaired = items ? store.unscopedPairedSummaries(library) : undefined;
-    const visible = (row: { id: string }) => !items ||
-      (!hiddenPaired?.has(row.id) && store.canListCalibrationSummary(row.id, library) &&
-        store.canListQuarterSummary(row.id, library) && store.canListRawMetricSummary(row.id, library) &&
-        store.canListBenchmarkEditionSummary(row.id, library) && store.canListPersonalitySummary(row.id, library) &&
-        store.canListProtectedLinkedChartSummary(row.id, library) && store.canListProtectedPairedChartSummary(row.id, library));
+    const visible = (row: { id: string }) => !items || store.canListDirectoryItem(row.id,library,hiddenPaired);
     if (c.req.query("order") === "edited") {
       if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
       return c.json({ items: store.recentEdits(items).filter(visible) });

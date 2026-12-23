@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { joinedHeaders } from "../work-session-headers";
 import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
-import {isCenterPrivateMatrixText,centerPrivateMatrixNotice} from "./center-private-matrix-policy";
 import { CenterTimelineRequired } from "./center-timeline-open";
 import { CenterProtectedMatrixRequired, matchesPrivateOpenChallenge, privateOpenChallenge, type CenterPrivateOpenChallenge } from "./center-private-open-challenge";
-import { centerIntervalNotice, isCenterIntervalDenied, ordinaryCenterItem } from "./center-studio-open";
-import { CenterGalleryIntervalRequired, isCenterGalleryIntervalDenied } from "./center-gallery-interval-open";
-import { legacyFixtures } from "../../../shared/work-fixtures";
-import { itemsRoute, normalizeDocument, readPortable, type Item } from "../../../shared/work-items";
-import { workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
-import { downloadJson } from "../download-json";
+import { ordinaryCenterItem } from "./center-studio-open";
+import { readCenterVersion as fetchVersion, requestOrdinaryCenter as ordinaryCenterRequest,
+  writeCenterDocument as write, exportCenterPortable as portable } from "./center-document-actions";
+import {
+  centerAssetInput as newAsset, centerChartInput as chartInput, centerMatrixInput as matrixInput,
+  centerTemplate as create, type CenterEntry as Entry,
+} from "./center-entry-inputs";
+import { itemsRoute, readPortable, type Item } from "../../../shared/work-items";
+import type { WorkSnapshot, WorkSummary } from "../../../shared/work-library";
 import { RankingCreationNotice } from "../_leaderboards/ranking-board-controls";
 import { confirmRankingCreate, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
 import { workClient, WorkConflict, request } from "./work-client";
@@ -20,11 +22,13 @@ import {
 import { commitAsset, dismissAsset, pendingAsset, type AssetInput } from "./asset-intent";
 import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { commitMatrix, dismissMatrix, pendingMatrix, type MatrixInput } from "./matrix-create-intent";
-import { projectWorkPortableEntry } from "./work-portable-export";
 import { WorkMetadataPanel } from "./work-metadata-panel";
 import { WorkPublicationPanel } from "./work-publication-panel";
 import { WorkMaintenance } from "./work-maintenance";
 import { EvaluationImportPanel } from "./evaluation-import-panel";
+import { WorkLocalChartBatch } from "./work-local-chart-batch";
+import { WorkFoldersPanel, type FolderFilter } from "./work-folders-panel";
+import { useWorkFolders } from "./use-work-folders";
 import { WorkPublicationBatch } from "./work-publication-batch";
 import { WorkHistoryPanel } from "./work-history-panel";
 import type { HistoryReceipt } from "./work-history-client";
@@ -32,125 +36,8 @@ import styles from "./work-hub.module.css";
 
 const kindNames = { ranking: "单榜", matrix: "矩阵", chart: "图表", asset: "素材" };
 type Kind = keyof typeof kindNames;
-type Entry = WorkSnapshot | Item;
 type NewRanking = { action: "center-create" | "center-copy" | "center-import"; entry: Entry; title?: string };
 type History = Awaited<ReturnType<typeof workClient.history>>["versions"];
-
-async function ordinaryCenterRequest<T>(pending: Promise<T>) {
-  try { return await pending; }
-  catch (error) {
-    if (isCenterIntervalDenied(error)) throw new WorkConflict(centerIntervalNotice);
-    if (isCenterGalleryIntervalDenied(error)) throw new CenterGalleryIntervalRequired();
-    throw error;
-  }
-}
-
-async function fetchVersion(work: WorkSummary): Promise<Entry> {
-  const path = work.kind === "ranking" ? workRoute : itemsRoute;
-  const value = await ordinaryCenterRequest(request<Entry>(path + "/" + work.id));
-  if (value.id !== work.id || value.body.id !== work.id ||
-      ("dataset" in value.body ? "ranking" : value.body.kind) !== work.kind || value.version !== work.version) throw new WorkConflict("原作品已经变化，请刷新后再操作。");
-  if ("kind" in value.body && value.body.kind === "matrix" && isCenterPrivateMatrixText(value.body.document)) {
-    throw new WorkConflict(centerPrivateMatrixNotice);
-  }
-  return value;
-}
-
-function newAsset(action: AssetInput["action"], { id, version, body }: Entry, alias?: string): AssetInput {
-  if (!("kind" in body) || body.kind !== "asset" || body.id !== id) throw new WorkConflict("素材来源不一致。");
-  const data = JSON.parse(body.document);
-  if (alias) data.alias = alias;
-  const document = normalizeDocument("asset", JSON.stringify(data));
-  return { action, source: action === "create" ? "" : id, version, body: { ...body, document } };
-}
-
-function chartInput({ body, id, version }: Entry, title?: string): ChartCreateInput {
-  if (!("kind" in body) || body.kind !== "chart" || body.id !== id) {
-    throw new WorkConflict("图表标识不一致，请重新选择。");
-  }
-  // Portable data retains its own title, original identity and envelope.
-  if (title === undefined) return { action: "import", source: id, version, body };
-  // A sample's temporary ID must not make the same template retry look new.
-  const document = JSON.stringify({ ...JSON.parse(body.document), title });
-  return { action: "create", source: "", version: 0, body: { ...body, id: "", document } };
-}
-
-function matrixInput(action: MatrixInput["action"], entry: Entry, title?: string): MatrixInput {
-  const { body, id, version } = entry;
-  if (!("kind" in body) || body.kind !== "matrix" || body.id !== id) {
-    throw new WorkConflict("矩阵标识不一致，请重新选择作品。");
-  }
-  const data = JSON.parse(body.document);
-  if (title) data.spec.title = title;
-  const source = action === "create" ? "" : id;
-  return { action, source, version,
-    body: { ...body, id: source, document: JSON.stringify(data) } };
-}
-
-async function write({ body, id, version }: Entry, title?: string) {
-  const single = "dataset" in body;
-  const path = single ? workRoute : itemsRoute;
-  if (single) {
-    if (title) body.dataset.title = title;
-    body.updatedAt = new Date().toISOString();
-  } else {
-    if (body.kind === "chart" && isProtectedChartWorkText(body.document)) {
-      throw new WorkConflict("受保护箱线图请通过「打开」前往图表库修改标题；原件未更改。");
-    }
-    const data = JSON.parse(body.document);
-    if (title) {
-      if (body.kind === "asset") data.alias = title;
-      else if (body.kind === "matrix") data.spec.title = title;
-      else data.title = title;
-    }
-    body.document = normalizeDocument(body.kind, JSON.stringify(data));
-  }
-  return request(path + "/" + id, { body: { ...body, id }, baseVersion: version, operationId: crypto.randomUUID() }, "PUT");
-}
-
-function create(kind: Kind): Entry {
-  const id = crypto.randomUUID();
-  const samples = legacyFixtures();
-  if (kind === "ranking") {
-    const body = JSON.parse(samples[0].raw).boards[0];
-    body.dataset.models = [{ rowId: crypto.randomUUID(), name: "模型 1", provider: "自建", score: 0, cost: null, publicApi: null }];
-    return { body, version: 0, id };
-  }
-  const text = kind === "matrix" ? samples[2].raw : kind === "chart" ? JSON.parse(samples[3].raw).document :
-    JSON.stringify({ name: "自建厂商", color: "#7c3aed", logo: null });
-  return { body: { id, kind, document: normalizeDocument(kind, text) }, version: 0, id };
-}
-
-// Do not fetch arbitrary URLs in a restored file. Only permit the same built-in artwork paths as readModelArtwork.
-async function portable(source: Entry) {
-  if ("kind" in source.body && source.body.kind === "matrix" && isCenterPrivateMatrixText(source.body.document)) {
-    throw new WorkConflict(centerPrivateMatrixNotice);
-  }
-  const { entry, visualOnly } = projectWorkPortableEntry(source);
-  async function inline(src: string) {
-    if (!src.startsWith("/img/builder-providers/")) return src;
-    const url = new URL(src, location.origin);
-    if (url.origin !== location.origin || !url.pathname.startsWith("/img/builder-providers/")) throw new TypeError("图标路径无效。");
-    const response = await fetch(url, { redirect: "error" });
-    const blob = await response.blob();
-    if (!response.ok || !blob.type.startsWith("image/")) throw new Error("无法嵌入图标：" + src);
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob.slice(0, blob.size, blob.type.split(";")[0]));
-    });
-  }
-  const item = entry.body;
-  const doc = "document" in item ? JSON.parse(item.document) : item;
-  if (Array.isArray(doc.artwork?.logos)) doc.artwork.logos = await Promise.all(doc.artwork.logos.map(inline));
-  if (typeof doc.logo === "string") doc.logo = await inline(doc.logo);
-  if ("document" in item) item.document = JSON.stringify(doc);
-  const text = JSON.stringify(entry);
-  if (new Blob([text]).size > 32 * 1024 * 1024 - 256) throw new Error("便携文件超过上限，请改用整库备份。");
-  downloadJson(text, entry.id + "-portable.json");
-  return visualOnly;
-}
 
 export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, openStudioMatrix, openGalleryInterval, openGalleryLinked, openGalleryPaired, openStudioTimeline, openStudioLinked, openStudioCalibration, openStudioPaired, openStudioQuarter, openStudioRawMetric, openStudioBenchmarkEdition, openStudioPersonality, acceptAsset }: {
   acceptRankings: (rows: WorkSummary[]) => void;
@@ -187,6 +74,9 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   const [history, setHistory] = useState<{ id: string; version: number; values: History }>();
   const [order, setOrder] = useState("opened");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
+  const folders = useWorkFolders(library, list);
+  useEffect(()=>setFolderFilter("all"),[library]);
   const [index, setIndex] = useState<{ list: WorkSummary[]; rows?: Map<string, WorkMetadata> }>();
   const [chartCreate, setChartCreate] = useState(() => pendingChartCreate(library));
   const [chart, setChart] = useState(() => pendingCenterChart(library));
@@ -215,6 +105,11 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   const query = search.trim().normalize("NFC").toLowerCase();
   const filtered = list.filter(row => {
     if (row.trashed !== trash) return false;
+    if (!trash && folderFilter !== "all") {
+      const place=folders.index?.placements.get(row.id);
+      if(!place||place.baseVersion!==row.version||place.kind!==row.kind)return false;
+      if(folderFilter==="unassigned"?place.folderId!==null:folderFilter!=="folder:"+place.folderId)return false;
+    }
     const record = metadata(row);
     if (!trash && favoritesOnly && !record?.favorite) return false;
     return [row.title, kindNames[row.kind], row.id, ...(record?.tags ?? [])].join(" ").normalize("NFC").toLowerCase().includes(query);
@@ -348,9 +243,8 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
       }, apply, check);
     }
     check();
-    setFavoritesOnly(false);
-    selectResult(saved.id);
-    return "已核实单榜 " + saved.id + " · v" + saved.version + "。选择「打开」继续编辑。";
+    const scopeNotice = selectCreated(saved.id, input.action);
+    return "已核实单榜 " + saved.id + " · v" + saved.version + "。选择「打开」继续编辑。" + scopeNotice;
   }
 
   function verifyMatrix() {
@@ -364,12 +258,8 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     try {
       const saved = await commitMatrix(library, matrix.intent, input, verifyMatrix, acceptMatrix);
       verifyMatrix();
-      setTrash(false);
-      setFavoritesOnly(false);
-      choose(saved.id);
-      setSearch("");
-      setName("");
-      return "已核实并打开新建矩阵 " + saved.id + " · v" + saved.version + "。";
+      const scopeNotice = selectCreated(saved.id, input?.action ?? matrix.intent?.action);
+      return "已核实并打开新建矩阵 " + saved.id + " · v" + saved.version + "。" + scopeNotice;
     } finally {
       setMatrix(pendingMatrix(library));
     }
@@ -444,18 +334,16 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     try {
       const saved = await copyCenterChart(library, chart.intent, input, verifyChart, acceptCenterChart);
       verifyChart();
-      setFavoritesOnly(false);
-      selectResult(saved.id);
-      return "已核实并打开图表副本 " + saved.id + " · v" + saved.version + "。";
+      const scopeNotice = selectCreated(saved.id, "copy");
+      return "已核实并打开图表副本 " + saved.id + " · v" + saved.version + "。" + scopeNotice;
     } finally { setChart(pendingCenterChart(library)); }
   }
   async function createChart(input?: ChartCreateInput) {
     try {
       const saved = await commitChartCreate(library, chartCreate.intent, input, verifyChart, acceptCenterChart);
       verifyChart();
-      setFavoritesOnly(false);
-      selectResult(saved.id);
-      return "已核实并打开图表 " + saved.id + " · v" + saved.version + "。";
+      const scopeNotice = selectCreated(saved.id, input?.action ?? chartCreate.intent?.action);
+      return "已核实并打开图表 " + saved.id + " · v" + saved.version + "。" + scopeNotice;
     } finally { setChartCreate(pendingChartCreate(library)); }
   }
   async function forgetChartCreate() {
@@ -475,14 +363,28 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   async function saveAsset(input?: AssetInput) {
     try {
       const saved = await commitAsset(library, asset.intent, input, verifyAsset, acceptAsset);
-      setFavoritesOnly(false);
-      selectResult(saved.id);
-      return "已核实并打开素材 " + saved.id + " · v" + saved.version + "。";
+      const scopeNotice = selectCreated(saved.id, input?.action ?? asset.intent?.action);
+      return "已核实并打开素材 " + saved.id + " · v" + saved.version + "。" + scopeNotice;
     } finally { setAsset(pendingAsset(library)); }
   }
   async function show(id: string) {
     await refresh(id);
     selectResult(id);
+  }
+  // Call only after the exact creation or its pending receipt was verified.
+  // Explicit Center creations get fresh IDs and no folder membership.
+  // Keep an already-visible scope; unrelated ranking intents (e.g. pack)
+  // are not directory actions and must not switch the user's folder.
+  function selectCreated(id: string, action: RankingCreateIntent["action"] | MatrixInput["action"] | undefined) {
+    setFavoritesOnly(false);
+    selectResult(id);
+    if (!folderFilter.startsWith("folder:")) return "";
+    const result = action === "copy" || action === "center-copy" ? "此副本"
+      : action === "create" || action === "center-create" ? "新建作品"
+      : action === "import" || action === "center-import" ? "导入的副本" : "";
+    if (!result) return "";
+    setFolderFilter("all");
+    return "已切换至「全部作品」并选中" + result + "。";
   }
   function selectResult(id: string) {
     setTrash(false);
@@ -492,6 +394,10 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
     <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
+    {library && !trash && <WorkFoldersPanel key={"folder-panel-"+library} index={folders.index} filter={folderFilter} choose={setFolderFilter}
+      target={target} disabled={disabled||metadataLocked||folders.busy} reason={folders.reason} pending={folders.pending} abandon={folders.abandon}
+      verify={()=>void folders.verify()} create={name=>void folders.create(name)}
+      move={id=>{if(target)void folders.move(target,id);}}/>}
     {library && <RankingCreationNotice center blocked={disabled || metadataLocked}
       verify={intent => run(() => saveRanking(intent))} />}
     {library && matrix.issue && <p role="alert">{matrix.issue}</p>}
@@ -738,7 +644,8 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     {library && <EvaluationImportPanel key={"evaluation-" + library} library={library} list={list}
       locked={busy || dirty || metadataLocked} afterRecovery={afterBatch} />}
     {library && <WorkMaintenance key={"usage-" + library} library={library} />}
-    {library && <WorkPublicationBatch key={library} library={library} works={list} />}
+    {library && <WorkLocalChartBatch key={"private-charts-"+library} library={library} works={list} />}
+    {library && <WorkPublicationBatch key={"publication-batch-"+library} library={library} works={list} />}
   </fieldset>
   {library && record && <fieldset className={styles.fields} disabled={disabled}>
     <WorkMetadataPanel key={JSON.stringify([library, record.kind, record.id, record.version, record.metadataVersion])}

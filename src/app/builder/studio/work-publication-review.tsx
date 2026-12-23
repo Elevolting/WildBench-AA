@@ -175,7 +175,7 @@ export function PublicationReview({ record, active, lock }: Props) {
           }} /> {note.label} · {note.rowId} · {labels[note.status]}</label>
         <p style={{ whiteSpace: "pre-wrap" }}>{note.text}</p>
       </div>)}
-      <p>首次接收升级工作库至格式 10，旧程序不能打开，请先备份。</p>
+      <p>接收批注需要库格式 10 或更高。低于 10 时，确认接收会升级；请先整库备份，旧程序可能无法打开升级后的库。</p>
       <label><input type="checkbox" id="publication-review-ack" checked={ack} disabled={!!busy || !selected.length}
         onChange={e => setAck(e.target.checked)} /> 已核对当前目标和差异，保留 v{state.head}，另建修订</label>
       <div className={styles.controls}><button id="publication-review-apply" type="button" disabled={!ack || !!busy || !selected.length}

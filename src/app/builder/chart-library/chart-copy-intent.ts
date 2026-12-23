@@ -125,7 +125,7 @@ async function inspect(intent: CopyIntent, check: () => void) {
 // A user retry supplies the original source and bytes, never just its name.
 export function chartCopy(library: string, prior: CopyIntent | undefined,
     input: { source: string; version: number; document: string; templateStyle?: string } | undefined,
-    verify: () => void, staged: (intent: CopyIntent) => void) {
+    verify: () => void, staged: (intent: CopyIntent) => void, beforeNewMarker?: () => boolean) {
   const source = input?.source ?? prior?.source;
   if (!validId(library) || !validId(source) || (!input && !prior) ||
       (input && (!Number.isSafeInteger(input.version) || input.version < 0)) ||
@@ -170,6 +170,11 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
       } else {
         intent.digest = hash;
         if (JSON.stringify(intent).length > 512 * 1024) throw new WorkConflict(storage);
+        // Check after the asynchronous lock delivery and digest, immediately
+        // before the first durable marker. Never invalidate a prior receipt.
+        if (beforeNewMarker && !beforeNewMarker()) {
+          throw new WorkConflict("创建副本前工作库已切换。未建立核对记录，请在目标工作库重新确认。");
+        }
         try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
         expected = intent;
         check();

@@ -1,0 +1,28 @@
+.figure {width:100%; min-width:0; container:bandDetails / inline-size; font-variant-numeric:tabular-nums;}
+.figure p {margin:.35rem 0; line-height:1.55; overflow-wrap:anywhere;}
+.plot {display:block; width:100%; height:auto; max-height:28rem;}
+.data {width:100%; border-collapse:collapse; table-layout:auto;}
+.data caption {text-align:start; padding:.35rem 0;}
+.data td,.data th {padding:.3rem; text-align:start; overflow-wrap:anywhere; border-bottom:1px solid var(--line,#c8cbd3);}
+.thumbnail {width:2.4rem; height:1.3rem; vertical-align:middle; margin-inline-end:.35rem;}
+
+.detail {min-width:0; width:100%;}
+.utc span,.scalar {white-space:nowrap;}
+.mobileLabel {display:none;}
+/* Adapt to the authored figure width (including a narrow paper on desktop),
+ * not the window. Each proper table cell remains once in source and in PNG.
+ * The measured table's parent contains only this detail, never the plot. */
+@container bandDetails (max-width:54rem) {
+  .data,.data caption,.data tbody {display:block; width:100%;}
+  .data thead {position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap;}
+  .data tbody tr {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.3em .65em;
+    padding:.55em 0; border-bottom:1px solid var(--line,#c8cbd3); align-items:start;
+  }
+  .data td,.data th {display:block; min-width:0; padding:0; border:0;}
+  .data tbody th,.data .xValue,.data .gap,.data td[data-long-number] {grid-column:1 / -1;}
+  .mobileLabel {display:block; font-weight:600; }
+  .xValue .mobileLabel,.gap .mobileLabel {display:inline; margin-inline-end:.5em;}
+  .utc {display:inline;}
+  .utc span,.scalar {display:inline-block; overflow-wrap:normal;}
+}

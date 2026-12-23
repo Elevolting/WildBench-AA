@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { commitEdit, dismissEdit, pendingEdit } from "./asset-edit";
 import { WorkConflict } from "./work-client";
 import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
@@ -12,6 +12,8 @@ import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 import { exportChartPng } from "../chart-library/export-chart-png";
 import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
 import { figureTableTitleProps } from "../figure-frame-render";
+import { framedNativeWorkCanvas, workCanvasPhase, workNativeCanvasOwner } from "./work-native-chart-canvas-owner";
+import type { ViewOwner } from "../saved-work-view";
 import { activeFigurePaper } from "../../../shared/figure-frame";
 import { FrameTable } from "../chart-library/chart-preview";
 import { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "../chart-library/chart-library-artwork";
@@ -151,7 +153,7 @@ function MatrixFields({ data, update, invalid, mark }: {
   </>;
 }
 
-function ChartFields({ data, update, remember }: { data: ChartDocument; update: (draft: ChartDocument) => void; remember?: string }) {
+function ChartFields({ data, update, remember, owner, ownerPending }: { data: ChartDocument; update: (draft: ChartDocument) => void; remember?: string; owner?:ViewOwner; ownerPending:boolean }) {
   const { appearance, spec } = data;
   const definition = chartDefinitions[spec.kind];
   const documentFrame = appearance.figureStyle?.frame;
@@ -200,7 +202,7 @@ function ChartFields({ data, update, remember }: { data: ChartDocument; update: 
     {documentFrame && <p>要调整外框，请在图表库打开本图的「外框与画布」。</p>}
     {(customMarks || customPosition || (customSkin && (!frame || frame.background === "auto"))) &&
       <p>已锁定自定样式覆盖的选项。要修改或复位，请在图表库打开本图的「图表样式」。</p>}
-    {frame ? <FigureCanvasViewport key={remember} rememberKey={remember} label="图表画布">
+    {frame ? <FigureCanvasViewport key={remember} rememberKey={remember} savedOwner={owner} ownerPending={ownerPending} label="图表画布">
       <ChartPaper spec={spec} drawing={drawing} frame={frame} place="studio">{view}</ChartPaper>
     </FigureCanvasViewport> : <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={theme}
       data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")} style={figureCardStyle(whole)}>
@@ -217,6 +219,8 @@ function ChartFields({ data, update, remember }: { data: ChartDocument; update: 
 
 type WorkEditorProps = {
   figureLibrary: string;
+  canvasDirectoryConfirmed?: boolean;
+  canvasBinding?:()=>boolean;
   assetLibrary: string;
   acceptEdit: (saved: Item) => string;
   run: (action: () => Promise<string>) => Promise<void>;
@@ -277,7 +281,7 @@ export function WorkEditor(props: WorkEditorProps) {
   return native ? <NativeMatrixWork props={props} data={native} /> : <OrdinaryWorkEditor {...props} />;
 }
 
-function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, acceptEdit }: WorkEditorProps) {
+function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, canvasDirectoryConfirmed=false, canvasBinding, acceptEdit }: WorkEditorProps) {
   const [draft, setDraft] = useState(() => openItem(item));
   const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
   const fieldset = useRef<HTMLFieldSetElement>(null);
@@ -285,6 +289,15 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
   const [undo, setUndo] = useState<Draft[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [reset, setReset] = useState(0);
+  const nativeCanvas = draft.kind==="chart" && item.body.kind==="chart" && framedNativeWorkCanvas(draft.data.spec,draft.data.appearance.figureStyle?.frame);
+  const boundCanvasLibrary = joinedHeaders()["X-WildBench-Library"];
+  const {blocked:canvasBlocked,pending:canvasPending} = workCanvasPhase(nativeCanvas,busy,dirty,!!locked,!!pendingCopy,invalid.length!==0);
+  const canvasOwner = useMemo(()=>{
+    if(!canvasBinding)return;
+    const currentEdit=generation.current;
+    return workNativeCanvasOwner(figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,
+      item.version,nativeCanvas,canvasBlocked,()=>canvasBinding() && generation.current===currentEdit);
+  },[figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,item.version,nativeCanvas,canvasBlocked,canvasBinding]);
   function mark(id: string, bad: boolean) {
     if (bad) change(true);
     setInvalid(ids => bad ? ids.includes(id) ? ids : [...ids, id] : ids.filter(key => key !== id));
@@ -364,7 +377,7 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
         onChange={e => rename(e.target.value)} />
     </label>
     {draft.kind === "matrix" && <MatrixFields key={reset} data={draft.data} invalid={invalid} mark={mark} update={data => update({ kind: "matrix", data })} />}
-    {draft.kind === "chart" && <ChartFields data={draft.data} remember={canvasRememberKey("work-chart", figureLibrary, item.id)} update={data => update({ kind: "chart", data })} />}
+    {draft.kind === "chart" && <ChartFields data={draft.data} owner={canvasOwner} ownerPending={canvasPending} remember={canvasRememberKey("work-chart", figureLibrary, item.id)} update={data => update({ kind: "chart", data })} />}
     {draft.kind === "asset" && <div className={styles.inline}>
       {draft.data.modelLibrary && <button type="button" onClick={() =>
         downloadJson(draft.data.modelLibrary!, "custom-models.json")}>下载自建卡、模型配色与说明</button>}

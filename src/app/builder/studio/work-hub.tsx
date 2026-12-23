@@ -1,5 +1,6 @@
 "use client";
 
+import { workDirectoryConfirmsChart } from "./work-native-chart-canvas-owner";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, X } from "lucide-react";
@@ -8,7 +9,7 @@ import { object, type WorkSummary } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import type { Item, LegacyEntry, LegacyPlan } from "../../../shared/work-items";
 import { catalogState, refreshCatalog } from "../joined-catalog";
-import { joinedHeaders, matrixHandoffKey } from "../work-session-headers";
+import { joinedHeaders, matrixHandoffKey, pinWorkCenterView } from "../work-session-headers";
 import {centerPrivateMatrixNotice} from "./center-private-matrix-policy";
 import { centerIntervalNotice, isCenterIntervalDenied, ordinaryCenterItem, verifyCenterStudioMatrix } from "./center-studio-open";
 import { CenterTimelineRequired, isCenterTimelineDenied, verifyCenterTimeline } from "./center-timeline-open";
@@ -48,6 +49,8 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
   initial: Awaited<ReturnType<typeof workClient.directory>>;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const canvasOrigin = useRef(library.identity.id).current;
+  const [canvasBinding]=useState(()=>pinWorkCenterView(library.identity.id));
   const [location, setLocation] = useState("");
   const [rankings, setRankings] = useState(initial.rankings);
   const abort = useRef<AbortController | null>(null);
@@ -557,7 +560,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
                 {item.kind === "ranking" ? "单榜" : kinds[item.kind]} · {item.title} · v{item.version} · {item.id.slice(-6)}
               </option>)}
             </select>
-            <WorkEditor key={active.id + ":" + active.version} figureLibrary={library.identity.id} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
+            <WorkEditor key={active.id + ":" + active.version} figureLibrary={library.identity.id} canvasBinding={canvasBinding} canvasDirectoryConfirmed={workDirectoryConfirmsChart(canvasOrigin,library.identity.id,items,active.id,active.version)} item={active} run={run} busy={busy || metadataLocked} dirty={editorDirty} change={setDirty}
               assetLibrary={active.body.kind === "asset" && copy?.id !== active.id ? library.identity.id : ""} acceptEdit={acceptEdit}
               locked={locked} pendingCopy={pendingCopy} copy={text => run(() => copyDraft(active, text))}
               save={text => run(async () => {

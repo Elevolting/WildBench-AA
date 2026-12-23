@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { watchNaturalCanvasScroll } from "./natural-canvas-scroll";
+import {trackCanvasZoom} from "./tracked-canvas-zoom";
 import paper from "./figure-frame-layout.module.css";
+import { createSavedWorkViews, type ViewOwner } from "./saved-work-view";
+const savedViews = createSavedWorkViews();
 
 type Mode = "actual" | "width" | "window" | number;
 
@@ -58,7 +62,7 @@ export function authoredCanvasRect(element: HTMLElement) {
   return { width: layoutUnits(rect.width), height: layoutUnits(rect.height) };
 }
 
-export function FigureCanvasViewport({ children, label, rememberKey }: { children: ReactNode; label: string; rememberKey?: string }) {
+export function FigureCanvasViewport({ children, label, rememberKey, savedOwner, ownerPending = false }: { children: ReactNode; label: string; rememberKey?: string; savedOwner?: ViewOwner; ownerPending?: boolean }) {
   const [mode, setMode] = useState<Mode>("actual");
   const [size, setSize] = useState({ width: 0, height: 0, available: 0, maxHeight: 0, origin: 0 });
   const viewport = useRef<HTMLDivElement>(null);
@@ -67,13 +71,28 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
   const scaleRef = useRef(1);
   const location = useRef<CanvasLocation>({ mode: "actual", left: 0, top: 0 });
   const restoring = useRef<CanvasLocation | null | undefined>(undefined);
+  // A delayed confirmation must not mistake this mount's initial zero for a prior session location.
+  const mountSession = useRef<CanvasLocation | null | undefined>(undefined);
+  const persistedRead = useRef(false), interacted = useRef(false), waitingForOwner = useRef(false);
+  const ownerKey = savedOwner ? JSON.stringify([savedOwner.editor, savedOwner.joinedLibrary, savedOwner.displayWork]) : undefined;
+  const pendingZoom = useRef<{ key:string; owner:ViewOwner; mode:Mode } | undefined>(undefined);
+  const [nativeZoom]=useState(()=>trackCanvasZoom((owner,canvas)=>{savedViews.recordUserChange(owner,{canvas});}));
+  // A long-lived native listener must see the last committed server-confirmed
+  // owner, not the value from the render in which its scrollport first mounted.
+  useLayoutEffect(()=>{nativeZoom.bind(rememberKey,savedOwner,ownerPending);},[rememberKey,savedOwner,ownerPending,nativeZoom]);
+  const pendingPan = useRef<{ owner:ViewOwner; canvas:CanvasLocation } | undefined>(undefined);
+  function flushPan() {
+    const p = pendingPan.current; pendingPan.current=undefined;
+    if(p) savedViews.recordUserChange(p.owner,{canvas:p.canvas});
+  }
+  const observing = useRef<ReturnType<typeof watchNaturalCanvasScroll> | undefined>(undefined);
   const measuredViewport = useRef<{ width: number; height: number } | null>(null);
   const resizePosition = useRef<{ left: number; top: number } | null>(null);
   const flushLocation = useRef<() => void>(() => undefined);
   const rail = useRef<HTMLDivElement>(null);
   const space = useRef(false);
-  const drag = useRef<{ pointer: number; x: number; y: number; left: number; top: number } | null>(null);
-  const anchor = useRef<{ x: number; y: number; left: number; top: number; scale: number } | null>(null);
+  const drag = useRef<{ pointer: number; x: number; y: number; left: number; top: number; owner?: ViewOwner } | null>(null);
+  const anchor = useRef<{ x: number; y: number; left: number; top: number; scale: number; ticket?: number } | null>(null);
   const fitWidth = size.width > 0 ? size.available / size.width : 1;
   // Fit commands can zoom farther out than manual zoom to guarantee the whole
   // legal sheet fits. The actual-size command always returns exactly 100%.
@@ -115,7 +134,16 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
   useLayoutEffect(() => {
     const view = viewport.current;
     if (!view || !view.clientHeight || !size.available || !size.width) return;
-    if (restoring.current === undefined) restoring.current = readLocation(rememberKey) ?? null;
+    if (mountSession.current === undefined) mountSession.current = readLocation(rememberKey) ?? null;
+    if (restoring.current === undefined) restoring.current = mountSession.current;
+    if (!persistedRead.current && savedOwner) {
+      persistedRead.current=true;
+      if (!mountSession.current && !interacted.current) {
+        restoring.current = savedViews.read(savedOwner)?.canvas ?? null;
+      }
+    }
+    waitingForOwner.current=ownerPending && !mountSession.current && !interacted.current && !persistedRead.current;
+    if(waitingForOwner.current) return;
     const earlier = restoring.current;
     if (earlier && mode !== earlier.mode) { setMode(earlier.mode); return; }
 
@@ -127,6 +155,7 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     if (!earlier) {
       const intended = resizePosition.current;
       if (intended && mode !== "width" && mode !== "window") {
+        observing.current?.cancel();
         view.scrollLeft = intended.left;
         view.scrollTop = intended.top;
         if (Math.abs(view.scrollLeft - intended.left) <= 1 && Math.abs(view.scrollTop - intended.top) <= 1) {
@@ -148,6 +177,7 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
         pending = requestAnimationFrame(restorePosition);
         return;
       }
+      observing.current?.cancel();
       view.scrollLeft = earlier.left;
       view.scrollTop = earlier.top;
       restoring.current = null;
@@ -155,13 +185,22 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     }
     restorePosition();
     return () => cancelAnimationFrame(pending);
-  }, [mode, rememberKey, size.available, size.width, size.maxHeight]);
+  }, [mode, rememberKey, size.available, size.width, size.maxHeight, savedOwner, ownerPending]);
+
+  useLayoutEffect(() => {
+    const z=pendingZoom.current, view=viewport.current;
+    if(!z || !view || mode!==z.mode) return;
+    pendingZoom.current=undefined;
+    if(z.key===ownerKey && view.clientWidth && view.clientHeight) savedViews.recordUserChange(z.owner,{canvas:{mode,left:view.scrollLeft,top:view.scrollTop}});
+  },[mode,ownerKey]);
 
   // A reader can switch works immediately after a drag, before the queued
   // scroll event. Capture the final offset while the old element still exists.
   useLayoutEffect(() => {
     const view = viewport.current;
     return () => {
+      nativeZoom.reset();
+      flushPan();
       if (restoring.current !== null) return;
       // A parent native dialog may be closed (zero-sized) before React reaches
       // our cleanup. Such a rectangle must not override the last live offset.
@@ -177,15 +216,20 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     const view = viewport.current;
     const point = anchor.current;
     if (view && point) {
+      observing.current?.cancel();
       view.scrollLeft = Math.max(0, point.left * scale / point.scale - point.x);
       view.scrollTop = Math.max(0, point.top * scale / point.scale - point.y);
-      location.current = { ...location.current, left: view.scrollLeft, top: view.scrollTop };
+      location.current = { mode, left: view.scrollLeft, top: view.scrollTop };
       anchor.current = null;
+      nativeZoom.placed(point.ticket,mode,view.scrollLeft,view.scrollTop,view.isConnected && !!view.clientWidth &&
+        !!view.clientHeight && restoring.current===null && !drag.current);
+      if(point.ticket!==undefined)flushLocation.current();
     }
-  }, [scale]);
+  }, [scale,mode,nativeZoom]);
 
   useLayoutEffect(() => {
     if (reveal.current) {
+      observing.current?.cancel();
       reveal.current = false;
       canvas.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
@@ -196,19 +240,22 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     if (!view) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function finish() {
+      nativeZoom.reset();
+      flushPan();
       if (view?.isConnected && view.clientWidth && view.clientHeight && restoring.current === null) {
         location.current = { ...location.current, left: view.scrollLeft, top: view.scrollTop };
       }
       flush();
     }
-    function interruptRestore() {
+    function interruptRestore(event?: Event) {
+      if (event?.isTrusted) {interacted.current=true;waitingForOwner.current=false;}
       resizePosition.current = null;
       if (restoring.current) restoring.current = null;
     }
     function flush() {
       clearTimeout(timer);
       timer = undefined;
-      if (rememberKey && restoring.current === null) rememberLocation(rememberKey, location.current);
+      if (rememberKey && restoring.current === null && !waitingForOwner.current) rememberLocation(rememberKey, location.current);
     }
     function scroll() {
       if (restoring.current !== null || !view?.clientWidth || !view.clientHeight) return;
@@ -221,9 +268,18 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     window.addEventListener("pagehide", finish);
     view.addEventListener("pointerdown", interruptRestore);
     view.addEventListener("keydown", interruptRestore);
+    const readyForZoom=()=>view.isConnected && !!view.clientWidth && !!view.clientHeight && restoring.current===null &&
+      !waitingForOwner.current && !drag.current;
+    const beginZoom=(kind:"wheel"|"pinch",trusted:boolean)=>{
+      const id=nativeZoom.begin(kind,trusted,readyForZoom());
+      if(id!==undefined){flushPan();pendingZoom.current=undefined;}
+      return id;
+    };
     const wheel = (event: WheelEvent) => {
-      interruptRestore();
+      if(event.ctrlKey) observing.current?.cancel();
+      interruptRestore(event);
       if (!event.ctrlKey || !event.cancelable || event.deltaY === 0) return;
+      const owns=!event.defaultPrevented;
       event.preventDefault();
       const current = scaleRef.current;
       const next = Math.min(maxZoom, Math.max(Math.min(minZoom, current), current * Math.exp(-Math.sign(event.deltaY) * 0.13)));
@@ -231,16 +287,20 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
       const rect = view.getBoundingClientRect();
       const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
-      anchor.current = { x, y, left: view.scrollLeft + x, top: view.scrollTop + y, scale: current };
+      const ticket=beginZoom("wheel",event.isTrusted&&owns&&event.defaultPrevented);nativeZoom.target(ticket,current,next);
+      anchor.current = { x, y, left: view.scrollLeft + x, top: view.scrollTop + y, scale: current, ticket };
       setMode(next);
     };
     const release = () => {
+      nativeZoom.reset();
+      observing.current?.stop();
+      flushPan();
       space.current = false;
       if (drag.current && view.hasPointerCapture(drag.current.pointer)) view.releasePointerCapture(drag.current.pointer);
       drag.current = null;
       delete view.dataset.panning;
     };
-    let pinch: { distance: number; left: number; top: number; scale: number } | null = null;
+    let pinch: { distance: number; left: number; top: number; scale: number; ticket?:number } | null = null;
     const center = (event: TouchEvent) => {
       if (event.touches.length !== 2) return null;
       const [a, b] = [event.touches[0], event.touches[1]];
@@ -250,9 +310,10 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
         x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top };
     };
     let pinchCleanup = 0;
-    const resetPinch = () => { pinch = null; };
+    const resetPinch = () => { nativeZoom.discard(pinch?.ticket);pinch = null; };
     const finishPinch = (event: TouchEvent) => {
-      resetPinch();
+      nativeZoom.endPinch(pinch?.ticket,event.type==="touchend" && event.isTrusted && event.touches.length<2 && readyForZoom());
+      pinch=null;
       if (!event.touches.length) {
         // Keep ownership through the matching pointer-up, which can follow
         // touchend. A later single-touch sequence starts clean.
@@ -261,25 +322,31 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
       }
     };
     const startPinch = (event: TouchEvent) => {
-      interruptRestore();
+      interruptRestore(event);
       window.clearTimeout(pinchCleanup);
       if (event.touches.length === 1) delete view.dataset.authorCanvasPinching;
       const mid = center(event);
       if (!mid || mid.distance < 4) { resetPinch(); return; }
       view.dataset.authorCanvasPinching = "";
-      pinch = { distance: mid.distance, left: view.scrollLeft + mid.x, top: view.scrollTop + mid.y, scale: scaleRef.current };
+      pinch = { distance: mid.distance, left: view.scrollLeft + mid.x, top: view.scrollTop + mid.y, scale: scaleRef.current,
+        ticket:beginZoom("pinch",event.isTrusted && !event.defaultPrevented) };
     };
     const movePinch = (event: TouchEvent) => {
       const mid = center(event);
       if (!mid || !pinch || !event.cancelable) return;
+      const owns=!event.defaultPrevented;
       event.preventDefault();
       const scale = Math.min(maxZoom, Math.max(Math.min(minZoom, pinch.scale), pinch.scale * mid.distance / pinch.distance));
-      const point = { x: mid.x, y: mid.y, left: pinch.left, top: pinch.top, scale: pinch.scale };
+      if(!event.isTrusted || !owns || !event.defaultPrevented || !readyForZoom())nativeZoom.discard(pinch.ticket);
+      const point = { x: mid.x, y: mid.y, left: pinch.left, top: pinch.top, scale: pinch.scale,ticket:pinch.ticket };
+      observing.current?.cancel();
       if (scale === scaleRef.current) {
         view.scrollLeft = Math.max(0, point.left * scale / point.scale - point.x);
         view.scrollTop = Math.max(0, point.top * scale / point.scale - point.y);
         location.current = { ...location.current, left: view.scrollLeft, top: view.scrollTop };
+        nativeZoom.placed(pinch.ticket,location.current.mode,view.scrollLeft,view.scrollTop,readyForZoom());
       } else {
+        nativeZoom.target(pinch.ticket,scaleRef.current,scale);
         anchor.current = point;
         setMode(scale);
       }
@@ -306,9 +373,23 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
       delete view.dataset.authorCanvasPinching;
       window.removeEventListener("blur", release);
     };
-  }, [rememberKey]);
+  }, [rememberKey,nativeZoom]);
 
-  function choose(next: Mode) {
+  useLayoutEffect(() => {
+    const view=viewport.current;
+    if(!view || !savedOwner || !ownerKey) return;
+    const watch=watchNaturalCanvasScroll(view, ()=>
+      restoring.current===null && !waitingForOwner.current && !resizePosition.current && !anchor.current &&
+      !pendingZoom.current && !drag.current && !reveal.current && !view.hasAttribute("data-author-canvas-pinching") &&
+      view.isConnected && !!view.clientWidth && !!view.clientHeight,
+      (left,top)=>savedViews.recordUserChange(savedOwner,{canvas:{mode,left,top}}));
+    observing.current=watch;
+    return ()=>{watch.dispose(); if(observing.current===watch) observing.current=undefined;};
+  },[rememberKey, savedOwner, ownerKey, mode, size.available, size.width, size.height, size.maxHeight, size.origin]);
+
+  function choose(next: Mode, trusted:boolean) {
+    nativeZoom.reset();
+    observing.current?.stop();
     // These buttons live outside the scrollport's pointer listener. An
     // explicit choice must win over a delayed restoration of the old sheet.
     restoring.current = null;
@@ -316,6 +397,15 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
     anchor.current = null;
     const view = viewport.current;
     location.current = { mode: next, left: view?.scrollLeft ?? 0, top: view?.scrollTop ?? 0 };
+    pendingZoom.current=undefined;
+    if(trusted){
+      interacted.current=true;waitingForOwner.current=false;
+      flushPan();
+      if(savedOwner && ownerKey){
+        if(next===mode) savedViews.recordUserChange(savedOwner,{canvas:{...location.current}});
+        else pendingZoom.current={key:ownerKey,owner:savedOwner,mode:next};
+      }
+    }
     flushLocation.current();
     if (next === mode) canvas.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     else { reveal.current = true; setMode(next); }
@@ -327,9 +417,9 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
 
   return <div ref={canvas} className={paper.authorCanvas}>
     <div role="group" aria-label="画布查看方式" className={paper.canvasTools}>
-      <button type="button" aria-pressed={mode === "window"} onClick={() => choose("window")}>适合窗口</button>
-      <button type="button" aria-pressed={mode === "width"} onClick={() => choose("width")}>适合宽度</button>
-      <button type="button" aria-pressed={mode === "actual"} onClick={() => choose("actual")}>实际大小</button>
+      <button type="button" aria-pressed={mode === "window"} onClick={event => choose("window",event.nativeEvent.isTrusted)}>适合窗口</button>
+      <button type="button" aria-pressed={mode === "width"} onClick={event => choose("width",event.nativeEvent.isTrusted)}>适合宽度</button>
+      <button type="button" aria-pressed={mode === "actual"} onClick={event => choose("actual",event.nativeEvent.isTrusted)}>实际大小</button>
       <output aria-label="画布缩放比例">{Math.round(scale * 100)}%</output>
     </div>
     <div ref={viewport} className={paper.viewport + " " + paper.authorScroll} data-author-canvas-viewport
@@ -343,6 +433,7 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
       onKeyUp={event => { if (event.code === "Space") { space.current = false; if (!drag.current) delete event.currentTarget.dataset.panning; } }}
       onBlur={event => {
         if (event.target !== event.currentTarget) return;
+        flushPan();
         const view = event.currentTarget;
         space.current = false;
         if (drag.current && view.hasPointerCapture(drag.current.pointer)) view.releasePointerCapture(drag.current.pointer);
@@ -354,19 +445,25 @@ export function FigureCanvasViewport({ children, label, rememberKey }: { childre
         const view = event.currentTarget;
         event.preventDefault();
         event.stopPropagation();
-        drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop };
+        flushPan();
+        if(event.nativeEvent.isTrusted) interacted.current=true;
+        drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop, owner:event.nativeEvent.isTrusted?savedOwner:undefined };
         view.setPointerCapture(event.pointerId);
         view.dataset.panning = "active";
       }}
       onPointerMove={event => {
         const start = drag.current;
         if (!start || start.pointer !== event.pointerId) return;
+        observing.current?.cancel();
+        const beforeLeft=event.currentTarget.scrollLeft, beforeTop=event.currentTarget.scrollTop;
         event.currentTarget.scrollLeft = start.left + start.x - event.clientX;
         event.currentTarget.scrollTop = start.top + start.y - event.clientY;
         location.current = { ...location.current, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop };
+        if(event.nativeEvent.isTrusted && start.owner && (location.current.left!==beforeLeft || location.current.top!==beforeTop)) pendingPan.current={owner:start.owner,canvas:{...location.current}};
       }}
       onLostPointerCapture={event => {
         if (drag.current?.pointer !== event.pointerId) return;
+        flushPan();
         drag.current = null;
         if (space.current) event.currentTarget.dataset.panning = "ready";
         else delete event.currentTarget.dataset.panning;
