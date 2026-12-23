@@ -10,6 +10,12 @@ import {
 } from "../../model-ranking";
 import { ModelLabelEditor } from "../../model-label-editor";
 import { splitModelLabel } from "../../model-label";
+import {ParticipantGainPanel} from "../participant-gain-panel";
+import {rankingGainTarget} from "../participant-gain-target";
+import { FixedSidePanel } from "../fixed-side-panel";
+import { fixedRankingTarget } from "../fixed-side-source-target";
+import { ParticipantAddControl } from "../participant-add-control";
+import { rankingParticipantTarget } from "../participant-add-target";
 import { NewRankingRow } from "../../new-ranking-row";
 import { StudioRowProvider } from "./studio-row-provider";
 import { onBoardAction } from "../../board-action";
@@ -349,6 +355,9 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
             </button>
           </div>
         </div>
+        <ParticipantAddControl key={"entrant-"+activeBoard.id} kind="ranking"
+          offerRecipe={Boolean(editor.numberScope()?.version && dataset.models.some(r=>r.participant&&!r.hidden))} begin={derive=>rankingParticipantTarget(editor,derive)} />
+        {activeBoard.dataset.models.some(r=>r.participant && r.participant.mode!=="solo" && !r.hidden) && <><FixedSidePanel key={"fixed-"+activeBoard.id} begin={()=>fixedRankingTarget(editor)} /><ParticipantGainPanel key={"gain-"+activeBoard.id} begin={()=>rankingGainTarget(editor)}/></>}
         {newRows.active &&
           <NewRankingRow key={activeBoard.id} metric={dataset.metric} draft={newRows.active} onChange={newRows.change}
             onAdd={commitNewModel} onCancel={() => newRows.discard(activeBoard.id)} />}

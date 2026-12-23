@@ -1,3 +1,4 @@
+import { appendRankingParticipant, type ParticipantAdd } from "../../../../shared/participant-add";
 import { joinedBoard } from "./studio-small-recovery";
 import { useProviderLogoWrites } from "../../use-provider-logo-writes";
 import { useRef, useState } from "react";
@@ -99,6 +100,13 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
     return commitRows(step, action, (dataset, rectangle) => ({ ...dataset, models: applyRankingRectangle(dataset, rectangle) }));
   }
 
+  function commitParticipantAdd(step:ParticipantAdd,action:ScopedRankingWrite<ParticipantAdd>,sameOwner:()=>boolean) {
+    return commitRows(step,action,(dataset,op)=>{
+      if(!sameOwner())throw new Error("原榜单或工作库已切换，未添加参评配置。");
+      return appendRankingParticipant(dataset,op);
+    });
+  }
+
   function commitRelativeRow(step: RankingRelativeRow, action: RankingRelativeRowWrite) {
     return commitRows(step, action, applyRankingRelativeChange);
   }
@@ -141,7 +149,7 @@ export function useStudioRankingEditor(example: RankingDataset, storage: Leaderb
   }
 
   return {
-    ...commands, numberScope, commitRectangle, commitRelativeRow, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
+    ...commands, numberScope, commitRectangle, commitRelativeRow, commitParticipantAdd, duplicateRanking, logoWrites, store, activeBoard, dataset, currentDataset, saves, recoveries, recover, activeSave, error, setError, undo,
     patchDataset, editText, flushText, retry, discard, rowExists, setProviderColor, writesFor, pendingSaves, hasUnsavedData,
     hasPendingWrites: () => writes.current.size > 0 || logoWrites.pendingSaves().length > 0 ||
       commands.changingBoard || undo.pendingChange().length > 0,

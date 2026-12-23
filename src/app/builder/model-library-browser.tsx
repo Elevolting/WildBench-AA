@@ -1,5 +1,7 @@
 "use client";
 
+import type { CatalogSelect } from "./_catalog/participant-member";
+import { participantCatalogKind } from "./_catalog/model-library-filter";
 import { JoinedCatalogControls } from "./joined-catalog-controls";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useDescriptionGuard, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
@@ -41,8 +43,9 @@ function catalogSections(view: CatalogSearch["view"], custom: ModelPreset[]) {
   return view === "evaluations" ? evaluationSections : [];
 }
 
-export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
-  onSelect: ((model: ModelPreset) => void) | null;
+export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=false }: {
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   pickerGuard?: CatalogEditGuard;
 }) {
   const interactive = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -66,7 +69,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   const [customPending, setCustomPending] = useState(false);
   useUnsavedWarning(customPending || (editing !== null && (formDirty || editingProvider !== (editing.model?.provider ?? ""))));
   const modal = onSelect !== null;
-  const categories = useMemo(() => catalogSections(view, custom.models), [view, custom.models]);
+  const categories = useMemo(() => participantOnly?catalogSections("objects",[]).filter(s=>participantCatalogKind(s.id)):catalogSections(view, custom.models), [view, custom.models,participantOnly]);
   const firstParty = useMemo(() => new Set(categories.flatMap(section => section.models.filter(isFirstParty).map(modelIdentityKey))).size, [categories]);
   const publishers = useMemo(() => browseMode === "publisher" ? catalogPublishers(categories) : [], [browseMode, categories]);
   const filters = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
@@ -222,14 +225,14 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   if (detailModel && detailSection) return <>
     {!modal && <JoinedCatalogControls disabled />}
     <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
-    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => {
+    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} participantOnly={participantOnly} onEdit={model => {
       const source = actionSource(model);
       history.returnToList(() => showEditor(model, source));
     }} />
   </>;
 
   const viewNavigation = <nav className={styles.catalogViews} aria-label="资料视图">
-    {libraryViews.filter(item => !modal || item.id !== "providers").map(item =>
+    {libraryViews.filter(item => participantOnly?item.id==="objects":!modal || item.id !== "providers").map(item =>
       <button type="button" key={item.id} id={`${prefix}-view-${item.id}`} disabled={!interactive}
         className={motion.interactivePill}
         aria-pressed={view === item.id} onClick={() => {
@@ -332,9 +335,9 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           <option value="omnidoc">来源 · OmniDocBench</option>
         </>}
       </select>
-      <button type="button" id={`${prefix}-custom-toggle`} className={`${styles.customToggle} ${motion.interactivePill}`}
+      {!participantOnly && <button type="button" id={`${prefix}-custom-toggle`} className={`${styles.customToggle} ${motion.interactivePill}`}
         aria-expanded={editing !== null} aria-controls={editing ? `${prefix}-custom-form` : undefined}
-        disabled={customPending || Boolean(custom.error)} onClick={() => editing ? leave(() => setEditing(null)) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>
+        disabled={customPending || Boolean(custom.error)} onClick={() => editing ? leave(() => setEditing(null)) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>}
     </div>
     <div className={styles.catalogBody} inert={!interactive} data-has-section-rail={!editing && sections.length > 0 ? "" : undefined}>
     <div ref={resultsRef} className={styles.results} id={`${prefix}-results`}>
@@ -387,7 +390,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
             <h3 id={modelLibrarySectionId(id)}>{label}</h3>
             {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
               groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
-              descriptions={custom.descriptions} onSelect={onSelect} onDetail={showDetail}
+              descriptions={custom.descriptions} onSelect={onSelect} participantOnly={participantOnly} onDetail={showDetail}
               onDelete={model => { setDeleting({ model, source: actionSource(model) }); setNotice(""); setError(""); }} />)}
           </section>)}
         </div>

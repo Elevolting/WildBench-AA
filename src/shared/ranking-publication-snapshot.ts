@@ -30,6 +30,9 @@ function label(value: string, limit: number): string {
   return value;
 }
 
+/** Use the identical public-text boundary for later publication protocols, without modifying schema 3. */
+export {label as rankingPublicText};
+
 function publicRow(id: string, name: string, provider: string, endpoint: string | undefined,
   serviceTier: string | undefined, score: number | null, modelVersion?: string, reasoningEffort?: string): Row {
   if (!validId(id) || id.length > 80 || score === null || !Number.isFinite(score) || Math.abs(score) > 1e9) {
@@ -85,6 +88,9 @@ export function publishRankingBoard(body: JsonObject, includePublicSources: bool
   const { studioPresentation = defaultPresentation } = readRankingProjectFields(body, dataset);
   const { topN } = studioPresentation;
   const { displayModels } = selectRankingPublication(dataset.models, dataset, "visible", String(topN));
+  if (displayModels.some(row => row.participant || row.originalMeasurement?.participant || row.originalIdentity?.participant)) {
+    throw new TypeError("现行公开单榜格式不能保留参评配置；请保留可编辑 JSON，不能作为单项发布。");
+  }
   const rows = displayModels.map(row => {
     // Service class is not inference effort. Never project identity from a
     // measurement recorded under another endpoint, tier, model or provider.

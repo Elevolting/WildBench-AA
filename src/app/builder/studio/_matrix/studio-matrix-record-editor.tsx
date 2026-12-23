@@ -1,6 +1,8 @@
+import { participantCaption, participantLabelScope, participantSearch } from "../../../../shared/participant-display";
 import { useRef, useState } from "react";
 import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { mergeMatrixRow } from "./matrix-edits";
+import { captureMatrixRecord, currentMatrixRecord, matrixRecordKey } from "./matrix-record-lease";
 import { ModelCapsuleEditor } from "../../model-capsule-editor";
 import { MatrixCapsuleFields, matrixCapsulePrefix } from "./studio-matrix-inputs";
 import type { MatrixSession } from "./studio-matrix-session";
@@ -17,8 +19,9 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
   updateRow: MatrixEditing["updateRow"];
   onClose: () => void;
 }) {
-  const { currentDraft, slotGeneration, saved: { draft: { spec } } } = session;
-  const [selectedCapsuleRow, setSelectedCapsuleRow] = useState(0);
+  const { currentDraft, slotGeneration, saved: { draft: rendered } } = session;
+  const {spec}=rendered;
+  const [lease,setLease]=useState(()=>captureMatrixRecord(rendered,0,slotGeneration.current));
   const capsuleFormRef = useRef<HTMLFormElement>(null);
   const capsuleSavingRef = useRef(false);
   const [capsuleSaving, setCapsuleSaving] = useState(false);
@@ -55,8 +58,7 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
     if (capsuleSavingRef.current) return false;
     const form = capsuleFormRef.current;
     if (!form) return true;
-    const row = spec.rows[selectedCapsuleRow];
-    if (!row) return false;
+    const row = lease.row;
     if (!changed(form)) return true;
     const fields = new FormData(form);
     const name = String(fields.get("name") ?? "").trim();
@@ -66,7 +68,7 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
       return false;
     }
     const values: (number | null | undefined)[] = [];
-    for (const [index, measure] of spec.measures.entries()) {
+    for (const [index, measure] of lease.measures.entries()) {
       const field = form.elements.namedItem(`score-${index}`);
       if (!(field instanceof HTMLInputElement)) throw new TypeError("模型卡缺少分数字段。");
       try {
@@ -82,16 +84,17 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
     setCapsuleSaving(true);
     try {
       const current = currentDraft();
-      const latest = current.spec.rows[selectedCapsuleRow];
-      if (!latest || current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length) {
-        setCapsuleStatus("对比表结构正在更新，请确认本行后重试。");
+      const latest = currentMatrixRecord(lease,current,slotGeneration.current);
+      if (!latest) {
+        setCapsuleStatus("原行、指标或当前工作已变化。未保存、未修改其他行；输入仍在此处。请核对后放弃本行修改并重新选择。");
         return false;
       }
       const patch = mergeMatrixRow(latest, name === row.name ? undefined : name,
         provider === row.provider ? undefined : provider, values);
       const generation = slotGeneration.current;
-      const saved = await updateRow(selectedCapsuleRow, patch);
+      const saved = await updateRow(lease.index, patch);
       if (slotGeneration.current !== generation) return false;
+      if(saved){const after=currentDraft();if(after.spec.rows[lease.index]&&matrixRecordKey(after,lease.index)===lease.key)setLease(captureMatrixRecord(after,lease.index,generation));}
       setDirty(!saved);
       setCapsuleStatus(saved ? "已保存" : "保存未成功，修改仍在此处。可重试，或放弃本行修改后继续。");
       return saved;
@@ -102,18 +105,18 @@ export function MatrixRecordEditor({ session, updateRow, onClose }: {
   }
 
   async function selectCapsuleRow(key: string) {
-    const next = Number(key);
-    if (!spec.rows[next] || next === selectedCapsuleRow || !await saveCapsuleRow()) return;
-    setDirty(false);
-    setCapsuleStatus("");
-    setSelectedCapsuleRow(next);
+    if(key===lease.key||!await saveCapsuleRow())return;
+    const current=currentDraft(),next=current.spec.rows.findIndex((_,i)=>matrixRecordKey(current,i)===key);
+    if(next<0){setCapsuleStatus("所选模型行已变化，请重新选择。");return;}
+    setDirty(false);setCapsuleStatus("");setLease(captureMatrixRecord(current,next,slotGeneration.current));
   }
 
   return <ModelCapsuleEditor idPrefix={matrixCapsulePrefix} title="编辑模型 / Agent"
-    models={spec.rows.map((row, index) => ({ key: String(index), name: row.name, provider: row.provider }))}
-    selectedKey={String(selectedCapsuleRow)} onSelect={selectCapsuleRow}
+    models={participantLabelScope(spec.rows).map((row, index) => ({ key: matrixRecordKey(rendered,index), name: row.name, provider: row.provider,
+      ...(row.participant?{participantCaption:participantCaption(row),keywords:participantSearch(row)}:{}) }))}
+    selectedKey={lease.key} onSelect={selectCapsuleRow}
     onClose={onClose} onBeforeClose={saveCapsuleRow} canCancel={canCancel} closeDisabled={capsuleSaving}>
-    <MatrixCapsuleFields key={selectedCapsuleRow} row={spec.rows[selectedCapsuleRow]} measures={spec.measures}
+    <MatrixCapsuleFields key={lease.key} row={lease.row} measures={lease.measures}
       formRef={capsuleFormRef} onSave={saveCapsuleRow} saving={capsuleSaving} status={capsuleStatus} onChange={onChange} />
   </ModelCapsuleEditor>;
 }

@@ -12,7 +12,9 @@ import { Fragment, useId, useState } from "react";
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, Rectangle, ResponsiveContainer, Tooltip } from "recharts";
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
 import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
-import { formatValue, type ChartMeasure } from "./chart-library/chart-spec";
+import { nativeAxisCaption } from "../../shared/figure-frame";
+import { nativeQuantity } from "../../shared/charts/native-unit-display";
+import { formatExactValue, formatValue, type ChartMeasure } from "./chart-library/chart-spec";
 import { modelSeriesStyle } from "./chart-library/series-identity";
 import type { AxisTickPosition } from "./model-axis-tick";
 import { radarLabels } from "./chart-library/radar-labels";
@@ -371,25 +373,35 @@ function ModelLegend({ spec, rowColors, protagonistIndex, comparisonIndex, order
   );
 }
 
-export function MatrixBenchmarkGroupedView(props: ComparisonProps & MatrixPlotControls) {
+export function MatrixBenchmarkGroupedView(props: ComparisonProps & MatrixPlotControls & { rowLabels?: readonly string[]; participation?: MatrixParticipation; combinationRoster?: boolean }) {
   const sample = useStylePreview();
   const { spec, dark, figureStyle, rowColors, protagonistIndex } = props;
   const tokens = figureSurface(dark, figureStyle);
+  const displayName = (index:number) => props.rowLabels?.[index] ?? spec.rows[index].name;
   const order = modelOrder(spec, protagonistIndex);
+  const typed=props.combinationRoster ?? spec.rows.some(row=>row.participant);
+  const rawLabel=(value:number,measure:ChartMeasure)=>typed
+    ? measure.unit ? nativeQuantity(value,measure) : formatExactValue(value,measure.format==="usd"||measure.format==="percent"?"number":measure.format)
+    : nativeValue(value,measure);
+  const clusterLabel=(measure:ChartMeasure)=>typed ? (measure.unit ? nativeAxisCaption(measure) : `${measure.label}（未登记单位）`) : measure.label;
   const sameFormat = spec.measures.every(measure =>
-    measure.format === spec.measures[0].format && numericUnit(measure) === numericUnit(spec.measures[0]));
+    measure.format === spec.measures[0].format && (typed ? (spec.measures.length===1 || Boolean(measure.unit) && measure.unit===spec.measures[0].unit) : numericUnit(measure) === numericUnit(spec.measures[0])));
   const mixedScale = props.options.benchmarkScale ?? "normalized";
   const normalized = !sameFormat && mixedScale === "normalized";
   const sort = props.options.benchmarkSort ?? "model";
   const clusters = spec.measures.map((measure, col) => {
-    const scores = normalized ? normalizeColumn(spec.rows, col, measure.better) : null;
+    // A preserved raw cell outside this column's explicit enrollment is not a
+    // measurement shown by the chart, and cannot affect the normalized range.
+    const entered=props.participation?.[col];
+    const scoped=entered===undefined?spec.rows:spec.rows.map((row,index)=>entered.includes(index)?row:{...row,values:row.values.map((value,j)=>j===col?null:value)});
+    const scores = normalized ? normalizeColumn(scoped, col, measure.better) : null;
     const bars = order.flatMap(index => {
-      const row = spec.rows[index];
+      const row = scoped[index];
       const raw = row.values[col];
       const score = scores ? scores[index] : raw;
       if (raw == null || score == null) return [];
       const value = normalized ? score * 100 : raw;
-      const label = normalized ? formatValue(value, "number") : nativeValue(raw, measure);
+      const label = normalized ? formatValue(value, "number") : rawLabel(raw, measure);
       return [{ row, index, raw, value, label }];
     });
     if (sort === "desc") bars.sort((a, b) => b.value - a.value);
@@ -413,15 +425,15 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps & MatrixPlotCo
   const zero = y(0);
   const ticks = [0, 1, 2, 3, 4].map(i => {
     const value = min + (domainMax - min) * i / 4;
-    const label = formatValue(value, sameFormat ? spec.measures[0]?.format ?? "number" : "number");
+    const label = formatValue(value, sameFormat && !typed ? spec.measures[0]?.format ?? "number" : "number");
     return { y: y(value), label };
   });
-  const nameWidth = Math.max(0, ...bars.map(({ row }) => Array.from(row.name).reduce(
+  const nameWidth = Math.max(0, ...bars.map(({ index }) => Array.from(displayName(index)).reduce(
     (width, char) => width + (char.charCodeAt(0) > 127 ? 10 : 7), 0)));
   const left = Math.max(48, Math.ceil(nameWidth * 0.62), ...ticks.map(tick => tick.label.length * 7 + 14));
   const height = baseline + 40 + Math.ceil(nameWidth * 0.79);
   const clusterWidth = Math.max(slot, ...clusters.map(({ bars, measure }) =>
-    Math.max(bars.length * slot, measure.label.length * 12 + 20)));
+    Math.max(bars.length * slot, clusterLabel(measure).length * 12 + 20)));
   const width = left + clusters.length * (clusterWidth + clusterGap) + 16;
 
   return (
@@ -448,25 +460,25 @@ export function MatrixBenchmarkGroupedView(props: ComparisonProps & MatrixPlotCo
           <line x1={left} x2={width - 16} y1={zero} y2={zero} stroke={tokens.baseline} />
           {clusters.map(({ measure, bars }, col) => {
             const center = left + col * (clusterWidth + clusterGap) + clusterWidth / 2;
-            const pillWidth = measure.label.length * 12 + 20;
+            const pillWidth = clusterLabel(measure).length * 12 + 20;
             const divider = (clusterWidth + clusterGap) / 2;
             return <g key={col} transform={`translate(${center},0)`}>
               {col < clusters.length - 1 && <line x1={divider} x2={divider} y1={4} y2={baseline}
                 stroke={tokens.border} strokeDasharray={tokens.gridDash} />}
               <rect x={-pillWidth / 2} y={3} width={pillWidth} height={24} rx={12} fill={tokens.subtleSurface} stroke={tokens.border} />
-              <text y={19} textAnchor="middle" fill={tokens.ink} fontWeight={700} fontSize={12}>{measure.label}</text>
+              <text y={19} textAnchor="middle" fill={tokens.ink} fontWeight={700} fontSize={12}>{clusterLabel(measure)}</text>
               {bars.map(({ row, index, raw, value, label }, position) => {
                 const top = Math.min(zero, y(value));
                 const labelY = round(top - 5);
                 return <g key={index} transform={`translate(${(position + 0.5 - bars.length / 2) * slot},0)`}>
-                  <title>{`${measure.label} · ${row.name} · ${nativeValue(raw, measure)}${normalized ? `（归一化 ${label}）` : ""}`}</title>
+                  <title>{`${measure.label} · ${displayName(index)} · ${rawLabel(raw, measure)}${normalized ? `（归一化 ${label}）` : ""}`}</title>
                   <Rectangle x={-barW / 2} y={top} width={barW} height={round(Math.abs(y(value) - zero))}
                     radius={[tokens.barRadius, tokens.barRadius, 0, 0]} fill={rowColors[index]}
                     stroke={index === protagonistIndex ? tokens.ink : "none"} strokeWidth={1} />
                   <text transform={`translate(0,${labelY})${longValues ? " rotate(-60)" : ""}`} textAnchor={longValues ? "start" : "middle"}
                     fontSize={10} fontWeight={600} fill={tokens.ink}>{label}</text>
                   <CenteredSvgModelAttribution model={row} x={0} y={baseline + 6} size={16} />
-                  <text transform={`translate(2,${baseline + 30}) rotate(-52)`} textAnchor="end" fontSize={10} fill={tokens.inkSecondary}>{row.name}</text>
+                  <text transform={`translate(2,${baseline + 30}) rotate(-52)`} textAnchor="end" fontSize={10} fill={tokens.inkSecondary}>{displayName(index)}</text>
                 </g>;
               })}
             </g>;

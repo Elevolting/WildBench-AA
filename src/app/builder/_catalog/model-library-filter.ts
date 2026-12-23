@@ -32,6 +32,10 @@ export const objectTypes = [
 ];
 const modelTypes = new Set(objectTypes[0].categories);
 
+export function participantCatalogKind(section:string):"model"|"harness"|undefined {
+  return section==="harness"?"harness":modelTypes.has(section)?"model":undefined;
+}
+
 export function canRank(category: string): boolean {
   return !recordSectionIds.has(category) || category === "agent-config";
 }

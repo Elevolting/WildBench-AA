@@ -1,3 +1,6 @@
+import { privateDerivedHandoffBindingOf } from "./private-derived-handoff-binding";
+import {gainOriginOf} from "./participant-gain-origin";
+import { fixedOriginOf } from "./participant-fixed-origin";
 import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
 import { readMatrixFile, prepareMatrixWrite, serializeMatrixFile } from "./matrix-document";
 import { defaultMatrixPresentation } from "./matrix-presentation";
@@ -83,6 +86,9 @@ export function readPortable(text: string): Item | WorkSnapshot {
       input.body.id !== input.id) throw new TypeError("便携作品缺少有效版本，或内外 ID 不一致。");
   if ("kind" in input.body) {
     if ("dataset" in input.body) throw new TypeError("便携作品含有多种正文。");
+    if(input.body.kind==="matrix"&&privateDerivedHandoffBindingOf(input.body.document))throw new TypeError("私有交接作品不是普通便携文件；请使用专用交接入口，不自动重绑来源。");
+    if(input.body.kind==="matrix"&&gainOriginOf(input.body.document))throw new TypeError("增益作品的原行及作者声明不自动导入其他库；请在原库打开独立图，可另存完整本地文件。");
+    if(input.body.kind==="matrix"&&fixedOriginOf(input.body.document))throw new TypeError("这是带原库版本映射的固定侧矩阵。可在原库打开或核对完整 JSON，普通跨库导入不会重连私有来源。");
     validateItem(input.body, input.id);
     return { id: input.id, version: input.version, body: input.body };
   }

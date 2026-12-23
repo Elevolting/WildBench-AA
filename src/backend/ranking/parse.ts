@@ -1,4 +1,4 @@
-import { parseRowsWithLocation } from "../../shared/delimited-table";
+import { readParticipantTable } from "../../shared/participant-table";
 import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, type RankedModel } from "../../shared/ranking";
 import { detectHeader } from "./header";
 import { positionalColumns } from "../../shared/ranking-columns";
@@ -34,7 +34,7 @@ const missingNumbers = new Set(["", "-", "—", "null", "n/a", "na", "无"]);
 export function parsePastedTable(
   rawText: string, format: PasteNumberFormat, currentMetric: string, selectedScore: number | null, currentCostLabel: string | undefined,
 ): ParsedTableResult | PasteScoreMappingNeeded {
-  const rows = parseRowsWithLocation(rawText);
+  const {rows,table} = readParticipantTable(rawText,"ranking");
   if (!rows.length) throw new Error("粘贴内容为空，请粘贴至少 1 行模型数据。");
   const header = rows[0].cells;
   const detectedHeader = detectHeader(header, currentMetric, selectedScore);
@@ -80,6 +80,7 @@ export function parsePastedTable(
     if (score !== null && Math.abs(score) > 1e9) {
       throw new RangeError(`${scoreLocation}的「${scoreCell}」${model}超出 −10 亿到 10 亿的分数范围。`);
     }
+    if (table && (!name || score===null)) throw new TypeError(`第 ${row} 行须有模型名和真实分数；缺测不会补 0，整表未导入。`);
     if (!name || score === null) {
       skippedRows.push(!name
         ? `第 ${row} 行第 ${map.name + 1} 列缺少模型名，已跳过该行。`
@@ -150,7 +151,10 @@ export function parsePastedTable(
       unparsedFields.push(`${votesLocation}${model}「${rawVotes}」须为 0 到 1,000,000,000 之间的整数，已留空。`);
     }
 
+    const info=table?.cells.get(firstLine);
+    if (info?.participant && (rawCi!==undefined || rawVotes!==undefined)) throw new TypeError(`第 ${row} 行的参评项置信度或票数需绑定原测；请使用完整 JSON。`);
     models.push({
+      ...(info?.rowId && {rowId:info.rowId}), ...(info?.participant && {participant:info.participant}),
       name,
       provider,
       score,
@@ -165,6 +169,7 @@ export function parsePastedTable(
     });
   }
 
+  if (table && unparsedFields.length) throw new TypeError("参评交换表含无效字段，整表未导入："+unparsedFields[0]);
   if (!models.length) {
     throw new Error(skippedRows[0] ?? "未能解析出有效模型行，请确认表头下方有模型数据。");
   }

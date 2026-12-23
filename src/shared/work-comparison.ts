@@ -1,7 +1,9 @@
+import type { BenchmarkParticipant } from "./benchmark-participant";
+import { revisionComposition, revisionParticipantChanges, type RevisionComposition } from "./participant-history";
 import type { JsonObject } from "./document-json";
 import { readMatrixFile } from "./matrix-document";
 import { readDatasetFields } from "./ranking";
-import { hasIdentityChange } from "./score-measurement";
+import { hasIdentityChange, hasParticipantBinding } from "./score-measurement";
 import { object, validateBoard } from "./work-library";
 
 export interface RevisionInfo {
@@ -23,6 +25,7 @@ export interface RevisionColumn {
 }
 
 export interface RevisionRow {
+  composition?: RevisionComposition;
   position: number;
   name: string;
   provider: string;
@@ -70,6 +73,7 @@ interface Projection {
   info: RevisionInfo;
   columns: Map<string, RevisionColumn>;
   rows: Map<string, RevisionRow>;
+  entrants: Map<string, BenchmarkParticipant | undefined>;
 }
 
 function timestamp(value: unknown) {
@@ -85,6 +89,13 @@ function project(scope: Scope, record: Revision): Projection {
     eventAt: version === scope.head ? timestamp(record.eventAt) : null };
   const columns = new Map<string, RevisionColumn>();
   const rows = new Map<string, RevisionRow>();
+  const entrants = new Map<string, BenchmarkParticipant | undefined>();
+  function addRow(rowId: string, row: RevisionRow, participant?: BenchmarkParticipant, bound = !!participant) {
+    // A historical-only binding marks this pair as private, but never supplies its current composition.
+    if (bound) entrants.set(rowId, participant);
+    if (participant) row.composition = revisionComposition(participant);
+    rows.set(rowId, row);
+  }
   if (scope.kind === "ranking") {
     const data = body as JsonObject;
     if ("kind" in body || "document" in body) throw new TypeError("不是单榜。");
@@ -100,12 +111,12 @@ function project(scope: Scope, record: Revision): Projection {
       const { name, provider, endpoint, serviceTier } = model;
       // An edited identity does not inherit the original model's version or tier.
       const evaluation = hasIdentityChange(model) ? undefined : model.originalMeasurement?.evaluation;
-      rows.set(model.rowId, { position: i + 1, name, provider, endpoint: endpoint ?? null,
+      addRow(model.rowId, { position: i + 1, name, provider, endpoint: endpoint ?? null,
         serviceTier: serviceTier ?? null, modelVersion: evaluation?.modelVersion ?? null,
         reasoningEffort: evaluation?.reasoningEffort ?? null, hidden: !!model.hidden,
-        measured: 1, possible: 1, values: [model.score, model.cost], participants: [true, true] });
+        measured: 1, possible: 1, values: [model.score, model.cost], participants: [true, true] }, model.participant, hasParticipantBinding(model));
     });
-    return { info: { ...times, title: dataset.title, completeOnly: null }, columns, rows };
+    return { info: { ...times, title: dataset.title, completeOnly: null }, columns, rows, entrants };
   }
 
   if (body.kind !== "matrix" || typeof body.document !== "string") throw new TypeError("不是矩阵。");
@@ -123,21 +134,21 @@ function project(scope: Scope, record: Revision): Projection {
     const roster = appearance.participation[i];
     return roster === undefined ? null : new Set(roster);
   });
-  spec.rows.forEach(({ name, provider, hidden, values }, i) => {
-    rows.set(rowIds[i], { position: i + 1, name, provider, endpoint: null, serviceTier: null,
+  spec.rows.forEach(({ name, provider, hidden, values, participant }, i) => {
+    addRow(rowIds[i], { position: i + 1, name, provider, endpoint: null, serviceTier: null,
       modelVersion: null, reasoningEffort: null, hidden: !!hidden, values,
       measured: scored.filter(j => values[j] !== null).length, possible: scored.length,
       // The visual roster is separate from visibility and weighted coverage.
-      participants: rosters.map(roster => roster === null || roster.has(i)) });
+      participants: rosters.map(roster => roster === null || roster.has(i)) }, participant);
   });
-  return { info: { ...times, title: spec.title, completeOnly: completeOnly === true }, columns, rows };
+  return { info: { ...times, title: spec.title, completeOnly: completeOnly === true }, columns, rows, entrants };
 }
 
-function pair<T>(before: Map<string, T>, after: Map<string, T>, diff: (a: T, b: T) => string[]): RevisionPair<T>[] {
+function pair<T>(before: Map<string, T>, after: Map<string, T>, diff: (a: T, b: T, id: string) => string[]): RevisionPair<T>[] {
   return Array.from(new Set([...before.keys(), ...after.keys()]), id => {
     const from = before.get(id) ?? null;
     const to = after.get(id) ?? null;
-    return { id, from, to, changes: from === null ? ["新增"] : to === null ? ["移除"] : diff(from, to) };
+    return { id, from, to, changes: from === null ? ["新增"] : to === null ? ["移除"] : diff(from, to, id) };
   });
 }
 
@@ -156,18 +167,29 @@ export function compareWorkRevisions(scope: Scope, selected: { from: Revision; t
     return changes;
   });
   const common = columns.flatMap(({ from, to }) => from && to ? [[from.position - 1, to.position - 1]] : []);
-  const rows = pair(a.rows, b.rows, (before, after) => {
+  const privatePair = (id: string) => a.entrants.has(id) || b.entrants.has(id);
+  const rows = pair(a.rows, b.rows, (before, after, id) => {
     const changes = [];
     if (before.position !== after.position) changes.push("顺序");
-    if (before.name !== after.name || before.provider !== after.provider || before.endpoint !== after.endpoint ||
+    if (before.name !== after.name || before.provider !== after.provider || (!privatePair(id) && before.endpoint !== after.endpoint) ||
         before.serviceTier !== after.serviceTier || before.modelVersion !== after.modelVersion ||
         before.reasoningEffort !== after.reasoningEffort) changes.push("身份");
+    changes.push(...revisionParticipantChanges(a.entrants.get(id), b.entrants.get(id)));
+    if (privatePair(id) && before.endpoint !== after.endpoint && !changes.includes("私有运行设置有变化")) {
+      changes.push("私有运行设置有变化");
+    }
     if (before.hidden !== after.hidden) changes.push(after.hidden ? "隐藏" : "显示");
     if (common.some(([i, j]) => before.values[i] !== after.values[j])) changes.push("原值");
     if (common.some(([i, j]) => before.participants[i] !== after.participants[j])) changes.push("图示参评");
     if (before.measured !== after.measured || before.possible !== after.possible) changes.push("覆盖");
     return changes;
   });
+  // A legacy outer endpoint can also accompany a typed entrant (or its detached
+  // measurement). Never echo its value for either side of that pair.
+  for (const row of rows) if (privatePair(row.id)) {
+    if (row.from?.endpoint) row.from = { ...row.from, endpoint: null };
+    if (row.to?.endpoint) row.to = { ...row.to, endpoint: null };
+  }
   return { library: scope.library, id: scope.id, kind: scope.kind, head: scope.head,
     from: a.info, to: b.info, columns, rows };
 }

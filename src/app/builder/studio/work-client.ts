@@ -18,7 +18,7 @@ export class ProtectedChartDetailRequired extends Error {
 }
 
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
-    verify?: () => void, readSignal?: AbortSignal): Promise<T> {
+    verify?: () => void, readSignal?: AbortSignal, sendOnce?: () => void): Promise<T> {
   const headers:Record<string,string> = { ...joinedHeaders(), "Content-Type": "application/json" };
   const write = data !== undefined;
   // Cancellation is a read option only. A mutating call with an unclear
@@ -28,6 +28,8 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
   const payload = write ? await stagePayload(JSON.stringify(data), transfer) : undefined;
   for (let attempt = 0; ; attempt++) {
     readSignal?.throwIfAborted();
+    // Only an explicitly pinned one-shot write supplies this guard. Staging may have yielded.
+    sendOnce?.();
     let response: Response;
     let json;
     try {
@@ -40,7 +42,7 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
     } catch (error) {
       readSignal?.throwIfAborted(); // A cancelled GET must not start its normal retry.
       verify?.();
-      if (!attempt) continue;
+      if (!attempt && !sendOnce) continue;
       throw new Error("未收到工作库回执，请先核对已保存版本。", { cause: error });
     }
     readSignal?.throwIfAborted();
@@ -152,13 +154,13 @@ export const workClient = {
       throw new Error(message, { cause: issue });
     }
   },
-  async save(item: Item, document: string, intent?: { operationId: string; modelBatch?: string; providerBatch?: string; verify: () => void }) {
+  async save(item: Item, document: string, intent?: { operationId: string; modelBatch?: string; providerBatch?: string; verify: () => void; sendOnce?: true }) {
     const body = { ...item.body, id: item.id, document: normalizeDocument(item.body.kind, document) };
     const data = await request<{ snapshot: Item; replayed?: boolean }>(itemsRoute + "/" + item.id, {
       body, baseVersion: item.version, operationId: intent?.operationId ?? crypto.randomUUID(),
       ...(intent?.modelBatch ? { modelBatch: intent.modelBatch } : {}),
       ...(intent?.providerBatch !== undefined ? { providerBatch: intent.providerBatch } : {}),
-    }, "PUT", undefined, intent?.verify);
+    }, "PUT", undefined, intent?.verify, undefined, intent?.sendOnce ? intent.verify : undefined);
     if (data.replayed) intent?.verify();
     return data.snapshot;
   },

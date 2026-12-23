@@ -52,6 +52,7 @@ import { planGalleryVisualEdit } from "./gallery-visual-edit-plan";
 import { defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
 import { useChartLibrarySession, type LibraryCard } from "./chart-library-session";
 import { ChartLibraryNavigation } from "./chart-library-navigation";
+import { GalleryCombinationWorks } from "./gallery-combination-works";
 import { separatesCumulativeControls } from "../../../shared/charts/cumulative-paper";
 import { styleKey } from "./figure-field";
 import { ChartExportPreflight } from "./chart-export-preflight";
@@ -660,6 +661,8 @@ export function ChartLibrary() {
               {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
             </select>
           </label>
+          {joinedId && <GalleryCombinationWorks key={joinedId} library={joinedId} blocked={blocked}
+            canLeave={()=>!blocked&&!newDraftActive.current&&!editingTitle.current&&!hasPendingDraft.current&&!pendingSaves().length&&!shared.blocked()&&!shared.pending().length} />}
           <details style={{ minWidth: 0, maxWidth: "100%" }}>
             <summary>打开受保护区间</summary>
             <label>区间作品

@@ -14,7 +14,7 @@ export function readNativeChartPublishRequest(raw:unknown):NativeChartPublishReq
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length!==keys.length||
     !keys.every(k=>Object.hasOwn(raw,k)))throw new TypeError("INVALID");
   const r=raw as Record<string,unknown>;
-  if(!version(r.baseVersion)||!version(r.expectedSchema)||r.expectedSchema<5||r.expectedSchema>12||
+  if(!version(r.baseVersion)||!version(r.expectedSchema)||r.expectedSchema<5||r.expectedSchema>13||
     !publicationDigest(r.expectedDigest)||r.confirmLocal!==true||typeof r.confirmUpgrade!=="boolean"||
     r.confirmUpgrade!==(r.expectedSchema<12))throw new TypeError("INVALID");
   return {baseVersion:r.baseVersion,expectedSchema:r.expectedSchema,expectedDigest:r.expectedDigest,confirmLocal:true,confirmUpgrade:r.confirmUpgrade};

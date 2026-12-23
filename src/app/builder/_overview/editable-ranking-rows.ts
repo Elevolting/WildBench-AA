@@ -6,6 +6,7 @@ import { parseRankingInput } from "../_leaderboards/ranking-input";
 export interface EditableRow {
   id: string;
   rowId?: string;
+  participant?: RankedModel["participant"];
   customColor?: string;
   hidden?: boolean;
   name: string;
@@ -29,6 +30,7 @@ export function toEditableRows(models: readonly RankedModel[], group: string): E
   return models.map((model, index) => ({
     id: `${group}-${index}`,
     rowId: model.rowId,
+    ...(model.participant ? { participant:model.participant } : {}),
     customColor: model.customColor,
     hidden: model.hidden,
     name: model.name,
@@ -84,6 +86,7 @@ export function parseEditableRows(rows: readonly EditableRow[], dataset: Ranking
     }
     const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
     const next: RankedModel = {
+      ...(row.participant ? { participant:row.participant } : {}),
       ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
       ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
       ...(row.hidden === undefined ? {} : { hidden: row.hidden }),

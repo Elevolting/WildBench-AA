@@ -7,7 +7,7 @@ import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, formatScorePercent, relativeScorePercent, scoreScale, type RankedModel, type RankingDataset } from "./model-ranking";
-import { displayedSecondary, serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
+import { displayedSecondary, rankingLabelFor, taskReader } from "./_leaderboards/ranking-filters-data";
 import { TaskQuote } from "./_overview/task-quote";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
@@ -44,6 +44,7 @@ export function CompareView({
   selection: { left: number; right: number; change: (left: number, right: number) => void };
 }) {
   const sample = useStylePreview();
+  const labelFor=rankingLabelFor(dataset.models);
   if (sorted.length < 2) {
     return <p className={styles.empty}>当前榜单不足 2 个对象，添加更多条目后即可进行正面 PK 对比。</p>;
   }
@@ -66,7 +67,7 @@ export function CompareView({
             <option value="" disabled>请选择可见模型</option>
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
+                #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
               </option>
             ))}
           </select>
@@ -86,7 +87,7 @@ export function CompareView({
             <option value="" disabled>请选择可见模型</option>
             {sorted.map((model, index) => (
               <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
+                #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
               </option>
             ))}
           </select>
@@ -109,6 +110,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
   customColors: Record<string, string>;
 }) {
   const sample = useStylePreview();
+  const labelFor=rankingLabelFor(dataset.models);
   const { metric } = dataset;
   const sortDirection = dataset.sortDirection ?? "desc";
   const costLabel = dataset.costLabel ?? "每任务成本（USD）";
@@ -139,7 +141,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
               <div className={card.identity}>
                 <span className={card.logo}><ModelAttributionMark model={model} size={26} /></span>
                 <div>
-                  <h3>{serviceLabel(model)}</h3>
+                  <h3>{labelFor(model)}</h3>
                   <span>{model.provider}</span>
                 </div>
                 <span className={card.rank}>#{String(ranks.get(model.score)).padStart(2, "0")}</span>
@@ -185,13 +187,13 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>
-            <b>{serviceLabel(left)}</b> 与 <b>{serviceLabel(right)}</b> 在 {metric} 上持平（{score.value(left.score)}）。
+            <b>{labelFor(left)}</b> 与 <b>{labelFor(right)}</b> 在 {metric} 上持平（{score.value(left.score)}）。
           </span>
         ) : (
           <span>
-            <b>{serviceLabel(winningSide === "A" ? left : right)}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
+            <b>{labelFor(winningSide === "A" ? left : right)}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
             <b>{score.difference(Math.abs(scoreDiff))}</b>
-            {relativeDifference !== null ? `（以${serviceLabel(trailing)}为基准，差 ${formatScorePercent(relativeDifference)}）。`
+            {relativeDifference !== null ? `（以${labelFor(trailing)}为基准，差 ${formatScorePercent(relativeDifference)}）。`
               : /(?:\bIPS\b|净分)/i.test(metric) ? "（参照池净分差）。" : "。"}
           </span>
         )}

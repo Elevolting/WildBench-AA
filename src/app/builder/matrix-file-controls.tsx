@@ -20,6 +20,7 @@ export function MatrixFileControls({ blocked, creating, onExport, createCopy, on
     setBusy(true);
     try {
       const draft = await readMatrixDocument(await file.text());
+      if (draft.privateHandoff) throw new TypeError("私有交接作品不能作为普通矩阵副本导入，请在作品中心使用私有交接专用入口。");
       if (!dialog.current?.isConnected) return;
       setPending(draft);
       setCopyError("");

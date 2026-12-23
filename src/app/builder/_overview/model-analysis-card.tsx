@@ -1,3 +1,4 @@
+import { participantCaption } from "../../../shared/participant-display";
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -124,6 +125,8 @@ export function ModelAnalysisCard({ selection, dataset, rows, ranks, dismiss }: 
           {rank !== undefined && <span>当前第 <b id="builder-analysis-rank">{rank}</b> 名 / {rows.length} 项</span>}
         </div>
       </div>
+      {model.participant && <details id="builder-participant-details"><summary>查看参评成员、角色和档位</summary>
+        <p style={{overflowWrap:"anywhere"}}>{participantCaption(model)}</p></details>}
       <dl className={styles.facts}>
         {version && <div><dt>版本（原名标注）</dt><dd id="builder-analysis-version">{version}</dd></div>}
         {endpoint && <div><dt>端点</dt><dd id="builder-analysis-endpoint">{endpoint}</dd></div>}

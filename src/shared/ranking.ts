@@ -1,3 +1,4 @@
+import { readBenchmarkParticipant, readParticipantField, type BenchmarkParticipant } from "./benchmark-participant";
 import { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from "./ranking-limits";
 import { readDocumentJson, type JsonObject, type JsonValue } from "./document-json";
 import { readModelArtwork, type ModelArtwork } from "./model-artwork";
@@ -9,6 +10,7 @@ import { readLegacyImageMeasurements } from "./image-arena";
 export { MODEL_LABEL_MAX_LENGTH, RANKING_TEXT_LIMITS, RANKING_MODEL_LIMIT } from "./ranking-limits";
 
 export interface RankedModel {
+  participant?: BenchmarkParticipant;
   rowId?: string;
   customColor?: string;
   visualLabel?: string;
@@ -251,8 +253,10 @@ export function serializeRankingProject(project: RankingFile): string {
   }, null, 2);
 }
 
-function readIdentity(row: JsonObject, field: string): MeasurementIdentity {
+function readIdentity(row: JsonObject, field: string, roster?: Map<string,string>): MeasurementIdentity {
   return {
+    ...(row.participant === undefined ? {} : roster ? readParticipantField(row.participant, `${field}.participant`, roster) :
+      {participant:readBenchmarkParticipant(row.participant, `${field}.participant`)}),
     name: requireText(row.name, `${field}.name`, MODEL_LABEL_MAX_LENGTH),
     provider: requireText(row.provider, `${field}.provider`, RANKING_TEXT_LIMITS.provider),
     ...(row.endpoint === undefined ? {} : { endpoint: requireText(row.endpoint, `${field}.endpoint`, RANKING_TEXT_LIMITS.endpoint) }),
@@ -265,6 +269,7 @@ function readMeasurement(value: JsonValue, field: string, checks?: HistoryEvalua
   const sourceUrl = requireText(raw.sourceUrl, `${field}.sourceUrl`, 2048);
   if (sourceUrl !== "#" && !/^https?:\/\//i.test(sourceUrl)) throw new TypeError(`${field}.sourceUrl 必须是 HTTP(S) 地址或 #。`);
   const origin: SourceMeasurement = {
+    ...(raw.participant === undefined ? {} : {participant:readBenchmarkParticipant(raw.participant, `${field}.participant`)}),
     score: requireNumber(raw.score, `${field}.score`, -1e9),
     cost: raw.cost === null || raw.cost === 0 ? raw.cost : requireNumber(raw.cost, `${field}.cost`, 1e-6),
     source: requireText(raw.source, `${field}.source`, 160), sourceUrl,
@@ -305,6 +310,7 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
   const parsedTitle = requireText(title, "title", 100);
   const parsedMetric = requireText(metric, "metric", 50);
   const rowIds = new Set<string>();
+  const participants = new Map<string,string>();
   return readLegacyImageMeasurements({
     title: parsedTitle,
     metric: parsedMetric,
@@ -350,7 +356,7 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
         ...(row.visualLabel === undefined ? {} : {
           visualLabel: requireText(row.visualLabel, `${field}.visualLabel`, RANKING_CHART_LABEL_LIMIT),
         }),
-        ...readIdentity(row, field),
+        ...readIdentity(row, field, participants),
         score: requireNumber(row.score, `${field}.score`, -1e9),
         cost: row.cost === null || row.cost === 0 ? row.cost : requireNumber(row.cost, `${field}.cost`, 1e-6),
         publicApi: row.publicApi,
@@ -360,6 +366,9 @@ export function readDatasetFields({ title, metric, source, sourceUrl, costLabel,
         ...(ci === undefined ? {} : { ci }),
         ...(votes === undefined ? {} : { votes }),
       };
+      if (model.participant && !row.originalMeasurement && (model.ci !== undefined || model.votes !== undefined)) {
+        throw new TypeError(field + " 的参评项置信度或票数须随明确绑定的原测记录提供。");
+      }
       if (row.originalIdentity !== undefined) {
         const key = `${field}.originalIdentity`;
         model.originalIdentity = readIdentity(requireObject(row.originalIdentity, key), key);

@@ -125,7 +125,7 @@ export function MatrixColumnInspector({ visuals, draftId, actions }: {
           {completeOnly && "仅正权重计分列全部有值的行参与综合排名和综合分计算。"}
           {!isNormalizedWeighted
             ? "当前启用基准同单位且均为越高越好，按权重直接计算加权均分；拖至 0 可临时剔除该基准。"
-            : `混合单位或含“越低越好”指标，按${completeOnly ? "完整计分行" : "全部可见行"}逐列归一化至 0–100 后加权汇总。`}
+            : `${visuals.publication.weightedUnitNote ?? "混合单位或含“越低越好”指标，"}按${completeOnly ? "完整计分行" : "全部可见行"}逐列归一化至 0–100 后加权汇总。`}
         </p>
         <div className={styles.weightGrid}>
           {spec.measures.map((measure, idx) => {

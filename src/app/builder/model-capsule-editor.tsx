@@ -75,6 +75,7 @@ export function ModelCapsuleContent({ name, provider, showProvider, disambiguati
 export interface ModelCapsuleEntry extends ModelIdentity {
   key: string;
   keywords?: string;
+  participantCaption?: string;
 }
 
 interface ModelCapsuleEditorProps {
@@ -153,12 +154,13 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
   const byIdentity = new Map<string, number>();
   const numbered = models.map(model => {
     const nameKey = model.name.trim().toLowerCase();
-    const identityKey = JSON.stringify([nameKey, model.provider.trim().toLowerCase()]);
+    const identityKey = JSON.stringify([nameKey, model.provider.trim().toLowerCase(), ...(model.participantCaption?[model.participantCaption]:[])]);
     const ordinal = (byIdentity.get(identityKey) ?? 0) + 1;
     byName.set(nameKey, (byName.get(nameKey) ?? 0) + 1);
     byIdentity.set(identityKey, ordinal);
     return { model, nameKey, identityKey, ordinal };
   });
+  const hasParticipants=models.some(model=>model.participantCaption);
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = numbered.filter(({ model }) => tokens.every(token =>
     `${model.name} ${model.provider} ${model.keywords ?? ""}`.toLowerCase().includes(token)));
@@ -205,7 +207,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
       <section className={styles.list} inert={closeDisabled} aria-label="选择要编辑的模型">
         <label className={styles.search}>
           <Search size={17} aria-hidden="true" />
-          <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label="搜索模型或厂商" placeholder="搜索模型全名、厂商或版本"
+          <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label={hasParticipants?"搜索模型、厂商、成员、角色或档位":"搜索模型或厂商"} placeholder={hasParticipants?"搜索名称、成员、角色或档位":"搜索模型全名、厂商或版本"}
             value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
         </label>
         <div className={styles.listToolbar}>
@@ -227,7 +229,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
                 aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
                 <MatrixArtworkContext.Provider value={artwork}>
                   <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
-                    disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />
+                    disambiguation={[model.participantCaption,(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined].filter(Boolean).join(" · ") || undefined} />
                 </MatrixArtworkContext.Provider>
               </button>
             </li>
@@ -237,6 +239,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
       <section ref={formRef} inert={closeDisabled} aria-busy={closeDisabled} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
         <h3 id={`${idPrefix}-form-title`}>{selected?.name ?? "模型设置"}</h3>
         {selected?.provider && <p className={styles.caption}>{selected.provider}</p>}
+        {selected?.participantCaption && <p className={styles.caption}>{selected.participantCaption}</p>}
         {children}
       </section>
     </div>

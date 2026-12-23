@@ -1,3 +1,4 @@
+import { hasParticipantBinding } from "../../../shared/score-measurement";
 import type { RankedModel, RankingDataset } from "../../../shared/ranking";
 import { historicalExample } from "../ranking-snapshot-data";
 import { LEADERBOARD_PRESETS } from "../leaderboard-presets";
@@ -25,6 +26,7 @@ function sameRanking(a: RankingDataset, b: RankingDataset): boolean {
 }
 
 export function snapshotId(dataset: RankingDataset): string | undefined {
+  if (dataset.models.some(hasParticipantBinding)) return undefined;
   if (sameRanking(dataset, historicalExample)) return "default";
   return LEADERBOARD_PRESETS.find(preset => sameRanking(dataset, preset.dataset))?.id;
 }
@@ -44,6 +46,7 @@ export function snapshotKeys(models: readonly RankedModel[]) {
 
 /** Only publish identifiers belonging to the selected built-in dataset. */
 export function rankingShareLink(location: string, snapshot: string, pair: RankingPair, rowKeys: readonly string[], models?: readonly RankedModel[]): string {
+  if (models?.some(hasParticipantBinding)) throw new RangeError("内置分享链接不能保留参评配置。请导出完整可编辑 JSON。");
   const url = new URL(location);
   const params = new URLSearchParams();
   for (const name of ["q", "budget", "minutes", "vendor", "api", "tier", "top", "scope", "source", "tab", "order", "xscale", "baseline", "labels"]) {

@@ -32,6 +32,7 @@ export function modelOrder(spec: MetricChartSpec, protagonist: number | null): n
 
 export function numericUnit(measure: ChartMeasure): string {
   if (measure.format !== "number") return "";
+  if (measure.unit) return measure.unit;
   return measure.label.match(/[（(]\s*(tok\/s|tokens?\/s|ms|s|秒|毫秒)\s*[)）]/i)?.[1] ?? "";
 }
 

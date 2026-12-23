@@ -5,7 +5,7 @@ export const folderIndexLimit=4096;
 export type FolderCatalogHead = { id:string; kind:FolderWorkKind; version:number; trashed:boolean };
 export function readFolderDirectory(value:unknown,library:string) {
   if(!validId(library)||!exact(value,["library","schema","folders"])||value.library!==library||
-      typeof value.schema!=="number"||!Number.isSafeInteger(value.schema)||value.schema<5||value.schema>12||
+      typeof value.schema!=="number"||!Number.isSafeInteger(value.schema)||value.schema<5||value.schema>13||
       !Array.isArray(value.folders)||value.folders.length>256||(value.schema<11&&value.folders.length)) invalidFolder();
   const seen=new Set<string>(),names=new Set<string>();
   const folders=value.folders.map((row:unknown):FolderRecord=>{
@@ -70,7 +70,7 @@ export function folderKind(v:unknown): v is FolderWorkKind {
 }
 export function readFolderCreate(v:unknown):FolderCreate {
   if (!exact(v,["folderId","name","expectedSchema","confirmUpgrade"]) || !validId(v.folderId) ||
-      !Number.isSafeInteger(v.expectedSchema) || Number(v.expectedSchema)<5 || Number(v.expectedSchema)>12 ||
+      !Number.isSafeInteger(v.expectedSchema) || Number(v.expectedSchema)<5 || Number(v.expectedSchema)>13 ||
       typeof v.confirmUpgrade!=="boolean") invalidFolder();
   return {folderId:v.folderId,name:folderName(v.name),expectedSchema:Number(v.expectedSchema),confirmUpgrade:v.confirmUpgrade};
 }

@@ -1,3 +1,4 @@
+import { readParticipantField, type BenchmarkParticipant } from "../benchmark-participant";
 import { checkBandObservation, type BandObservation } from "./band-line";
 import type { BubbleObservation } from "./area-bubble";
 import { readBulletBands, type BulletBand, type BulletObservation } from "./bullet";
@@ -34,6 +35,7 @@ export function isScoreMeasure(measure: ChartMeasure): boolean {
 }
 
 export interface MetricRow {
+  participant?: BenchmarkParticipant;
   name: string;
   provider: string;
   group: string;
@@ -525,9 +527,11 @@ export function readChartSpec(text: string): ChartSpec {
       if (["group", "stack", "share", "radar"].includes(kind) && measures.some((item) => item.format !== measures[0].format || item.format === "date")) {
         throw new TypeError("同一图中共用数值轴的指标须使用相同的单位格式。");
       }
+      const participants = new Map<string,string>();
       const rows = array(raw.rows, "rows", 1, 200).map((input, index) => {
         const path = `rows[${index}]`;
         const row = object(input, path);
+        if (row.participant !== undefined && kind !== "matrix") throw new TypeError(`${path} 的参评配置不能转为此图型；请保留原矩阵。`);
         const values = array(row.values, `${path}.values`, measures.length, measures.length).map((value, i) => value === null ? null : number(value, `${path}.values[${i}]`));
         if (kind === "cumulative" && measures[0].scale === "log" && values[0] !== null && values[0] <= 0) {
           throw new RangeError(`${path} 的累计分布对数轴需要正值，可改用线性尺度显示零和负值。`);
@@ -546,6 +550,7 @@ export function readChartSpec(text: string): ChartSpec {
           throw new TypeError(`${path}.galleryRowId 不是有效的柱子标识。`);
         }
         return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi,
+          ...readParticipantField(row.participant, path + ".participant", participants),
           ...(row.galleryRowId === undefined ? {} : { galleryRowId: row.galleryRowId }),
           ...(row.sourceObservation === undefined ? {} : { sourceObservation: row.sourceObservation }),
           ...(row.hidden === undefined ? {} : { hidden: row.hidden }) };

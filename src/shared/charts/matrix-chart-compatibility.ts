@@ -25,10 +25,14 @@ function unit(measure: ChartMeasure): string {
   return canonicalUnit(measure.label.match(/[(（]\s*(k|tokens?\/s|tok\/s|ms|s|min|秒|分钟|毫秒|小时|tokens?|词元)\s*[)）]/i)?.[1] ?? "");
 }
 
-export function gainIssue(measures: readonly ChartMeasure[], pair: MatrixOverlayPair): string | null {
+export function gainIssue(measures: readonly ChartMeasure[], pair: MatrixOverlayPair, combinationRoster = false): string | null {
   const base = measures[pair.base];
   const other = measures[pair.enhanced];
   if (!base || !other || pair.base === pair.enhanced) return "请选择两列不同的基础与增强结果。";
+  // A numeric format, caption, or missing unit on both columns is not evidence that a typed row can be subtracted.
+  if (combinationRoster && (!base.unit?.trim() || base.unit !== other.unit)) {
+    return "组合行的两列须明确登记同一完整单位才计算差值；不从列名或数字格式推定，不换算。可在原始表格查看两列登记值。";
+  }
   if (![base, other].every(item => isScoreMeasure(item) && item.better === "higher" && item.scale === "linear" && item.format !== "date") ||
     base.format !== other.format || unit(base) !== unit(other)) return "增益图需要同一单位、越高越好的两列评测分数。";
   if (comparisonGroup(base) !== comparisonGroup(other)) return "请选择同一项评测的两种设置，或在列配置中填写相同的比较指标。";

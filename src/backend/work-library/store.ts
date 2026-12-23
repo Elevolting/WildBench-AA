@@ -1,3 +1,9 @@
+import { fixedOriginOf } from "../../shared/participant-fixed-origin";
+import { gainOriginOf } from "../../shared/participant-gain-origin";
+import { checkPrivateHandoffAppend, preparePrivateHandoffCreate } from "./private-derived-handoff";
+import { privateDerivedHandoffBindingOf, isPrivateDerivedHandoffId } from "../../shared/private-derived-handoff-binding";
+import {checkGainAppend} from "./gain-source";
+import { checkFixedSideAppend } from "./fixed-side-source";
 import { providerProof, providerReceipt, providerWrite } from './provider-proof'
 import { modelUndoProof } from './model-undo-proof'
 import * as reviews from './reviews'
@@ -54,6 +60,8 @@ import * as images from './images'
 import { libraryUsage } from './maintenance'
 import * as publications from './publications'
 import * as nativePublications from './native-publications'
+import * as combinationPublications from './combination-publications'
+import {combinationConsentSchema} from './combination-publication-record'
 import * as metadata from './metadata'
 import * as folders from './folders'
 import * as catalog from './catalog'
@@ -362,7 +370,7 @@ function verifySchema(db: DatabaseSync) {
   const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all()
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const expected = version === 1 ? [schema] : [schema, ...migration.migrationSchema]
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 12) fail('INVALID')
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 13) fail('INVALID')
   if (version >= 3) expected.push(catalog.catalogSchema)
   if (version >= 4) expected.push(...images.imageSchema)
   if (version >= 5) expected.push(metadata.metadataSchema)
@@ -370,6 +378,7 @@ function verifySchema(db: DatabaseSync) {
   if (version >= 9) expected.push(...ledger.evaluationSchema)
   if (version >= 10) expected.push(...reviews.reviewSchema)
   if (version >= 11) expected.push(...folders.folderSchema)
+  if (version >= 13) expected.push(...combinationConsentSchema)
   if (db.prepare('PRAGMA application_id').get()?.application_id !== appId ||
       tables.length !== expected.length || expected.some(sql => !tables.some(table => table.sql === sql))) fail('INVALID')
   return version
@@ -741,6 +750,16 @@ export class WorkStore {
     ).all(target, target, pairedMatrixWorkEnvelope, scope, scope).map(row => String(row.id)))
   }
 
+  /** Dedicated local schema-5 editions; other protocols cannot implicitly turn sources on. */
+  combinationRankingPublications(id:string){return combinationPublications.combinationIndex(this.db,id)}
+  previewCombinationRankingPublication(id:string,v:number,sources:boolean){return combinationPublications.combinationPreview(this.db,id,v,sources,row=>snapshot(row,this.db))}
+  combinationRankingPublication(id:string,v:number){return combinationPublications.combinationRead(this.db,id,v,row=>snapshot(row,this.db))}
+  publishCombinationRanking(id:string,input:unknown){return combinationPublications.saveCombination(this.db,libraryIdentity(this).id,id,input,row=>snapshot(row,this.db),()=>verify(this.db,true))}
+  combinationMatrixPublications(id:string){return combinationPublications.combinationMatrixEditions.index(this.db,id)}
+  previewCombinationMatrixPublication(id:string,v:number,sources:boolean){return combinationPublications.combinationMatrixEditions.preview(this.db,id,v,sources,row=>snapshot(row,this.db))}
+  combinationMatrixPublication(id:string,v:number){return combinationPublications.combinationMatrixEditions.read(this.db,id,v,row=>snapshot(row,this.db))}
+  publishCombinationMatrix(id:string,input:unknown){return combinationPublications.combinationMatrixEditions.save(this.db,libraryIdentity(this).id,id,input,row=>snapshot(row,this.db),()=>verify(this.db,true))}
+
   /** v12 native data editions: the HTTP router first verifies the explicitly joined library. */
   nativeChartPublications(id:string){return nativePublications.nativeIndex(this.db,id,row=>snapshot(row,this.db))}
   previewNativeChartPublication(id:string,version:number){return nativePublications.nativePreview(this.db,id,version,row=>snapshot(row,this.db))}
@@ -780,9 +799,19 @@ export class WorkStore {
 
   // The public directory builds the hidden-pair set once for a whole list;
   // a direct lookup limits that query to the exact requested work.
+  /** Read only the format and recorded library, not row values or local evidence. */
+  canListFixedSideSummary(id:string,library:unknown):boolean {
+    if(!/^(?:fixed|gain|handoff)-[0-9a-f]{64}$/.test(id))return true
+    const r=this.db.prepare("SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.version') AS version,"+
+      "CASE json_extract(d,'$.version') WHEN 5 THEN json_extract(d,'$.fixedSideOrigin.source.library') WHEN 6 THEN json_extract(d,'$.gainOrigin.baseline.record.source.library') WHEN 7 THEN json_extract(d,'$.privateHandoff.library') END AS scope, json_extract(d,'$.privateHandoff.workId') AS handoffId FROM "+
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d "+
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')").get(id)
+    if(isPrivateDerivedHandoffId(id))return r?.type==='wildbench-matrix'&&r.version===7&&r.handoffId===id&&validId(library)&&r.scope===library
+    return r?.type!=='wildbench-matrix'||(r?.version!==5&&r?.version!==6)||(validId(library)&&r.scope===library)
+  }
   canListDirectoryItem(id: string, library: unknown, hiddenPairs?: ReadonlySet<string>) {
     const denied = hiddenPairs ?? this.unscopedPairedSummaries(library, id)
-    return !denied.has(id) && this.canListCalibrationSummary(id, library) &&
+    return !denied.has(id) && this.canListFixedSideSummary(id,library) && this.canListCalibrationSummary(id, library) &&
       this.canListQuarterSummary(id, library) && this.canListRawMetricSummary(id, library) &&
       this.canListBenchmarkEditionSummary(id, library) && this.canListPersonalitySummary(id, library) &&
       this.canListProtectedLinkedChartSummary(id, library) && this.canListProtectedPairedChartSummary(id, library)
@@ -947,6 +976,8 @@ export class WorkStore {
     try {
       const current = this.get(id)
       if (!current) fail('INVALID')
+      const handoff=privateDerivedHandoffBindingOf(current.body.document)
+      if(handoff && (handoff.workId!==id||handoff.library!==joinedWorkLibrary||libraryIdentity(this).id!==joinedWorkLibrary))fail('INVALID')
       if (isProtectedLinkedChartSnapshot(current) &&
           (requiresProtectedLinkedChartRestore(current, joinedWorkLibrary) || libraryIdentity(this).id !== joinedWorkLibrary)) {
         throw new ProtectedLinkedChartRestoreRequired()
@@ -1017,11 +1048,12 @@ export class WorkStore {
   }
 
   // One immutable append. Only its caller owns the transaction boundary.
-  private append(request: SaveRequest, body: string, joinedWorkLibrary?: string, pairedInitialVerified = false, personalityHistoryVersion?: number) {
+  private append(request: SaveRequest, body: string, joinedWorkLibrary?: string, pairedInitialVerified = false, personalityHistoryVersion?: number, privateHandoffApproved = false) {
     if (!this.db.isTransaction) fail('INVALID')
     const { id, operationId, baseVersion } = request
     const head = this.db.prepare('SELECT version,trashed,kind FROM work_catalog WHERE id=?').get(id)
     if (head && head.kind !== (request.body.kind ?? 'ranking')) fail('VERSION_CONFLICT')
+    if(isPrivateDerivedHandoffId(id)&&request.body.kind!=='matrix')fail('INVALID')
     if ((head?.version ?? 0) !== baseVersion || head?.trashed === 1) fail('VERSION_CONFLICT')
     if (request.body.kind === 'matrix') {
       const interval = privateInterval(request.body)
@@ -1034,8 +1066,13 @@ export class WorkStore {
       const personality = privatePersonality(request.body)
       const benchmarkEdition = privateBenchmarkEdition(request.body)
       // Recovery and all other matrix appends share the transactional before-image.
+      const current = head ? this.get(id)?.body : undefined
+      // Both checks read the real original under this same BEGIN IMMEDIATE transaction.
+      const analysisHead=(sid:string)=>{const r=this.db.prepare('SELECT kind,version,trashed FROM work_catalog WHERE id=?').get(sid);return r&&{kind:r.kind,version:r.version,trashed:r.trashed}}
+      const handoff=checkPrivateHandoffAppend(current?.document,request.body.document,id,operationId,joinedWorkLibrary,()=>libraryIdentity(this).id,privateHandoffApproved)
+      if(!handoff)for(const check of [checkFixedSideAppend,checkGainAppend])check(current?.document,request.body.document,id,operationId,joinedWorkLibrary,
+        ()=>libraryIdentity(this).id,analysisHead,sid=>this.get(sid))
       if (head) {
-        const current = this.get(id)?.body
         assertTimelineMatrixWorkUnchanged(privateTimeline(current), timeline)
         assertIntervalMatrixWorkUnchanged(privateInterval(current), interval)
         const previousLinked = privateLinked(current)
@@ -1247,9 +1284,15 @@ export class WorkStore {
   }
 
   save(request: SaveRequest, modelBatch?: string, providerBatch?: string, joinedWorkLibrary?: string,
-    intervalSource?: IntervalGallerySource, timelineSource?: TimelineGallerySource, pairedSource?: PairedGallerySource, personalityHistoryVersion?: number):
+    intervalSource?: IntervalGallerySource, timelineSource?: TimelineGallerySource, pairedSource?: PairedGallerySource, personalityHistoryVersion?: number, privateHandoffApproved = false):
     { snapshot: Snapshot; replayed: boolean } {
     if (!request || typeof request !== 'object') fail('INVALID')
+    const handoff=request.body?.kind==='matrix'?privateDerivedHandoffBindingOf(request.body.document):undefined
+    if(handoff||isPrivateDerivedHandoffId(request.id)){
+      if(!handoff||handoff.workId!==request.id||handoff.library!==joinedWorkLibrary||libraryIdentity(this).id!==joinedWorkLibrary||
+          (request.baseVersion===0&&!privateHandoffApproved)||Object.keys(request.body).length!==3||
+          !['id','kind','document'].every(key=>Object.hasOwn(request.body,key)))fail('INVALID')
+    }
     const protectedNext = privateChart(request.body)
     const protectedPaired = protectedNext?.type === protectedPairedChartEnvelope ? protectedNext : undefined
     if (protectedPaired) {
@@ -1478,6 +1521,10 @@ export class WorkStore {
           if (!benchmarkEdition) throw new BenchmarkEditionSourceConflict("已有版本并排作品不能移除私有原值和身份。")
         }
       }
+      if(isPrivateDerivedHandoffId(id)){
+        const existing=privateDerivedHandoffBindingOf(this.get(id)?.body.document)
+        if(existing&&(!handoff||existing.library!==joinedWorkLibrary||existing.workId!==id||!isDeepStrictEqual(existing,handoff)))fail('INVALID')
+      }
       // Check the scoped quarter head before even an operation replay can return a snapshot.
       if (quarter || id.startsWith(quarterGalleryWorkPrefix)) {
         const existingQuarter = privateQuarter(this.get(id)?.body)
@@ -1546,13 +1593,40 @@ export class WorkStore {
             protectedLinked ? bytes => createHash('sha256').update(bytes).digest('hex') : undefined)
         }
       }
-      const version = this.append(request, body, joinedWorkLibrary, Boolean(pairedProof), personalityHistoryVersion)
+      const version = this.append(request, body, joinedWorkLibrary, Boolean(pairedProof), personalityHistoryVersion,privateHandoffApproved)
       this.db.exec('COMMIT')
       return { snapshot: { id, version, body: JSON.parse(body) }, replayed: false }
     } catch (error) {
       if (this.db.isTransaction) this.db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  /** Read exactly the two authorized related works and three immutable revisions.
+   * No enumeration of the library or import of unrelated history. */
+  privateDerivedHandoffRevisions(library:string,id:string,head:number,version:number) {
+    if(!validId(library)||libraryIdentity(this).id!==library||!validId(id)||!Number.isSafeInteger(head)||!Number.isSafeInteger(version)||version<1||version>head)fail('INVALID')
+    this.db.exec('BEGIN')
+    try{
+      const pair=this.revisionPair(id,'matrix',head,1,version)
+      if(!pair||pair.from.body.kind!=='matrix'||pair.to.body.kind!=='matrix'||typeof pair.from.body.document!=='string'||typeof pair.to.body.document!=='string'||privateDerivedHandoffBindingOf(pair.to.body.document))fail('INVALID')
+      const fixed=fixedOriginOf(pair.to.body.document),gain=gainOriginOf(pair.to.body.document)
+      if(Boolean(fixed)===Boolean(gain))fail('INVALID')
+      const pin=fixed?.source??gain!.baseline.record.source
+      if(pin.library!==library||pin.id===id)fail('INVALID')
+      const sourceHead=this.db.prepare('SELECT version FROM work_catalog WHERE id=? AND kind=? AND trashed=0').get(pin.id,pin.kind)
+      if(typeof sourceHead?.version!=='number')fail('INVALID')
+      const sourcePair=this.revisionPair(pin.id,pin.kind,sourceHead.version,pin.version,pin.version)
+      if(!sourcePair||privateDerivedHandoffBindingOf(sourcePair.from.body.document))fail('INVALID')
+      const result={sourceRevision:{...pin,bodyJson:JSON.stringify(sourcePair.from.body)},created:{id,version:1,document:pair.from.body.document},current:{id,version,document:pair.to.body.document}}
+      this.db.exec('COMMIT');return result
+    }catch(error){if(this.db.isTransaction)this.db.exec('ROLLBACK');throw error}
+  }
+
+  createPrivateDerivedHandoff(library:string,input:unknown) {
+    if(!validId(library)||libraryIdentity(this).id!==library)fail('INVALID')
+    const request=preparePrivateHandoffCreate(input,library)
+    return this.save(request,undefined,undefined,library,undefined,undefined,undefined,undefined,true)
   }
 
   preview(input: migration.MigrationInput) { return migration.preview(this.db, input) }

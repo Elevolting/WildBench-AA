@@ -1,3 +1,4 @@
+import { participantLabelScope } from "../../../shared/participant-display";
 import { useMemo } from "react";
 import { resolveModelColor } from "../color-palette";
 import type { StoredLeaderboard } from "../leaderboard-store";
@@ -29,7 +30,7 @@ export function useOverviewPublication(
     [customColors, dataset]);
   const pickPrefix = shared ? `snapshot-${activeBoard.id}` : activeBoard.id;
   const identities = useMemo(() => shared ? snapshotKeys(shared.models) : [], [shared]);
-  const coloredRows = useMemo(() => dataset.models.map((model, index) => ({
+  const coloredRows = useMemo(() => participantLabelScope(dataset.models).map((model, index) => ({
     ...model, sourceIndex: index,
     selectionKey: shared ? identities[index] : model.rowId ?? `legacy-${index}`,
     color: model.customColor ?? resolveModelColor(

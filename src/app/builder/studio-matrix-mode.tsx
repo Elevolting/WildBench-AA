@@ -24,12 +24,21 @@ import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
 import { MatrixGalleryCopyControl } from "./studio/_matrix/matrix-gallery-copy-control";
+import { derivedMatrixGalleryNotice } from "../../shared/charts/matrix-chart-projection";
 import { NativeTableGalleryCreateControl } from "./studio/_matrix/native-table-gallery-create-control";
 import { MatrixIntervalGalleryCopyControl } from "./studio/_matrix/matrix-interval-gallery-copy-control";
 import { MatrixSchemePanel } from "./studio/_matrix/matrix-scheme-panel";
 import { StudioMatrixPublish } from "./studio/_matrix/studio-matrix-publish";
 import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
 import { useMatrixEditing } from "./studio/_matrix/studio-matrix-editing";
+import { FixedSideFrozenPanel } from "./studio/fixed-side-frozen-panel";
+import {FrozenGainOriginDetails} from "./studio/gain-work-controls";
+import {ParticipantGainPanel} from "./studio/participant-gain-panel";
+import {matrixGainTarget} from "./studio/participant-gain-target";
+import { FixedSidePanel } from "./studio/fixed-side-panel";
+import { fixedMatrixTarget } from "./studio/fixed-side-source-target";
+import { ParticipantAddControl } from "./studio/participant-add-control";
+import { matrixParticipantTarget } from "./studio/participant-add-target";
 import { MatrixRecordEditor } from "./studio/_matrix/studio-matrix-record-editor";
 import { type MatrixWrite, useMatrixSession } from "./studio/_matrix/studio-matrix-session";
 import { serializeMatrixDraft } from "./matrix-store";
@@ -270,9 +279,10 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   }
 
   const GalleryCopyControl = privateInterval ? MatrixIntervalGalleryCopyControl : MatrixGalleryCopyControl;
+  const derivedGallery = derivedMatrixGalleryNotice(saved.draft);
   const galleryCopyProps = joined && {
     origin:{library:joined.library,id:joined.id,version:joined.version},
-    disabled:Boolean(!joined.version || joined.id!==draftId || !saved.raw || saved.issue || missing || removed ||
+    disabled:Boolean(derivedGallery || !joined.version || joined.id!==draftId || !saved.raw || saved.issue || missing || removed ||
       unpublished || partials.hasDraft || cells.unmatched.length || cells.issue || review || directionReview ||
       restoringDraft || pasteText || saveStatus.state!=="saved"),
     matches:(source:{library:string;id:string;version:number})=>joined.library===source.library&&joined.id===source.id&&draftId===source.id&&
@@ -343,7 +353,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
         </div>
         <div className={styles.toolRow}>
           {/* Keep the action hosts mounted when a new matrix session replaces the current draft. */}
-          <StudioMatrixPublish imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
+          <StudioMatrixPublish handoffSession={saved.draft.privateHandoff && joined ? session : undefined} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
             source={joined && { library: joined.library, kind: "matrix", id: joined.id, version: joined.version }}
             current={source => joined?.library === source.library && joined.id === source.id && draftId === source.id &&
               joined.version === source.version && currentDraft() === saved.draft}
@@ -351,6 +361,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           {galleryCopyProps && <GalleryCopyControl draft={saved.draft} {...galleryCopyProps} />}
           {galleryCopyProps && !privateInterval && saved.draft.spec.kind==="matrix" && !saved.draft.boxTransfer && !saved.draft.intervalTransfer &&
             <NativeTableGalleryCreateControl {...galleryCopyProps} />}
+          {galleryCopyProps && derivedGallery && <small role="note" id="studio-derived-gallery-notice">{derivedGallery}</small>}
         </div>
       </div>
 
@@ -530,6 +541,12 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     </button>
                   </div>
                 </div>
+                {saved.draft.gainOrigin&&<FrozenGainOriginDetails draft={saved.draft} library={joined?.library} workId={draftId??undefined}/>}
+                {saved.draft.fixedSideOrigin && <FixedSideFrozenPanel draft={saved.draft} library={joined?.library} />}
+                {spec.kind==="matrix" && !privateInterval && !saved.draft.boxTransfer && <ParticipantAddControl key={"entrant-"+session.sessionKey+"-"+draftId} kind="matrix"
+                  offerRecipe={Boolean(joined?.version&&!saved.draft.fixedSideOrigin&&!saved.draft.gainOrigin&&spec.rows.some(r=>r.participant&&!r.hidden))} begin={derive=>matrixParticipantTarget(session,derive)} />}
+                {spec.kind==="matrix" && !privateInterval && !saved.draft.boxTransfer && !saved.draft.fixedSideOrigin && !saved.draft.gainOrigin && spec.rows.some(r=>r.participant && r.participant.mode!=="solo" && !r.hidden) &&
+                  <><FixedSidePanel key={"fixed-"+session.sessionKey+"-"+draftId} begin={()=>fixedMatrixTarget(session)} /><ParticipantGainPanel key={"gain-"+session.sessionKey+"-"+draftId} begin={()=>matrixGainTarget(session)} /></>}
                 {pasteOpen && (
                   <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                     <textarea

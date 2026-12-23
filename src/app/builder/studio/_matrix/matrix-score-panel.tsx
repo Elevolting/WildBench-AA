@@ -49,12 +49,13 @@ function ScoreCard({ visuals, target, slot }: { visuals: MatrixVisuals; target: 
     <ul>{result.columns.map(({ index, raw, weight, state, range, normalized, contribution }) => {
       const measure = publication.previewSpec.measures[index];
       const roster = visibleParticipation[index];
+      const excluded = target.notEntered?.includes(index) === true;
       const id = draft.columnIds?.[index] ?? "column-" + index;
       return <li key={id} data-column-id={id} data-column-index={index} data-measure-state={state}
         data-raw={raw ?? ""} data-weight={weight} data-normalized={normalized ?? ""}
         data-range-min={range?.min} data-range-max={range?.max} data-contribution={contribution ?? ""}>
         <h4>{measure.label}</h4>
-        <p>原值 {raw === null ? "缺测" : formatExactValue(raw, measure.format)}
+        <p>原值 {excluded ? "未参评" : raw === null ? "缺测" : formatExactValue(raw, measure.format)}
           {state !== "metadata" && (measure.better === "higher" ? " · 越高越好" : " · 越低越好")}</p>
         {range && <p>归一化范围 {formatExactValue(range.min, measure.format)} 至 {formatExactValue(range.max, measure.format)}
           {range.min === range.max && " · 同值列按满分计"}</p>}
@@ -65,7 +66,7 @@ function ScoreCard({ visuals, target, slot }: { visuals: MatrixVisuals; target: 
           <strong title={String(contribution)}>贡献 {points(contribution)}</strong>
         </> : state !== "scored" && <p>{reasons[state]}</p>}
         {roster && !roster.includes(originalIndex) && <p data-roster-excluded="true">
-          分项图未参评 · 不改变综合分计算
+          {excluded ? "未参评 · 不计入综合分及归一范围" : "分项图未参评 · 不改变综合分计算"}
         </p>}
       </li>;
     })}</ul>

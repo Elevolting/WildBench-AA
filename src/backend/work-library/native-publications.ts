@@ -1,3 +1,4 @@
+import {combinationConsentSchema} from "./combination-publication-record";
 import {validId} from "../../shared/work-library";
 import {nativeVisibleBody} from "../../shared/charts/native-visible-publication";
 import {publicationSchema} from "./publications";
@@ -8,11 +9,11 @@ import {checkedNativeRecord,nativeDate,nativeDigest,nativeHash,nativeIssue,sourc
 import type {DatabaseSync,Snapshot} from "./store";
 
 type Unpack=(row:Record<string,unknown>)=>Snapshot;
-function fmt(db:DatabaseSync):number{
+export function localPublicationFormat(db:DatabaseSync):number{
   const v=db.prepare("PRAGMA user_version").get()?.user_version;
-  if(typeof v!=="number"||!Number.isSafeInteger(v)||v<5||v>12)nativeIssue();return v;
+  if(typeof v!=="number"||!Number.isSafeInteger(v)||v<5||v>13)nativeIssue();return v;
 }
-function atomic<T>(db:DatabaseSync,write:boolean,fn:()=>T):T {
+export function publicationTransaction<T>(db:DatabaseSync,write:boolean,fn:()=>T):T {
   if(db.isTransaction){if(write)nativeIssue();return fn();}
   db.exec(write?"BEGIN IMMEDIATE":"BEGIN");
   try{const out=fn();db.exec("COMMIT");return out;}catch(e){if(db.isTransaction)db.exec("ROLLBACK");throw e;}
@@ -41,8 +42,8 @@ function readRecord(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
   if(!sourceVersion(edition))nativeIssue();return {...r,edition};
 }
 export function nativeIndex(db:DatabaseSync,id:string,unpack:Unpack) {
-  return atomic(db,false,()=>{
-    const schema=fmt(db),head=active(db,id,unpack,true);if(!head)return null;
+  return publicationTransaction(db,false,()=>{
+    const schema=localPublicationFormat(db),head=active(db,id,unpack,true);if(!head)return null;
     const rows=schema<12?[]:db.prepare("SELECT version,digest,publishedAt FROM work_publications WHERE id=? AND "+ownBody+" ORDER BY version").all(id);
     if(!head.eligible&&!rows.length)return null;
     const publications=rows.map(({version,digest,publishedAt},i)=>{
@@ -54,16 +55,16 @@ export function nativeIndex(db:DatabaseSync,id:string,unpack:Unpack) {
 }
 export function nativePreview(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
   if(!sourceVersion(version))nativeIssue();
-  return atomic(db,false,()=>{
-    const schema=fmt(db),source=active(db,id,unpack);if(!source)return null;
+  return publicationTransaction(db,false,()=>{
+    const schema=localPublicationFormat(db),source=active(db,id,unpack);if(!source)return null;
     if(source.source.version!==version)nativeIssue("VERSION_CONFLICT");
     const snapshot=visibleNativeDocumentProjection(source.doc);return {schema,id,version,digest:nativeDigest(nativeVisibleBody(snapshot)),snapshot};
   });
 }
 export function nativeRead(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
   if(!sourceVersion(version))nativeIssue();
-  return atomic(db,false,()=>{
-    const schema=fmt(db);if(!active(db,id,unpack,true)||schema<12)return null;
+  return publicationTransaction(db,false,()=>{
+    const schema=localPublicationFormat(db);if(!active(db,id,unpack,true)||schema<12)return null;
     const record=readRecord(db,id,version,unpack);return record?{schema,...record}:null;
   });
 }
@@ -72,24 +73,26 @@ function writeRequest(raw:unknown):Write{
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return nativeIssue();
   const r=raw as Record<string,unknown>,keys=["baseVersion","expectedSchema","expectedDigest","confirmLocal","confirmUpgrade"];
   if(Object.keys(r).length!==keys.length || keys.some(k=>!Object.hasOwn(r,k))||!sourceVersion(r.baseVersion)||
-    !sourceVersion(r.expectedSchema)||r.expectedSchema<5||r.expectedSchema>12||!nativeHash(r.expectedDigest)||
+    !sourceVersion(r.expectedSchema)||r.expectedSchema<5||r.expectedSchema>13||!nativeHash(r.expectedDigest)||
     r.confirmLocal!==true||typeof r.confirmUpgrade!=="boolean"||(r.expectedSchema<12&&!r.confirmUpgrade))return nativeIssue();
   return {baseVersion:r.baseVersion,expectedSchema:r.expectedSchema,expectedDigest:r.expectedDigest,confirmLocal:true,confirmUpgrade:r.confirmUpgrade};
 }
-function upgrade(db:DatabaseSync,prior:number){
+export function upgradePublicationFormat(db:DatabaseSync,prior:number,target:12|13){
+  if(!db.isTransaction||prior!==localPublicationFormat(db)||prior>=target)nativeIssue();
   if(prior<6)for(const sql of publicationSchema)db.exec(sql);
   // 7/8 introduced projection formats only (no extra SQL objects).
   if(prior<9)for(const sql of evaluationSchema)db.exec(sql);
   if(prior<10)for(const sql of reviewSchema)db.exec(sql);
   if(prior<11)for(const sql of folderSchema)db.exec(sql);
-  db.exec("PRAGMA user_version=12");
+  if(target===13)for(const sql of combinationConsentSchema)db.exec(sql);
+  db.exec("PRAGMA user_version="+target);
 }
 export function saveNative(db:DatabaseSync,id:string,raw:unknown,unpack:Unpack,verifyDeep:()=>void) {
   const req=writeRequest(raw);
-  return atomic(db,true,()=>{
-    const before=fmt(db),source=active(db,id,unpack);if(!source)return null;
+  return publicationTransaction(db,true,()=>{
+    const before=localPublicationFormat(db),source=active(db,id,unpack);if(!source)return null;
     if(source.source.version!==req.baseVersion)nativeIssue("VERSION_CONFLICT");
-    const old=before===12?readRecord(db,id,req.baseVersion,unpack):null;
+    const old=before>=12?readRecord(db,id,req.baseVersion,unpack):null;
     if(old) {
       if(old.digest!==req.expectedDigest)nativeIssue("VERSION_CONFLICT");
       return {schema:before,...old};
@@ -98,11 +101,11 @@ export function saveNative(db:DatabaseSync,id:string,raw:unknown,unpack:Unpack,v
     const snapshot=visibleNativeDocumentProjection(source.doc);
     const body=nativeVisibleBody(snapshot),digest=nativeDigest(body);
     if(digest!==req.expectedDigest)nativeIssue("VERSION_CONFLICT");
-    if(before<12){if(!req.confirmUpgrade)nativeIssue();verifyDeep();upgrade(db,before);}
+    if(before<12){if(!req.confirmUpgrade)nativeIssue();verifyDeep();upgradePublicationFormat(db,before,12);}
     db.prepare("INSERT INTO work_publications(id,version,digest,publishedAt,body) VALUES(?,?,?,?,?)")
       .run(id,req.baseVersion,digest,new Date().toISOString(),body);
     const record=readRecord(db,id,req.baseVersion,unpack)??nativeIssue();
     if(before<12)verifyDeep();
-    return {schema:12,...record};
+    return {schema:Math.max(before,12),...record};
   });
 }

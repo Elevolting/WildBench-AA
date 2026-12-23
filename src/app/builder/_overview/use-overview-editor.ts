@@ -1,3 +1,4 @@
+import { participantCaption, participantLabelScope, participantSearch } from "../../../shared/participant-display";
 import { useProviderLogoWrites } from "../use-provider-logo-writes";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { ImportMode } from "../../../shared/ranking-import";
@@ -86,9 +87,10 @@ export function useOverviewEditor({ board, onSave, onSaveCopy, onClose }: Overvi
 
   const activeProviders = [...new Set(rows.map((row) => row.provider.trim()).filter(Boolean))];
   const selectedRow = rows.find((row) => row.id === selectedRowId) ?? rows[0];
-  const capsuleModels = rows.map((row, index) => ({
+  const capsuleModels = participantLabelScope(rows).map((row, index) => ({
     key: row.id,
     name: row.name || `新条目 ${index + 1}`,
+    ...(row.participant?{participantCaption:participantCaption(row),keywords:participantSearch(row)}:{}),
     provider: row.provider,
   }));
 

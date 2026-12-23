@@ -3,6 +3,8 @@ import { publicationArchive } from "../../../../shared/publication-archive";
 import { parsePngQuality } from "../../chart-library/export-chart-png";
 import { planMatrixPages } from "../_matrix/matrix-paged-png";
 
+import { phoneParticipantLabels } from "./phone-participant-labels";
+
 const size = 390;
 const margin = 16;
 const inner = size - margin * 2;
@@ -26,6 +28,7 @@ interface PhoneRanking {
   direction: SortDirection;
   watermark: boolean;
   models: readonly RankedModel[];
+  participantLabels?: ReadonlyMap<string, string>;
 }
 
 function wrap(ctx: CanvasRenderingContext2D, input: string, width: number): string[] {
@@ -51,10 +54,15 @@ function wrap(ctx: CanvasRenderingContext2D, input: string, width: number): stri
 
 const publicTierNames = new Set(["max", "persistent", "xhigh", "high", "medium", "low", "minimal", "default", "standard", "regular", "fast", "ultrafast"]);
 
-async function phoneIdentityLabels(models: readonly RankedModel[]) {
+async function phoneIdentityLabels(models: readonly RankedModel[], typed = phoneParticipantLabels(models, models)) {
   const byName = new Map<string, number>();
   for (const model of models) byName.set(model.name, (byName.get(model.name) ?? 0) + 1);
   const labels = models.map(model => {
+    if (model.participant) {
+      const label = model.rowId && typed.get(model.rowId);
+      if (!label) throw new TypeError("缺少参评行的公开标签，请重新打开手机分享预览。");
+      return label;
+    }
     const input = model.serviceTier?.trim().toLowerCase();
     const tier = input && publicTierNames.has(input) ? input : "";
     const namedTier = model.name.match(/\(([^()]*)\)\s*$/u)?.[1]?.trim().toLowerCase();
@@ -69,6 +77,7 @@ async function phoneIdentityLabels(models: readonly RankedModel[]) {
   const digests = await Promise.all(models.map(async (row, index) => {
     // The phone image is a public projection. Unknown tier/free-text and
     // endpoint fields never enter it; use stable, nonrevealing references.
+    if (row.participant) return "";
     if (!row.endpoint && (!row.serviceTier || publicTierNames.has(row.serviceTier.trim().toLowerCase())) &&
         labelCounts.get(labels[index]) === 1) return "";
     const key = new TextEncoder().encode("wildbench-phone-configuration/v1:" + row.rowId);
@@ -108,7 +117,7 @@ async function renderPhoneSquareRanking(input: PhoneRanking, firstPageOnly: bool
   // Reuse the identity and size checks before projecting the public rows.
   planMatrixPages(ids, maxRows);
   const ranks = competitionRanks(models, direction);
-  const names = await phoneIdentityLabels(models);
+  const names = await phoneIdentityLabels(models, input.participantLabels);
   const quality = parsePngQuality(document.documentElement.dataset.pngQuality ?? null);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size * quality;

@@ -1,3 +1,4 @@
+import type { SubmissionReference } from "../../shared/participant-submission-scope";
 import benchmarkData from "./agent-benchmark-results-data.json";
 import runData from "./swe-bench-runs-data.json";
 import type { ModelIdentity, ModelPreset } from "./model-preset-entries";
@@ -204,4 +205,27 @@ export function agentBenchmarkResults(model: BenchmarkIdentity): readonly AgentB
   if (project) return [...project.values()].map(result => formatBenchmarkRun(result, "project"));
   const matching = [...new Set([...modelKeys(model)].flatMap(key => modelRuns.get(key) ?? []))];
   return matching.map(result => formatBenchmarkRun(result, "model"));
+}
+
+/** Separate from model/project search: reading details requires the exact individual
+ * submission card ID. Current sources do not declare a complete measurement recipe. */
+export function readSubmissionReference(id: string): SubmissionReference | undefined {
+  const r = publishedRunById.get(id);
+  if (!r) return undefined;
+  const split = datasetFor(r.split);
+  return {id,split:r.split,splitLabel:split.name,splitSize:split.tasks,title:r.run,date:r.date,resolved:r.resolved,
+    agent:r.agent,agentOrg:r.agentOrg,model:r.model,modelOrg:r.modelOrg,effort:r.effort,configuration:r.configuration,
+    checked:r.checked,sourceUrl:r.sourceUrl};
+}
+export function searchSubmissionReferences(query: string): { total: number; choices: {id:string;label:string}[] } {
+  const id = query.trim(), exact = publishedRunById.get(id);
+  if (exact) return {total:1,choices:[{id,label:exact.run+" · "+datasetFor(exact.split).name+" · "+exact.date+" · "+exact.id}]};
+  const words = query.normalize("NFKC").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = runIdentities.filter(({run,split}) => {
+    const haystack = [`swe-run:${run.id}`,run.run,split,run.split,run.date,run.agent,run.agentOrg,run.model,run.modelOrg,
+      run.effort,run.configuration].filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
+    return words.every(w => haystack.includes(w));
+  });
+  // Limit the chooser, NOT the identity map. A complete ID always matches its own row.
+  return {total:rows.length,choices:rows.slice(0,30).map(({run,name})=>({id:`swe-run:${run.id}`,label:name+" · "+run.id}))};
 }

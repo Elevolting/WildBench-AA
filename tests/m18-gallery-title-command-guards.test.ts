@@ -56,6 +56,7 @@ function fixture(draft: boolean, dirty = false) {
   const calls: string[] = [];
   const editingTitle = { current: draft };
   const scope = {
+    blankDraft: undefined, newDraftActive: { current: false },
     work, editingTitle, titleEdit: draft ? { library: "L", id: "a", version: 2, value: "私有临时输入" } : undefined,
     current: { id: "a" }, library: { identity: { id: "L" } },
     shared: { read: () => work, pending: () => [], viewLibrary: () => "L",

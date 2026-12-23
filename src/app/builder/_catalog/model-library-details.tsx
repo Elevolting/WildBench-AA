@@ -1,3 +1,4 @@
+import type { CatalogSelect } from "./participant-member";
 import { forgetPair, readPairs, stagePair, verifyPair, type PairFile } from "./pair-recovery";
 import { commitDescription, commitPair, commitPurpose, useCatalogState } from "../joined-catalog";
 import { forgetPurpose, persistPurpose, readPurposes, restorePurpose, type PurposeFile } from "./purpose-recovery";
@@ -121,6 +122,13 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
     {file?.issue && <ActionDownload file={file} />}
     {(error || settings.error) && <p id={`${prefix}-detail-color-error`} role="alert" className={styles.error}>{error || settings.error}</p>}
   </form>;
+}
+
+function descriptionFacts({summary,useCase}:ReturnType<typeof modelDescription>){
+  return (summary || useCase) ? <dl className={styles.detailFacts}>
+    {useCase && <><dt>用途</dt><dd id={`${prefix}-detail-use-case`}>{useCase}</dd></>}
+    {summary && <><dt>简介</dt><dd id={`${prefix}-detail-summary`}>{summary}</dd></>}
+  </dl> : null;
 }
 
 function ModelDescriptionSettings({ model, override, isCustom, page, storageError, guard: { formRef, leaveForm: leave } }: {
@@ -396,10 +404,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
       </div>;
     })}
     {!editing && error && <p role="alert" className={styles.error}>{error}</p>}
-    {(summary || useCase) && <dl className={styles.detailFacts}>
-      {useCase && <><dt>用途</dt><dd id={`${prefix}-detail-use-case`}>{useCase}</dd></>}
-      {summary && <><dt>简介</dt><dd id={`${prefix}-detail-summary`}>{summary}</dd></>}
-    </dl>}
+    {descriptionFacts({summary,useCase})}
     <div className={styles.controls}>
       <button ref={editButton} id={`${prefix}-description-edit`} type="button" className={styles.customToggle}
         aria-expanded={Boolean(editing)} aria-controls={editing ? `${prefix}-description-form` : undefined}
@@ -460,7 +465,7 @@ function ModelDescriptionSettings({ model, override, isCustom, page, storageErro
   </section>;
 }
 
-export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, guard, removed, variantId, onVariant }: {
+export function ModelLibraryDetails({ card, settings, onBack, onSelect, participantOnly=false, onEdit, guard, removed, variantId, onVariant }: {
   variantId: string;
   onVariant: (id: string) => void;
   guard: CatalogEditGuard;
@@ -468,7 +473,8 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
   card: CatalogCard;
   settings: ModelColorsSnapshot & { descriptions: ModelDescriptionOverrides };
   onBack: () => void;
-  onSelect: ((model: ModelPreset) => void) | null;
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   onEdit: (model: ModelPreset) => void;
 }) {
   const { model: parent, category, categoryLabel } = card;
@@ -503,8 +509,9 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
       })}
     </div>}
     {removed && <p role="alert" id={`${prefix}-removed`} className={styles.error}>此卡已更名或移除。请复制需要的内容后返回列表。</p>}
-    <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
-      isCustom={category === "custom"} page={!onSelect && !removed} storageError={settings.error} />
+    {participantOnly ? <section aria-label="模型简介">{descriptionFacts(modelDescription(model,descriptionOverrideFor(settings.descriptions,model.id)))}</section> :
+      <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
+        isCustom={category === "custom"} page={!onSelect && !removed} storageError={settings.error} />}
     {references?.releases?.length ? <details className={`${styles.measurements} ${motion.detailsDisclosure}`} id="studio-model-release-links">
       <summary>发布记录 · {references.releases.length}</summary>
       <ul>{references.releases.map(release => <li key={release.id}>
@@ -548,12 +555,12 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
       </dd></Fragment>)}
     </dl>
     {!isUniversity && <ModelBenchmarkPanel records={benchmarksForModel(model)} />}
-    {canRank(category) && <ModelColorSettings key={model.id} model={model} settings={settings} guard={guard} />}
+    {!participantOnly && canRank(category) && <ModelColorSettings key={model.id} model={model} settings={settings} guard={guard} />}
     {!removed && canRank(category) && (onSelect || category === "custom") && <div className={styles.controls}>
-      {category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onEdit(model))}><Pencil size={15} /> 编辑自建卡</button>}
-      {onSelect && <button id={`${prefix}-detail-use`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onSelect(model))}><Plus size={15} /> 使用此预设</button>}
+      {!participantOnly && category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onEdit(model))}><Pencil size={15} /> 编辑自建卡</button>}
+      {onSelect && <button id={`${prefix}-detail-use`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => participantOnly?onSelect(model,{category,effort:variant?splitModelLabel(variant.name).effort||null:null}):onSelect(model))}><Plus size={15} /> 使用此预设</button>}
     </div>}
-    {canRank(category) && !onSelect && <ModelLibraryRankingAdd key={`add-${model.id}`} model={model} removed={removed} guard={guard} />}
+    {!participantOnly && canRank(category) && !onSelect && <ModelLibraryRankingAdd key={`add-${model.id}`} model={model} removed={removed} guard={guard} />}
     </Fragment>}
     {guard.confirmation}
   </section>;

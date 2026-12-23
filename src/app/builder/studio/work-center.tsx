@@ -24,6 +24,8 @@ import { readMetadata, type WorkMetadata } from "./work-metadata";
 import { commitMatrix, dismissMatrix, pendingMatrix, type MatrixInput } from "./matrix-create-intent";
 import { WorkMetadataPanel } from "./work-metadata-panel";
 import { WorkPublicationPanel } from "./work-publication-panel";
+import { CombinationPublicationPanel } from "./combination-publication-panel";
+import { PrivateDerivedHandoffControls } from "./private-derived-handoff-controls";
 import { WorkMaintenance } from "./work-maintenance";
 import { EvaluationImportPanel } from "./evaluation-import-panel";
 import { WorkLocalChartBatch } from "./work-local-chart-batch";
@@ -39,7 +41,7 @@ type Kind = keyof typeof kindNames;
 type NewRanking = { action: "center-create" | "center-copy" | "center-import"; entry: Entry; title?: string };
 type History = Awaited<ReturnType<typeof workClient.history>>["versions"];
 
-export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, afterRecovery, afterBatch, openItem, openStudioMatrix, openGalleryInterval, openGalleryLinked, openGalleryPaired, openStudioTimeline, openStudioLinked, openStudioCalibration, openStudioPaired, openStudioQuarter, openStudioRawMetric, openStudioBenchmarkEdition, openStudioPersonality, acceptAsset }: {
+export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, refreshPrivateHandoff, afterRecovery, afterBatch, openItem, openStudioMatrix, openGalleryInterval, openGalleryLinked, openGalleryPaired, openStudioTimeline, openStudioLinked, openStudioCalibration, openStudioPaired, openStudioQuarter, openStudioRawMetric, openStudioBenchmarkEdition, openStudioPersonality, acceptAsset }: {
   acceptRankings: (rows: WorkSummary[]) => void;
   acceptCenterChart: (saved: Item, items: WorkSummary[]) => void;
   acceptAsset: (saved: Item) => Promise<void>;
@@ -63,6 +65,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
+  refreshPrivateHandoff: (id: string, active: () => boolean) => Promise<boolean>;
 }) {
   const [matrix, setMatrix] = useState(() => pendingMatrix(library));
   const [search, setSearch] = useState("");
@@ -616,6 +619,8 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
           })}>便携 JSON</button>
           {library && (target.kind === "matrix" || target.kind === "ranking") && <WorkPublicationPanel
             key={JSON.stringify([library, target.id, target.version])} library={library} target={target} />}
+          {library && (target.kind === "ranking" || target.kind === "matrix") && <CombinationPublicationPanel
+            key={JSON.stringify(["combination",library,target.id,target.version])} library={library} target={target} />}
           {library && (target.kind === "matrix" || target.kind === "ranking") ?
             <WorkHistoryPanel key={JSON.stringify([library, target.kind, target.id, target.version])}
               library={library} target={target} restored={receipt => {
@@ -643,6 +648,9 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     </>}
     {library && <EvaluationImportPanel key={"evaluation-" + library} library={library} list={list}
       locked={busy || dirty || metadataLocked} afterRecovery={afterBatch} />}
+    {library && <PrivateDerivedHandoffControls key={"private-derived-"+library} library={library} target={target} locked={disabled||metadataLocked}
+      selected={row=>Boolean(directory.current?.isConnected&&directory.current.value===row.id&&directory.current.closest("dialog:modal"))}
+      created={async(id,active)=>{if(!active())return;if(await refreshPrivateHandoff(id,active)&&active())selectCreated(id,"import");}} open={openStudioMatrix}/>}
     {library && <WorkMaintenance key={"usage-" + library} library={library} />}
     {library && <WorkLocalChartBatch key={"private-charts-"+library} library={library} works={list} />}
     {library && <WorkPublicationBatch key={"publication-batch-"+library} library={library} works={list} />}

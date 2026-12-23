@@ -31,7 +31,7 @@ export function useMatrixVisuals(draft: MatrixDraft, presentation: MatrixPresent
     const rowLabels = matrixRowLabels(spec.rows);
     const previewLabels = visibleIndices.map(index => rowLabels[index]);
     const gainPair = overlayPair ?? { base: 0, enhanced: 1 };
-    const chartIssue = viewMode === "overlay-gain" ? gainIssue(spec.measures, gainPair)
+    const chartIssue = viewMode === "overlay-gain" ? gainIssue(spec.measures, gainPair, publication.combinationRoster)
       : viewMode === "raw-stack" ? rawStackIssue(previewSpec, MATRIX_PRESETS.find(item => item.id === presetId)?.spec) : null;
     const visibleParticipation = Object.fromEntries(Object.entries(participation).map(([column, rows]) => [
       column, rows?.flatMap(index => {
@@ -54,7 +54,11 @@ export function useMatrixVisuals(draft: MatrixDraft, presentation: MatrixPresent
     const previewRowColors = visibleIndices.map(index => rowColors[index]);
     const displayStyle = matrixDisplayStyle(presentation, publication.rankedRows.length);
     const globalStyle = studioFigure(framePaint(displayStyle, figureStyle?.frame), theme);
-    const comparisonProps = { spec: previewSpec, figureStyle: globalStyle, dark: figureDark(globalStyle, theme === "dark"), rowColors: previewRowColors,
+    // The fixed-side chart must identify same-name configurations in the visible ink.
+    // Use established full-roster public labels, without altering stored names or values.
+    const comparisonSpec = draft.fixedSideOrigin ? { ...previewSpec, rows: previewSpec.rows.map((row, index) =>
+      ({ ...row, name: previewLabels[index] })) } : previewSpec;
+    const comparisonProps = { spec: comparisonSpec, figureStyle: globalStyle, dark: figureDark(globalStyle, theme === "dark"), rowColors: previewRowColors,
       protagonistIndex: visibleProtagonist, comparisonIndex: visibleComparison };
     return {
       draft, presentation, displayStyle, publication, comparisonProps, gainPair, chartIssue,

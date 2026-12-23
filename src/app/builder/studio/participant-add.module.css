@@ -1,0 +1,6 @@
+.wrap{min-inline-size:0;margin-block:.6rem;overflow-wrap:anywhere}
+.form{display:grid;gap:.6rem;margin-block:.6rem}
+.form fieldset{min-inline-size:0;margin:0;padding:.65rem;border:1px solid currentColor;border-radius:.45rem;display:grid;gap:.45rem}
+.form label{min-inline-size:0;display:block}.form input:not([type=checkbox]),.form select{display:block;max-inline-size:100%;box-sizing:border-box}
+.member p,.form p,.wrap p{margin:.35rem 0}.member small{display:block}.actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.wrap button{min-block-size:2.25rem;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}

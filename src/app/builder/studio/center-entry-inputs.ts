@@ -1,3 +1,4 @@
+import { privateDerivedHandoffBindingOf } from "../../../shared/private-derived-handoff-binding";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import { normalizeDocument, type Item } from "../../../shared/work-items";
 import type { WorkSummary, WorkSnapshot } from "../../../shared/work-library";
@@ -38,6 +39,9 @@ function matrixInput(action: MatrixInput["action"], entry: Entry, title?: string
     throw new WorkConflict("矩阵标识不一致，请重新选择作品。");
   }
   const data = JSON.parse(body.document);
+  if(privateDerivedHandoffBindingOf(body.document))throw new WorkConflict("私有交接档案不能普通复制或自动随新库重绑；请使用专用交接入口。");
+  if(data.version===6&&data.gainOrigin)throw new WorkConflict("普通复制／导入不会携带增益私有测量映射；请从原工作库的增益入口另建。");
+  if(data.version===5&&data.fixedSideOrigin)throw new WorkConflict("请在原库固定侧对照入口选择并确认来源后另建；普通复制或导入不会带出私有映射。");
   if (title) data.spec.title = title;
   const source = action === "create" ? "" : id;
   return { action, source, version,

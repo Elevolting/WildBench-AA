@@ -8,6 +8,7 @@ import styles from "./builder.module.css";
 export function RankingFilters({ query, models }: { query: URLSearchParams; models: readonly RankedModel[] }) {
   const vendors = [...new Set(models.map(row => row.provider))];
   const tiers = [...new Set(models.flatMap(row => row.serviceTier ? [row.serviceTier] : []))];
+  const searchLabel=models.some(row=>row.participant)?"搜索模型、厂商、成员、角色或档位":"搜索模型、厂商或端点";
   const vendor = query.get("vendor");
   const tier = query.get("tier");
   const api = query.get("api");
@@ -17,7 +18,7 @@ export function RankingFilters({ query, models }: { query: URLSearchParams; mode
   }
   return <div className={panel.filters} role="group" aria-label="筛选模型">
     <label className={panel.search}><Search size={16} aria-hidden="true" />
-      <input id="builder-table-search" type="search" aria-label="搜索模型、厂商或端点" placeholder="搜索模型、厂商或端点" {...field("q")} />
+      <input id="builder-table-search" type="search" aria-label={searchLabel} placeholder={searchLabel} {...field("q")} />
     </label>
     <label className={panel.limit}>每任务预算上限（USD）
       <input id="builder-budget" type="text" inputMode="decimal" placeholder="不限" {...field("budget")} />

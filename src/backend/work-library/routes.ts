@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { writePrivateDerivedHandoff } from "../../shared/private-derived-handoff";
+import { privateDerivedHandoffBindingOf } from "../../shared/private-derived-handoff-binding";
+import {gainOriginOf} from "../../shared/participant-gain-origin";
+import {fixedOriginOf} from "../../shared/participant-fixed-origin";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { compareWorkRevisions } from "../../shared/work-comparison";
 import { context, validHistoricalMetric, validScoreRow } from "../../shared/ranking-score-context";
@@ -72,6 +77,16 @@ function failure(c: Context, issue: unknown, current?: () => unknown) {
 }
 
 function privateWorkIssue(c: Context, body?: Record<string, unknown>) {
+  if(body?.kind==="matrix"){
+    const handoff=privateDerivedHandoffBindingOf(body.document);
+    if(handoff){if(c.req.header("X-WildBench-Library")!==handoff.library||body.id!==handoff.workId)return "LIBRARY_REQUIRED";}
+    else {
+    const gain=gainOriginOf(body.document);
+    if(gain&&c.req.header("X-WildBench-Library")!==gain.baseline.record.source.library)return "LIBRARY_REQUIRED";
+    const origin=fixedOriginOf(body.document);
+    if(origin && c.req.header("X-WildBench-Library")!==origin.source.library)return "LIBRARY_REQUIRED";
+    }
+  }
   const interval = body?.kind === "matrix" && isIntervalMatrixWorkText(body.document);
   const timeline = body?.kind === "matrix" && isTimelineMatrixWorkText(body.document);
   const linked = body?.kind === "matrix" && isLinkedMatrixWorkText(body.document);
@@ -257,7 +272,8 @@ export function workRoutes(store: WorkStore, items = false) {
     if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
-    if (items && (!store.canListCalibrationSummary(id, c.req.header("X-WildBench-Library")) ||
+    if (items && (!store.canListFixedSideSummary(id, c.req.header("X-WildBench-Library")) ||
+        !store.canListCalibrationSummary(id, c.req.header("X-WildBench-Library")) ||
         !store.canListProtectedLinkedChartSummary(id, c.req.header("X-WildBench-Library")) ||
         !store.canListProtectedPairedChartSummary(id, c.req.header("X-WildBench-Library")) ||
         !store.canListQuarterSummary(id, c.req.header("X-WildBench-Library")) ||
@@ -310,6 +326,7 @@ export function workRoutes(store: WorkStore, items = false) {
     const id = c.req.param("id");
     const operation = c.req.header("X-WildBench-Operation");
     if (!validId(id) || !validId(operation)) return c.json({ error: "INVALID" }, 400);
+    if (items && !store.canListFixedSideSummary(id,c.req.header("X-WildBench-Library"))) return c.json({error:"LIBRARY_REQUIRED"},403);
     const kind = c.req.header("X-WildBench-Receipt-Kind");
     const personalityMode = c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode;
     if (items && (personalityMode || id.startsWith(personalityGalleryWorkPrefix))) {
@@ -466,6 +483,7 @@ export function workRoutes(store: WorkStore, items = false) {
     const kind = items ? "matrix" : "ranking";
     try {
       if (items) {
+        if(!store.canListFixedSideSummary(id,library))return c.json({error:"LIBRARY_REQUIRED"},403);
         const current = store.get(id);
         if (isProtectedPairedChartSnapshot(current)) {
           const problem = privateHeadIssue(c, current);
@@ -515,6 +533,7 @@ export function workRoutes(store: WorkStore, items = false) {
   routes.get("/:id/history", c => {
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
+    if(items&&!store.canListFixedSideSummary(id,c.req.header("X-WildBench-Library")))return c.json({error:"LIBRARY_REQUIRED"},403);
     const head = store.get(id);
     if (!head || ("kind" in head.body) !== items ||
         (c.req.header(intervalMatrixWorkHeader) === personalityMatrixWorkMode && !isPersonalityMatrixSnapshot(head)) ||
@@ -533,13 +552,44 @@ export function workRoutes(store: WorkStore, items = false) {
       version: s.version, updatedAt: s.body.updatedAt, bytes: Buffer.byteLength(JSON.stringify(s.body)),
     })) });
   });
+  if(items) routes.post("/:id/private-handoff-preview", async c=>{
+    const library=c.req.header("X-WildBench-Library"),id=c.req.param("id");
+    if(!library||!validId(id)||new URL(c.req.url).search)return c.json({error:"INVALID"},400);
+    try{
+      const input=readDocumentJson(await c.req.text());
+      if(!object(input)||Object.keys(input).length!==2||!Number.isSafeInteger(input.head)||!Number.isSafeInteger(input.version))throw new TypeError("须选明确作品版本。");
+      const data=store.privateDerivedHandoffRevisions(library,id,Number(input.head),Number(input.version));
+      const archive=await writePrivateDerivedHandoff(data.sourceRevision,data.created,data.current,value=>createHash("sha256").update(value).digest("hex"));
+      return c.json({library,id,head:input.head,version:input.version,source:{library:data.sourceRevision.library,id:data.sourceRevision.id,kind:data.sourceRevision.kind,version:data.sourceRevision.version},bytes:Buffer.byteLength(archive),archiveSha256:createHash("sha256").update(archive).digest("hex"),privateScope:"仅指定源作品修订、派生创建版及选定编辑版；包含隐藏行、原测次和私有成员端点／配置，接收者可读。不是公开快照。"});
+    }catch(issue){return failure(c,issue);}
+  });
+  if(items) routes.post("/:id/private-handoff-export",async c=>{
+    const library=c.req.header("X-WildBench-Library"),id=c.req.param("id");
+    if(!library||!validId(id)||new URL(c.req.url).search)return c.json({error:"INVALID"},400);
+    try{
+      const input=readDocumentJson(await c.req.text());
+      if(!object(input)||Object.keys(input).length!==4||!Number.isSafeInteger(input.head)||!Number.isSafeInteger(input.version)||input.confirmPrivate!==true||typeof input.archiveSha256!=="string")throw new TypeError("须明确允许这两件作品的私有内容交接。");
+      const data=store.privateDerivedHandoffRevisions(library,id,Number(input.head),Number(input.version));
+      const archive=await writePrivateDerivedHandoff(data.sourceRevision,data.created,data.current,value=>createHash("sha256").update(value).digest("hex"));
+      if(createHash("sha256").update(archive).digest("hex")!==input.archiveSha256)return c.json({error:"VERSION_CONFLICT"},409);
+      return c.json({library,id,version:input.version,archive});
+    }catch(issue){return failure(c,issue);}
+  });
+  if(items) routes.post("/private-handoff/import",async c=>{
+    const library=c.req.header("X-WildBench-Library");
+    if(!library||new URL(c.req.url).search)return c.json({error:"LIBRARY_REQUIRED"},403);
+    try{
+      const input=unpack(store,readDocumentJson(await c.req.text()));
+      return c.json(store.createPrivateDerivedHandoff(library,input));
+    }catch(issue){return failure(c,issue);}
+  });
   routes.post("/:id/:action", async c => {
     const { id, action } = c.req.param();
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
     if (action === "metadata") {
       const library = c.req.header("X-WildBench-Library");
       if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
-      if (items && (!store.canListCalibrationSummary(id, library) || !store.canListQuarterSummary(id, library) ||
+      if (items && (!store.canListFixedSideSummary(id,library) || !store.canListCalibrationSummary(id, library) || !store.canListQuarterSummary(id, library) ||
           !store.canListRawMetricSummary(id, library) || !store.canListBenchmarkEditionSummary(id, library) || !store.canListPersonalitySummary(id, library) ||
           !store.canListProtectedLinkedChartSummary(id, library) || !store.canListProtectedPairedChartSummary(id, library) ||
           store.unscopedPairedSummaries(library, id).has(id))) {

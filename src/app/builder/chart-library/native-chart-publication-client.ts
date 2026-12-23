@@ -24,7 +24,7 @@ function exact(raw:unknown,keys:string[]) {
 }
 const pos=(x:unknown):x is number=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0;
 function prefix(raw:Record<string,unknown>,owner:NativePublicationOwner):Prefix {
-  if(raw.library!==owner.library||raw.id!==owner.id||!pos(raw.schema)||raw.schema<5||raw.schema>12)return invalid();
+  if(raw.library!==owner.library||raw.id!==owner.id||!pos(raw.schema)||raw.schema<5||raw.schema>13)return invalid();
   return {schema:raw.schema,library:owner.library,id:owner.id};
 }
 function stamp(raw:Record<string,unknown>):Stamp {
@@ -37,7 +37,7 @@ export function readNativePublicationIndex(raw:unknown,owner:NativePublicationOw
   const v=exact(raw,["schema","library","id","publications"]);const p=prefix(v,owner);
   if(!Array.isArray(v.publications)||v.publications.length>5000)return invalid();
   const entries=v.publications.map(x=>stamp(exact(x,["version","digest","publishedAt","edition"])));
-  if((p.schema!==12&&entries.length)||entries.some((x,i)=>x.version>owner.version||x.edition!==entries.length-i||i>0&&entries[i-1].version<=x.version))return invalid();
+  if((p.schema<12&&entries.length)||entries.some((x,i)=>x.version>owner.version||x.edition!==entries.length-i||i>0&&entries[i-1].version<=x.version))return invalid();
   return {...p,publications:entries};
 }
 export function verifyNativePublication(raw:unknown,owner:NativePublicationOwner,version:number,isReceipt:true):Promise<NativePublicationReceipt>;
@@ -46,7 +46,7 @@ export function verifyNativePublication(raw:unknown,owner:NativePublicationOwner
 export async function verifyNativePublication(raw:unknown,owner:NativePublicationOwner,version:number,isReceipt:boolean) {
   const keys=["schema","library","id","version","digest","snapshot"];
   const v=exact(raw,isReceipt?[...keys,"publishedAt","edition"]:keys),p=prefix(v,owner);
-  if(v.version!==version||version>owner.version||!publicationDigest(v.digest)||(isReceipt&&p.schema!==12))return invalid();
+  if(v.version!==version||version>owner.version||!publicationDigest(v.digest)||(isReceipt&&p.schema<12))return invalid();
   const snapshot=readNativeVisiblePublication(v.snapshot);
   const bytes=new TextEncoder().encode(nativeVisibleBody(snapshot));
   const h=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");

@@ -4,6 +4,7 @@ import type { MatrixPresentation } from "../../matrix-presentation";
 import type { MatrixSession } from "./studio-matrix-session";
 import type { ModelPreset } from "../../model-preset-entries";
 import { matrixRowAction, withoutRow, type MatrixRowAction } from "./matrix-edits";
+import { matrixEditAxesMatch } from "./matrix-record-lease";
 
 export function useMatrixEditing(session: MatrixSession, visibleIndices: readonly number[]) {
   const { saved, setError, commitDraft, currentDraft, presentationRef, replaceMatrix } = session;
@@ -114,7 +115,7 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function updateRow(rowIndex: number, patch: Partial<MetricRow>) {
     const current = currentDraft();
-    if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length || !spec.rows[rowIndex]) {
+    if (!matrixEditAxesMatch(saved.draft,current) || !current.spec.rows[rowIndex] || !spec.rows[rowIndex]) {
       setError("对比表结构正在更新。请等待对比表更新后，再编辑模型。");
       return Promise.resolve(false);
     }
@@ -167,6 +168,12 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   async function removeRow(index: number) {
     const current = currentDraft();
+    if (current.privateHandoff && current.spec.selection !== undefined) {
+      const id = saved.draft.rowIds?.[index];
+      if (!id) return setError("未找到同一行，未删除。");
+      await editStableRow(id, "delete");
+      return;
+    }
     if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length) {
       setError("对比表结构正在更新。请等待对比表更新后，再删除模型行。");
       return;

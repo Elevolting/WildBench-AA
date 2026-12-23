@@ -1,3 +1,6 @@
+import { privateDerivedHandoffWorkVersion, readPrivateDerivedHandoffBinding, type PrivateDerivedHandoffBinding } from "./private-derived-handoff-binding";
+import {readGainOrigin,type GainOrigin} from "./participant-gain-origin";
+import { readFixedOrigin,type FixedOrigin } from "./participant-fixed-origin";
 import { readMatrixUnitLabels } from "./matrix-column-unit";
 import { readMatrixCellDisplay, type CellDisplay } from "./matrix-cell-appearance";
 import { readPublicMeasurements, type PublicMeasurement } from "./matrix-public-sources";
@@ -21,6 +24,11 @@ function repairSavedGroup(row: unknown): unknown {
 }
 
 export interface MatrixDraft {
+  /** Opt-in v5 local fixed-side source map. Never inferred from names or an old draft. */
+  fixedSideOrigin?:FixedOrigin;
+  gainOrigin?:GainOrigin;
+  /** Destination-local private handoff; the original v5/v6 origins remain immutable archival references. */
+  privateHandoff?:PrivateDerivedHandoffBinding;
   rowIds?: string[];
   columnIds?: string[];
   publicMeasurements?: PublicMeasurement[];
@@ -231,8 +239,19 @@ function readVersionedMatrixDraft(stored: object): MatrixDraft {
   return readMatrixDraftFields({ ...stored, spec: stored.spec, presetId: stored.presetId }, stored.version);
 }
 
+/** Legacy citation keys identify a row/cell, not a tested combination. Never reattribute them. */
+function checkedMatrixSources(raw:unknown, spec:MetricChartSpec, rowIds?:string[], columnIds?:string[]) {
+  const entries = readPublicMeasurements(raw,rowIds,columnIds);
+  const boundRows = new Set(rowIds?.filter((_,i) => spec.rows[i]?.participant !== undefined));
+  if (entries.some(entry => boundRows.has(entry.rowId))) throw new TypeError("旧矩阵公开出处没有参评配置签名；不能借给这一行。");
+  return entries;
+}
+
 function readMatrixDraftFields(stored: object & { spec: unknown; presetId: string }, version: 1 | 2 | 3 | 4): MatrixDraft {
   const spec = readDraftSpec(stored.spec);
+  if ((version === 3 || version === 4) && spec.rows.some(r => r.participant !== undefined)) {
+    throw new TypeError("受保护的区间或箱线来源不支持额外参评配置。");
+  }
   const weights = "weights" in stored ? readWeights(stored.weights, spec.measures) : defaultMeasureWeights(spec.measures);
   const sortByWeighted = "sortByWeighted" in stored ? stored.sortByWeighted : false;
   if (typeof sortByWeighted !== "boolean") throw new TypeError("草稿的加权排序选项必须为布尔值。");
@@ -253,7 +272,7 @@ function readMatrixDraftFields(stored: object & { spec: unknown; presetId: strin
   // A legacy file must never opt into public disclosure via unknown metadata.
   if ((version === 2) !== ("publicMeasurements" in stored)) throw new TypeError("矩阵公开出处与文件版本不符。");
   return { spec, ...(rowIds && { rowIds }), ...(columnIds && { columnIds }),
-    ...("publicMeasurements" in stored ? { publicMeasurements: readPublicMeasurements(stored.publicMeasurements, rowIds, columnIds) } : {}),
+    ...("publicMeasurements" in stored ? { publicMeasurements: checkedMatrixSources(stored.publicMeasurements, spec, rowIds, columnIds) } : {}),
     presetId: stored.presetId, weights, sortByWeighted, completeOnly, appearance,
     ...(presentation ? { presentation } : {}), ...(artwork ? { artwork } : {}) };
 }
@@ -310,6 +329,33 @@ export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: Metri
     throw new TypeError("当前入口不支持区间矩阵草案，原文件未更改。");
   }
   readMatrixFileHeader(stored);
+  if ("privateHandoff" in stored || stored.version===privateDerivedHandoffWorkVersion) {
+    rejectProtectedMatrixDuplicateFields(text,"私有交接矩阵");
+    const allowed=new Set(["type","version","privateHandoff","fixedSideOrigin","gainOrigin","rowIds","columnIds","presetId","spec","weights","sortByWeighted","completeOnly","appearance","presentation","artwork"]);
+    if(stored.version!==privateDerivedHandoffWorkVersion || !("privateHandoff" in stored) ||
+      ("fixedSideOrigin" in stored)===("gainOrigin" in stored) || Object.keys(stored).some(k=>!allowed.has(k))) throw new TypeError("私有交接正文不能夹带其他来源或未知字段。");
+    const {privateHandoff,version:_version,...original}=stored;
+    void _version;
+    const binding=readPrivateDerivedHandoffBinding(privateHandoff);
+    const current=decodeMatrixDraft(JSON.stringify({...original,version:"gainOrigin" in original?6:5}),migrateLegacyDraft);
+    return {...current,privateHandoff:binding};
+  }
+  if(("fixedSideOrigin" in stored)!==("version" in stored&&stored.version===5))throw new TypeError("固定侧来源须使用明确的 v5 矩阵。");
+  if(("gainOrigin" in stored)!==("version" in stored&&stored.version===6))throw new TypeError("独立增益来源须用明确的 v6 矩阵。");
+  if("version" in stored&&stored.version===6){
+    rejectProtectedMatrixDuplicateFields(text,"实测增益矩阵");
+    if(!("spec" in stored)||typeof stored.presetId!=="string"||!("gainOrigin" in stored)||"publicMeasurements" in stored||"boxTransfer" in stored)throw new TypeError("增益作品不能混入其他来源协议。");
+    const draft=readMatrixDraftFields({...stored,spec:stored.spec,presetId:stored.presetId},1);
+    if(draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("增益副本需要普通矩阵和稳定行列。");
+    return {...draft,gainOrigin:readGainOrigin(stored.gainOrigin)};
+  }
+  if("version" in stored&&stored.version===5){
+    rejectProtectedMatrixDuplicateFields(text,"固定侧矩阵");
+    if(!("spec" in stored)||typeof stored.presetId!=="string"||!("fixedSideOrigin" in stored)||"publicMeasurements" in stored||"boxTransfer" in stored)throw new TypeError("固定侧矩阵不接受其他来源协议。");
+    const draft=readMatrixDraftFields({...stored,spec:stored.spec,presetId:stored.presetId},1);
+    if(draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("固定侧副本需保持普通矩阵和稳定行列标识。");
+    return {...draft,fixedSideOrigin:readFixedOrigin(stored.fixedSideOrigin)};
+  }
   if (("boxTransfer" in stored) !== ("version" in stored && stored.version === boxDraftVersion)) {
     throw new TypeError("箱线来源与矩阵作品版本不符，原作品未更改。");
   }
@@ -351,7 +397,13 @@ function boxDraftOnWire({ boxTransfer, ...fields }: MatrixDraft) {
 }
 
 function requireOrdinaryMatrixDraft(draft: MatrixDraft): void {
+  if(draft.privateHandoff){
+    if(Boolean(draft.fixedSideOrigin)===Boolean(draft.gainOrigin))throw new TypeError("私有交接作品须保留唯一原来源定义。");
+    readPrivateDerivedHandoffBinding(draft.privateHandoff);
+  }
   if (draft.intervalTransfer !== undefined) throw new TypeError("受保护区间草案须使用专用 v3 保存或导出，不生成普通矩阵。");
+  if(draft.gainOrigin){if(draft.fixedSideOrigin||draft.intervalTransfer||draft.boxTransfer||draft.publicMeasurements||draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("增益记录来源必须独立。");readGainOrigin(draft.gainOrigin);}
+  if(draft.fixedSideOrigin){if(draft.boxTransfer||draft.publicMeasurements||draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("固定侧来源须独立保存。");readFixedOrigin(draft.fixedSideOrigin);}
 }
 
 export function serializeMatrixFile(draft: MatrixDraft): string {
@@ -363,13 +415,13 @@ export function serializeMatrixFile(draft: MatrixDraft): string {
       artwork: protectedDraft.artwork ?? { logos: [], entries: [] },
     }, null, 2);
   }
-  return JSON.stringify({ type: matrixFileType, version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft), completeOnly: draft.completeOnly ?? false }, null, 2);
+  return JSON.stringify({ type: matrixFileType, version: draft.privateHandoff ? privateDerivedHandoffWorkVersion : draft.gainOrigin ? 6 : draft.fixedSideOrigin ? 5 : draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft), completeOnly: draft.completeOnly ?? false }, null, 2);
 }
 
 export function serializeMatrixDraft(draft: MatrixDraft): string {
   requireOrdinaryMatrixDraft(draft);
   if (draft.boxTransfer !== undefined) return JSON.stringify(boxDraftOnWire(draft));
-  return JSON.stringify({ version: draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft) });
+  return JSON.stringify({ version: draft.privateHandoff ? privateDerivedHandoffWorkVersion : draft.gainOrigin ? 6 : draft.fixedSideOrigin ? 5 : draft.publicMeasurements ? 2 : 1, ...orderedUnitAndCellDisplay(draft) });
 }
 
 // Explicitly separate the protected payload from MatrixDraft so the ordinary
@@ -463,6 +515,6 @@ export function prepareMatrixWrite(draft: MatrixDraft): MatrixWriteSnapshot {
   validateUnitLabelReferences(draft.appearance.columnUnitLabels, draft.columnIds);
   if (draft.presentation) readMatrixPresentation(draft.presentation);
   if (draft.artwork) readMatrixArtwork(draft.artwork);
-  if (draft.publicMeasurements) readPublicMeasurements(draft.publicMeasurements, draft.rowIds, draft.columnIds);
+  if (draft.publicMeasurements) checkedMatrixSources(draft.publicMeasurements, draft.spec, draft.rowIds, draft.columnIds);
   return { draft, raw: serializeMatrixDraft(draft) };
 }

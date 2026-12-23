@@ -38,8 +38,29 @@ export function withoutMeasure(current: MatrixDraft, index: number): MatrixDraft
   };
 }
 
+/** Only a handed-off copy's explicit share list follows authored row IDs.
+ * A new or duplicated ID is never selected on the strength of its name, position or recipe. */
+function handoffSelectionAfterRows(current: MatrixDraft, nextIds: readonly string[] | undefined): { selection?: number[] } {
+  const selected = current.spec.selection;
+  if (!current.privateHandoff || selected === undefined) return {};
+  const before = current.rowIds;
+  if (!before || !nextIds || before.length !== current.spec.rows.length || new Set(before).size !== before.length ||
+      new Set(nextIds).size !== nextIds.length || selected.some(i => !Number.isInteger(i) || i < 0 || i >= before.length)) {
+    throw new TypeError("不能按稳定行标识核对分享范围；未更改行。");
+  }
+  const positions = new Map(nextIds.map((id, i) => [id, i]));
+  const selection = selected.flatMap(i => {
+    const where = positions.get(before[i]);
+    return where === undefined ? [] : [where];
+  });
+  if (!selection.length) throw new RangeError("操作会移除最后一条已选分享行，未更改。请先重选其他行，或明确取消选择范围；不会自动改为全部可见。");
+  return { selection };
+}
+
 export function withoutRow(current: MatrixDraft, index: number): MatrixDraft {
   const { appearance } = current;
+  const rowIds = current.rowIds?.filter((_, i) => i !== index);
+  const scope = handoffSelectionAfterRows(current, rowIds);
   const rowColorOverrides = Object.fromEntries(
     Object.entries(appearance.rowColorOverrides).flatMap(([key, color]) => {
       const nextIndex = indexAfterRemoval(Number(key.slice(4)), index);
@@ -49,8 +70,8 @@ export function withoutRow(current: MatrixDraft, index: number): MatrixDraft {
   return {
     ...current,
     ...(current.publicMeasurements && { publicMeasurements: current.publicMeasurements.filter(c => c.rowId !== current.rowIds?.[index]) }),
-    ...(current.rowIds && { rowIds: current.rowIds.filter((_, idx) => idx !== index) }),
-    spec: { ...current.spec, rows: current.spec.rows.filter((_, idx) => idx !== index) },
+    ...(rowIds && { rowIds }),
+    spec: { ...current.spec, ...scope, rows: current.spec.rows.filter((_, idx) => idx !== index) },
     appearance: {
       ...appearance, rowColorOverrides,
       ...(appearance.cellDisplay && { cellDisplay: appearance.cellDisplay.filter(item => item.row !== current.rowIds?.[index]) }),
@@ -118,7 +139,8 @@ export function matrixRowAction(current: MatrixDraft, rowId: string, action: Mat
     const next=remap(Number(key.slice(4)));
     return next===null?[]:[[`row-${next}`,color]];
   }));
-  return {...current,rowIds:order.map(item=>item.id),spec:{...current.spec,rows:order.map(item=>item.row)},appearance:{
+  const rowIds = order.map(item => item.id);
+  return {...current,rowIds,spec:{...current.spec,...handoffSelectionAfterRows(current,rowIds),rows:order.map(item=>item.row)},appearance:{
     ...appearance,rowColorOverrides:colors,protagonistIndex:remap(appearance.protagonistIndex),comparisonIndex:remap(appearance.comparisonIndex),
     ...(appearance.waterfallPair&&{waterfallPair:[remap(appearance.waterfallPair[0]),remap(appearance.waterfallPair[1])] as const}),
     ...(appearance.baselineIndex!==undefined&&{baselineIndex:remap(appearance.baselineIndex)}),

@@ -10,6 +10,7 @@ import { MatrixArtworkContext } from "../../matrix-artwork";
 import { matrixViews as MATRIX_TABS, type MatrixPresentation } from "../../matrix-presentation";
 import { isMatrixEvaluationMeasure, type MatrixAppearance, type MatrixPosterSettings, type NewMatrixParticipant } from "../../matrix-store";
 import { MatrixImageNotice } from "./matrix-image-notice";
+import {FrozenGainChart} from "../gain-work-controls";
 import { StylePreview } from "../../chart-library/chart-preview";
 import { MatrixTablePreview, MatrixWeightedPreview } from "./studio-matrix-table-preview";
 import type { MatrixPreviewProperties } from "./matrix-preview-context";
@@ -20,6 +21,7 @@ import { StudioIntervalMatrixView } from "./studio-interval-matrix-view";
 import { MatrixNativeSource } from "./studio-matrix-native-source";
 import { figureCardStyle, figureEdge, studioFigureDefaults } from "../../figure-paint";
 import { repaintMatrix, type MatrixVisuals } from "./studio-matrix-visuals";
+import { handoffMarkdownScope } from "./matrix-publication";
 import { MatrixScorePanel } from "./matrix-score-panel";
 import { MetricView } from "../../chart-library/metric-views";
 import { MatrixAaRawStackView, MatrixBenchmarkGroupedView, MatrixRadarView, MatrixSlopeRankView } from "../../studio-matrix-extra-views";
@@ -33,7 +35,7 @@ import { MatrixRowComparison } from "./studio-matrix-row-comparison";
 import styles from "../../builder.module.css";
 import motion from "../../motion.module.css";
 
-function footerLabel({ presentation: { viewMode, cellStyle, figureStyle }, draft: { spec, columnIds } }: MatrixVisuals): string {
+function footerLabel({ presentation: { viewMode, cellStyle, figureStyle }, draft: { spec, columnIds }, publication }: MatrixVisuals): string {
   switch (viewMode) {
     case "table": {
       const { visible } = matrixTableColumns(spec.measures, columnIds, figureStyle?.frame);
@@ -43,7 +45,7 @@ function footerLabel({ presentation: { viewMode, cellStyle, figureStyle }, draft
     case "rank-distribution": return "按可见参评对象排名 · 同分并列";
     case "waterfall": return "按双方共同测量且权重大于零的基准计算贡献";
     case "weight-sensitivity": return "共同参评样本 · 模型排榜工作台";
-    case "overlay-gain": return "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计";
+    case "overlay-gain": return publication.combinationRoster ? "作者对照：同一配置的增强列 − 基础列；不代表已核实的组合增益或成员贡献。" : "增益 Δ = 增强分 − 基础分 · 百分比差值以百分点计";
     case "bench-group": return "按基准并列对比 · 模型排榜工作台";
     case "poster": return "各分面使用独立原始刻度 · 模型排榜工作台";
     case "dumbbell": return spec.measures.some(m => m.role === "uncertainty")
@@ -127,9 +129,20 @@ export function StudioMatrixPreview({ visuals, previewRef, actions, library, wor
   const { draft, presentation, publication, comparisonProps, hiddenCount } = visuals;
   const { spec, artwork } = draft;
   const { visibleIndices, publishedRows } = publication;
+  const markdownScope = handoffMarkdownScope(draft, presentation);
   const { viewMode, theme } = presentation;
   const { updatePresentation } = actions;
   const frame = activeFigurePaper(presentation.figureStyle?.frame);
+  if(draft.gainOrigin){
+    // This is a dedicated gain work. Generic normalized/overlay views must not substitute a different comparison.
+    const paint=figureCardStyle(comparisonProps.figureStyle);
+    const page=<section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} aria-label="组合增益原值预览"
+      className={frame?`${styles.aaCard} ${paper.paper}`:styles.aaCard} {...frameData(frame)}
+      data-theme={comparisonProps.dark?"dark":theme==="dark"?"aa":theme} style={frame?{...paint,...framePaperStyle(frame)}:paint}>
+      <FrameContent frame={frame}><FrozenGainChart draft={draft} library={library} workId={work??undefined}/></FrameContent>
+    </section>;
+    return <div className={styles.studioPreviewPane}>{frame?<FigureCanvasViewport key={remember} rememberKey={remember} label="增益图画布">{page}</FigureCanvasViewport>:page}</div>;
+  }
   if (draft.intervalTransfer) return <div className={styles.studioPreviewPane}>
     <section id="studio-matrix-preview" ref={previewRef} tabIndex={-1} aria-label="区间原值和原名次预览"
       className={styles.aaCard} data-theme={comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
@@ -174,12 +187,13 @@ export function StudioMatrixPreview({ visuals, previewRef, actions, library, wor
     <div className={styles.studioPreviewPane}>
       <MatrixScorePanel visuals={visuals}>
         <small id="studio-matrix-publication-count" className={styles.scoreCaption}>
-          CSV / Markdown · 发布 {publishedRows.length} 行 · 编辑稿 {spec.rows.length} 行
+          {markdownScope ? (markdownScope.issue ? `${markdownScope.label} ${markdownScope.issue}` : markdownScope.label) : <>CSV / Markdown · 发布 {publishedRows.length} 行 · 编辑稿 {spec.rows.length} 行
           {hiddenCount > 0 && ` · 隐藏 ${hiddenCount} 行`}
           {visibleIndices.length > publishedRows.length && ` · 未计分 ${visibleIndices.length - publishedRows.length} 行`}
           {viewMode === "weighted-bar" && (publication.completeOnly ? " · 仅完整计分行，按综合分降序" : " · 计分行按综合分降序")}
-          {viewMode !== "table" && viewMode !== "weighted-bar" && ` · 全部可见行按${draft.sortByWeighted ? "综合分降序" : "录入顺序"}导出`}
+          {viewMode !== "table" && viewMode !== "weighted-bar" && ` · 全部可见行按${draft.sortByWeighted ? "综合分降序" : "录入顺序"}导出`}</>}
         </small>
+        {publication.combinationRoster && <small className={styles.scoreCaption}>组合稿按各列参评名单计分：未参评不进入归一范围或综合分；原值仍保存在可编辑稿中。</small>}
         {draft.boxTransfer && <small className={styles.scoreCaption}>
           CSV / Markdown 仅为表格原值列；完整箱线来源及尾须定义请用可编辑矩阵 JSON。
         </small>}
@@ -252,11 +266,12 @@ function MatrixPlot({ visuals, actions, properties }: { visuals: MatrixVisuals; 
           onChange={sensitivity => updatePresentation({ sensitivity })} />}
         {viewMode === "raw-stack" && !chartIssue && <MatrixAaRawStackView {...comparisonProps} markPaint={matrixMarkPaint(visuals)}
           options={presentation} onOptionsChange={updatePresentation} />}
-        {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps}
+        {viewMode === "bench-group" && <MatrixBenchmarkGroupedView {...comparisonProps} rowLabels={previewLabels} participation={visibleParticipation} combinationRoster={publication.combinationRoster}
           options={presentation} onOptionsChange={updatePresentation} />}
         {viewMode === "stacked" && <MatrixStackedBreakdownView {...comparisonProps} weights={publication.effectiveWeights}
           options={presentation} onOptionsChange={updatePresentation} />}
         {viewMode === "overlay-gain" && <MatrixOverlayGainView key={presetId} {...comparisonProps}
+          combinationRoster={publication.combinationRoster} rowLabels={previewLabels}
           options={presentation} onOptionsChange={updatePresentation}
           pair={gainPair} onPairChange={pair => updateAppearance({ overlayPair: pair })} />}
         <MatrixComparisonChart visuals={visuals} />
@@ -319,6 +334,7 @@ function MatrixPaperContents({ visuals, actions, referenceWidth, properties }: {
   return <FrameContent frame={frame} referenceWidth={referenceWidth}>
     {frame?.source === "top" && source}
     <MatrixHeading visuals={visuals} />
+    {visuals.draft.privateHandoff&&<p style={{overflowWrap:"anywhere"}}>私有交接作者档案 · 当前为新库独立副本；包内核对不代表已连接原库或独立实测。</p>}
     <MatrixBoxSource transfer={visuals.draft.boxTransfer} spec={spec} columnIds={visuals.draft.columnIds} />
     <MatrixNativeSource spec={spec} />
     {frame?.watermark === "top" && mark}
@@ -335,6 +351,8 @@ export function MatrixFigurePreview({ source, style, placement, referenceWidth }
 }) {
   const visuals = repaintMatrix(source, style);
   const { theme, viewMode } = visuals.presentation;
+  if(visuals.draft.gainOrigin)return <div className={styles.aaCard} data-theme={visuals.comparisonProps.dark?"dark":theme==="dark"?"aa":theme}
+    style={figureCardStyle(visuals.comparisonProps.figureStyle)}><FrozenGainChart draft={visuals.draft} sample/></div>;
   if (visuals.draft.intervalTransfer) return <div className={styles.aaCard}
     data-theme={visuals.comparisonProps.dark ? "dark" : theme === "dark" ? "aa" : theme}
     style={figureCardStyle(visuals.comparisonProps.figureStyle)}>

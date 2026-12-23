@@ -1,3 +1,4 @@
+import { benchmarkParticipantKey } from "./benchmark-participant";
 import type { JsonObject, JsonValue } from "./document-json";
 import { RANKING_MODEL_LIMIT } from "./ranking-limits";
 import type { RankedModel } from "./ranking";
@@ -117,7 +118,8 @@ export function evaluationBinding(row: RankedModel) {
   const record = origin.evaluation;
   const identity = row.originalIdentity ?? row;
   return [
-    identity.name, identity.provider, identity.endpoint, identity.serviceTier,
+    ...(origin.participant ? [["participant-v1",origin.participant.id,benchmarkParticipantKey(origin.participant)]] :
+      [identity.name, identity.provider]), identity.endpoint, identity.serviceTier,
     origin.score, origin.cost, origin.source, origin.sourceUrl,
     record.dataset, record.datasetVersion, record.task, record.date, record.sampleCount,
     record.modelVersion, record.reasoningEffort, record.tools?.map(tool => [tool.id, tool.version, tool.mode]),

@@ -96,6 +96,7 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
   }
 
   async function createDocument(draft: MatrixDraft, deletedId?: string): Promise<boolean> {
+    if (draft.privateHandoff) throw new TypeError("私有交接作品不能作为普通副本恢复；请在作品中心核对原交接记录。");
     if (creatingDocument.current || (joined && session.saveStatus.state === "saving")) return false;
     creatingDocument.current = true;
     setCreating(true);
@@ -215,7 +216,11 @@ export function useMatrixDocuments(session: MatrixSession, pasteDrafts: ReturnTy
       const next = { ...importedMatrixInfo, measures, rows: parsed.rows };
       const presentation = replacementPresentation(presentationRef.current,
         presentationRef.current.viewMode === "poster" ? "poster" : "table");
-      const replacement = { ...createDraft(next, "custom-saved"), weights: parsed.weights, presentation };
+      const base=createDraft(next,"custom-saved"), exchange=parsed.participantExchange;
+      const replacement = { ...base, weights:parsed.weights, presentation, ...(exchange&&{
+        ...(exchange.rowIds&&{rowIds:exchange.rowIds}), ...(exchange.columnIds&&{columnIds:exchange.columnIds}),
+        appearance:{...base.appearance,participation:exchange.participation},
+      }) };
       const outcome = await replaceMatrix(replacement);
       if (outcome === "failed") return;
       // A completed background write may clear its submitted buffer, never subsequent typing.

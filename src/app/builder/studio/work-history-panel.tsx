@@ -6,6 +6,7 @@ import motion from "../motion.module.css";
 import { retainDialogEntrance } from "../dialog-entry-motion";
 import { compareVersions, recoverVersion, type HistoryReceipt } from "./work-history-client";
 import styles from "./work-history-panel.module.css";
+import { publicCompositionCaption } from "./matrix-public-combination-roster";
 
 type Side = "from" | "to";
 const sides: Side[] = ["from", "to"];
@@ -41,7 +42,7 @@ function VersionDetails({ comparison: c }: { comparison: WorkComparison }) {
         </div>;
       })}</div>
     </section>)}
-    <h3>模型 · {c.rows.length}</h3>
+    <h3>{c.rows.some(pair => pair.from?.composition || pair.to?.composition) ? "参评记录" : "模型"} · {c.rows.length}</h3>
     <p>按行、列 ID 对照两版原值，不跨口径算差。图示参评与综合计分分开。</p>
     {c.rows.map(pair => <section key={pair.id} data-revision-row={pair.id} data-changes={labels(pair.changes)}>
       <strong>{labels(pair.changes)}</strong> · {pair.id}
@@ -51,6 +52,10 @@ function VersionDetails({ comparison: c }: { comparison: WorkComparison }) {
           <b>v{c[side].version}</b>
           {!row ? <p>此版无该行</p> : <>
             <p>第 {row.position} 行 · {row.name} · {row.provider}{row.hidden && " · 隐藏"}</p>
+            {(pair.from?.composition || pair.to?.composition) && <p data-revision-composition="" style={{overflowWrap:"anywhere"}}>
+              {row.composition === "withheld" ? "已登记参评配置；含不宜展示的标签，未展开。" :
+                row.composition ? publicCompositionCaption(row.composition, row.name) : "此版当前行未登记参评配置"}
+            </p>}
             {row.endpoint && <p>端点 {row.endpoint}</p>}
             {row.modelVersion && <p>模型版本 {row.modelVersion}</p>}
             {row.reasoningEffort && <p>推理档位 {row.reasoningEffort}</p>}

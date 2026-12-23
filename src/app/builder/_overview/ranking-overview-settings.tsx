@@ -1,3 +1,4 @@
+import { hasParticipantBinding } from "../../../shared/score-measurement";
 import { ChoiceSelect } from "../choice-select";
 import { useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
@@ -5,7 +6,7 @@ import { onBoardAction } from "../board-action";
 import { downloadJson } from "../download-json";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { RankingFilters } from "../ranking-filters";
-import { publicationView, rankingPublicationFile } from "./ranking-publication-file";
+import { publicationView, rankingPublicationFile, publicCombinationRankingFile } from "./ranking-publication-file";
 import { publicationOrderLabel } from "../ranking-publication";
 import { rankingShareLink } from "../_leaderboards/ranking-snapshot";
 import type { OverviewPublication } from "./use-overview-publication";
@@ -35,6 +36,15 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
       setShareStatus({ selection, message: "已复制分享链接。链接使用接收端的图标和配色。" });
     } catch (issue) {
       setShareStatus({ selection, message: `无法复制分享链接。${issue instanceof Error ? issue.message : String(issue)}` });
+    }
+  }
+
+  function downloadPublicCombination() {
+    try {
+      downloadJson(JSON.stringify(publicCombinationRankingFile(view), null, 2), "combination-public-readonly.json");
+      setShareStatus({selection, message:"已下载只读公开字段；不附带私有端点、配置字段或原测引用，未在线发布。公开前请核对作者填写的名称、标题等显示文字。"});
+    } catch (issue) {
+      setShareStatus({selection, message: `无法生成只读公开字段。${issue instanceof Error ? issue.message : String(issue)}`});
     }
   }
 
@@ -75,6 +85,12 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
           onChange={event => changeRankingQuery({ source: event.currentTarget.checked ? "" : "hide" })} /> PNG 带来源</label>
         <button id="builder-export-publication" title={`仅下载当前发布名单的 ${sorted.length} 项，保留当前顺序`} className={styles.chipBtn} type="button" disabled={changingBoard || !sorted.length}
           onClick={onBoardAction(downloadPublication)}>{exportLabel}</button>
+        {sorted.some(hasParticipantBinding) && <button id="builder-export-public-combination" className={styles.chipBtn} type="button"
+          disabled={changingBoard || !sorted.length} title="只读名单及公开字段；不含私有配置和原测谱系，不在线发布"
+          onClick={onBoardAction(downloadPublicCombination)}>下载组合公开 JSON（只读）</button>}
+        {!shareable && dataset.models.some(hasParticipantBinding) && <span id="builder-participant-share-note">
+          内置分享链接不能保留参评配置或其历史绑定。要保留成员、角色和档位，请导出完整可编辑的榜单 JSON；这些配置不会写进分享地址。完整可编辑 JSON 是本地备份，可能含私有端点和配置，不应直接公开分享。
+        </span>}
         {shareable && <button id="builder-share" className={styles.chipBtn} type="button" title="链接使用接收端的图标和配色。如需保留本机素材，请下载 JSON。"
           disabled={changingBoard || !!selectionError || shareMismatch}
           onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}

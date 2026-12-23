@@ -19,7 +19,7 @@ export const folderSchema = [
 const cap=256;
 function format(db:DatabaseSync):number {
   const n=db.prepare("PRAGMA user_version").get()?.user_version;
-  if(typeof n!=="number" || !Number.isSafeInteger(n) || n<5 || n>12) invalidFolder();
+  if(typeof n!=="number" || !Number.isSafeInteger(n) || n<5 || n>13) invalidFolder();
   return n;
 }
 function decode(r:Record<string,unknown>):FolderRecord {

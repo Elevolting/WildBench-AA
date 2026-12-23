@@ -68,11 +68,13 @@ export interface PublicationRecord {
 }
 
 function project(draft: MatrixDraft): MatrixPublicationSnapshot {
+  if (draft.gainOrigin) throw new TypeError("现有公开矩阵不发布本地增益测量声明或私有来源映射。");
+  if (draft.fixedSideOrigin) throw new TypeError("当前公开矩阵格式不能保留固定侧定义；请在原工作库查看本地副本，不会发布私有来源。");
   if (draft.boxTransfer) throw new TypeError("发布快照无法保留箱线原指标与尾须口径，请改用完整可编辑矩阵 JSON。");
   const { rowIds, columnIds, spec, appearance } = draft;
   if (!rowIds || !columnIds) throw new TypeError("不能为缺少稳定行列标识的旧稿生成发布快照。");
   const { publishedRows, visibleIndices, effectiveWeights, isNormalizedWeighted, completeOnly } =
-    matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
+    matrixPublication(draft, defaultMatrixPresentation("weighted-bar"), "historical");
   if (!publishedRows.length) throw new TypeError("没有可发布的计分行。");
   const rosters = spec.measures.map((_, j) => {
     const roster = appearance.participation[j];
@@ -82,6 +84,7 @@ function project(draft: MatrixDraft): MatrixPublicationSnapshot {
     if (weightedScore === null || !Number.isFinite(weightedScore)) throw new TypeError("发布分数无效。");
     // originalIndex refers to visible rows, not to the source table or the final rank.
     const index = visibleIndices[originalIndex];
+    if (spec.rows[index].participant) throw new TypeError("现行公开矩阵格式不能保留参评配置；请保留可编辑 JSON，不能作为单项发布。");
     return { id: rowIds[index], name: row.name, provider: row.provider, values: [...row.values],
       participants: rosters.map(roster => roster === null || roster.has(index)), measured, possible, weightedScore };
   });

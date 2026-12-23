@@ -1,3 +1,5 @@
+import { nativeDisplayFormat } from "../../../../shared/charts/native-unit-display";
+import { participantCaption, participantLabelScope, participantViewFields } from "../../../../shared/participant-display";
 import { matrixCellKey } from "../../../../shared/matrix-cell-appearance";
 import { FigureColumnGroups, FigureGroupedColumns } from "../../figure-column-groups";
 import { memo, useContext, useRef, type CSSProperties } from "react";
@@ -49,9 +51,13 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const resizing = Boolean(useContext(FrameTableResizePreview)) && sample;
   const { previewSpec: spec, weightedRows, displayAverage, isNormalizedWeighted, weightedFormat } = visuals.publication;
   const { cellStyle } = visuals.presentation;
+  const displayFormat=(measure:typeof spec.measures[number]):ValueFormat=>visuals.publication.combinationRoster
+    ? (!measure.unit&&(measure.format==="usd"||measure.format==="percent")?"number":nativeDisplayFormat(measure)) : measure.format;
   const cellStyles = new Map(visuals.draft.appearance.cellDisplay?.map(cell => [matrixCellKey(cell),cell]));
+  const scopedRows=participantLabelScope(visuals.draft.spec.rows);
+  const sourceIndex=(previewIndex:number)=>visuals.publication.visibleIndices[previewIndex];
   const cellStyleAt = (row: number,column: number) => cellStyles.get(matrixCellKey({
-    row: visuals.draft.rowIds?.[row] ?? "", column: visuals.draft.columnIds?.[column] ?? "",
+    row: visuals.draft.rowIds?.[sourceIndex(row)] ?? "", column: visuals.draft.columnIds?.[column] ?? "",
   }));
   const { rowColors: previewRowColors } = visuals.comparisonProps;
   const frame = visuals.presentation.figureStyle?.frame;
@@ -65,7 +71,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const tailWidths = new Map(visible.flatMap(i => {
     const prefs = options[i], measure = spec.measures[i];
     if (prefs?.align !== "decimal" || measure.format === "date") return [];
-    return [[i, figureDecimalTail(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], measure.format, cellStyleAt(originalIndex,i)?.decimals ?? prefs.digits)))] as const];
+    return [[i, figureDecimalTail(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], displayFormat(measure), cellStyleAt(originalIndex,i)?.decimals ?? prefs.digits)))] as const];
   }));
   // A deliberately laid-out paper must account for the whole table before
   // either a narrow preview or capture measures it. Keep legacy/unframed
@@ -81,7 +87,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const stretchModel = fittedPaper && !freezeFirst && !resizing && visible.some(i => options[i]?.width !== undefined);
   const pad = layout?.paddingX ?? 12;
   const widths = visible.map(i => Math.max(92, options[i]?.width ?? 0, 42 + 2 * pad,
-    figureNumericMinWidth(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], spec.measures[i].format, cellStyleAt(originalIndex,i)?.decimals ?? options[i]?.digits)),
+    figureNumericMinWidth(weightedRows.map(({ row, originalIndex }) => formattedMatrixValue(row.values[i], displayFormat(spec.measures[i]), cellStyleAt(originalIndex,i)?.decimals ?? options[i]?.digits)),
       frame?.tableType?.value?.size ?? layout?.fontSize ?? 13, pad, tailWidths.get(i))));
   const width = modelWidth + widths.reduce((sum, n) => sum + n, 0) + (displayAverage ? 180 : 0);
   const paperStyle = {
@@ -123,7 +129,8 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
               const label = options[idx]?.alias ?? m.label;
               const columnId=visuals.draft.columnIds?.[idx];
               const unitNote = visuals.draft.appearance.columnUnitLabels?.[visuals.draft.columnIds?.[idx] ?? ""];
-              const unit = figureHeaderUnit(label, unitNote || options[idx]?.showUnit || visuals.presentation.showObservationMetadata || spec.kind === "baseline" || spec.kind === "cumulative" ? nativeMatrixFigureUnit(m) : undefined);
+              const registeredVisible=visuals.publication.combinationRoster;
+              const unit = registeredVisible ? m.unit : figureHeaderUnit(label, unitNote || options[idx]?.showUnit || visuals.presentation.showObservationMetadata || spec.kind === "baseline" || spec.kind === "cumulative" ? nativeMatrixFigureUnit(m) : undefined);
               return <th key={keys[idx] ?? idx} scope="col" title={m.label} className={live&&columnId?contextStyle.headerHit:undefined}
                 aria-label={options[idx]?.alias ? `${options[idx]?.alias}（原指标：${m.label}）` : undefined}
                 data-rank-fit-key={sample ? keys[idx] : undefined} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), ...cellAlign(idx) }} data-figure-type={type.header ? "header" : undefined}>
@@ -131,7 +138,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   aria-label={"选择指标列属性："+m.label}
                   aria-pressed={live.selected?.kind==="column"&&live.selected.columnId===columnId}
                   onClick={event=>live.open({kind:"column",columnId},event.currentTarget)}>{label}</button>:label}</div>
-                {unit && <small data-rank-fit-text>（{unit}）</small>}
+                {registeredVisible ? <small data-rank-fit-text>{unit ? `登记单位：${unit}` : "未登记单位"}</small> : unit && <small data-rank-fit-text>（{unit}）</small>}
                 {unitNote && <small data-matrix-unit-note="" data-rank-fit-text>注记：{unitNote}</small>}
                 <small data-rank-fit-text>{spec.kind === "cumulative" ? "原始观测 · 不计分" : isScoreMeasure(m) ? (m.better === "higher" ? "↑ 越高越好" : "↓ 越低越好") : "统计信息 · 不计分"}</small>
                 {resizing && <FigureColumnGrip column={keys[idx]} label={m.label} width={widths[visible.indexOf(idx)]} />}
@@ -157,23 +164,25 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
               event.currentTarget.ownerDocument.getSelection()?.type==="Range"||!whole.current)return;
           live.open({kind:"table"},whole.current);
         }:undefined}>
-          {weightedRows.map(({ row, originalIndex, weightedScore, measured, possible }) => {
+          {weightedRows.map(({ row, originalIndex, weightedScore, measured, possible, notEntered }) => {
+            const source=sourceIndex(originalIndex), caption=participantCaption(scopedRows[source]);
             const color = previewRowColors[originalIndex];
             const isBestWeighted = weightedScore !== null && bestWeighted === weightedScore;
             const isSecondWeighted = !isBestWeighted && weightedScore !== null && secondWeighted === weightedScore;
             return (
-              <tr key={originalIndex} {...figureRowEmphasisData(marks.get(rowKeys[originalIndex] ?? ""))} data-matrix-output-row={visuals.draft.rowIds?.[originalIndex] ?? `legacy-row-${originalIndex}`}>
+              <tr key={originalIndex} {...figureRowEmphasisData(marks.get(rowKeys[source] ?? ""))} data-matrix-output-row={visuals.draft.rowIds?.[source] ?? `legacy-row-${source}`}>
                 <td>
                   <div className={styles.paperModelCell}>
                     <span className={styles.paperAccentBar} style={{ backgroundColor: color }} />
                     <ModelAttributionMark model={row} size={layout?.logo ?? 18} />
                     <div>
                       <strong style={type.model} data-figure-type={type.model ? "model" : undefined}>{row.name}</strong>
+                      {caption && <span data-participant-composition="" style={{display:"block",whiteSpace:"normal",overflowWrap:"anywhere"}}>{caption}</span>}
                       <span>{row.provider}{(visuals.presentation.showObservationMetadata || spec.kind === "baseline" || spec.kind === "cumulative") && row.group && " · " + row.group}</span>
                       {(visuals.presentation.showObservationMetadata || spec.kind === "baseline" || spec.kind === "cumulative") && row.sourceObservation !== undefined &&
                         <span>来源记录 {row.sourceObservation}</span>}
                       {(spec.kind === "baseline" || spec.kind === "cumulative") && row.sourceObservation === undefined &&
-                        <span>当前第 {originalIndex + 1} 行</span>}
+                        <span>当前第 {source + 1} 行</span>}
                     </div>
                   </div>
                 </td>
@@ -191,8 +200,9 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   });
                   const legible = colorParts ? 0.2126*colorParts[0]+0.7152*colorParts[1]+0.0722*colorParts[2] > 0.179 ? "#111827" : "#ffffff" : undefined;
                   const align = { ...cellAlign(cIdx), ...(customBackground ? {backgroundColor:customBackground,color:legible}: {}) };
-                  const formatted = figureDecimalLabel(formattedMatrixValue(val, m.format, override?.decimals ?? options[cIdx]?.digits), tailWidths.get(cIdx));
-                  const display = <span data-rank-fit-value="" data-figure-numeric-token="" style={{...type.value,...(legible?{color:legible}:{})}}
+                  const excluded = notEntered?.includes(cIdx) === true;
+                  const formatted = excluded ? "未参评" : figureDecimalLabel(formattedMatrixValue(val, displayFormat(m), override?.decimals ?? options[cIdx]?.digits), tailWidths.get(cIdx));
+                  const display = <span data-rank-fit-value="" data-figure-numeric-token="" data-matrix-not-enrolled={excluded || undefined} style={{...type.value,...(legible?{color:legible}:{})}}
                     data-figure-type={type.value && val !== null ? "value" : undefined}>{formatted}</span>;
                   const fitKey = sample ? keys[cIdx] : undefined;
 
@@ -229,7 +239,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                 })}
                 {displayAverage && (
                   <td className={isBestWeighted ? styles.paperBestCell : isSecondWeighted ? styles.paperSecondCell : undefined}>
-                    {type.value && weightedScore !== null ? <span style={type.value} data-figure-type="value">{formatCell(weightedScore, weightedFormat)}</span> : formatCell(weightedScore, weightedFormat)}
+                    {type.value && weightedScore !== null ? <span style={type.value} data-figure-type="value">{formatCell(weightedScore, visuals.publication.combinationRoster ? "number" : weightedFormat)}</span> : formatCell(weightedScore, visuals.publication.combinationRoster ? "number" : weightedFormat)}
                     <small> · 覆盖 {measured}/{possible}</small>
                   </td>
                 )}
@@ -250,7 +260,9 @@ export const MatrixWeightedPreview = memo(function MatrixWeightedPreview({ visua
       <p className={styles.empty}>暂无可计分模型，请检查指标权重和完整记录选项。</p>
     </div>
   );
+  const scopedRows=participantLabelScope(visuals.draft.spec.rows);
   const weightedChartModels = toWeightedRankedModels(rankedRows).map((model, i) => ({
+    ...participantViewFields(scopedRows[visuals.publication.visibleIndices[rankedRows[i].originalIndex]]),
     ...model, color: previewRowColors[rankedRows[i].originalIndex], scoreNote: ` · ${rankedRows[i].measured}/${rankedRows[i].possible}`,
   }));
   return (
@@ -261,7 +273,7 @@ export const MatrixWeightedPreview = memo(function MatrixWeightedPreview({ visua
         selectedProvider={null}
         sample={sample} plotId={sample ? "figure-weighted-plot" : "studio-matrix-weighted-chart"}
         sortDirection="desc"
-        formatLabel={(value) => formatCell(value, weightedFormat)}
+        formatLabel={(value) => formatCell(value, visuals.publication.combinationRoster ? "number" : weightedFormat)}
         styleOptions={{
           dark, figureStyle: visuals.comparisonProps.figureStyle, localOverrides: visuals.displayStyle?.localOnly,
           orientation: weightedChartModels.length > 8 ? "horizontal" : "vertical",

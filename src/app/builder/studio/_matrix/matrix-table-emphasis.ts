@@ -1,21 +1,10 @@
 import { isScoreMeasure, type ChartMeasure, type MetricChartSpec } from "../../../../shared/charts/chart-spec";
-import {
-  figureColumnVisualOrder, figureVisibleColumnIndices, nativeMatrixFigureColumnKey, type FigureFrame,
-} from "../../../../shared/figure-frame";
+export {matrixTableColumns} from "../../../../shared/matrix-paper-columns";
 import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import { normalizeColumn } from "../../../../shared/matrix-scoring";
 import { columnLeaders } from "../../markdown-export";
 
 type CellStyle = MatrixPresentation["cellStyle"];
-
-export function matrixTableColumns(measures: readonly ChartMeasure[], ids?: readonly string[], frame?: FigureFrame) {
-  const keys = measures.map((measure, index) => nativeMatrixFigureColumnKey(ids?.[index], measure));
-  const byKey = new Map(frame?.rankColumns?.map(item => [item.key, item]));
-  const options = keys.map(key => key ? byKey.get(key) : undefined);
-  const included = new Set(figureVisibleColumnIndices(options));
-  const visible = figureColumnVisualOrder(keys, frame?.rankOrder).filter(index => included.has(index));
-  return { keys, options, visible };
-}
 
 /** Relative cues belong only to evaluation scores, including scores with a
  * zero aggregate weight. Metadata can still have authored color and format. */

@@ -271,7 +271,7 @@ export class JoinedMatrices {
     return draft.intervalTransfer ? prepareStudioIntervalMatrix(draft) : prepareMatrixWrite(identified(draft));
   }
 
-  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot, edit?: CellEdit, figure?: FigureRecovery) {
+  async save(id: string | null, localBase: MatrixDraft, next: MatrixWriteSnapshot, edit?: CellEdit, figure?: FigureRecovery, participantAdd?:()=>void) {
     assertLibrary(this.library);
     this.noIntervalReceipt();
     if (this.id !== id) throw new MatrixDraftConflict("已切换矩阵，原稿未写入新表。");
@@ -281,7 +281,32 @@ export class JoinedMatrices {
     const interval = isIntervalMatrixWorkText(selected.body.document);
     try {
       let change: JoinedChange;
-      if (interval || localBase.intervalTransfer || next.draft.intervalTransfer) {
+      if (participantAdd) {
+        // An explicit addition was confirmed against one existing revision. Never merge/retry it against a different head.
+        const check=()=>{ participantAdd(); assertLibrary(this.library);
+          if(this.item!==selected)throw new WorkConflict("原矩阵已切换或重读，不能继续本次新增。"); };
+        check();
+        if(!selected.version || selected.body.kind!=="matrix" || selected.body.id!==selected.id || interval ||
+            localBase.spec.kind!=="matrix" || localBase.boxTransfer || localBase.intervalTransfer || next.draft.boxTransfer ||
+            next.draft.intervalTransfer || next.draft.spec.kind!=="matrix" || edit || figure ||
+            normalizeDocument("matrix",serializeMatrixDraft(localBase))!==selected.body.document){
+          throw new WorkConflict("新增需要已保存且与确认时完全相同的普通矩阵，未合并其他版本。");
+        }
+        const head=await workClient.read(selected.id);
+        check();
+        if(head.id!==selected.id || head.body.id!==selected.id || head.body.kind!=="matrix" ||
+            head.version!==selected.version || head.body.document!==selected.body.document){
+          throw new WorkConflict("原矩阵版本或正文已变化；请保留输入并重新核对，没有覆盖新版本。");
+        }
+        const expected=normalizeDocument("matrix",next.raw);
+        const after=await workClient.save(head,expected,{operationId:crypto.randomUUID(),verify:check,sendOnce:true});
+        check();
+        if(after.id!==head.id || after.body.id!==head.id || after.body.kind!=="matrix" ||
+            after.version!==head.version+1 || after.body.document!==expected){
+          throw new Error("未核实本次参评行的原矩阵回执；请只读核对，不重复添加。");
+        }
+        change={before:head,after};
+      } else if (interval || localBase.intervalTransfer || next.draft.intervalTransfer) {
         if (!interval || !localBase.intervalTransfer || !next.draft.intervalTransfer || edit || figure ||
             prepareStudioIntervalMatrix(localBase).raw !== selected.body.document) {
           throw new WorkConflict("只能在私有区间原表上保存完整待稿；不并入旧编辑或替换整表。");

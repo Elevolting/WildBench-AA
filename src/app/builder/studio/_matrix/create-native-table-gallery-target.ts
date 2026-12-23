@@ -1,3 +1,4 @@
+import { derivedMatrixGalleryNotice } from "../../../../shared/charts/matrix-chart-projection";
 import { apiPrefix } from "../../../../shared/import-api";
 import { readMatrixFile } from "../../../../shared/matrix-document";
 import { itemsRoute, normalizeDocument, type Item } from "../../../../shared/work-items";
@@ -45,6 +46,8 @@ export async function captureNativeTableSource(origin:MatrixGalleryOrigin,curren
   if(!isCurrent(head,id,"matrix",version)||typeof head.body.document!=="string")throw new WorkConflict(changed);
   const raw=head.body.document;
   const draft=readMatrixFile(raw);
+  const derived=derivedMatrixGalleryNotice(draft);
+  if(derived)throw new WorkConflict(derived);
   if(draft.spec.kind!=="matrix"||draft.boxTransfer!==undefined||draft.intervalTransfer!==undefined) {
     throw new WorkConflict("这里只能从普通原值矩阵新建图表，不能代替受保护或原生恢复入口。");
   }

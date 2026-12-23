@@ -157,6 +157,20 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
       await applyDirectory({ ...result, current: null }, ranking, removedBatch);
     } else await applyDirectory(await workClient.directory(id), ranking, removedBatch);
   }
+  // Private handoff confirmation can complete while a different editor is open.
+  // Refresh the summaries only; never adopt a body or replace the active editor.
+  async function refreshPrivateHandoff(id: string, stillCurrent: () => boolean) {
+    const libraryId = library.identity.id, dialog = modal.current;
+    const check = () => stillCurrent() && !!dialog?.open && modal.current === dialog &&
+      joinedHeaders()["X-WildBench-Library"] === libraryId;
+    if (!check()) return false;
+    const result = await workClient.directory(undefined, "list");
+    if (!check()) return false;
+    const matches = result.items.filter(row => row.id === id && row.kind === "matrix" && !row.trashed);
+    if (matches.length !== 1) throw new WorkConflict("交接回执已核，但目录中的目标有变化；请只读刷新核对。");
+    setItems(result.items);
+    return true;
+  }
   async function applyDirectory(result: Awaited<ReturnType<typeof workClient.directory>>, ranking?: string, removedBatch?: string) {
     const current = ordinaryCenterItem(result.current);
     setActive(current);
@@ -530,7 +544,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
             acceptMatrix={acceptMatrix} acceptRankings={setRankings}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} openStudioMatrix={openStudioMatrix} openGalleryInterval={openGalleryInterval} openGalleryLinked={(row,selected)=>openGalleryInterval(row,selected,"linked")} openGalleryPaired={(row,selected)=>openGalleryInterval(row,selected,"paired")} openStudioTimeline={openStudioTimeline} openStudioLinked={(target,selected)=>openStudioTimeline(target,selected,"linked")} openStudioCalibration={(target,selected)=>openStudioTimeline(target,selected,"calibration")} openStudioPaired={(target,selected)=>openStudioTimeline(target,selected,"paired")} openStudioQuarter={(target,selected)=>openStudioTimeline(target,selected,"quarter")} openStudioRawMetric={(target,selected)=>openStudioTimeline(target,selected,"raw-metric")} openStudioBenchmarkEdition={(target,selected)=>openStudioTimeline(target,selected,"benchmark-editions")} openStudioPersonality={(target,selected)=>openStudioTimeline(target,selected,"personality")} acceptAsset={acceptAsset} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} refreshPrivateHandoff={refreshPrivateHandoff} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} openStudioMatrix={openStudioMatrix} openGalleryInterval={openGalleryInterval} openGalleryLinked={(row,selected)=>openGalleryInterval(row,selected,"linked")} openGalleryPaired={(row,selected)=>openGalleryInterval(row,selected,"paired")} openStudioTimeline={openStudioTimeline} openStudioLinked={(target,selected)=>openStudioTimeline(target,selected,"linked")} openStudioCalibration={(target,selected)=>openStudioTimeline(target,selected,"calibration")} openStudioPaired={(target,selected)=>openStudioTimeline(target,selected,"paired")} openStudioQuarter={(target,selected)=>openStudioTimeline(target,selected,"quarter")} openStudioRawMetric={(target,selected)=>openStudioTimeline(target,selected,"raw-metric")} openStudioBenchmarkEdition={(target,selected)=>openStudioTimeline(target,selected,"benchmark-editions")} openStudioPersonality={(target,selected)=>openStudioTimeline(target,selected,"personality")} acceptAsset={acceptAsset} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}

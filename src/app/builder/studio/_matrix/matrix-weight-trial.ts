@@ -1,3 +1,4 @@
+import { sameDocumentValue } from "../../../../shared/document-json";
 import { competitionRanks } from "../../../../shared/ranking";
 import type { MatrixPresentation } from "../../matrix-presentation";
 import type { MatrixDraft } from "../../matrix-store";
@@ -43,14 +44,16 @@ export function matrixWeightTrial({ draft, presentation, publication }: Source, 
   const trial = matrixPublication({ ...draft, weights }, presentation);
   if (trial.visibleIndices.length !== publication.visibleIndices.length ||
       trial.visibleIndices.some((source, i) => publication.visibleIndices[i] !== source ||
-        trial.previewSpec.rows[i] !== publication.previewSpec.rows[i])) return null;
+        trial.sourceRows[i] !== publication.sourceRows[i] ||
+        !sameDocumentValue(trial.previewSpec.rows[i],publication.previewSpec.rows[i]))) return null;
 
   const currentSummary = summarize(publication), trialSummary = summarize(trial);
   const items = [];
   for (const target of targets) {
     const { originalIndex } = target;
     const counterpart = trial.weightedRows.find(item => item.originalIndex === originalIndex);
-    if (!counterpart || counterpart.row !== target.row) return null;
+    if (!counterpart || (counterpart.sourceRow ?? counterpart.row) !== (target.sourceRow ?? target.row) ||
+        !sameDocumentValue(counterpart.row,target.row) || !sameDocumentValue(counterpart.notEntered ?? [],target.notEntered ?? [])) return null;
     const before = currentSummary(target), after = trialSummary(counterpart);
     if (!before || !after) return null;
     const oldRank = before.rank, newRank = after.rank;

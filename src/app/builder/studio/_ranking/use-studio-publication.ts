@@ -1,3 +1,4 @@
+import { participantLabelScope } from "../../../../shared/participant-display";
 import { paints, paintValue, type FigureStyle } from "../../../../shared/figure-style";
 import { figureRows, rankingPaint } from "../../figure-paint";
 import { useCallback, useMemo, useState } from "react";
@@ -50,7 +51,7 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
     const palette = heroMode && highlightIds.length && !hasHero ? "provider" : paletteMode;
     const first = selected[0]?.rowId;
     const colors = highlightIds.length || !first ? highlightIds : [first];
-    const coloredRows = dataset.models.map((model, index) => ({
+    const coloredRows = participantLabelScope(dataset.models).map((model, index) => ({
       ...model,
       color: model.customColor ?? resolveModelColor(
         { ...model, colorKey: model.rowId, ...rankingColorSource(model, artwork, colorSource.colors, customColors[model.provider]) },

@@ -4,7 +4,7 @@ import { ModelAnalysisCard, type AnalysisSelection } from "./_overview/model-ana
 import { TaskQuote } from "./_overview/task-quote";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { formatScore, type RankingDataset } from "./model-ranking";
-import { serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
+import { rankingLabelFor, serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
 import { hasIdentityChange, hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
 import table from "./published-ranking-table.module.css";
@@ -31,6 +31,7 @@ interface Props {
 export function PublishedRankingTable({ rows, allRows, clear, openComparison, dataset, ranks, position, provider, left, right, order, sort, choose }: Props) {
   const [analysis, setAnalysis] = useState<AnalysisSelection | null>(null);
   const readMeasures = taskReader(dataset);
+  const labelFor=rankingLabelFor(dataset.models);
   const picks = [left, right].map(key => ({
     key,
     model: key ? allRows.find(row => row.selectionKey === key) : undefined,
@@ -66,7 +67,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       <td className={styles.placement}>{String(ranks.get(model.score)).padStart(2, "0")}</td>
       <th scope="row"><button type="button" className={table.identity}
         data-testid={`analysis-${model.selectionKey}`} data-analysis-key={model.selectionKey}
-        aria-label={`查看 ${serviceLabel(model)} · ${model.provider} 的模型分析`} aria-haspopup="dialog"
+        aria-label={`查看 ${labelFor(model)} · ${model.provider} 的模型分析`} aria-haspopup="dialog"
         onKeyDown={event => {
           if ((event.key === "Enter" || event.key === " ") &&
               (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
@@ -79,7 +80,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
         }}>
         <ModelAttributionMark model={model} size={22} />
         <span className={styles.model}>
-          <strong>{serviceLabel(model)}</strong><span>{model.provider}{model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}</span>
+          <strong>{labelFor(model)}</strong><span>{model.provider}{model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}</span>
         </span>
         <ChevronRight size={14} aria-hidden="true" data-export-exclude="true" />
       </button></th>
@@ -98,7 +99,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       <td><span className={`${styles.apiBadge} ${model.publicApi === false ? styles.apiBadgePrivate : ""}`}>{model.publicApi === false ? "无公开 API" : model.publicApi ? "公开 API" : "—"}</span></td>
       <td data-export-exclude="true"><div className={table.pick}>{(["left", "right"] as const).map(side =>
         <button key={side} type="button" data-testid={`pk-${side}-${model.selectionKey}`} className={styles.chipBtn}
-          aria-label={`选 ${serviceLabel(model)} 为模型 ${side === "left" ? "A" : "B"}`} aria-pressed={(side === "left" ? left : right) === model.selectionKey}
+          aria-label={`选 ${labelFor(model)} 为模型 ${side === "left" ? "A" : "B"}`} aria-pressed={(side === "left" ? left : right) === model.selectionKey}
           onClick={() => choose(side, model.selectionKey)}>{side === "left" ? "A" : "B"}</button>)}</div></td>
       </tr>;
     })}</tbody>
@@ -110,7 +111,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       {picks.map(({ key, model, visible }, index) => (
         <div key={index} id={index === 0 ? "builder-pk-left" : "builder-pk-right"} className={table.slot}>
           <strong>{index === 0 ? "A" : "B"}</strong>
-          {model ? <span title={serviceLabel(model)}>{serviceLabel(model)} · {model.provider}</span> : <span>{key ? "模型已移除" : "待选择"}</span>}
+          {model ? <span title={labelFor(model)}>{labelFor(model)} · {model.provider}</span> : <span>{key ? "模型已移除" : "待选择"}</span>}
           {model && !visible && <em>当前范围外</em>}
         </div>
       ))}

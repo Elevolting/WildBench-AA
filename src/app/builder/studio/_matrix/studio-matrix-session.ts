@@ -1,3 +1,6 @@
+import { unchangedPrivateDerivedHandoff } from "../../../../shared/private-derived-handoff-binding";
+import {unchangedGainOrigin} from "../../../../shared/participant-gain-origin";
+import {unchangedFixedOrigin} from "../../../../shared/participant-fixed-origin";
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useFigureRecovery } from "../studio-figure-recovery";
 import type { FigureRecovery } from "../figure-recovery";
@@ -186,7 +189,7 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     setSaveStatus({ state: "saved", label: "" });
   }
 
-  async function submitDraft(next: MatrixDraft, retry?: CellEdit, figure?: FigureRecovery): Promise<WriteOutcome> {
+  async function submitDraft(next: MatrixDraft, retry?: CellEdit, figure?: FigureRecovery, beforeDispatch?:()=>void): Promise<WriteOutcome> {
     const slot = activeDraftId.current;
     const presentation = presentationRef.current;
     if (joined && cells.files.length && !active.current) {
@@ -198,6 +201,9 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     let snapshot: ReturnType<typeof prepareMatrixWrite>;
     const interval = Boolean(displayed.intervalTransfer || next.intervalTransfer);
     try {
+      unchangedPrivateDerivedHandoff(displayed.privateHandoff,next.privateHandoff);
+      unchangedFixedOrigin(displayed.fixedSideOrigin,next.fixedSideOrigin);
+      unchangedGainOrigin(displayed.gainOrigin,next.gainOrigin);
       assertBoxTransferUnchanged(displayed.boxTransfer, next.boxTransfer);
       assertStudioIntervalUpdate(displayed, next);
       if (interval && (!joined || figure || retry)) throw new MatrixDraftConflict("请通过已加入工作库的区间原值编辑保存。");
@@ -209,22 +215,24 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     const pending = writes.current.get(slot);
     const base = pending?.result ?? Promise.resolve(savedRef.current);
     const result: Promise<SavedMatrix> = base.then(async current => {
+      beforeDispatch?.();
       if (current.issue !== null) throw new Error(current.issue);
-      if (!joined) return writeMatrixSnapshot(snapshot, slot, current.raw);
+      if (!joined) return writeMatrixSnapshot(snapshot, slot, current.raw,beforeDispatch);
       if (slot !== joined.id) throw new MatrixDraftConflict("已切换矩阵，未覆盖其他作品。");
       if (retry) {
         if (active.current !== retry || pending) throw new Error("待核对数值已变化，请重新读取。");
         verifyCell(retry);
         write.edit = retry;
       } else {
-        if (!figure && !interval) write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
+        if (!beforeDispatch && !figure && !interval) write.edit = stageCell(joined, displayed, snapshot.draft, active.current);
       }
-      const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit, figure);
+      const stored = await joined.save(slot, write.edit?.base ?? displayed, snapshot, write.edit, figure,beforeDispatch);
       if (figure) figures.complete(figure);
       if (write.edit) forgetCell(write.edit);
       return stored;
     }).catch((issue: unknown) => {
-      if (writes.current.get(slot)?.result === result && !write.edit) {
+      // The participant form owns its submitted intent. Do not publish a generic recovery draft when its pinned owner has left.
+      if (!beforeDispatch && writes.current.get(slot)?.result === result && !write.edit) {
         // A queued second cell value may follow a rejected PUT. Keep its own intent and
         // the earlier operation together, without automatically retrying the failed base.
         if (pending?.edit && joined && joined.id === slot) {
@@ -254,8 +262,8 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     }
   }
 
-  async function commitDraft(next: MatrixDraft): Promise<boolean> {
-    return await submitDraft(next) === "saved";
+  async function commitDraft(next: MatrixDraft,beforeDispatch?:()=>void): Promise<boolean> {
+    return await submitDraft(next,undefined,undefined,beforeDispatch) === "saved";
   }
 
   async function replaceMatrix(next: MatrixDraft & { presentation: MatrixPresentation }, figure?: FigureRecovery): Promise<WriteOutcome> {

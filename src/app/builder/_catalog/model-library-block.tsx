@@ -1,3 +1,4 @@
+import type { CatalogSelect } from "./participant-member";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ArrowUpRight, Info, Trash2 } from "lucide-react";
 import { dateLabels, type CatalogItem, type Subgroup } from "../catalog-browse-groups";
@@ -80,7 +81,7 @@ function reserveBlock(groups: readonly Subgroup[]) {
   } as CSSProperties;
 }
 
-export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, colors, descriptions, onSelect, onDetail, onDelete, initialCard }: {
+export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, colors, descriptions, onSelect, participantOnly=false, onDetail, onDelete, initialCard }: {
   observe: ReturnType<typeof createCatalogObserver>;
   initialCard: string | null;
   scrollRoot: RefObject<HTMLDivElement | null> | null;
@@ -88,7 +89,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
   showDate: boolean;
   colors: ModelColorsSnapshot["colors"];
   descriptions: ModelDescriptionOverrides;
-  onSelect: ((model: ModelPreset) => void) | null;
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   onDetail: (model: ModelPreset, section: string, trigger: string) => void;
   onDelete: (model: ModelPreset) => void;
 }) {
@@ -131,7 +133,7 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     const base = basePublishers.length ? modelLineage(model).find(item => item.publisher === basePublishers[0]) : undefined;
     return <li key={category + ":" + model.id} className={styles.modelItem}>
       <button type="button" className={`${onSelect ? styles.pickerCapsule : styles.model} ${motion.interactiveCard}`} data-testid={mainId} data-catalog-card={model.id} data-university={university ? "" : undefined}
-        onClick={() => onSelect && !model.family && canRank(category) ? onSelect(model) : onDetail(model, category, mainId)}>
+        onClick={() => onSelect && !model.family && canRank(category) ? (participantOnly?onSelect(model,{category,effort:null}):onSelect(model)) : onDetail(model, category, mainId)}>
         {onSelect ? <CatalogPickerContent model={model} descriptions={descriptions} university={university} /> : <>
           <span className={styles.cardMark}><ModelAttributionMark model={model} size={university ? 33 : 28} /></span>
           {university ? <UniversityCardLabel university={university} /> : <>

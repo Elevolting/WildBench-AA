@@ -1,3 +1,4 @@
+import { entryFileNote } from "../../../../shared/participant-table";
 import { defaultPresentation, type RankingPair } from "../../../../shared/ranking-presentation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Download, ImageDown, Smartphone } from "lucide-react";
@@ -16,6 +17,7 @@ import { copyExportText, verifyExportHead } from "../live-export-head";
 import styles from "../../builder.module.css";
 import toolbar from "../../studio-toolbar.module.css";
 import { pagedRankingPng } from "./ranking-paged-png";
+import { phoneParticipantLabels } from "./phone-participant-labels";
 import { phoneSquareRankingPng, previewPhoneSquareRanking } from "./ranking-phone-square-png";
 import phone from "./studio-phone-share.module.css";
 import { metricDirectionCaption } from "../../ranking-publication";
@@ -100,6 +102,7 @@ function phoneSquareInput(view: ExportView) {
       (dataset.displayOrder === "manual" ? " · 自定义顺序" : ""),
     source: presentation.footerMode === "show" && presentation.figureStyle?.frame?.source !== "hidden" ? view.source : undefined,
     direction: view.direction, format: view.formatScore, models: view.displayModels,
+    participantLabels: phoneParticipantLabels(dataset.models, view.displayModels),
     watermark: presentation.showWatermark && presentation.figureStyle?.frame?.watermark !== "hidden",
   };
 }
@@ -360,8 +363,9 @@ export function StudioRankingExport(view: ExportView) {
     <div className={toolbar.rankingExportData} role="group" aria-label="数据与复制">
     <button id="studio-export-csv" type="button" className={styles.iconBtn} title={`下载发布名单的 ${displayModels.length} 项`}
       onClick={event => publish(event, exportCsv)} disabled={!displayModels.length || disabled}>
-      <Download size={14} /> CSV
+      <Download size={14} /> {displayModels.some(r=>r.participant)?"参评 CSV":"CSV"}
     </button>
+    {displayModels.some(r=>r.participant) && <small>{entryFileNote}</small>}
     <StudioCopyButton id="studio-copy-md" label="Markdown" copied={feedback === "markdown"}
       title={`复制发布名单的 ${displayModels.length} 项`} disabled={!displayModels.length || disabled}
       onClick={event => publish(event, copyMarkdown)} />

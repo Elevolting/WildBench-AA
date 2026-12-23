@@ -1,3 +1,5 @@
+import {combinationRankingPublicationRoute,combinationMatrixPublicationRoute} from "../shared/combination-publication-route";
+import {combinationRankingPublicationRoutes,combinationMatrixPublicationRoutes} from "./work-library/combination-publication-routes";
 import { evaluationBatchRoute } from "../shared/evaluation-batch";
 import { workFoldersRoute } from "../shared/work-folders";
 import { folderRoutes } from "./work-library/folder-routes";
@@ -72,6 +74,8 @@ export function createApi(build: BuildInfo, store?: WorkStore) {
       catch { return context.json({ error: "USAGE_UNAVAILABLE" }, 503); }
     });
     api.route(workFoldersRoute, folderRoutes(store, identity.id));
+    api.route(combinationRankingPublicationRoute, combinationRankingPublicationRoutes(store,identity.id));
+    api.route(combinationMatrixPublicationRoute, combinationMatrixPublicationRoutes(store,identity.id));
     api.route(nativeChartPublicationRoute, nativeChartPublicationRoutes(store, identity.id));
     api.route(evaluationBatchRoute, evaluationRoutes(store, identity.id));
     api.route("/packs", packRoutes(store));

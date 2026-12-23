@@ -4,6 +4,7 @@ import { hasIdentityChange } from "./score-measurement";
 type Identity = { modelId: string; endpoint: string | null; effort: string | null };
 
 export const unresolved = {
+  "missing-participant": "此单项评测没有参评配置签名，不与已登记参评项匹配",
   "unknown-model": "未找到该行 ID",
   "missing-endpoint": "缺少端点",
   "unknown-endpoint": "未知端点或与该行不符",
@@ -30,6 +31,7 @@ export function matchEvaluationRows(rows: readonly Identity[], models: readonly 
     const model = index.get(modelId);
     if (model === null) return { status: "ambiguous" };
     if (!model?.rowId) return { status: "unknown-model" };
+    if (model.participant) return { status: "missing-participant" };
     if (hasIdentityChange(model)) return { status: "stale-identity" };
     if (!endpoint || !model.endpoint) return { status: "missing-endpoint" };
     if (model.endpoint !== endpoint) return { status: "unknown-endpoint" };

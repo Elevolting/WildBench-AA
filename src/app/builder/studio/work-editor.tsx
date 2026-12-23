@@ -55,11 +55,11 @@ function serialize(draft: Draft) {
 }
 
 function publish(draft: MatrixDraft, filename = "weighted-publication.csv") {
-  const { previewSpec, publishedRows } = matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
-  const csv = exportMatrixCsv(previewSpec, draft.weights, publishedRows);
+  const { previewSpec, publishedRows, visibleIndices } = matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
+  const csv = exportMatrixCsv(previewSpec, draft.weights, publishedRows,{draft,visibleIndices});
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  link.download = filename;
+  link.download = publishedRows.some(r=>r.row.participant) ? "参评配置-本地交换.csv" : filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -283,6 +283,8 @@ export function WorkEditor(props: WorkEditorProps) {
 
 function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked, pendingCopy, assetLibrary, figureLibrary, canvasDirectoryConfirmed=false, canvasBinding, acceptEdit }: WorkEditorProps) {
   const [draft, setDraft] = useState(() => openItem(item));
+  const entryCsv=useMemo(()=>draft.kind==="matrix" && draft.data.spec.rows.some(r=>r.participant) &&
+    matrixPublication(draft.data,defaultMatrixPresentation("weighted-bar")).publishedRows.some(r=>r.row.participant),[draft]);
   const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const generation = useRef(0);
@@ -446,7 +448,10 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
             chartBackground(draft.data.appearance));
           return "已导出已保存图表 v" + item.version + "。";
         })}>导出 PNG</button>}
-        {draft.kind === "matrix" && <button type="button" id="work-publish" onClick={() => publish(draft.data)}>发布综合排名 CSV</button>}
+        {draft.kind === "matrix" && (draft.data.fixedSideOrigin || draft.data.gainOrigin || draft.data.spec.rows.some(row=>row.participant) && !entryCsv ? <small>当前组合来源或参评声明请导出完整作品 JSON；普通 CSV 无法无损保留。</small> : <button type="button" id="work-publish" onClick={() => {
+          if (!entryCsv) { publish(draft.data); return; }
+          void run(async () => { publish(draft.data); return "已发起参评 CSV 下载（含配置和行标识）。"; });
+        }}>{entryCsv?"下载参评 CSV（含配置和行标识）":"发布综合排名 CSV"}</button>)}
       </>}
     </div>
   </fieldset>;

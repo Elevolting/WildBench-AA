@@ -1,3 +1,4 @@
+import {checkedCombinationRecord,checkedCombinationMatrixRecord,isCombinationBody,combinationWireSchema,verifyCombinationConsents} from "./combination-publication-record";
 import {isSchema4Body,checkedNativeRecord,sourceVersion} from "./native-visible-row";
 import { createHash } from "node:crypto";
 import { publishRankingBoard } from "../../shared/ranking-publication-snapshot";
@@ -32,7 +33,7 @@ function invalid(code: "INVALID" | "VERSION_CONFLICT" = "INVALID"): never {
 
 function installed(db: DatabaseSync) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (typeof version!=="number" || !Number.isSafeInteger(version) || version<5 || version>12) invalid();
+  if (typeof version!=="number" || !Number.isSafeInteger(version) || version<5 || version>13) invalid();
   return version >= 6;
 }
 
@@ -79,9 +80,16 @@ export function projection(source: Snapshot, kind: Kind, includePublicSources: b
 export function verifyPublications(db: DatabaseSync, read: (row: Record<string, unknown>) => Snapshot) {
   const format = db.prepare("PRAGMA user_version").get()?.user_version;
   const source = db.prepare("SELECT id,version,body FROM revisions WHERE id=? AND version=?");
+  if(format===13)verifyCombinationConsents(db);
   for (const row of db.prepare("SELECT * FROM work_publications").iterate()) {
+    const typed=combinationWireSchema(row.body);
+    if(typed){
+      if(format!==13||!validId(row.id)||!sourceVersion(row.version))invalid();
+      const historical=read(source.get(row.id,row.version)??invalid());
+      if(typed===5)checkedCombinationRecord(db,row,historical);else checkedCombinationMatrixRecord(db,row,historical);continue;
+    }
     if(isSchema4Body(row.body)){
-      if(format!==12 || !validId(row.id) || !sourceVersion(row.version))invalid();
+      if((format!==12&&format!==13) || !validId(row.id) || !sourceVersion(row.version))invalid();
       const revision=source.get(row.id,row.version)??invalid();
       checkedNativeRecord(row,read(revision));continue;
     }
@@ -120,13 +128,13 @@ export function previewRanking(db: DatabaseSync, id: string, version: number, lo
 export function index(db: DatabaseSync, id: string, kind: Kind = "matrix") {
   if (active(db, id, kind) === null) return null;
   const versions = installed(db) ? db.prepare(
-    "SELECT version FROM work_publications WHERE id=? ORDER BY version DESC").all(id).map(row => Number(row.version)) : [];
+    "SELECT version FROM work_publications WHERE id=? AND json_extract(body,'$.schema') IN(1,2,3) ORDER BY version DESC").all(id).map(row => Number(row.version)) : [];
   return { id, versions };
 }
 
 export function record(db: DatabaseSync, id: string, version: number, kind: Kind) {
   const row = db.prepare("SELECT * FROM work_publications WHERE id=? AND version=?").get(id, version);
-  if (!row) return null;
+  if (!row || isCombinationBody(row.body)) return null;
   const value = decode(row);
   if (value.snapshot.kind !== kind) invalid();
   return value;
@@ -152,6 +160,7 @@ export function save(db: DatabaseSync, id: string, version: number, load: () => 
     const exists = installed(db);
     // One immutable result per source revision. A lost ACK never repopulates
     // it with a new timestamp, and no client-supplied rows can be written.
+    if(exists && db.prepare("SELECT id FROM work_publications WHERE id=? AND version=? AND json_extract(body,'$.schema') IN(5,6)").get(id,version))invalid("VERSION_CONFLICT");
     const previous = exists ? record(db, id, version, kind) : null;
     if (previous) {
       if (previous.snapshot.kind === "ranking" && previous.snapshot.includePublicSources !== includePublicSources) invalid("VERSION_CONFLICT");

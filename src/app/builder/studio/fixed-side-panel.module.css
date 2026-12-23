@@ -1,0 +1,8 @@
+.panel{min-inline-size:0;margin-block:.6rem;overflow-wrap:anywhere}
+.body{display:grid;gap:.6rem;max-inline-size:100%;min-inline-size:0}
+.body p,.body h4{margin:0}.body label,.body small{display:block;min-inline-size:0}
+.body select,.body textarea{box-sizing:border-box;max-inline-size:100%;min-inline-size:0}
+.body table{text-align:start;border-collapse:collapse;width:100%;min-width:32rem}
+.body th,.body td{padding:.45rem;text-align:start;vertical-align:top}
+.body small{font-weight:400}.scroll{overflow:auto;max-inline-size:100%}
+.body textarea{width:100%}.body button{justify-self:start}

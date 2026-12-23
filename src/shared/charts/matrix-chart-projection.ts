@@ -13,7 +13,17 @@ export interface MatrixChartRequest {
 export const originalRelationshipRestoreNotice =
   "旧坐标矩阵没有可核验的原图来源，不能反向生成原生散点图或帕累托图。请从图库打开原生图，重新明确选择原始坐标。当前普通复制只建立新的原值矩阵，不改变旧作品。";
 
+/** Existing Gallery documents cannot reopen the fixed selection, per-row runs,
+ * participation, or declared comparable assay. A new native chart is not a
+ * faithful alternate representation of either derived Studio work. */
+export function derivedMatrixGalleryNotice(draft: Pick<MatrixDraft, "fixedSideOrigin" | "gainOrigin">): string | undefined {
+  const noun = draft.gainOrigin ? "组合增益图" : draft.fixedSideOrigin ? "固定侧对照矩阵" : undefined;
+  if (noun) return noun + "不能作为普通矩阵复制或新建图库图：图库格式不保留逐行来源、参评状态和比较口径。请在 Studio 继续编辑；保存完整可编辑 JSON 可保留来源，当前图面可用时可导出 PNG。";
+}
+
 export function projectMatrixToGallery(draft: MatrixDraft, request: MatrixChartRequest) {
+  const derived = derivedMatrixGalleryNotice(draft);
+  if (derived) throw new TypeError(derived);
   // A caller outside the typed control must not infer axes or native lineage
   // from a generic pair of columns or from ordinary row metadata.
   const requestedKind: string = request.kind;

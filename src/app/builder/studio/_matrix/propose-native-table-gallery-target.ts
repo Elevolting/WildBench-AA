@@ -1,3 +1,4 @@
+import { derivedMatrixGalleryNotice } from "../../../../shared/charts/matrix-chart-projection";
 import { requireIntervalProjection } from "../../../../shared/matrix-interval-transfer";
 import { isScoreMeasure, type ChartMeasure, type MetricChartSpec } from "../../../../shared/charts/chart-spec";
 import { readChartDocument, serializeChartDocument, defaultChartAppearance } from "../../../../shared/charts/chart-document";
@@ -26,6 +27,8 @@ const nonnegative=(rows:MetricChartSpec["rows"])=>rows.every(row=>row.values.eve
  * original-artwork recovery. Callers must freeze the work/version and verify
  * again before a separate user-confirmed create; there is no I/O here. */
 export function proposeNativeTableGalleryTarget(draft:MatrixDraft, request:NewNativeTableRequest){
+  const derived=derivedMatrixGalleryNotice(draft);
+  if(derived)throw new TypeError(derived);
   if(!kinds.has(request.kind))throw new TypeError("没有对应的新原生图型。");
   if(draft.spec.kind!=="matrix"||draft.boxTransfer!==undefined||draft.intervalTransfer!==undefined) {
     throw new TypeError("此入口仅从普通原值矩阵新建，不替代受保护作品的原生恢复。");
