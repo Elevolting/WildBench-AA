@@ -111,6 +111,27 @@
   gap: 4px;
   min-inline-size: 111px;
 }
+.entrantNavigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--editor-gap);
+  font: var(--editor-label);
+}
+.entrantNavigation :is(label, small) { grid-column: 1 / -1; }
+.entrantNavigation small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.entrantNavigation [role="status"]:empty { display: none; }
+.entrantNavigation :is(select, button) { min-height: var(--editor-control-height); }
+.entrantNavigation select {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
 .rankNumberInputSlot { min-inline-size: 0; }
 .rankFillSlot { min-inline-size: 44px; min-block-size: 44px; }
 

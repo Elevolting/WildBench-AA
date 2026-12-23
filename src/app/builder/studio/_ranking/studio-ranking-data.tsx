@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowDownWideNarrow, ArrowUp, GripVertical, MoreHorizontal, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { RankingPaste, useRankingPasteDraft } from "../../ranking-paste";
 import {
@@ -9,6 +9,8 @@ import {
   STUDIO_SUBTITLE_TEXT_LIMIT,
 } from "../../model-ranking";
 import { ModelLabelEditor } from "../../model-label-editor";
+import { pinWorkDestination } from "../../work-session-headers";
+import { participantCaption } from "../../../../shared/participant-display";
 import { splitModelLabel } from "../../model-label";
 import {ParticipantGainPanel} from "../participant-gain-panel";
 import {rankingGainTarget} from "../participant-gain-target";
@@ -196,12 +198,64 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
       ? <RankingFillHandle origin={{ rowId, field }} begin={startFill} /> : null;
   }
 
+  const scoreFocus = useRef<{ input: HTMLInputElement; board: string; row: string; current: () => boolean } | null>(null);
+  useLayoutEffect(() => {
+    // The grid is inert during undo. Restore only the original connected
+    // field after commit, without overriding a subsequent focus choice.
+    if (editor.undo.applying) return;
+    const target = scoreFocus.current;
+    scoreFocus.current = null;
+    if (!target || !target.current() || target.board !== activeBoard.id || !target.input.isConnected ||
+      target.input.closest("tr")?.dataset.rankingRowId !== target.row) return;
+    if (document.activeElement === document.body) target.input.focus({ preventScroll: true });
+    if (document.activeElement === target.input) target.input.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeBoard.id, dataset.models, editor.undo.applying]);
+
+  function participantCommand(event: KeyboardEvent<HTMLElement>, input: HTMLInputElement, rowId: string) {
+    const key = event.key.toLowerCase();
+    if (event.shiftKey || !["arrowup", "arrowdown", "u", "p"].includes(key)) return;
+    const index = dataset.models.findIndex(row => row.rowId === rowId);
+    if (!dataset.models[index]?.participant) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (input.dataset.studioNumberDraft || editor.hasPendingWrites() || editor.hasUnsavedData()) {
+      setNotice("请先提交当前输入并等待保存，再使用参评行快捷键。");
+      return;
+    }
+    const target = { input, board: activeBoard.id, row: rowId, current: pinWorkDestination(editor.numberScope()?.library) };
+    if (!target.current()) return;
+    setNotice("");
+    if (key === "u" || key === "p") {
+      // Use the toolbar's live permissions, receipt checks and pending lock.
+      const button = document.getElementById(key === "u" ? "studio-undo" : "studio-export-png");
+      if (!(button instanceof HTMLButtonElement) || button.disabled || button.ariaDisabled === "true") {
+        setNotice(key === "u" ? "当前没有可撤销的修改。" : "当前预览暂不能导出 PNG。");
+        return;
+      }
+      if (key === "u") scoreFocus.current = target;
+      button.click();
+      return;
+    }
+    const offset = key === "arrowup" ? -1 : 1;
+    if (!dataset.models[index + offset]) {
+      setNotice(offset === -1 ? "已在第一行。" : "已在最后一行。");
+      return;
+    }
+    scoreFocus.current = target;
+    moveAdjacentInputRow(rowId, offset);
+  }
+
   function navigateNumbers(event: KeyboardEvent<HTMLElement>) {
     const field = event.currentTarget.dataset.rectangleField;
     const rowId = event.currentTarget.dataset.rectangleRow;
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !rowId || (field !== "score" && field !== "cost") ||
-      event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return;
+    if (event.altKey) {
+      if (field === "score") participantCommand(event, input, rowId);
+      return;
+    }
     const key = event.key;
     if (key === "Enter" && (event.repeat || input.getAttribute("aria-invalid") === "true")) {
       event.preventDefault();event.stopPropagation();return;
@@ -273,6 +327,13 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
     return { studioSubtitle: { ...editor.currentDataset().studioSubtitle, [position]: part } };
   }
 
+  const entrants = new Map<string, string>();
+  if (batchRowsOpen) for (const row of coloredRows) {
+    const detail = participantCaption(row);
+    if (row.rowId && detail) entrants.set(row.rowId, row.name + " · " + detail);
+  }
+  const [chosen, setChosen] = useState<{ board: string; row: string }>();
+  const selected = chosen?.board === activeBoard.id && entrants.has(chosen.row) ? chosen.row : "";
   const labelHints = batchRowsOpen ? repeatedLabelHints(dataset.models) : undefined;
 
   function toggleHighlight(rowId: string | undefined) {
@@ -361,6 +422,21 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
         {newRows.active &&
           <NewRankingRow key={activeBoard.id} metric={dataset.metric} draft={newRows.active} onChange={newRows.change}
             onAdd={commitNewModel} onCancel={() => newRows.discard(activeBoard.id)} />}
+        {entrants.size > 0 && <div className={numericGrid.entrantNavigation}>
+          <label htmlFor="studio-entrant-select">定位参评配置</label>
+          <select id="studio-entrant-select" value={selected} onChange={event => setChosen({ board: activeBoard.id, row: event.currentTarget.value })}>
+            <option value="">选择成员与档位</option>
+            {Array.from(entrants, ([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <button id="studio-entrant-score" type="button" className={styles.chipBtn} disabled={!selected} onClick={() => {
+            const cell = document.querySelector<HTMLInputElement>(`[data-rectangle-row="${CSS.escape(selected)}"][data-rectangle-field="score"] input`);
+            if (!cell || cell.disabled) { setNotice("当前参评行不可编辑，请重新选择。"); return; }
+            cell.focus();
+            cell.select();
+          }}>编辑分数</button>
+          <small role="status">{selected && `第 ${dataset.models.findIndex(row => row.rowId === selected) + 1} 行 · ${entrants.get(selected)}`}</small>
+          <small id="studio-entrant-keys">在参评分数格按 Alt + ↑ / ↓ 移动整行，Alt + U 撤销上一步，Alt + P 导出当前 PNG。</small>
+        </div>}
         {batchRowsOpen && <small>数值格：Enter 下移，Tab 横移。未改值时可用方向键，改值时保留文本光标。</small>}
         {batchRowsOpen && dataset.models.some(row => row.rowId && overrides.has(row.rowId)) && <StudioRowColorHint />}
         {batchRowsOpen && <div className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
@@ -396,6 +472,8 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
             <tbody>
               {dataset.models.map((row, index) => {
                 const override = row.rowId && overrides.get(row.rowId);
+                const detail = row.rowId && entrants.get(row.rowId);
+                const identity = detail || row.name;
                 const isStarred = Boolean(row.rowId && highlightIds.includes(row.rowId));
                 return (
                   <tr key={row.rowId ?? index} data-studio-row-hidden={row.hidden || undefined} {...batchDrag.rowProps(row.rowId)}
@@ -407,7 +485,7 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                     }}>
                     <td style={{ textAlign: "center" }}>
                       <button type="button" className={styles.chipBtn} style={{minInlineSize:44,minBlockSize:44}} data-row-action-open=""
-                        id={`studio-ranking-row-actions-${index}`} aria-haspopup="dialog" aria-label={`行操作：${row.name} · ${row.provider}`}
+                        id={`studio-ranking-row-actions-${index}`} aria-haspopup="dialog" aria-label={`行操作：${identity} · ${row.provider}`}
                         onClick={event=>openRowAction(row,event.currentTarget)}><MoreHorizontal size={14} aria-hidden /></button>
                     </td>
                     <td style={{ textAlign: "center" }}>
@@ -416,14 +494,14 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                         className={styles.starBtn}
                         aria-pressed={isStarred}
                         title={isStarred ? "取消主角高亮" : "设为主角高亮（主角配色下其余模型降灰）"}
-                        data-testid={`studio-highlight-${index}`} aria-label={`高亮第 ${index + 1} 行 ${row.name}`}
+                        data-testid={`studio-highlight-${index}`} aria-label={`高亮第 ${index + 1} 行 ${identity}`}
                         onClick={() => toggleHighlight(row.rowId)}
                       >
                         <Star size={14} fill={isStarred ? "currentColor" : "none"} />
                       </button>
                     </td>
                     <td style={{ textAlign: "center" }}>
-                      <StudioRowVisibility testId={`studio-model-visibility-${index}`} name={row.name}
+                      <StudioRowVisibility testId={`studio-model-visibility-${index}`} name={identity}
                         hidden={Boolean(row.hidden)} onToggle={() => updateRow(row.rowId, { hidden: row.hidden ? undefined : true })} />
                     </td>
                     <td>
@@ -457,12 +535,18 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                         field={rows.labels.field(row.rowId, row.provider)} compact
                         onCommit={provider => updateRow(row.rowId, { provider })} />
                     </td>
-                    <td data-rectangle-row={row.rowId} data-rectangle-field="score" onKeyDownCapture={navigateNumbers}
-                      onFocusCapture={() => { if (row.rowId) setRectOrigin({ rowId: row.rowId, field: "score", workId: activeBoard.id }); }}
+                    <td data-rectangle-row={row.rowId} data-rectangle-field="score"
+                      aria-keyshortcuts={detail ? "Alt+ArrowUp Alt+ArrowDown Alt+U Alt+P" : undefined}
+                      aria-describedby={detail ? "studio-entrant-keys" : undefined} onKeyDownCapture={navigateNumbers}
+                      onFocusCapture={() => {
+                        if (!row.rowId) return;
+                        if (detail) setChosen({ board: activeBoard.id, row: row.rowId });
+                        setRectOrigin({ rowId: row.rowId, field: "score", workId: activeBoard.id });
+                      }}
                       onPasteCapture={event => pasteRectangle(event, row.rowId, "score")}>
                       <div className={numericGrid.rankNumberWithFill}><div className={numericGrid.rankNumberInputSlot}>
                       <RankingNumberInput {...numberInputProps} row={row} field="score" inputId={`studio-model-score-${index}`}
-                        ariaLabel={`第 ${index + 1} 行分数`} />
+                        ariaLabel={detail ? `${identity} · 分数` : `第 ${index + 1} 行分数`} />
                       {failedCell && failedCell.rowId === row.rowId && failedCell.field === "score" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
                       </div><div className={numericGrid.rankFillSlot}>{fillHandle(row.rowId, "score")}</div></div>
                     </td>
@@ -471,29 +555,29 @@ export function StudioRankingData({ editor, rows, appearance, publication, paste
                       onPasteCapture={event => pasteRectangle(event, row.rowId, "cost")}>
                       <div className={numericGrid.rankNumberWithFill}><div className={numericGrid.rankNumberInputSlot}>
                       <RankingNumberInput {...numberInputProps} row={row} field="cost" inputId={`studio-model-cost-${index}`}
-                        ariaLabel={`第 ${index + 1} 行${costLabel}`} />
+                        ariaLabel={detail ? `${identity} · ${costLabel}` : `第 ${index + 1} 行${costLabel}`} />
                       {failedCell && failedCell.rowId === row.rowId && failedCell.field === "cost" && <NumberSaveNotice key={activeBoard.id} boardId={activeBoard.id} />}
                       </div><div className={numericGrid.rankFillSlot}>{fillHandle(row.rowId, "cost")}</div></div>
                     </td>
                     <td>
                       <span style={{ display: "inline-flex", gap: 2 }}>
                         <button type="button" className={styles.logoResetBtn} {...batchDrag.handleProps(row.rowId)}
-                          aria-label={`拖动 ${row.name}`} title={`拖动 ${row.name}`}>
+                          aria-label={`拖动 ${identity}`} title={`拖动 ${identity}`}>
                           <GripVertical size={12} aria-hidden="true" />
                         </button>
                         <button type="button" className={styles.logoResetBtn} disabled={!row.rowId || index === 0}
-                          onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, -1); }} title="上移" aria-label={`上移 ${row.name}`}>
+                          onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, -1); }} title="上移" aria-label={`上移 ${identity}`}>
                           <ArrowUp size={12} />
                         </button>
                         <button type="button" className={styles.logoResetBtn} disabled={!row.rowId || index === dataset.models.length - 1}
-                          onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, 1); }} title="下移" aria-label={`下移 ${row.name}`}>
+                          onClick={() => { if (row.rowId) moveAdjacentInputRow(row.rowId, 1); }} title="下移" aria-label={`下移 ${identity}`}>
                           <ArrowDown size={12} />
                         </button>
                       </span>
                     </td>
                     <td style={{ textAlign: "center" }}>
                       <button type="button" className={`${styles.chipBtn} ${styles.dangerBtn}`} data-testid={`studio-delete-model-${index}`}
-                        onClick={onBoardAction(() => removeModelRow(row.rowId))} aria-label={`删除 ${row.name}`}>
+                        onClick={onBoardAction(() => removeModelRow(row.rowId))} aria-label={`删除 ${identity}`}>
                         <Trash2 size={12} />
                       </button>
                     </td>
