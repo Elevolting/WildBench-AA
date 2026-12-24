@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { observationOrder, orderFields, type NativeObservationSpec } from "../../../shared/charts/native-observation-order";
 import b from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 export function NativeObservationOrder({spec,apply}:{spec:NativeObservationSpec;apply:(order:number[])=>boolean}) {
   const [field,setField]=useState("name"), [desc,setDesc]=useState(false);
@@ -18,12 +19,12 @@ export function NativeObservationOrder({spec,apply}:{spec:NativeObservationSpec;
     if(!apply(before.map(id=>index.get(id)!))) {setNote("请先处理尚未应用的粘贴或无效输入。");return;}
     setBefore([]);setNote("已还原此次排序前的行序；数值与其他编辑不变。");
   }
-  return <fieldset className={b.editorSection}><legend>原观测排序</legend>
-    <div className={b.fieldGrid}><label className={b.field}>排序字段<select value={field} onChange={e=>setField(e.currentTarget.value)}>
+  return <fieldset className={fieldStyles.editorSection}><legend>原观测排序</legend>
+    <div className={fieldStyles.fieldGrid}><label className={fieldStyles.field}>排序字段<select value={field} onChange={e=>setField(e.currentTarget.value)}>
       {orderFields(spec).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <label className={b.field}>排序方向<select value={desc?"desc":"asc"} onChange={e=>setDesc(e.currentTarget.value==="desc")}>
+      <label className={fieldStyles.field}>排序方向<select value={desc?"desc":"asc"} onChange={e=>setDesc(e.currentTarget.value==="desc")}>
         <option value="asc">升序</option><option value="desc">降序</option></select></label></div>
-    <div className={b.nativePasteActions}>
+    <div className={fieldStyles.nativePasteActions}>
       <button className={b.chipBtn} type="button" disabled={ids.length<2} onClick={sort}>排列当前草稿</button>
       <button className={b.chipBtn} type="button" disabled={!canUndo} onClick={undo}>撤销此次排序</button>
     </div>

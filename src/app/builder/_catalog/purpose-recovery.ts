@@ -1,3 +1,5 @@
+import { encodeDraft } from "../../../shared/draft-integrity";
+import { readDrafts, storeNewDraft } from "../local-drafts";
 import { validId } from "../../../shared/work-library";
 import type { PurposeIntent } from "./purpose-intent";
 
@@ -31,9 +33,7 @@ function encode(entry: Entry) {
     throw new Error("用途超过 4096 个字符，关闭前请下载未保存稿。");
   }
   const json = JSON.stringify(entry);
-  let hash = 2166136261;
-  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  const raw = JSON.stringify([hash >>> 0, json]);
+  const raw = encodeDraft(json);
   if (raw.length > 32768) throw new Error(unavailable);
   return raw;
 }
@@ -74,31 +74,21 @@ export function persistPurpose(hash: string, intent: PurposeIntent, prior?: Purp
     raw = encode(entry);
   } catch (error) { return { issue: String(error) }; }
   try {
-    if (localStorage.getItem(key(entry)) !== null) throw new Error(invalid);
-    localStorage.setItem(key(entry), raw);
-    if (localStorage.getItem(key(entry)) !== raw) throw new Error(unavailable);
+    storeNewDraft(key(entry), raw, unavailable);
   } catch { return { issue: unavailable }; }
   if (prior) try { forgetPurpose(prior); } catch { /* Do not remove a replacement. */ }
   return { file: { entry, raw } };
 }
 
 export function readPurposes(library: string, cardHash?: string) {
-  const files: PurposeFile[] = [];
-  let issue = "";
-  const scope = prefix(library) + (cardHash ? cardHash + "." : "");
-  if (validId(library)) try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const name = localStorage.key(i);
-      if (!name?.startsWith(scope)) continue;
-      try {
-        const raw = localStorage.getItem(name);
-        if (!raw || raw.length > 32768) throw new Error(invalid);
-        const parsed = JSON.parse(JSON.parse(raw)[1]) as Entry;
-        const entry = project(parsed.cardHash, parsed);
-        if (name !== key(entry) || encode(entry) !== raw) throw new Error(invalid);
-        files.push({ entry, raw });
-      } catch { issue = invalid; }
-    }
-  } catch { issue = unavailable; }
-  return { files, issue };
+  if (!validId(library)) return { files: [] as PurposeFile[], issue: "" };
+  return readDrafts<PurposeFile>([{
+    prefix: prefix(library) + (cardHash ? cardHash + "." : ""), limit: 32768,
+    decode(text, name, raw) {
+      const parsed = JSON.parse(text) as Entry;
+      const entry = project(parsed.cardHash, parsed);
+      if (name !== key(entry) || encode(entry) !== raw) throw new Error(invalid);
+      return { entry, raw };
+    },
+  }], invalid, unavailable);
 }

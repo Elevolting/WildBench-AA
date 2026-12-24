@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download-blob";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chartBackground, nativeVectorPaper } from "./chart-surface";
 import { histogramNativeScene, histogramNativeSvg } from "../../../shared/charts/histogram-native-svg";
@@ -8,12 +9,12 @@ import { nativeVectorPrintPages } from "../../../shared/charts/native-vector-pag
 import { guardNativePrint } from "./native-print-guard";
 import { nativeVectorAttempt, type NativeVectorAttempt } from "./native-vector-attempt";
 import { showNativeSvgPages } from "./native-svg-pages-print";
-import { verifyExportHead } from "../studio/live-export-head";
+import { verifyExportHead } from "../live-export-head";
 import { joinedHeaders, pinWorkDestination, watchJoinedRead } from "../work-session-headers";
 import { isFigureDraft, type joinedCharts } from "./joined-charts";
 import type { LibraryCard } from "./chart-library-session";
 import { isRepeatedExportActivation } from "./export-activation";
-import { copyChartPng, exportChartPng } from "./export-chart-png";
+import { copyChartPng, exportChartPng, type ChartPngProjection } from "./export-chart-png";
 
 import { trackCopyDelivery } from "../previous-png-copy";
 import { usePreviousCopyStore } from "../previous-png-copy-notice";
@@ -26,7 +27,7 @@ function watchSavedDownload(library: string, controller: AbortController) {
 }
 
 export function useChartImage(current: LibraryCard, onError: (message: string) => void, choices: object,
-    library?: string, read?: ReturnType<typeof joinedCharts>["read"]) {
+    library?: string, read?: ReturnType<typeof joinedCharts>["read"], projection?: ChartPngProjection) {
   const previousCopies=usePreviousCopyStore();
   const work = read?.();
   const card = useRef<HTMLElement>(null);
@@ -105,7 +106,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
       signal?.throwIfAborted();
       checkView();
     }
-    const pngGuard = png ? { signal: png.signal, before: work?.base?.version && !work.dirty ? verify : undefined } : undefined;
+    const pngGuard = png ? { signal: png.signal, projection, before: work?.base?.version && !work.dirty ? verify : undefined } : undefined;
     setPending({ view, action: typeof action === "function" ? "document" : action });
     setCopied(null);
     setCardError(null);
@@ -134,10 +135,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
         } else {
           const svg=histogramNativeSvg(scene,fonts);
           vector.check();checkView();
-          const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
-          const link = document.createElement("a");
-          link.href = url; link.download = name.replace(/\.png$/, "-vector.svg");
-          try { link.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+          downloadBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name.replace(/\.png$/, "-vector.svg"));
         }
       } else if (action === "download" || action === "transparent") {
         const paper = action === "transparent" ? "transparent" : "authored";

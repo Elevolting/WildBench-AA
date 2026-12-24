@@ -1,7 +1,7 @@
 "use client";
 
 import { useChartChoice, useStylePreview } from "./chart-library/chart-preview";
-import type { MatrixPlotControls } from "./matrix-presentation";
+import type { MatrixPlotControls } from "../../shared/matrix-presentation";
 import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { modelBrand } from "./model-brand";
 import { paints, type FigureStyle } from "../../shared/figure-style";
@@ -14,7 +14,7 @@ import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution
 import { CenteredSvgModelAttribution, svgAttributionWidth } from "./svg-model-attribution";
 import { nativeAxisCaption } from "../../shared/figure-frame";
 import { nativeQuantity } from "../../shared/charts/native-unit-display";
-import { formatExactValue, formatValue, type ChartMeasure } from "./chart-library/chart-spec";
+import { formatExactValue, formatValue, type ChartMeasure } from "../../shared/charts/chart-spec";
 import { modelSeriesStyle } from "./chart-library/series-identity";
 import type { AxisTickPosition } from "./model-axis-tick";
 import { radarLabels } from "./chart-library/radar-labels";

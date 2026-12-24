@@ -108,22 +108,29 @@
   .board > small { flex-basis: 100%; }
   .images, .publish > button, .images > button { flex: 1 1 auto; }
 
-  .charts[role="tablist"] {
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    gap: 4px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
-    padding: 6px 8px;
-  }
+}
 
-  .charts[role="tablist"] > button {
-    flex: 0 0 auto;
-    min-height: 44px;
-    white-space: nowrap;
-  }
+.charts {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 3px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+  padding: 3px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--strip-start, 0px), #000 calc(100% - var(--strip-end, 0px)), transparent);
+}
+
+.charts[data-more-before] { --strip-start: 14px; }
+.charts[data-more-after] { --strip-end: 14px; }
+
+.charts[role="tablist"] > button {
+  flex: none;
+  min-height: var(--ui-tool-height);
+  white-space: nowrap;
+  scroll-margin-inline: 4px;
 }
 
 @media (max-width: 440px) {

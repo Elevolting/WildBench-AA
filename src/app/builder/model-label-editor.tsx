@@ -11,7 +11,7 @@ import {
   modelReasoningOptions,
   PRIMARY_MODEL_EFFORT_OPTIONS,
   splitModelLabel,
-} from "./model-label";
+} from "../../shared/catalog/model-label";
 import { labelIssue, type LabelField, useLabelField } from "./_leaderboards/model-label-drafts";
 import styles from "./model-label-editor.module.css";
 import motion from "./motion.module.css";

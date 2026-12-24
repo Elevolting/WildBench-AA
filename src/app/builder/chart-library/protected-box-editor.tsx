@@ -1,14 +1,16 @@
 "use client";
 
+import { ChartEditorActions } from "./chart-editor-actions";
 import { useEffect, useRef, useState } from "react";
 import { paintValue } from "../../../shared/figure-style";
 import type { ChartAppearance } from "../../../shared/charts/chart-document";
 import { boxStatisticColumns } from "../../../shared/charts/box-columns";
 import { readProtectedBoxDocument, serializeProtectedBoxDocument, type ProtectedBoxDocument } from "../../../shared/charts/protected-box-document";
-import type { BoxRow } from "./chart-spec";
+import type { BoxRow } from "../../../shared/charts/chart-spec";
 import { NumericTextInput } from "./chart-edit-inputs";
 import { chartBackground } from "./chart-surface";
 import builderStyles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 import styles from "./library.module.css";
 
 const skins = {
@@ -113,17 +115,17 @@ export function ProtectedBoxEditor({ initial, onApply, onClose, onDraftChange }:
   }
 
   const origins = new Map(draft.privateOrigin.rows.map(row => [row.targetRowId, row]));
-  return <section ref={section} className={builderStyles.editorSection} data-export-exclude="true" aria-label="受保护箱线图编辑"
+  return <section ref={section} className={fieldStyles.editorSection} data-export-exclude="true" aria-label="受保护箱线图编辑"
     onChange={() => setInvalidInput(Boolean(section.current?.querySelector("input:invalid, textarea:invalid")))}>
     <h3>编辑箱线五数</h3>
     <p className={styles.editableCopySourceMetric}>原轴：<strong>{spec.measure.label}</strong> · {spec.measure.unit ?? "单位未登记"} ·
       {spec.measure.better === "lower" ? "越低越好" : "越高越好"}。{statistics.map(column => column.label).join(" · ")}</p>
     <p>五数可编辑，支持移行；来源与尾须口径保留。当前不能新增或删除来源行，也不能用高级 JSON 覆盖绑定。原矩阵不受修改影响。</p>
-    <fieldset disabled={busy} className={builderStyles.editorSection}>
-      <label className={builderStyles.field}>标题
+    <fieldset disabled={busy} className={fieldStyles.editorSection}>
+      <label className={fieldStyles.field}>标题
         <input maxLength={100} value={spec.title} onChange={event => changeSpec({ title: event.target.value })} />
       </label>
-      <label className={builderStyles.field}>图卡皮肤
+      <label className={fieldStyles.field}>图卡皮肤
         <select id="protected-box-skin" value={appearance.theme} disabled={!inheritsSkin}
           aria-describedby="protected-box-skin-note" onChange={event => changeSkin(event.currentTarget.value)}>
           {Object.entries(skins).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -134,11 +136,11 @@ export function ProtectedBoxEditor({ initial, onApply, onClose, onDraftChange }:
           verticalAlign: "middle", border: "1px solid var(--line)", backgroundColor: chartBackground(appearance) }} />
         {inheritsSkin ? "底色预览。应用后才更新图表。" : "当前底色由已有外框或样式指定，保留原设置。"}
       </p>
-      <label className={builderStyles.field}>原作者说明（保留）
+      <label className={fieldStyles.field}>原作者说明（保留）
         <textarea value={spec.description} readOnly />
       </label>
-      <div className={builderStyles.editorTableWrap}>
-        <table className={builderStyles.editorTable} aria-label="受保护箱线五数">
+      <div className={fieldStyles.editorTableWrap}>
+        <table className={fieldStyles.editorTable} aria-label="受保护箱线五数">
           <thead><tr><th scope="col">名称 / 厂商</th>{statistics.map(column => <th key={column.key} scope="col">{column.label}</th>)}
             <th scope="col">行顺序</th></tr></thead>
           <tbody>{spec.rows.map((row, index) => {
@@ -161,11 +163,7 @@ export function ProtectedBoxEditor({ initial, onApply, onClose, onDraftChange }:
       </div>
     </fieldset>
     {issue && <p role="alert" className={builderStyles.error}>{issue}</p>}
-    <div className={styles.jsonEditorActions}>
-      <button type="button" className={builderStyles.chipBtn} disabled={busy} onClick={onClose}>取消</button>
-      <button type="button" className={builderStyles.presetApplyBtn} disabled={busy || !dirty} onClick={() => void apply()}>
-        {busy ? "正在核对保存…" : "应用到图表"}
-      </button>
-    </div>
+    <ChartEditorActions prefix="box-editor" cancel={onClose} apply={apply} locked={busy}
+      canApply={dirty} label={busy ? "正在核对保存…" : "应用到图表"} />
   </section>;
 }

@@ -1,5 +1,4 @@
-import { readDocumentJson } from "./document-json";
-import { isRawMetricMatrixWorkEnvelope, readRawMetricMatrixWorkDocument, writeRawMetricMatrixWorkDocument,
+import { readRawMetricMatrixWorkDocument, writeRawMetricMatrixWorkDocument,
   type RawMetricMatrixWorkDocument } from "./charts/raw-metric-matrix-work";
 
 export const rawMetricMatrixEnvelopeType = "wildbench-raw-metric-matrix-work" satisfies RawMetricMatrixWorkDocument["type"];
@@ -8,11 +7,6 @@ export const rawMetricMatrixWorkPrefix = "raw-metric-work-";
 export const rawMetricMatrixOperationPrefix = "gallery-raw-metric-";
 
 export class RawMetricMatrixSourceConflict extends Error {}
-
-export function isRawMetricMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isRawMetricMatrixWorkEnvelope(readDocumentJson(text)); } catch { return false; }
-}
 
 export function normalizeRawMetricMatrixWorkDocument(text: string): string {
   return writeRawMetricMatrixWorkDocument(readRawMetricMatrixWorkDocument(text));

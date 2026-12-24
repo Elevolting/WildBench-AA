@@ -4,9 +4,10 @@ import { ModelAnalysisCard, type AnalysisSelection } from "./_overview/model-ana
 import { TaskQuote } from "./_overview/task-quote";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { formatScore, type RankingDataset } from "./model-ranking";
-import { rankingLabelFor, serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
+import { rankingLabelFor, serviceLabel, taskReader } from "../../shared/ranking-query";
 import { hasIdentityChange, hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
+import scoreStyles from "./score-chart.module.css";
 import table from "./published-ranking-table.module.css";
 import type { RankingSort } from "./ranking-publication";
 import type { ComparisonSide } from "./_leaderboards/ranking-comparison";
@@ -86,7 +87,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
         </span>
         <ChevronRight size={14} aria-hidden="true" data-export-exclude="true" />
       </button></th>
-      <td><div className={styles.score}><span className={styles.track} aria-hidden="true"><span className={styles.bar} data-texture={model.publicApi === false}
+      <td><div className={styles.score}><span className={styles.track} aria-hidden="true"><span className={scoreStyles.bar} data-texture={model.publicApi === false}
         style={{ marginLeft: Math.min(position(0), position(model.score)) + "%", width: Math.abs(position(model.score) - position(0)) + "%", backgroundColor: model.color }} /></span>
         <strong>{formatScore(model.score)}{model.ci !== undefined && <span className={styles.ciMeta}>±{model.ci}</span>}</strong></div>
         {origin && (edited || distinctOrigin || identity) && <small>

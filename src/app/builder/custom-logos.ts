@@ -1,9 +1,12 @@
 import type { ProviderSource } from "./joined-provider";
 import { catalogState, changeJoinedProvider, providerSource, subscribeCatalog } from "./joined-catalog";
 import { StorageRevisionConflict, withStorageLock } from "./storage-revision";
+import { pinWorkVisit } from "./work-session-headers";
 import { createLibraryEvents } from "./library-events";
 import { useSyncExternalStore } from "react";
-import { findCatalogProvider } from "./provider-catalog";
+import { findCatalogProvider } from "../../shared/catalog/provider-catalog";
+
+export const logoFileTypes = "image/png,image/svg+xml,image/jpeg,image/webp";
 
 export interface CustomProviderEntry {
   name: string;
@@ -183,30 +186,44 @@ function editableProviders(raw: string | null): Record<string, CustomProviderEnt
 // File decoding is asynchronous. Capture even a built-in provider with no
 // override yet, so an earlier picker cannot create an entry in another source.
 export function captureProvider(provider: string, expected: CustomProviderEntry | null) {
-  if (expected) return sources.get(expected) ?? null;
-  return providerSource(providerEntryKey(readLibrary().entries, provider));
+  const catalog = catalogState();
+  const checkVisit = pinWorkVisit(catalog?.library);
+  const source = expected ? sources.get(expected) ?? null : providerSource(providerEntryKey(readLibrary().entries, provider));
+  function check() {
+    checkVisit();
+    if (catalog?.sources !== catalogState()?.sources) {
+      throw new StorageRevisionConflict("厂商资料来源已切换，请在目标资料库重新选择图标。");
+    }
+  }
+  return { source, check };
 }
 
-export function editCustomProvider(
+export async function editCustomProvider(
   provider: string,
   expected: CustomProviderEntry | null,
   change: ProviderChange,
   signal?: AbortSignal,
-  source = captureProvider(provider, expected),
+  selection?: ReturnType<typeof captureProvider>,
 ): Promise<void> {
+  const { source, check } = selection ?? captureProvider(provider, expected);
+  function verify() {
+    check();
+    signal?.throwIfAborted();
+  }
+  verify();
   if (catalogState() || source) {
     const key = providerEntryKey(readLibrary().entries, provider);
-    if (!source || source.name !== key || (expected && sources.get(expected) !== source)) return Promise.reject(new StorageRevisionConflict("原厂商来源已变化，请重新核对。"));
-    let draft;
-    try { draft = changeEntry(key, expected, expected, change); }
-    catch (issue) { return Promise.reject(issue); }
+    if (!source || source.name !== key || (expected && sources.get(expected) !== source)) {
+      throw new StorageRevisionConflict("原厂商来源已变化，请重新核对。");
+    }
+    const draft = changeEntry(key, expected, expected, change);
     return changeJoinedProvider(source, change.kind === "variant" ? "logo" : change.kind, draft, current => {
-      signal?.throwIfAborted();
+      verify();
       return changeEntry(key, current, expected, change);
     });
   }
   return withStorageLock(CUSTOM_PROVIDERS_KEY, async (raw, write) => {
-    signal?.throwIfAborted();
+    verify();
     const entries = editableProviders(raw);
     const key = providerEntryKey(entries, provider);
     const current = Object.hasOwn(entries, key) ? entries[key] : null;
@@ -216,7 +233,7 @@ export function editCustomProvider(
     const serialized = JSON.stringify(next);
     if (raw === serialized) return;
     try {
-      await write(serialized, () => signal?.throwIfAborted());
+      await write(serialized, verify);
     } catch (issue) {
       if (issue instanceof DOMException && issue.name === "QuotaExceededError") {
         throw new Error("自定义图标库空间不足，请压缩图片或清理浏览器存储后重试。", { cause: issue });
@@ -230,8 +247,10 @@ export function editCustomProvider(
   });
 }
 
-export function setCustomLogo(provider: string, dataUrl: string, expected: CustomProviderEntry | null): Promise<void> {
-  return editCustomProvider(provider, expected, { kind: "logo", logo: dataUrl });
+export async function uploadProviderLogo(provider: string, expected: CustomProviderEntry | null, file: File, signal?: AbortSignal) {
+  const selection = captureProvider(provider, expected);
+  const logo = await fileToLogoDataUrl(file);
+  return editCustomProvider(provider, expected, { kind: "logo", logo }, signal, selection);
 }
 
 export function removeCustomLogo(provider: string, expected: CustomProviderEntry | null): Promise<void> {
@@ -246,14 +265,10 @@ export function useCustomProviders(): Record<string, CustomProviderEntry> {
   return useProviderLibrary().entries;
 }
 
-export function fileToLogoDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    return Promise.reject(new Error("仅支持上传 PNG、SVG、JPG、WebP 等图片格式作为 Logo。"));
-  }
-  if (file.size > 512 * 1024) {
-    return Promise.reject(new Error("单张 Logo 图片请控制在 512 KB 以内。"));
-  }
-  return new Promise((resolve, reject) => {
+export async function fileToLogoDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new TypeError("请选择 PNG、SVG、JPG 或 WebP 等图片作为图标。");
+  if (file.size > 512 * 1024) throw new RangeError("单张图标请控制在 512 KB 以内。");
+  const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string" && reader.result.startsWith("data:image/")) {
@@ -265,4 +280,9 @@ export function fileToLogoDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("图片读取失败，请更换文件重试。"));
     reader.readAsDataURL(file);
   });
+  const image = new Image();
+  image.src = url;
+  try { await image.decode(); }
+  catch (cause) { throw new TypeError(`无法解码图片「${file.name}」，请检查文件格式或重新导出图标。`, { cause }); }
+  return url;
 }

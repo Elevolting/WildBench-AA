@@ -3,9 +3,8 @@ import { createQuarterSnapshot, type QuarterSnapshot } from "../../../shared/cha
 import { quarterGalleryTargetInput, quarterGalleryTokens } from "../../../shared/matrix-quarter-work";
 import { quarterWork } from "../studio/_matrix/studio-quarter-work";
 import { WorkConflict } from "../studio/work-conflict";
-import { observationCopy, type GallerySelection } from "./observation-copy";
+import { observationCopy } from "./observation-copy";
 
-export type GalleryQuarterSelection = GallerySelection<QuarterChoice>;
 export class GalleryQuarterUnconfirmed extends WorkConflict {}
 
 export const { create: createGalleryQuarterCopy, verify: verifyGalleryQuarterCopy } =

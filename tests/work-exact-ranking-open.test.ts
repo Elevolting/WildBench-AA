@@ -9,7 +9,7 @@ import { WorkStore } from "../src/backend/work-library/store";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 import { SampleLibrary } from "../src/app/builder/studio/sample-library";
 import { workClient } from "../src/app/builder/studio/work-client";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { apiPrefix } from "../src/shared/import-api";
 import { workRoute } from "../src/shared/work-library";
 

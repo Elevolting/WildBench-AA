@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { modelIdentityKey, parseCustomData } from "../../shared/model-card-records";
-import type { DatabaseSync } from "./store";
+import type { DatabaseSync } from "./database";
 
 const maxAdvance = 64;
 const maxBytes = 8 * 1024 * 1024;

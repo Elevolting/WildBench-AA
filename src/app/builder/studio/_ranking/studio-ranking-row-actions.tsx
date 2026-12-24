@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { RankedModel } from "../../../../shared/ranking";
 import { parseRankingInput } from "../../_leaderboards/ranking-input";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "../_matrix/matrix-rect-paste-control.module.css";
 import type { RankingRelativeRow } from "./studio-ranking-relative-row";
 
@@ -52,7 +53,7 @@ export function StudioRankingRowActions({ row, identity, title, work, position, 
       setIssue(error instanceof Error ? error.message : String(error));
     } finally { running.current=false;setBusy(false); }
   }
-  return <dialog id="studio-ranking-row-dialog" ref={ref} className={`${ui.dialog} ${ui.unitDialog}`} aria-labelledby="studio-ranking-row-command"
+  return <dialog id="studio-ranking-row-dialog" ref={ref} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog}`} aria-labelledby="studio-ranking-row-command"
     onCancel={event=>{event.preventDefault();if (!running.current) close();}}>
     <h2 id="studio-ranking-row-command">单榜行操作</h2>
     <p>目标作品：<strong>{title}</strong> · {work.id.slice(-8)} · v{work.version}</p>
@@ -82,7 +83,7 @@ export function StudioRankingRowActions({ row, identity, title, work, position, 
       <p>上／下方指批表顺序，出图仍按原设定排名；新建行的副轴默认缺测。</p>
     </>}
     {(issue || scoreError) && <p role="alert">{issue || scoreError}</p>}
-    <div className={ui.actions}>
+    <div className={dialogs.actions}>
       <button type="button" id="studio-ranking-row-cancel" disabled={busy} onClick={close}>取消行操作</button>
       <button type="button" id="studio-ranking-row-apply" className={ui.unitCommit} disabled={busy || invalid} onClick={()=>void apply()}>
         {submittedState ? "核对本次行操作" : kind === "delete" ? "确认删除此行" : "确认行操作"}

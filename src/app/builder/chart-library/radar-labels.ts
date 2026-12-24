@@ -1,4 +1,4 @@
-import type { ChartMeasure } from "./chart-spec";
+import type { ChartMeasure } from "../../../shared/charts/chart-spec";
 
 const size = 11.5;
 const lineHeight = 16;

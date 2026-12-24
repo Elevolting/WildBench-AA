@@ -1,6 +1,6 @@
 import { sameDocumentValue } from "../../../../shared/document-json";
 import { competitionRanks } from "../../../../shared/ranking";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixDraft } from "../../matrix-store";
 import { isScoreMeasure, toWeightedRankedModels, type WeightedRowResult } from "../../weighted-ranking";
 import { matrixPublication } from "./matrix-publication";

@@ -1,4 +1,4 @@
-import type { ChartExample } from "./chart-examples";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
 
 export const histogramExample: ChartExample = {
   id: "template-histogram",

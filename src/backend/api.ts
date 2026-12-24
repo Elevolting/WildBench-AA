@@ -79,8 +79,8 @@ export function createApi(build: BuildInfo, store?: WorkStore) {
     api.route(nativeChartPublicationRoute, nativeChartPublicationRoutes(store, identity.id));
     api.route(evaluationBatchRoute, evaluationRoutes(store, identity.id));
     api.route("/packs", packRoutes(store));
-    api.route(workRoute, workRoutes(store));
-    api.route(itemsRoute, workRoutes(store, true));
+    api.route(workRoute, workRoutes(store, "rankings"));
+    api.route(itemsRoute, workRoutes(store, "items"));
     api.route(migrationRoute, migrationRoutes(store));
   }
   return api;

@@ -1,12 +1,13 @@
 "use client";
 
+import { ChartEditorActions } from "./chart-editor-actions";
 import { useLayoutEffect, useRef, useState } from "react";
 import { matrixRowLabels } from "../matrix-row-labels";
 import type { ProviderLogoWrites } from "../use-provider-logo-writes";
-import { getCustomProvider, useCustomProviders } from "../custom-logos";
+import { ProviderSwatches } from "../provider-swatches";
 import { ProviderCapsuleField } from "../provider-capsule-picker";
-import { providerBrand } from "../model-ranking";
 import builderStyles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 import { bandColumns, bandUtcColumns, bulletColumns, bubbleColumns, nativePasteRowLimit } from "../../../shared/charts/native-observation-table";
 import { isNativeObservationSpec, reindexObservations } from "../../../shared/charts/native-observation-order";
 import { NativeObservationOrder } from "./native-observation-order";
@@ -18,14 +19,14 @@ import { NativeObservationPaste } from "./native-observation-paste";
 import { BulletBandFields } from "./bullet-band-fields";
 import { HistogramPasteField } from "./histogram-paste-field";
 import { HistogramEdgeField } from "./histogram-edge-field";
-import { boxColumns } from "./box-columns";
+import { boxColumns } from "../../../shared/charts/box-columns";
 import { compositionAuthoringIssue } from "../../../shared/charts/matrix-chart-compatibility";
 import { supportsModelSelection } from "../../../shared/charts/chart-definitions";
 import { DateField, NumericTextInput } from "./chart-edit-inputs";
 import { ModelSelection } from "./model-selection";
 import { ChartMeasureFields } from "./chart-measure-fields";
 import { CalibrationObservationFields, ThresholdObservationFields } from "./chart-observation-fields";
-import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow } from "./chart-spec";
+import { readChartSpec, tracksEditedValues, type ChartMeasure, type ChartSpec, type MetricRow } from "../../../shared/charts/chart-spec";
 import styles from "./library.module.css";
 
 type Mode = "visual" | "json";
@@ -81,8 +82,6 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
     const invalid = mode === "visual" && Boolean(editor.current?.querySelector("input:invalid, textarea:invalid"));
     onDraftChange(edited !== original || invalid);
   }, [edited, inputInvalid, mode, onDraftChange, original]);
-  useCustomProviders();
-  const providers = Array.from(new Set(("points" in draft ? draft.points : draft.rows).map(row => row.provider.trim()).filter(Boolean)));
 
   function changeMode(next: Mode): void {
     if (next === mode) return;
@@ -209,21 +208,21 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       <button id="library-mode-json" type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
     </div>
     {error && <p className={builderStyles.error} role="alert">{error}</p>}
-    {mode === "json" ? <label className={builderStyles.field}>图表 JSON<textarea id="library-edit-json" aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
+    {mode === "json" ? <label className={fieldStyles.field}>图表 JSON<textarea id="library-edit-json" aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
       {active && supportsModelSelection(draft) &&
         <ModelSelection spec={draft}
           onSelect={selection => {
             setDraft(current => "measures" in current ? { ...current, selection } : current);
             setError("");
           }} />}
-      <section className={builderStyles.editorSection}><h3>基本信息</h3><div className={builderStyles.metaGrid}>
-        {([ ["title", "标题"], ["description", "描述"], ["source", "来源"], ["referenceUrl", "参考链接"] ] as const).map(([key, label]) => <label className={builderStyles.field} key={key}>{label}<input id={`library-edit-${key}`} type="text" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+      <section className={fieldStyles.editorSection}><h3>基本信息</h3><div className={fieldStyles.metaGrid}>
+        {([ ["title", "标题"], ["description", "描述"], ["source", "来源"], ["referenceUrl", "参考链接"] ] as const).map(([key, label]) => <label className={fieldStyles.field} key={key}>{label}<input id={`library-edit-${key}`} type="text" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
       </div></section>
-      {(draft.kind==="stack" || draft.kind==="share") && <section className={builderStyles.editorSection}>
+      {(draft.kind==="stack" || draft.kind==="share") && <section className={fieldStyles.editorSection}>
         <h3>堆叠组成定义</h3>
         <p>为同一总量的各组成登记共同单位。这里只标注定义，不换算数值；不同量纲或分母不要相加。</p>
-        <div className={builderStyles.fieldGrid}>
-          <label className={builderStyles.field}>所属同一总量
+        <div className={fieldStyles.fieldGrid}>
+          <label className={fieldStyles.field}>所属同一总量
             <input type="text" maxLength={80} value={commonComposition(draft.measures, "componentOf")}
               onChange={event => {
                 const value=event.currentTarget.value || undefined;
@@ -231,7 +230,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
                   {...current,measures:current.measures.map(m=>({...m,componentOf:value}))}:current);
               }} />
           </label>
-          <label className={builderStyles.field}>共同单位（不换算）
+          <label className={fieldStyles.field}>共同单位（不换算）
             <input type="text" maxLength={32} value={commonComposition(draft.measures, "unit")}
               onChange={event => {
                 const value=event.currentTarget.value || undefined;
@@ -243,11 +242,11 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       </section>}
       <ChartMeasureFields draft={draft} setDraft={setDraft}/>
       {"points" in draft && !draft.thresholdHistory && <>
-        <label className={builderStyles.field}>系列含义 <select value={draft.seriesRole??""}
+        <label className={fieldStyles.field}>系列含义 <select value={draft.seriesRole??""}
           onChange={e=>{const value=e.target.value;setDraft(current=>"points" in current?{...current,seriesRole:value==="model"||value==="metric"?value:undefined}:current);}}>
           <option value="">按图型默认</option><option value="model">按模型分组</option><option value="metric">按指标分组</option>
         </select></label>
-        {draft.kind==="quarter"&&<label className={builderStyles.field}>季度汇总 <select value={draft.quarterAggregation??"sum"}
+        {draft.kind==="quarter"&&<label className={fieldStyles.field}>季度汇总 <select value={draft.quarterAggregation??"sum"}
           onChange={e=>{const value=e.target.value==="median"?"median":"sum";setDraft(current=>current.kind==="quarter"?{...current,quarterAggregation:value}:current);}}>
           <option value="sum">求和</option><option value="median">中位数</option>
         </select></label>}
@@ -266,17 +265,17 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
         <HistogramPasteField count={draft.rows.length} onPending={pending => setInputInvalid(pending)}
           apply={(rows,append)=>acceptPaste(rows,append,pasteHistogramRows)} />
       </>}
-      {draft.kind==="baseline"&&<section className={builderStyles.editorSection}>
+      {draft.kind==="baseline"&&<section className={fieldStyles.editorSection}>
         <h3>参考值</h3>
         <p>参考值是此图型必须填写的数据。只修改参考值不会覆盖各模型的原始分数。</p>
         {draft.reference&&<>
-          <label className={builderStyles.field}>参考值名称<input value={draft.reference.label}
+          <label className={fieldStyles.field}>参考值名称<input value={draft.reference.label}
             onChange={e=>{const label=e.target.value;setDraft(current=>current.kind==="baseline"&&current.reference?{...current,reference:{...current.reference,label}}:current);}}/></label>
           <NumericTextInput label="参考值数值" value={draft.reference.value} format={draft.measures[0].format}
             onChange={value=>setDraft(current=>current.kind==="baseline"&&current.reference?{...current,reference:{...current.reference,value:value??Number.NaN}}:current)}/>
         </>}
       </section>}
-      {draft.kind==="box"&&<section className={builderStyles.editorSection}>
+      {draft.kind==="box"&&<section className={fieldStyles.editorSection}>
         <h3>箱线须端说明</h3><p>只说明下表两端所代表的分位，不从五数汇总倒推分布。</p>
         <label><input type="checkbox" checked={!!draft.whiskerPercentiles} onChange={e=>{const on=e.target.checked;
           setDraft(current=>current.kind==="box"?{...current,whiskerPercentiles:on?[5,95]:undefined}:current);}}/> 标明下须和上须分位</label>
@@ -296,13 +295,13 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       }}/>}
       {"points" in draft && draft.thresholdHistory ? <ThresholdObservationFields key="threshold" draft={{...draft,thresholdHistory:draft.thresholdHistory}} onChange={setDraft} />
         : "points" in draft && draft.calibrationObservations ? <CalibrationObservationFields key="calibration" draft={{...draft,calibrationObservations:draft.calibrationObservations}} onChange={setDraft} />
-        : <section className={builderStyles.editorSection}><h3>可视化数据表</h3>
+        : <section className={fieldStyles.editorSection}><h3>可视化数据表</h3>
         <button id="chart-editor-add" type="button" className={builderStyles.chipBtn} onClick={addRow} disabled={fullNativeTable || undefined}
           aria-describedby={fullNativeTable ? "native-add-row-limit" : undefined}>添加行</button>
         {fullNativeTable && <p id="native-add-row-limit" role="status" className={styles.inlineNote}>
           已达 {nativePasteRowLimit} 条观测上限，仍可编辑现有行。要新增，请先删除一行；也可在粘贴区明确选择替换全部草稿观测。
         </p>}
-        <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
+        <div className={fieldStyles.editorTableWrap}><table className={fieldStyles.editorTable}><thead><tr>
           <th>{"points" in draft || isNativeObservationSpec(draft) ? "名称" : "模型名"}</th><th>厂商</th>
           {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th><th>样本量</th>{draft.kind==="linked"&&<th>连线顺序</th>}{(draft.kind==="line"||draft.kind==="step")&&<th data-break-before-heading>断开前一段</th>}</> : "measures" in draft ? <><th>分组</th>{draft.measures.map((_, index) => <th key={index}>{metricColumnLabel(draft, index)}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : isNativeObservationSpec(draft) ? <NativeObservationHeaders spec={draft} columns={nativeColumns}/> : boxFields.map(({ key, label }) => <th key={key} scope="col" data-box-column={key}>{label}</th>)}
           <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}
@@ -353,20 +352,8 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       </section>}
       {isNativeObservationSpec(draft) ? <p id="native-chart-provider-logo-scope" className={styles.inlineNote}>
         本图成品不嵌入厂商 Logo。行内厂商名称仍可改；共享 Logo 请在页顶「厂商库」管理。
-      </p> : <section className={builderStyles.editorSection}><h3>自定义厂商 Logo</h3><div className={builderStyles.colorSwatches}>{providers.map(provider => {
-        const entry = getCustomProvider(provider);
-        const logo = providerBrand(provider).logo;
-        return (
-          <div className={builderStyles.colorChip} key={provider}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {logo && <img src={logo} alt="" width={18} height={18} className={builderStyles.logoPreview} />}
-            <span>{provider}</span>
-            <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" className="sr-only" aria-label={`上传 ${provider} Logo`} disabled={logoWrites.pending} onChange={event => logoWrites.upload(provider, entry, event.currentTarget)} /></label>
-            {entry?.logo && <button type="button" className={builderStyles.logoResetBtn} disabled={logoWrites.pending} onClick={() => logoWrites.remove(provider, entry)} aria-label={`重置 ${provider} Logo`}>×</button>}
-          </div>
-        );
-      })}</div></section>}
+      </p> : <ProviderSwatches title="自定义厂商 Logo" rows={"points" in draft ? draft.points : draft.rows} logos={logoWrites} />}
     </>}
-    <div className={styles.jsonEditorActions}><button type="button" id="library-visual-cancel" disabled={logoWrites.pending} className={builderStyles.chipBtn} onClick={onClose}>取消</button><button type="button" id="library-visual-apply" disabled={logoWrites.pending} className={builderStyles.presetApplyBtn} onClick={apply}>应用到图表</button></div>
+    <ChartEditorActions prefix="library-visual" locked={logoWrites.pending} canApply cancel={onClose} apply={apply} label="应用到图表" />
   </div>;
 }

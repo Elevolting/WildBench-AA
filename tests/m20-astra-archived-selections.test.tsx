@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { astraReferenceForCard } from "../src/app/builder/astra-standard-observations";
-import { archivedAstraSelections } from "../src/app/builder/astra-archived-selections";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { astraReferenceForCard } from "../src/shared/catalog/astra-standard-observations";
+import { archivedAstraSelections } from "../src/shared/catalog/astra-archived-selections";
 import { AstraArchivedPanel } from "../src/app/builder/_catalog/astra-archived-panel";
-import { astraComparison, historicalExample, currentExample, ASTRA_COMPARISON_SNAPSHOT } from "../src/app/builder/ranking-snapshot-data";
+import { astraComparison, historicalExample, currentExample, ASTRA_COMPARISON_SNAPSHOT } from "../src/shared/catalog/ranking-snapshot-data";
 import { builtinSnapshot } from "../src/app/builder/_leaderboards/ranking-snapshot";
 
 const lang=MODEL_CATEGORIES.find(s=>s.id==="language")!;

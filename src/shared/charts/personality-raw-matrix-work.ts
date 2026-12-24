@@ -1,4 +1,6 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { digestBytes } from "../document-digest";
+import { exactUtf8 } from "../document-text";
+import { exactNumberJsonWriter, readDocumentJson, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance, prepareMatrixWrite, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { defaultMatrixPresentation, readMatrixPresentation } from "../matrix-presentation";
@@ -40,29 +42,10 @@ function stable(id: unknown): string {
   return id;
 }
 
-function json(data: unknown, indent?: number): string {
-  return JSON.stringify(data, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("原始特质不能静默转换非有限数或负零。");
-    }
-    return value;
-  }, indent);
-}
+const json = exactNumberJsonWriter("原始特质不能静默转换非有限数或负零。");
 
 function decode(text: string) {
-  const body = readDocumentJson(text);
-  const seen: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") seen.push(new Set());
-    else if (token[0] === "}") seen.pop();
-    else if (token[1]) {
-      const field: string = JSON.parse(token[0].slice(0, -token[1].length));
-      const object = seen.at(-1);
-      if (object?.has(field)) throw new TypeError("原特质作品含重复字段。");
-      object?.add(field);
-    }
-  }
-  return body;
+  return readUniqueDocumentJson(text, "原特质作品含重复字段。");
 }
 
 function validateSpec(spec: MetricChartSpec): PersonalityRawSpec {
@@ -179,17 +162,6 @@ export function writePersonalityRawMatrixWork(document: PersonalityRawMatrixWork
   return json({ ...normalized, draft: readDocumentJson(serializeMatrixFile(normalized.draft)) }, 2);
 }
 
-function utf8(text: string) {
-  const bytes = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("原特质文件不能按 UTF-8 逐字核对。");
-  }
-  return bytes;
-}
-async function sha(bytes: Uint8Array<ArrayBuffer>) {
-  const data = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(data, n => n.toString(16).padStart(2, "0")).join("");
-}
 const fingerprintInput = (source: Origin) => json([envelope, source.library, source.id, source.version, source.rawSha256]);
 function seed(spec: PersonalityRawSpec, source: Origin, namespace: string, choice: PersonalityCopyChoice) {
   if (!/^[a-f0-9]{64}$/.test(namespace)) throw new TypeError("无法确定稳定特质行列。");
@@ -209,18 +181,18 @@ export async function makePersonalityRawMatrixWork(head: PersonalityHead, choice
   const fixedChoice = { ...choice };
   if (typeof raw !== "string") throw new TypeError("需要库内精确原始图表。");
   const original = exactOriginal(raw);
-  const source = sourceProof({ library, id, version, rawSha256: await sha(utf8(raw)) });
-  return seed(original, source, await sha(utf8(fingerprintInput(source))), fixedChoice);
+  const source = sourceProof({ library, id, version, rawSha256: await digestBytes(exactUtf8(raw)) });
+  return seed(original, source, await digestBytes(exactUtf8(fingerprintInput(source))), fixedChoice);
 }
 
 export function verifyNewPersonalityRawMatrixWorkSync(offered: PersonalityRawMatrixWork, active: PersonalityHead,
   hash: (bytes: Uint8Array) => string): void {
   const doc = readPersonalityRawMatrixWork(writePersonalityRawMatrixWork(offered));
-  const source = sourceProof({ library: active.library, id: active.id, version: active.version, rawSha256: hash(utf8(active.raw)) });
+  const source = sourceProof({ library: active.library, id: active.id, version: active.version, rawSha256: hash(exactUtf8(active.raw)) });
   if (!sameDocumentValue(doc.source, source)) throw new TypeError("人格原图的库、身份、版本或原字节已变化。");
   const native = exactOriginal(active.raw);
   const choice = resolveChoice(native.kind, doc.view, doc.draft.rowIds!);
-  const expected = seed(native, source, hash(utf8(fingerprintInput(source))), choice);
+  const expected = seed(native, source, hash(exactUtf8(fingerprintInput(source))), choice);
   if (!sameDocumentValue(doc, expected)) throw new TypeError("当前副本与完整原池、原权重或稳定原模型不一致。");
 }
 

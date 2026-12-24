@@ -7,7 +7,7 @@ import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, formatScorePercent, relativeScorePercent, scoreScale, type RankedModel, type RankingDataset } from "./model-ranking";
-import { displayedSecondary, rankingLabelFor, taskReader } from "./_leaderboards/ranking-filters-data";
+import { displayedSecondary, rankingLabelFor, taskReader } from "../../shared/ranking-query";
 import { TaskQuote } from "./_overview/task-quote";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
@@ -54,10 +54,15 @@ export function CompareView({
   const right = sorted[safeRight];
   const ranks = competitionRanks(sorted, dataset.sortDirection ?? "desc");
   const score = scoreFormat ?? plainScoreFormat;
+  const options = !sample && sorted.map((model, index) => (
+    <option key={model.rowId ?? index} value={index}>
+      #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
+    </option>
+  ));
   return (
-    <div className={styles.compareWrap}>
-      {!sample && <div className={styles.comparePickers} data-export-exclude="true">
-        <label className={styles.comparePicker}>
+    <div className={card.compareWrap}>
+      {!sample && <div className={card.comparePickers} data-export-exclude="true">
+        <label className={card.comparePicker}>
           <span>模型 A</span>
           <select
             id="compare-select-left"
@@ -65,11 +70,7 @@ export function CompareView({
             onChange={(event) => changeSides(Number(event.target.value), safeRight)}
           >
             <option value="" disabled>请选择可见模型</option>
-            {sorted.map((model, index) => (
-              <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
-              </option>
-            ))}
+            {options}
           </select>
         </label>
 
@@ -77,7 +78,7 @@ export function CompareView({
           <ArrowLeftRight size={15} /> 交换
         </button>
 
-        <label className={styles.comparePicker}>
+        <label className={card.comparePicker}>
           <span>模型 B</span>
           <select
             id="compare-select-right"
@@ -85,11 +86,7 @@ export function CompareView({
             onChange={(event) => changeSides(safeLeft, Number(event.target.value))}
           >
             <option value="" disabled>请选择可见模型</option>
-            {sorted.map((model, index) => (
-              <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
-              </option>
-            ))}
+            {options}
           </select>
         </label>
       </div>}
@@ -130,7 +127,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
   const leftValue = displayedSecondary(left, leftMeasures);
   const rightValue = displayedSecondary(right, rightMeasures);
   return (<>
-      <div className={styles.compareGrid}>
+      <div className={card.compareGrid}>
         {[
           { side: "A", model: left, color: leftColor, measures: leftMeasures, value: leftValue, other: rightValue },
           { side: "B", model: right, color: rightColor, measures: rightMeasures, value: rightValue, other: leftValue },
@@ -183,7 +180,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
         })}
       </div>
 
-      <div id={sample ? undefined : "compare-verdict"} className={styles.compareVerdict}>
+      <div id={sample ? undefined : "compare-verdict"} className={card.compareVerdict}>
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>

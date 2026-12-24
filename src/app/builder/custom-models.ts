@@ -9,7 +9,7 @@ import {
   readDetails, readHexColor, serializeCustomData, storedDisplayColorKey,
   type CustomModelData, type CustomModelInput, type ModelColorOverrides, type ModelDescriptionOverride,
 } from "./_catalog/model-card-records";
-import type { ModelIdentity, ModelPreset } from "./model-preset-entries";
+import type { ModelIdentity, ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { StorageRevisionConflict, withStorageLock } from "./storage-revision";
 
 const customModelsKey = "wildbench-custom-models-v1";

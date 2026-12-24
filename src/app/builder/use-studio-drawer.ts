@@ -125,6 +125,10 @@ export function useStudioDrawer(ranking?: RankingScope, matrix?: MatrixPasteScop
   }, [pasteBoardId, narrow, matrix?.library, matrix?.id, matrix?.version, matrix?.sessionKey,
     matrix?.draft, matrix?.paste, matrix?.review, matrix?.active]);
   function remember(event: FocusEvent<HTMLDivElement>) {
+    // The breakpoint chooses the initial layout. Never unmount an in-use
+    // inspector or its modal drafts when the screen rotates or zoom changes.
+    if (choice === null && event.target instanceof HTMLElement &&
+        event.target.closest("dialog[open], input, textarea, select, [contenteditable=true]")) setChoice(false);
     paste.current = null;
     const row = !narrow && ranking && event.target instanceof HTMLInputElement ? rankingKey(ranking, event.target.id) : null;
     cell.current = row ? { key: row } : null;

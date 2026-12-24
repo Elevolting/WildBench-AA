@@ -203,7 +203,7 @@ export function registerCharts(server: McpServer, session: Session, offer: Offer
       write: (store, operationId, targetId) => {
         verifiedEdition(session, args);
         return store.save({ id: targetId, operationId, baseVersion: 0,
-          body: { id: targetId, kind, document } }, undefined, undefined, library).snapshot;
+          body: { id: targetId, kind, document } }, { library }).snapshot;
       } });
   }));
 }

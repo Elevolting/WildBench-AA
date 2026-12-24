@@ -5,6 +5,7 @@ import {workRoutes} from "../src/backend/work-library/routes";
 import type {WorkStore} from "../src/backend/work-library/store";
 import {apiPrefix} from "../src/shared/import-api";
 import {itemsRoute} from "../src/shared/work-items";
+import {workHeadHeader} from "../src/shared/work-library";
 import {bindLibrary} from "../src/app/builder/work-session-headers";
 import {verifiedLocalChartPng} from "../src/app/builder/studio/local-chart-batch-read";
 import {mayRetryLocalChart,runLocalChartBatch, type LocalChartBatchJob} from "../src/shared/local-chart-batch";
@@ -17,20 +18,26 @@ test("ordinary detail: three real server 403 chart challenges, only on the pinne
    const envelope=JSON.stringify({type:"wildbench-protected-"+family}),trace:string[]=[],wire:{status:number;code:unknown}[]=[];
    let lists=0,draws=0;
    const ctl=new AbortController(),store={
-     directory:()=>{lists++;return [{...head,version:scenario==="changed"&&lists===2?8:7,trashed:scenario==="trashed"&&lists===2}];},
-     unscopedPairedSummaries:()=>undefined,canListDirectoryItem:()=>true,
+     visibleWorkHead:(asked:string,library:string)=>{
+       assert.equal(asked,id);assert.equal(library,lib);lists++;
+       if (scenario==="trashed"&&lists===2) return;
+       return {id,kind:"chart",version:scenario==="changed"&&lists===2?8:7};
+     },
      get:(asked:string)=>{assert.equal(asked,id);return {id,version:7,body:{id,kind:"chart",document:envelope}};},
    };
    // The actual Hono detail policy runs against only this synthetic, in-memory head.
    // No private transport, private header, file, database mutation or alternate route is available.
-   const app=new Hono().route(base,workRoutes(store as unknown as WorkStore,true));
+   const app=new Hono().route(base,workRoutes(store as unknown as WorkStore, "items"));
    bindLibrary(lib);globalThis.fetch=async(url,init)=>{
      const path=String(url),headers=new Headers(init?.headers);
      assert.ok(path===base||path===base+"/"+id);
      assert.equal(init?.method??"GET","GET");assert.equal(init?.body,undefined);
      assert.equal(headers.get("X-WildBench-Library"),lib);assert.equal(headers.get("X-WildBench-Sample"),"1");
-     assert.deepEqual([...headers.keys()].filter(k=>k.startsWith("x-wildbench-")).sort(),["x-wildbench-library","x-wildbench-sample"]);
      const list=path===base;trace.push(list?"list":"detail");
+     assert.equal(headers.get(workHeadHeader),list?id:null);
+     const allowed=["x-wildbench-library","x-wildbench-sample"];
+     if(list)allowed.push(workHeadHeader.toLowerCase());
+     assert.deepEqual([...headers.keys()].filter(k=>k.startsWith("x-wildbench-")).sort(),allowed.sort());
      let result:Response;
      if(list&&scenario==="list403")result=Response.json({error:"PRIVATE_PAIRED_CHART_REQUIRED"},{status:403});
      else if(!list&&["unknown403","same503","same404"].includes(scenario)){

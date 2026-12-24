@@ -149,7 +149,7 @@ test("paired v1 dedicated SQLite lane anchors initial to live raw Gallery bytes,
     receipt("edit-paired")), 403, "PRIVATE_PAIRED_RESTORE_REQUIRED");
   await expect(await request(newApp, restoredLib, "/" + id + "/history"), 403, "PRIVATE_PAIRED_RESTORE_REQUIRED");
   await expect(await request(newApp, restoredLib, "/" + id, "PUT", save(update, 3, "foreign-edit")), 403, "PRIVATE_PAIRED_RESTORE_REQUIRED");
-  assert.throws(() => restored!.save({ id, ...save(update, 3, "direct-foreign-edit") }, undefined, undefined, restoredLib), PairedMatrixRestoreRequired);
+  assert.throws(() => restored!.save({ id, ...save(update, 3, "direct-foreign-edit") }, { library: restoredLib }), PairedMatrixRestoreRequired);
   assert.deepEqual(restored.history(id), same);
 
   original.close();

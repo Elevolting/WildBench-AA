@@ -1,3 +1,4 @@
+import { knownFailure } from "./http-errors";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { validId } from "../../shared/work-library";
@@ -6,13 +7,10 @@ import { folderKind, readFolderCreate, readFolderMove, type FolderWorkKind } fro
 import { protect } from "./routes";
 import type { WorkStore } from "./store";
 
-function failure(c:Context, issue:unknown) {
-  const code=issue instanceof Error && "code" in issue ? issue.code : undefined;
-  if(code==="FOLDER_INDEX_LIMIT") return c.json({error:"FOLDER_INDEX_LIMIT"},413);
-  if(code==="OPERATION_CONFLICT" || code==="VERSION_CONFLICT") return c.json({error:code},409);
-  if(issue instanceof SyntaxError) return c.json({error:"MALFORMED_JSON"},400);
-  if(code==="INVALID" || issue instanceof TypeError || issue instanceof RangeError) return c.json({error:"INVALID"},422);
-  return c.json({error:"FOLDER_UNAVAILABLE"},500);
+function failure(c: Context, issue: unknown) {
+  const code = issue instanceof Error && "code" in issue ? issue.code : null;
+  if (code === "FOLDER_INDEX_LIMIT") return c.json({ error: code }, 413);
+  return knownFailure(c, issue) ?? c.json({ error: "FOLDER_UNAVAILABLE" }, 500);
 }
 
 /** Local sample service only; never list folder membership by unrestricted SQL

@@ -2,10 +2,11 @@ import { readDocumentJson, sameDocumentValue, type JsonValue } from "../../share
 import { itemsRoute, normalizeDocument, type Item } from "../../shared/work-items";
 import { validId, type WorkSummary } from "../../shared/work-library";
 import { readMatrixFile, serializeMatrixDraft, type MatrixDraft } from "../../shared/matrix-document";
+import { measurementAt, replaceMatrixCell } from "../../shared/matrix-value-edit";
 import { request, workClient, WorkConflict } from "./studio/work-client";
 import { nativeObservationUnitConflict } from "../../shared/charts/native-observation-unit-merge";
 import { defaultChartAppearance } from "../../shared/charts/chart-document";
-import { joinedHeaders } from "./work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "./work-session-headers";
 
 export function joinedDirectory() {
   return request<{ items: WorkSummary[] }>(itemsRoute).then(result => result.items);
@@ -86,10 +87,7 @@ export async function saveJoinedChange(base: Item, document: string, operation?:
     attempted?: string): Promise<JoinedChange> {
   if (base.id !== base.body.id) throw new WorkConflict("作品内外 ID 不一致。");
   if (operation) return saveMatrixCell(base, document, operation, attempted);
-  const session = JSON.stringify(joinedHeaders());
-  const check = () => {
-    if (JSON.stringify(joinedHeaders()) !== session) throw new WorkConflict("工作库已切换，未写入新库。");
-  };
+  const check = pinWorkVisit(joinedHeaders()["X-WildBench-Library"]);
   const kind = base.body.kind;
   const mine = comparable(kind, document);
   const before = base.version ? comparable(kind, base.body.document) : null;
@@ -156,9 +154,7 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
         prior.baseVersion < 1 || prior.baseVersion > op.baseVersion))) {
     throw new WorkConflict("待保存操作与原矩阵或版本不符。");
   }
-  const check = () => {
-    if (joinedHeaders()["X-WildBench-Library"] !== op.library) throw new WorkConflict("工作库已切换，未写入新库。");
-  };
+  const check = pinWorkVisit(op.library);
   check();
   const original = readMatrixFile(base.body.document);
   const first = readMatrixFile(attempted ?? document);
@@ -166,18 +162,18 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
   const row = original.spec.rows.findIndex((r, i) => !sameDocumentValue(r.values, first.spec.rows[i]?.values));
   const column = original.spec.rows[row]?.values.findIndex((v, i) => v !== first.spec.rows[row]?.values[i]) ?? -1;
   const value = (draft: MatrixDraft) => draft.spec.rows[row]?.values[column];
-  function patch(draft: MatrixDraft, number: number | null): MatrixDraft {
-    const rows = draft.spec.rows.map((r, i) => i !== row ? r : {
-      ...r, values: r.values.map((v, j) => j === column ? number : v),
-    });
-    return { ...draft, spec: { ...draft.spec, rows } };
-  }
+  const citation = (draft: MatrixDraft) => measurementAt(draft, row, column);
+  const patch = (draft: MatrixDraft, target: MatrixDraft) =>
+    replaceMatrixCell(draft, row, column, { value: value(target), handEdited: true });
   if (column < 0 || !original.rowIds || !original.columnIds ||
-      !sameDocumentValue(patch(original, value(first)), first) ||
-      !sameDocumentValue(patch(original, value(desired)), desired)) changed("矩阵待稿的行列或其它字段");
+      !sameDocumentValue(patch(original, first), first) ||
+      !sameDocumentValue(patch(original, desired), desired)) changed("矩阵待稿的行列或其它字段");
   const goal = value(desired);
-  function cell(draft: MatrixDraft, number: number | null) {
-    return normalizeDocument("matrix", serializeMatrixDraft(patch(draft, number)));
+  function cell(draft: MatrixDraft, source: MatrixDraft) {
+    const next = replaceMatrixCell(draft, row, column, {
+      value: value(source), handEdited: citation(source)?.handEdited ?? true,
+    });
+    return normalizeDocument("matrix", serializeMatrixDraft(next));
   }
   async function latest() {
     check();
@@ -188,7 +184,7 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
     const draft = readMatrixFile(item.body.document);
     const identity = (d: MatrixDraft) => {
       const r = d.spec.rows[row];
-      return [d.presetId, d.spec.kind, d.rowIds, d.columnIds, d.spec.measures, r?.name, r?.provider, r?.group];
+      return [d.presetId, d.spec.kind, d.rowIds, d.columnIds, d.spec.measures, r?.name, r?.provider, r?.group, r?.participant];
     };
     if (!sameDocumentValue(identity(original), identity(draft))) changed("矩阵行列、模型、方向或单位");
     return { item, draft };
@@ -205,9 +201,11 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const { item, draft } = await latest();
-    const from = prior && (await accepted(item, prior)) !== null ? value(first) : value(original);
+    const previous = prior && (await accepted(item, prior)) !== null ? first : original;
+    const from = value(previous);
     const recorded = item.version > op.baseVersion ? await accepted(item, op) : null;
     const current = value(draft);
+    if (!sameDocumentValue(citation(draft), citation(recorded === null ? previous : desired))) changed("矩阵单元格出处");
     if (recorded !== null || current === goal) {
       if (current !== goal) changed("已保存的矩阵单元格");
       if (recorded === null && from !== goal) throw new WorkConflict("矩阵当前值相同，但未确认本次操作，请保留待稿核对。");
@@ -215,7 +213,7 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
       return { before: item, after: item };
     }
     if (current !== from) changed("矩阵单元格");
-    const next = cell(draft, goal);
+    const next = cell(draft, desired);
     let uncertain = false, saved: Item | undefined;
     check();
     try {
@@ -245,10 +243,10 @@ async function saveMatrixCell(base: Item, document: string, op: MatrixOperation,
     if (head.item.version < minimum || await accepted(head.item, op) !== item.version + 1) {
       throw new Error("未确认矩阵保存凭据，当前活动版本 v" + head.item.version + "。请保留待稿并核对。");
     }
-    if (value(head.draft) !== goal) changed("已保存的矩阵单元格");
+    if (value(head.draft) !== goal || !sameDocumentValue(citation(head.draft), citation(desired))) changed("已保存的矩阵单元格");
     // An old receipt may precede a peer edit. Undo only this cell, not the
     // entire historical body preceding that receipt.
-    const before = { ...item, body: { ...item.body, document: cell(head.draft, from) } };
+    const before = { ...item, body: { ...item.body, document: cell(head.draft, previous) } };
     return { before, after: head.item };
   }
   throw new WorkConflict("工作库持续变化，未覆盖其他修改。");

@@ -5,7 +5,6 @@ import { existingLibraryIdentity, libraryIdPattern } from "../work-library/ident
 import { WorkStore } from "../work-library/store";
 import { validId } from "../../shared/work-library";
 import { z } from "zod";
-import type { References } from "./catalog";
 import { fail } from "./diagnostics";
 
 export const libraryId = z.string().regex(libraryIdPattern);
@@ -60,7 +59,7 @@ function launchOptions(args: string[]) {
   return { root, library, edit, create, output, browser: browser.data, ttl: Number(seconds) * 1000 };
 }
 
-export function openSession(args: string[], refs: References, version: string) {
+export function openSession(args: string[], version: string) {
   const { root, library, edit, create, output, browser, ttl } = launchOptions(args);
   const file = join(root, "workspace.sqlite");
   const original = lstatSync(file, { bigint: true, throwIfNoEntry: false });
@@ -103,7 +102,7 @@ export function openSession(args: string[], refs: References, version: string) {
     store.close();
     throw error;
   }
-  return { store, library, edit, create, output, browser, ttl, check, list, find, work, revision, refs, version };
+  return { store, library, edit, create, output, browser, ttl, check, list, find, work, revision, version };
 }
 
 export type Session = ReturnType<typeof openSession>;

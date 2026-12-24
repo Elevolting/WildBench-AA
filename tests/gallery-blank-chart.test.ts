@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blankChartFrom } from "../src/app/builder/chart-library/blank-chart-spec";
-import type { ChartSpec } from "../src/app/builder/chart-library/chart-spec";
+import type { ChartSpec } from "../src/shared/charts/chart-spec";
 
 test("native blank creation borrows only the kind, with separate defaults and no source observations",()=>{
   const numeric={format:"number",scale:"linear",reversed:false,better:"higher"};

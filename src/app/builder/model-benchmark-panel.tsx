@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { relatedEndpointModelRecords, type BenchmarkRecord } from "./model-benchmark-library";
-import type { ModelPreset } from "./model-preset-entries";
+import { relatedEndpointModelRecords, type BenchmarkRecord } from "../../shared/catalog/model-benchmark-library";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import controls from "./builder.module.css";
 import styles from "./model-library.module.css";
 

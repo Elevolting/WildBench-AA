@@ -1,3 +1,4 @@
+import { activeWork, singleWrite, type WorkAttempt } from "../../work-attempt";
 import { protectedLinkedChartTargetInput, protectedLinkedChartTokens } from "../../../../shared/charts/chart-work-document";
 import { assertProtectedLinkedUpdate, createProtectedLinkedDocument, readProtectedLinkedDocument, serializeProtectedLinkedDocument }
   from "../../../../shared/charts/protected-linked-document";
@@ -9,7 +10,7 @@ import { joinedDirectory } from "../../joined-item";
 import { storageDigest } from "../../storage-receipts";
 import { joinedHeaders } from "../../work-session-headers";
 import { WorkConflict } from "../work-client";
-import { activeLinkedWork, linkedAttempt, readStudioLinkedItem, type LinkedAttempt } from "./studio-linked-work";
+import { readStudioLinkedItem } from "./studio-linked-work";
 
 export interface LinkedGalleryReverseSelection {
   library: string;
@@ -21,7 +22,7 @@ type LinkedGalleryTarget = { id: string; version: number };
 /** Prepare only from the agreed saved private matrix. The store repeats the
  * exact UTF-8 and complete-series proof with its active matrix in the write transaction. */
 export async function prepareLinkedGalleryReverseCopy(selection: LinkedGalleryReverseSelection, stillCurrent: () => boolean):
-  Promise<LinkedAttempt<LinkedGalleryTarget> & { id: string; operationId: string }> {
+  Promise<WorkAttempt<LinkedGalleryTarget> & { id: string; operationId: string }> {
   const { library, item } = selection;
   const { id: sourceId, version: sourceVersion, body } = item;
   const sourceRaw = body.document;
@@ -56,12 +57,12 @@ export async function prepareLinkedGalleryReverseCopy(selection: LinkedGalleryRe
     }
   }
 
-  return { id, operationId, ...linkedAttempt(async () => {
+  return { id, operationId, ...singleWrite(async () => {
     check();
     const before = await joinedDirectory();
     check();
     if (before.some(row => row.id === id)) return verify();
-    if (activeLinkedWork(before, sourceId, "matrix")?.version !== sourceVersion) throw new WorkConflict(changed);
+    if (activeWork(before, sourceId, "matrix")?.version !== sourceVersion) throw new WorkConflict(changed);
     const source = await readStudioLinkedItem(library, sourceId, current);
     check();
     if (source.id !== sourceId || source.body.id !== sourceId || source.body.kind !== "matrix" ||
@@ -69,7 +70,7 @@ export async function prepareLinkedGalleryReverseCopy(selection: LinkedGalleryRe
     const latest = await joinedDirectory();
     check();
     if (latest.some(row => row.id === id)) return verify();
-    if (activeLinkedWork(latest, sourceId, "matrix")?.version !== sourceVersion) throw new WorkConflict(changed);
+    if (activeWork(latest, sourceId, "matrix")?.version !== sourceVersion) throw new WorkConflict(changed);
     try {
       await submitProtectedLinkedChartItem(library, { id, version: 0, body: { id, kind: "chart", document } }, operationId, current);
     } catch (issue) {

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { fileToLogoDataUrl, removeCustomLogo, setCustomLogo, type CustomProviderEntry } from "./custom-logos";
+import { removeCustomLogo, uploadProviderLogo, type CustomProviderEntry } from "./custom-logos";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import styles from "./builder.module.css";
 
@@ -36,7 +36,7 @@ export function useProviderLogoWrites() {
       upload(provider: string, entry: CustomProviderEntry | null, input: HTMLInputElement) {
         const file = input.files?.[0];
         input.value = "";
-        if (file) submit(provider, "更新", async () => setCustomLogo(provider, await fileToLogoDataUrl(file), entry));
+        if (file) submit(provider, "更新", () => uploadProviderLogo(provider, entry, file));
       },
       remove(provider: string, entry: CustomProviderEntry) {
         submit(provider, "移除", () => removeCustomLogo(provider, entry));

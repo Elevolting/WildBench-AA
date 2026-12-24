@@ -12,7 +12,7 @@ assert hashlib.file_digest(archive.open('rb'),'sha256').hexdigest()=='58ad815b62
 with zipfile.ZipFile(archive) as z:
  base={n.rsplit('/',1)[-1]:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.endswith(('.woff','.woff2'))}
 actual={p.name:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() for p in media.iterdir() if p.suffix in ('.woff','.woff2')}
-schools=re.findall(r'id:\s*"[^"]+",\s*name:\s*"([^"]+)"',(source/'src/app/builder/university-data.ts').read_text())
+schools=re.findall(r'id:\s*"[^"]+",\s*name:\s*"([^"]+)"',(source/'src/shared/catalog/university-data.ts').read_text())
 wanted=set(''.join(schools)+'校名建设类别双一流')
 specimens=set('清华大学西南大学厦门大学新疆大学吴越图表费用〇零𠮷𰻞𝛼🐉')|wanted
 targets={ord(c):c for c in specimens}

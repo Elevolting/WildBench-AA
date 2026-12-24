@@ -1,3 +1,4 @@
+import { activeWork, singleWrite, type WorkAttempt } from "../../work-attempt";
 import { derivedMatrixGalleryNotice } from "../../../../shared/charts/matrix-chart-projection";
 import { apiPrefix } from "../../../../shared/import-api";
 import { readMatrixFile } from "../../../../shared/matrix-document";
@@ -8,7 +9,6 @@ import { joinedHeaders } from "../../work-session-headers";
 import { WorkConflict, workClient } from "../work-client";
 import { chartReceipt, copyContext, type MatrixGalleryOrigin } from "./create-matrix-gallery-copy";
 import { proposeNativeTableGalleryTarget, type NewNativeTableRequest } from "./propose-native-table-gallery-target";
-import { activeLinkedWork, linkedAttempt, type LinkedAttempt } from "./studio-linked-work";
 
 export type FrozenNativeTableSource = Readonly<MatrixGalleryOrigin & { raw:string }>;
 export type NewNativeTableConfirmation = { source:FrozenNativeTableSource;request:NewNativeTableRequest;
@@ -39,7 +39,7 @@ export async function captureNativeTableSource(origin:MatrixGalleryOrigin,curren
   const {check,isCurrent,changed}=copyContext(origin,current,server);
   const {id,version,library}=origin;
   check();
-  if(activeLinkedWork(await server.list(),id,"matrix")?.version!==version)throw new WorkConflict(changed);
+  if(activeWork(await server.list(),id,"matrix")?.version!==version)throw new WorkConflict(changed);
   check();
   const head=await server.read(id);
   check();
@@ -51,7 +51,7 @@ export async function captureNativeTableSource(origin:MatrixGalleryOrigin,curren
   if(draft.spec.kind!=="matrix"||draft.boxTransfer!==undefined||draft.intervalTransfer!==undefined) {
     throw new WorkConflict("这里只能从普通原值矩阵新建图表，不能代替受保护或原生恢复入口。");
   }
-  if(activeLinkedWork(await server.list(),id,"matrix")?.version!==version)throw new WorkConflict(changed);
+  if(activeWork(await server.list(),id,"matrix")?.version!==version)throw new WorkConflict(changed);
   check();
   return Object.freeze({library,id,version,raw});
 }
@@ -61,7 +61,7 @@ export async function captureNativeTableSource(origin:MatrixGalleryOrigin,curren
  * confirmed vN bytes. The ordinary endpoint has no cross-work transaction
  * combining source checks with its target write; do not describe it as one. */
 export async function prepareNativeTableGalleryCreate(confirmation:NewNativeTableConfirmation,current:()=>boolean,
-  server:typeof api=api):Promise<LinkedAttempt<Created>&{id:string;operationId:string}>{
+  server:typeof api=api):Promise<WorkAttempt<Created>&{id:string;operationId:string}>{
   const source={...confirmation.source}, {id,library,version,raw}=source;
   const {check,isCurrent,changed}=copyContext(source,current,server);
   const request={...confirmation.request,rows:[...confirmation.request.rows],columns:[...confirmation.request.columns]};
@@ -87,26 +87,26 @@ export async function prepareNativeTableGalleryCreate(confirmation:NewNativeTabl
     try{
       check();
       const before=await server.list();check();
-      if(before.some(row=>row.id===targetId)&&activeLinkedWork(before,targetId,"chart")?.version!==1)throw moved();
+      if(before.some(row=>row.id===targetId)&&activeWork(before,targetId,"chart")?.version!==1)throw moved();
       if(before.every(row=>row.id!==targetId))throw uncertain();
       const item=await server.read(targetId);check();
       if(!isCurrent(item,targetId,"chart",1)||item.body.document!==document||!await server.chartReceipt(targetId,operationId))throw uncertain();
       check();
       const after=await server.list();check();
-      if(activeLinkedWork(after,targetId,"chart")?.version!==1)throw moved();
+      if(activeWork(after,targetId,"chart")?.version!==1)throw moved();
       return {id:targetId,version:1,omittedCellSources:output.omittedCellSources};
     }catch(error){if(error instanceof NativeTableTargetMoved)throw error;throw uncertain();}
   }
-  return {id:targetId,operationId,...linkedAttempt(async()=>{
+  return {id:targetId,operationId,...singleWrite(async()=>{
     check();
     const first=await server.list();check();
     if(first.some(row=>row.id===targetId))return verify();
-    if(activeLinkedWork(first,id,"matrix")?.version!==version)throw new WorkConflict(changed);
+    if(activeWork(first,id,"matrix")?.version!==version)throw new WorkConflict(changed);
     const live=await server.read(id);check();
     if(!isCurrent(live,id,"matrix",version)||live.body.document!==raw)throw new WorkConflict(changed);
     const latest=await server.list();check();
     if(latest.some(row=>row.id===targetId))return verify();
-    if(activeLinkedWork(latest,id,"matrix")?.version!==version)throw new WorkConflict(changed);
+    if(activeWork(latest,id,"matrix")?.version!==version)throw new WorkConflict(changed);
     try{await server.submit({id:targetId,version:0,body:{id:targetId,kind:"chart",document}},operationId,check);}
     catch(error){if(error instanceof NativeTableWriteRefused)throw error;}
     return verify();

@@ -1,3 +1,4 @@
+import { fail, invalid } from "./errors";
 import {checkedCombinationRecord,checkedCombinationMatrixRecord,isCombinationBody,combinationWireSchema,verifyCombinationConsents} from "./combination-publication-record";
 import {isSchema4Body,checkedNativeRecord,sourceVersion} from "./native-visible-row";
 import { createHash } from "node:crypto";
@@ -5,7 +6,8 @@ import { publishRankingBoard } from "../../shared/ranking-publication-snapshot";
 import type { JsonObject } from "../../shared/document-json";
 import { publishMatrixDocument, recomputePublication, frozenMatrixMatchesSource, type PublicationSnapshot } from "../../shared/matrix-publication-snapshot";
 import { validId } from "../../shared/work-library";
-import type { DatabaseSync, Snapshot } from "./store";
+import { writeTransaction, type DatabaseSync } from "./database";
+import type { Snapshot } from "./revisions";
 
 export const publicationSchema = [
   `CREATE TABLE work_publications (
@@ -26,10 +28,6 @@ export const publicationSchema = [
   `CREATE TRIGGER publication_no_delete BEFORE DELETE ON work_publications
     BEGIN SELECT RAISE(ABORT, 'Published snapshots cannot be deleted'); END`,
 ];
-
-function invalid(code: "INVALID" | "VERSION_CONFLICT" = "INVALID"): never {
-  throw Object.assign(new Error(code), { code });
-}
 
 function installed(db: DatabaseSync) {
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
@@ -120,7 +118,7 @@ export function previewRanking(db: DatabaseSync, id: string, version: number, lo
   const head = active(db, id, "ranking");
   if (!head) return null;
   const source = load();
-  if (!source || source.id !== id || source.body.id !== id || version !== head || version !== source.version) invalid("VERSION_CONFLICT");
+  if (!source || source.id !== id || source.body.id !== id || version !== head || version !== source.version) fail("VERSION_CONFLICT");
   const snapshot = publishRankingBoard(source.body as JsonObject, true);
   return { id, version, digest: digest(JSON.stringify(snapshot)), snapshot };
 }
@@ -149,26 +147,21 @@ export function read(db: DatabaseSync, id: string, version: number, kind: Kind =
 export function save(db: DatabaseSync, id: string, version: number, load: () => Snapshot | null,
   kind: Kind = "matrix", includePublicSources = false) {
   if (!Number.isSafeInteger(version) || version < 1) invalid();
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  return writeTransaction(db, () => {
     const head = active(db, id, kind);
-    if (head === null) {
-      db.exec("ROLLBACK");
-      return null;
-    }
-    if (head !== version) invalid("VERSION_CONFLICT");
+    if (head === null) return null;
+    if (head !== version) fail("VERSION_CONFLICT");
     const exists = installed(db);
     // One immutable result per source revision. A lost ACK never repopulates
     // it with a new timestamp, and no client-supplied rows can be written.
-    if(exists && db.prepare("SELECT id FROM work_publications WHERE id=? AND version=? AND json_extract(body,'$.schema') IN(5,6)").get(id,version))invalid("VERSION_CONFLICT");
+    if(exists && db.prepare("SELECT id FROM work_publications WHERE id=? AND version=? AND json_extract(body,'$.schema') IN(5,6)").get(id,version))fail("VERSION_CONFLICT");
     const previous = exists ? record(db, id, version, kind) : null;
     if (previous) {
-      if (previous.snapshot.kind === "ranking" && previous.snapshot.includePublicSources !== includePublicSources) invalid("VERSION_CONFLICT");
-      db.exec("COMMIT");
+      if (previous.snapshot.kind === "ranking" && previous.snapshot.includePublicSources !== includePublicSources) fail("VERSION_CONFLICT");
       return previous;
     }
     const source = load();
-    if (!source || source.id !== id || source.version !== version) invalid("VERSION_CONFLICT");
+    if (!source || source.id !== id || source.version !== version) fail("VERSION_CONFLICT");
     const snapshot = projection(source, kind, includePublicSources);
     const body = JSON.stringify(snapshot);
     if (!exists) {
@@ -184,11 +177,6 @@ export function save(db: DatabaseSync, id: string, version: number, load: () => 
     }
     db.prepare("INSERT INTO work_publications(id,version,digest,publishedAt,body) VALUES (?,?,?,?,?)")
       .run(id, version, digest(body), new Date().toISOString(), body);
-    const result = record(db, id, version, kind) ?? invalid();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+    return record(db, id, version, kind) ?? invalid();
+  });
 }

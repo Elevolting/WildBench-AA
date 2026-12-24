@@ -1,7 +1,7 @@
 import { readGalleryColumnMarks, type GalleryColumnMark } from "./gallery-column-presentation";
 import { figureFields, type FigureStyle } from "../figure-style";
-import { readDocumentJson } from "../document-json";
-import { readChartSpec, type ChartSpec } from "./chart-spec";
+import { readUniqueDocumentJson } from "../document-json";
+import { readChartFields, type ChartSpec } from "./chart-spec";
 import { acceptsLinearXDisplay, acceptsLinearYDisplay, readAxisTickDecimals, readLinearAxisDisplay, type LinearAxisDisplay } from "./chart-axis-display";
 
 import { keepPointLabelOffsets, pointLabelSource, readPointLabelOffsets, type PointLabelOffset } from "./point-label-offsets";
@@ -162,8 +162,8 @@ function hasProtectedBoxFields(value: unknown): boolean {
 }
 
 export function readChartDocument(text: string): ChartDocument {
-  const spec = readChartSpec(text);
-  const data = readDocumentJson(text);
+  const data = readUniqueDocumentJson(text, "图表文件含有重复字段，请核对原件。");
+  const spec = readChartFields(data);
   if (data && typeof data === "object" && !Array.isArray(data)) {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     const oldProtectedFields = [data, data.libraryAppearance, ...rows].some(hasProtectedBoxFields);

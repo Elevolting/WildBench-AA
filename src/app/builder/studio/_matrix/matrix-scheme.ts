@@ -1,7 +1,7 @@
-import { readDocumentJson } from "../../../../shared/document-json";
+import { readUniqueDocumentJson } from "../../../../shared/document-json";
 import { readWeights, validateMatrixColumnNames } from "../../../../shared/matrix-import";
-import type { ChartMeasure } from "../../chart-library/chart-spec";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { ChartMeasure } from "../../../../shared/charts/chart-spec";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixDraft } from "../../matrix-store";
 import { matrixPublication } from "./matrix-publication";
 
@@ -81,20 +81,7 @@ export function readMatrixScheme(raw: string): MatrixScheme {
   if (raw.length > maxSchemeBytes || new TextEncoder().encode(raw).length > maxSchemeBytes) {
     throw new RangeError("评分方案不能超过 64 KiB。");
   }
-  const input = readDocumentJson(raw);
-  // JSON.parse otherwise silently keeps the last of conflicting fields.
-  const levels: Set<string>[] = [];
-  for (const match of raw.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    const token = match[0];
-    if (token === "{") levels.push(new Set());
-    else if (token === "}") levels.pop();
-    else if (levels.length && match[1]) {
-      const key: string = JSON.parse(token.slice(0, -match[1].length));
-      const level = levels[levels.length - 1];
-      if (level.has(key)) throw new TypeError("评分方案中存在重复字段。");
-      level.add(key);
-    }
-  }
+  const input = readUniqueDocumentJson(raw, "评分方案中存在重复字段。");
   return validate(input);
 }
 

@@ -1,7 +1,8 @@
 import test from "node:test";
 import { runLocalChartBatch, type LocalChartBatchJob } from "../src/shared/local-chart-batch";
 import assert from "node:assert/strict";
-import { applyLocalBatchPaper, BatchWindowChanged, captureLocalBatchPaper, sameBatchWindow, watchBatchWindow } from "../src/app/builder/studio/local-chart-batch-paper";
+import { applyChartPaperSettings, captureChartPaperSettings } from "../src/app/builder/chart-library/chart-paper";
+import { BatchWindowChanged, sameBatchWindow, watchBatchWindow } from "../src/app/builder/studio/local-chart-batch-paper";
 
 function setup() {
   const values=new Map([["--heading-face","Original Serif"],["--body-face","Original Sans"],["--font-victor-serif","Base Serif"],
@@ -13,18 +14,18 @@ function setup() {
   return {values,doc,dpi,view,scope,win};
 }
 test("offscreen inheritable fonts are taken once from the matching workspace; new chart preferences don't rewrite the frozen owner",()=>{
-  const s=setup(),p=captureLocalBatchPaper([s.scope],s.win);
+  const s=setup(),p=captureChartPaperSettings([s.scope],s.win);
   s.values.set("--heading-face","Later Serif");s.values.set("--font-suisse-intl","Later Sans");s.doc.documentElement.dataset.chartFont="sans";
   const entries=new Map<string,string>(),host={style:{setProperty:(k:string,v:string)=>entries.set(k,v)}} as unknown as HTMLElement;
-  applyLocalBatchPaper(host,p);
+  applyChartPaperSettings(host,p);
   assert.deepEqual(Object.fromEntries(entries),{"--heading-face":"Original Serif","--body-face":"Original Sans","--font-victor-serif":"Base Serif",
     "--font-suisse-intl":"Base Sans","font-family":"Original Sans","-webkit-font-smoothing":"antialiased"});
-  assert.equal(p.preset,"aa");assert.ok(Object.isFrozen(p));assert.equal(captureLocalBatchPaper([s.scope],s.win).preset,"sans");
-  assert.throws(()=>captureLocalBatchPaper([],s.win));assert.throws(()=>captureLocalBatchPaper([s.scope,s.scope],s.win));
-  s.values.delete("--body-face");assert.throws(()=>captureLocalBatchPaper([s.scope],s.win),/未固定/);
+  assert.equal(p.preset,"aa");assert.ok(Object.isFrozen(p));assert.equal(captureChartPaperSettings([s.scope],s.win).preset,"sans");
+  assert.throws(()=>captureChartPaperSettings([],s.win));assert.throws(()=>captureChartPaperSettings([s.scope,s.scope],s.win));
+  s.values.delete("--body-face");assert.throws(()=>captureChartPaperSettings([s.scope],s.win),/未固定/);
 });
 test("viewport A→B→A during rendering cancels that attempt; same-size explicit retry can run; cleanup does not affect a finished attempt",()=>{
-  const s=setup(),p=captureLocalBatchPaper([s.scope],s.win),first=new AbortController(),a=watchBatchWindow(p,s.win,first);
+  const s=setup(),p=captureChartPaperSettings([s.scope],s.win),first=new AbortController(),a=watchBatchWindow(p,s.win,first);
   s.view.innerWidth=1440;s.view.dispatchEvent(new Event("resize"));s.view.innerWidth=1072;
   assert.equal(a.check(),false);assert.ok(first.signal.reason instanceof BatchWindowChanged);assert.ok(sameBatchWindow(p,s.win));a.release();
   const next=new AbortController(),b=watchBatchWindow(p,s.win,next);assert.ok(b.check());
@@ -34,7 +35,7 @@ test("viewport A→B→A during rendering cancels that attempt; same-size explic
   const stale=new AbortController();assert.equal(watchBatchWindow(p,s.win,stale).check(),false);assert.match(stale.signal.reason.message,/此前成功/);
 });
 test("the ordinary queue retains its completed artifact and rejects the in-flight late PNG on a viewport change",async()=>{
-  const s=setup(),paper=captureLocalBatchPaper([s.scope],s.win),owner=new AbortController(),g=watchBatchWindow(paper,s.win,owner);
+  const s=setup(),paper=captureChartPaperSettings([s.scope],s.win),owner=new AbortController(),g=watchBatchWindow(paper,s.win,owner);
   const jobs:LocalChartBatchJob[]=["a","b"].map((id,i)=>({ordinal:i+1,work:{kind:"chart",id,title:"同名",version:2},attempts:0,status:"queued"}));
   const bytes=new Uint8Array(24);bytes.set([137,80,78,71,13,10,26,10]);const image=new Blob([bytes],{type:"image/png"});
   const seen:string[]=[];const stopped=await runLocalChartBatch(jobs,{active:g.check,signal:owner.signal,update:()=>{},async render(w){

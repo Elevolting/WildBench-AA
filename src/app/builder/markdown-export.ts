@@ -1,10 +1,10 @@
 import { nativeDisplayFormat } from "../../shared/charts/native-unit-display";
 import { participantCaption, participantLabelScope, participantNameFor } from "../../shared/participant-display";
-import { formatExactValue, formatValue, isScoreMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-library/chart-spec";
+import { formatExactValue, formatValue, isScoreMeasure, type MetricChartSpec, type MetricRow, type ValueFormat } from "../../shared/charts/chart-spec";
 import { featuredColumn, rankingHeaders, serviceColumns } from "./_leaderboards/ranking-table-export";
 import { competitionRanks, type RankedModel, type RankingDataset } from "./model-ranking";
 import { publicationAttribution, publicationSource } from "./ranking-publication";
-import { serviceLabel } from "./_leaderboards/ranking-filters-data";
+import { serviceLabel } from "../../shared/ranking-query";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import type { WeightedRowResult } from "./weighted-ranking";
 
@@ -109,7 +109,7 @@ export function matrixToMarkdown(spec: MetricChartSpec, weightedRows: readonly W
     ...(note ? [note, ""] : []),
     tableRow(headers.map(escapeText)), tableRow(headers.map((_, index) => index < 2 ? ":---" : "---:")),
     ...weightedRows.map(({ row, originalIndex, weightedScore, measured, possible, notEntered }) => tableRow([escapeText(displayRow(row,originalIndex)), escapeText(row.provider),
-      ...spec.measures.map((measure, index) => notEntered?.includes(index) ? "未参评" : scoreCell(row.values[index], formats[index], leaders[index], matrixValue)),
+      ...spec.measures.map((_, index) => notEntered?.includes(index) ? "未参评" : scoreCell(row.values[index], formats[index], leaders[index], matrixValue)),
       ...(showWeighted ? [`${scoreCell(weightedScore, typed ? "number" : weightedFormat, bestWeighted, formatValue)}（覆盖 ${measured}/${possible}）`] : []),
     ])), "", sourceLine(spec.source, spec.referenceUrl),
   ].join("\n");

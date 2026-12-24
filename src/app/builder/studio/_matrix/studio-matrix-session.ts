@@ -4,11 +4,11 @@ import {unchangedFixedOrigin} from "../../../../shared/participant-fixed-origin"
 import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useFigureRecovery } from "../studio-figure-recovery";
 import type { FigureRecovery } from "../figure-recovery";
-import { cellRecoveries, forgetCell, stageCell, verifyCell, type CellEdit } from "./matrix-cell-recovery";
+import { cellRecoveries, forgetCell, removeCellRecord, stageCell, verifyCell, type CellEdit, type CellRecord } from "./matrix-cell-recovery";
 import type { JoinedMatrices } from "./joined-matrices";
 import { useUnsavedWarning, warnUntilSaved } from "../../use-unsaved-warning";
 import { readMatrixSlot } from "./matrix-documents";
-import { defaultMatrixPresentation, type MatrixPresentation } from "../../matrix-presentation";
+import { defaultMatrixPresentation, type MatrixPresentation } from "../../../../shared/matrix-presentation";
 import { useMatrixRecovery } from "../../matrix-recovery";
 import { assertBoxTransferUnchanged } from "../../../../shared/matrix-document";
 import { assertStudioIntervalUpdate } from "./studio-interval-work";
@@ -178,14 +178,20 @@ export function useMatrixSession(writes: RefObject<Map<string | null, MatrixWrit
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
   }
 
-  function discardCell(edit: CellEdit) {
-    if (!joined || writes.current.has(joined.id)) return;
-    forgetCell(edit);
+  function discardCell(edit: CellRecord) {
+    const { operation } = edit.entry;
+    if (!joined || writes.current.has(joined.id) || joined.id !== operation.id || joined.library !== operation.library) return;
+    try {
+      removeCellRecord(edit);
+      setError("");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+      return;
+    }
     setCells(loadCells());
     if (active.current !== edit) return;
     showReview();
     setSaved(savedRef.current);
-    setError("");
     setSaveStatus({ state: "saved", label: "" });
   }
 

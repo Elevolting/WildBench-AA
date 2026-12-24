@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelLabelEditor } from "../src/app/builder/model-label-editor";
 import { useModelLabelDrafts } from "../src/app/builder/_leaderboards/model-label-drafts";
-import { currentExample } from "../src/app/builder/ranking-snapshot-data";
+import { currentExample } from "../src/shared/catalog/ranking-snapshot-data";
 
 function Form({ name, onCommit }: { name: string; onCommit: (value: string) => void }) {
   const drafts = useModelLabelDrafts("synthetic-board");

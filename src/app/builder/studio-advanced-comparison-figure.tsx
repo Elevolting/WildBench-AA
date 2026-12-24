@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { FigureStyle } from "../../shared/figure-style";
-import type { MetricChartSpec } from "./chart-library/chart-spec";
+import type { MetricChartSpec } from "../../shared/charts/chart-spec";
 import { DISTINCT_PALETTE } from "./color-palette";
 import { figureSurface } from "./figure-paint";
 

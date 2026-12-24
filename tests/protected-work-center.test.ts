@@ -42,7 +42,7 @@ test("real joined Work Center reads the exact protected chart after restore with
   const setChart = (id: string, document: string, baseVersion = 0) => store.save({
     id, operationId: id + "-seed-" + baseVersion, baseVersion,
     body: { id, kind: "chart", document },
-  }, undefined, undefined, library);
+  }, { library });
   setChart(targetId, initial);
   setChart(targetId, changed, 1);
   setChart(ordinaryId, JSON.stringify(spec));

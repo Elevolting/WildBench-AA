@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
 import { selectedParticipantMember } from "../src/app/builder/_catalog/participant-member";
-import { catalogSearchIndex, searchCatalog } from "../src/app/builder/_catalog/model-library-filter";
+import { catalogSearchIndex, searchCatalog } from "../src/shared/catalog/model-library-filter";
 import { readBenchmarkParticipant } from "../src/shared/benchmark-participant";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
 
 test("Devin Fusion keeps its original harness ID and public evidence does not fill a run", () => {
   const harness = MODEL_CATEGORIES.find(s => s.id === "harness")!;

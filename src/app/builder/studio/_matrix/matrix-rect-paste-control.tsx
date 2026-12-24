@@ -5,6 +5,7 @@ import { applyMatrixRectPreview, matrixRectPreview, type MatrixRectPreview } fro
 import type { MatrixDraft } from "../../../../shared/matrix-document";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import styles from "../../builder.module.css";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 import { MatrixColumnUnitControl } from "./matrix-column-unit-control";
 import { MatrixRangeControl } from "./matrix-range-control";
@@ -124,7 +125,7 @@ export function MatrixRectPasteControl({ draft, scope, disabled, commit, childre
     <MatrixRangeControl draft={draft} scope={scope} disabled={disabled || Boolean(target) || saving} commit={commit}>
       <MatrixFillControl draft={draft} scope={scope} disabled={disabled || Boolean(target) || saving} commit={commit}>{children}</MatrixFillControl>
     </MatrixRangeControl>
-    <dialog ref={dialog} className={ui.dialog} aria-labelledby="matrix-rect-title"
+    <dialog ref={dialog} className={`${dialogs.panel} ${ui.dialog}`} aria-labelledby="matrix-rect-title"
       onCancel={event => { event.preventDefault(); close(); }}>
       <h2 id="matrix-rect-title">预览矩形粘贴</h2>
       {target && <div className={ui.tools}>
@@ -159,7 +160,7 @@ export function MatrixRectPasteControl({ draft, scope, disabled, commit, childre
           </li>)}</ol>
         </div>
       </>}
-      <div className={ui.actions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.iconBtn} onClick={close} disabled={saving}>取消</button>
         <button type="button" className={styles.presetApplyBtn} disabled={saving || disabled || stale || !preview || !!preview.errors.length}
           onClick={() => void save()}>{saving ? "正在核对保存…" : "确认应用区域"}</button>

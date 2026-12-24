@@ -3,7 +3,7 @@ import { readPrivateDerivedHandoffSync } from "../../shared/private-derived-hand
 import { readMatrixFile, serializeMatrixFile } from "../../shared/matrix-document";
 import { normalizeDocument } from "../../shared/work-items";
 import { sameDocumentValue } from "../../shared/document-json";
-import { isPrivateDerivedHandoffId, privateDerivedHandoffBindingOf, privateDerivedHandoffOperationPrefix, readPrivateDerivedHandoffBinding, unchangedPrivateDerivedHandoff } from "../../shared/private-derived-handoff-binding";
+import { isPrivateDerivedHandoffId, privateDerivedHandoffBindingOf, privateDerivedHandoffOperationPrefix, privateDerivedHandoffWorkPrefix, readPrivateDerivedHandoffBinding, unchangedPrivateDerivedHandoff } from "../../shared/private-derived-handoff-binding";
 
 const hash = (value:string) => createHash("sha256").update(value).digest("hex");
 const invalid = () => new TypeError("私有交接须使用专用确认入口，在当前加入库创建独立副本；原档案及冻结来源不得重绑或替换。");
@@ -11,7 +11,7 @@ const record = (v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"
 export function handoffTarget(library:string,digest:string,nonce:string) {
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(library)||!/^[a-f0-9]{64}$/.test(digest)||!/^[a-f0-9]{32}$/.test(nonce))throw invalid();
   const seed=hash(JSON.stringify(["private-derived-handoff",library,digest,nonce]));
-  return {id:"handoff-"+seed,operationId:privateDerivedHandoffOperationPrefix+seed};
+  return {id:privateDerivedHandoffWorkPrefix+seed,operationId:privateDerivedHandoffOperationPrefix+seed};
 }
 export function buildPrivateHandoffDocument(archive:string,digest:string,library:string,workId:string):string {
   const verified=readPrivateDerivedHandoffSync(archive,hash);

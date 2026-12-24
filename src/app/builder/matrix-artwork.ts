@@ -2,7 +2,7 @@ import { createContext } from "react";
 import type { ArtworkEntry, ModelArtwork as MatrixArtwork } from "../../shared/model-artwork";
 import { getCustomProvider } from "./custom-logos";
 import { modelBrand } from "./model-brand";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { providerBrand } from "./model-ranking";
 
 export { readModelArtwork as readMatrixArtwork, type ModelArtwork as MatrixArtwork } from "../../shared/model-artwork";

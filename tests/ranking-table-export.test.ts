@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { importRanking } from "../src/backend/ranking/import";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { rankingToMarkdown } from "../src/app/builder/markdown-export";
 import { rankingCsv } from "../src/app/builder/_leaderboards/ranking-table-export";
 import type { RankingDataset } from "../src/shared/ranking";

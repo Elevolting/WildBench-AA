@@ -3,7 +3,7 @@ import { useStylePreview } from "./chart-preview";
 import { PaperTool } from "./paper-controls";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { markEdge, markRing } from "./metric-paint";
-import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow } from "../../../shared/charts/chart-spec";
 import { cumulativeCounts, rankCorrelation } from "../sample-statistics";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./sample-statistics.module.css";

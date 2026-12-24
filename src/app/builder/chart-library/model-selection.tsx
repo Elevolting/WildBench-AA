@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { matrixRowLabels } from "../matrix-row-labels";
 import motion from "../motion.module.css";
 import { selectableRowIndices } from "../../../shared/charts/chart-definitions";
-import type { MetricChartSpec } from "./chart-spec";
+import type { MetricChartSpec } from "../../../shared/charts/chart-spec";
 import styles from "./library.module.css";
 
 export function ModelSelection({ spec, onSelect }: { spec: MetricChartSpec; onSelect: (indices: number[]) => void }) {

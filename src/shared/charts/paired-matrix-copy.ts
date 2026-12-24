@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { assertUniqueJsonFields, readDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { defaultMatrixPresentation } from "../matrix-presentation";
 import { validId } from "../work-library";
@@ -36,17 +36,7 @@ function strictJson(text: string) {
     if (value && typeof value === "object") for (const child of Object.values(value)) checkSignedZero(child);
   }
   checkSignedZero(data);
-  const objects: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const field = JSON.parse(match[0].slice(0, -match[1].length));
-      const current = objects.at(-1);
-      if (current?.has(field)) throw new TypeError("配对作品含有重复字段。");
-      current?.add(field);
-    }
-  }
+  assertUniqueJsonFields(text, "配对作品含有重复字段。");
   return data;
 }
 

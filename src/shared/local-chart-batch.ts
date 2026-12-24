@@ -1,3 +1,4 @@
+import { digestBytes } from "./document-digest";
 import type { ChartSpec } from "./charts/chart-spec";
 import type { WorkSummary } from "./work-library";
 import { publicationArchive } from "./publication-archive";
@@ -84,10 +85,6 @@ export function enqueueLocalCharts(rows:readonly WorkSummary[]):LocalChartBatchJ
   }
   return rows.map((row,index)=>({ordinal:index+1,work:{id:row.id,version:row.version,title:row.title,kind:"chart"},attempts:0,status:"queued"}));
 }
-async function hash(bytes:Uint8Array<ArrayBuffer>){
-  const value=await crypto.subtle.digest("SHA-256",bytes);
-  return Array.from(new Uint8Array(value),n=>n.toString(16).padStart(2,"0")).join("");
-}
 export async function runLocalChartBatch(input:LocalChartBatchJob[], options:{
   active:()=>boolean;
   signal?:AbortSignal;
@@ -121,7 +118,7 @@ export async function runLocalChartBatch(input:LocalChartBatchJob[], options:{
       const png=new Uint8Array(await blob.arrayBuffer());
       if(!active())break;
       if(png.length<24||![137,80,78,71,13,10,26,10].every((n,k)=>n===png[k]))throw new TypeError();
-      const sha256=await hash(png);if(!active())break;
+      const sha256=await digestBytes(png);if(!active())break;
       const file=String(j.ordinal).padStart(2,"0")+"-chart-v"+j.work.version+"-"+sha256.slice(0,12)+".png";
       jobs[i]={...jobs[i],status:"success",result:{file,sha256,png}};used+=png.length;
     }catch(error){
@@ -147,8 +144,8 @@ export async function archiveLocalChartBatch(jobs:readonly LocalChartBatchJob[])
     ordinal,version:work.version,kind:"chart",status,attempts,file:result?.file??null,sha256:result?.sha256??null,bytes:result?.png.length??null,error:error??null,
   }))},null,2)+"\n";
   const files:[string,string|Uint8Array][]=[["manifest.json",manifest]];
-  const sums=[await hash(new TextEncoder().encode(manifest))+"  manifest.json"];
-  for(const j of jobs){if(j.status!=="success")continue;if(!j.result||await hash(j.result.png)!==j.result.sha256)throw new TypeError("图片校验失败。");
+  const sums=[await digestBytes(new TextEncoder().encode(manifest))+"  manifest.json"];
+  for(const j of jobs){if(j.status!=="success")continue;if(!j.result||await digestBytes(j.result.png)!==j.result.sha256)throw new TypeError("图片校验失败。");
     files.push([j.result.file,j.result.png]);sums.push(j.result.sha256+"  "+j.result.file);}
   files.push(["SHA256SUMS",sums.join("\n")+"\n"]);
   return {name:"local-chart-"+batchId+".zip",bytes:publicationArchive(files,byteLimit+65536)};

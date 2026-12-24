@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartEditorActions } from "./chart-editor-actions";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartMeasure } from "../../../shared/charts/chart-spec";
 import { readProtectedLinkedDocument, serializeProtectedLinkedDocument, type ProtectedLinkedDocument }
@@ -8,7 +9,7 @@ import type { LinkedCoordinate } from "../studio/_matrix/studio-linked-edit-draf
 import { createProtectedLinkedSaveGate, linkedGalleryCoordinateIssue, protectedLinkedEditGroups, type LinkedPointInputs }
   from "./protected-linked-editor-draft";
 import builderStyles from "../builder.module.css";
-import styles from "./library.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 function SourceAxis({ title, axis }: { title: "X" | "Y"; axis: ChartMeasure }) {
   return <p style={{ overflowWrap: "anywhere" }}>
@@ -98,19 +99,19 @@ export function ProtectedLinkedEditor({ initial, revision, onSave, onClose, onDr
   }
 
   const { title, description, source, x, y } = original.document;
-  return <section className={builderStyles.editorSection} data-export-exclude="true" aria-label="编辑受保护档位连线"
+  return <section className={fieldStyles.editorSection} data-export-exclude="true" aria-label="编辑受保护档位连线"
     aria-busy={busy || undefined}>
     <h3>编辑档位连线原值</h3>
     <p style={{ overflowWrap: "anywhere" }}><strong>{title}</strong></p>
     <SourceAxis title="X" axis={x} /><SourceAxis title="Y" axis={y} />
     <p>只改 X、Y 数值。原样本、原序和完整系列不变，不修改 Studio 原矩阵。</p>
-    <label className={builderStyles.field}>原作者说明（保留）<textarea value={description} readOnly /></label>
+    <label className={fieldStyles.field}>原作者说明（保留）<textarea value={description} readOnly /></label>
     <p style={{ overflowWrap: "anywhere" }}>原出处：{source}</p>
     {stale && <p role="alert">图表版本已变化，保留输入，不能覆盖新版本。</p>}
     {pendingVerification && <p role="status">当前只核对保存回执，不会重新发送。</p>}
-    <fieldset disabled={busy || stale || pendingVerification} className={builderStyles.editorSection} style={{ minWidth: 0 }}>
+    <fieldset disabled={busy || stale || pendingVerification} className={fieldStyles.editorSection} style={{ minWidth: 0 }}>
       <legend>完整原系列</legend>
-      {groups.map(group => <section className={builderStyles.editorSection} aria-label={group.name} key={group.name}>
+      {groups.map(group => <section className={fieldStyles.editorSection} aria-label={group.name} key={group.name}>
         <h4 style={{ overflowWrap: "anywhere" }}>{group.name}</h4>
         <p>{group.explicitOrder ? "明示连线顺序（按原数值）" : "未登记连线顺序（沿原图原序）"}</p>
         {group.points.map((point, i) => <fieldset key={point.targetPointId} style={{ minWidth: 0 }}>
@@ -124,7 +125,7 @@ export function ProtectedLinkedEditor({ initial, revision, onSave, onClose, onDr
               const error = input === undefined ? "" : linkedGalleryCoordinateIssue(input, original.document[axis]);
               const label = axis.toUpperCase(), field = id + "-" + point.sourceObservation + "-" + axis;
               return <div key={axis} style={{ minWidth: 0 }}>
-                <label htmlFor={field} className={builderStyles.field} style={{ overflowWrap: "anywhere" }}>
+                <label htmlFor={field} className={fieldStyles.field} style={{ overflowWrap: "anywhere" }}>
                   {label} · {original.document[axis].unit ?? "单位未登记"}
                   <input id={field} aria-label={"来源记录 " + point.sourceObservation + " · " + label} type="text" inputMode="decimal" required
                     value={input ?? String(point[axis])} aria-invalid={!!error || undefined}
@@ -140,10 +141,7 @@ export function ProtectedLinkedEditor({ initial, revision, onSave, onClose, onDr
     </fieldset>
     {!!issue && <p role="alert" className={builderStyles.error}>{issue}</p>}
     {!!notice && <p role="status">{notice}</p>}
-    <div className={styles.jsonEditorActions}>
-      <button type="button" className={builderStyles.chipBtn} disabled={busy || pendingVerification} onClick={cancel}>取消</button>
-      <button type="button" className={builderStyles.presetApplyBtn} disabled={busy || stale || pendingVerification || invalid || !dirty}
-        onClick={() => void save()}>{busy ? "正在核对保存…" : "保存原值"}</button>
-    </div>
+    <ChartEditorActions prefix="linked-editor" cancel={cancel} apply={save} locked={busy || pendingVerification}
+      canApply={!stale && !invalid && dirty} label={busy ? "正在核对保存…" : "保存原值"} />
   </section>;
 }

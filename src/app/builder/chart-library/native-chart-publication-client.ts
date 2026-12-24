@@ -1,3 +1,5 @@
+import { textDigest } from "../../../shared/document-digest";
+import { downloadBlob } from "../download-blob";
 import { apiPrefix } from "../../../shared/import-api";
 import { nativeChartPublicationRoute, publicationDigest, readNativeChartPublishRequest, type NativeChartPublishRequest } from "../../../shared/native-chart-publication-route";
 import { readNativeVisiblePublication, nativeVisibleBody, type NativeVisiblePublication } from "../../../shared/charts/native-visible-publication";
@@ -48,8 +50,7 @@ export async function verifyNativePublication(raw:unknown,owner:NativePublicatio
   const v=exact(raw,isReceipt?[...keys,"publishedAt","edition"]:keys),p=prefix(v,owner);
   if(v.version!==version||version>owner.version||!publicationDigest(v.digest)||(isReceipt&&p.schema<12))return invalid();
   const snapshot=readNativeVisiblePublication(v.snapshot);
-  const bytes=new TextEncoder().encode(nativeVisibleBody(snapshot));
-  const h=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+  const h=await textDigest(nativeVisibleBody(snapshot));
   if(h!==v.digest)return invalid();
   const base={...p,version,digest:h,snapshot};
   return isReceipt?{...base,...stamp(v)}:base;
@@ -89,6 +90,5 @@ export function setNativePublicationPending(owner:NativePublicationOwner,value?:
   else sessionStorage.removeItem(key);
 }
 export function saveNativePublicationFile(value:NativePublicationReceipt){
-  const url=URL.createObjectURL(new Blob([nativeVisibleBody(value.snapshot)],{type:"application/json;charset=utf-8"}));
-  const a=document.createElement("a");a.href=url;a.download="native-chart-data-v"+value.version+"-"+value.digest.slice(0,12)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  downloadBlob(new Blob([nativeVisibleBody(value.snapshot)],{type:"application/json;charset=utf-8"}), "native-chart-data-v"+value.version+"-"+value.digest.slice(0,12)+".json");
 }

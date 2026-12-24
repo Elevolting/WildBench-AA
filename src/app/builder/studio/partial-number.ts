@@ -1,5 +1,6 @@
+import { fingerprint } from "../../../shared/draft-integrity";
 import { validId } from "../../../shared/work-library";
-import { fingerprint, validScoreRow } from "../../../shared/ranking-score-context";
+import { validScoreRow } from "../../../shared/ranking-score-context";
 import { joinedHeaders } from "../work-session-headers";
 
 // A local fragment is inert text, never a pending operation or a PUT payload.

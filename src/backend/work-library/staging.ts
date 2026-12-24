@@ -3,7 +3,8 @@ import { chmodSync, existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { object } from "../../shared/work-library";
 import { readDocumentJson, type JsonValue } from "../../shared/document-json";
-import type { DatabaseSync, WorkStore } from "./store";
+import { writeTransaction, connect, type DatabaseSync } from "./database";
+import type { WorkStore } from "./store";
 
 const chunkSize = 512 * 1024;
 const maxSize = 32 * 1024 * 1024;
@@ -12,8 +13,7 @@ const valid = (id: string) => /^[0-9a-f]{64}$/.test(id);
 function stage<T>(store: WorkStore, action: (db: DatabaseSync) => T): T {
   const path = join(store.rootDirectory, "staging.sqlite");
   if (existsSync(path) && !lstatSync(path).isFile()) throw new TypeError();
-  const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new(path: string) => DatabaseSync };
-  const db = new Database(path);
+  const db = connect(path, { readOnly: false });
   try {
     chmodSync(path, 0o600);
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
@@ -56,25 +56,18 @@ export function upload(store: WorkStore, digest: string, input: JsonValue) {
   if (!Number.isSafeInteger(n) || !Number.isSafeInteger(size) || size > maxSize || size <= 0 || n < 0 ||
       n * chunkSize >= size || !/^[a-f0-9]+$/.test(encoded) ||
       encoded.length !== 2 * Math.min(chunkSize, size - n * chunkSize)) throw new RangeError();
-  return stage(store, db => {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const part = db.prepare("SELECT * FROM parts WHERE digest=? AND n=?").get(digest, n);
-      if (!part) {
-        db.prepare("INSERT INTO parts VALUES(?,?,?,?)").run(digest, n, size, encoded);
-      } else if (part.encoded !== encoded || part.size !== size) {
-        // Old clients can still retry identical chunks but never overwrite a
-        // different chunk. A racing repair must preview the new receipt first.
-        if (!replaceTag || receipt(part).tag !== replaceTag) throw new TypeError();
-        db.prepare("UPDATE parts SET size=?, encoded=? WHERE digest=? AND n=?").run(size, encoded, digest, n);
-      }
-      db.exec("COMMIT");
-      return { n, size };
-    } catch (issue) {
-      if (db.isTransaction) db.exec("ROLLBACK");
-      throw issue;
+  return stage(store, db => writeTransaction(db, () => {
+    const part = db.prepare("SELECT * FROM parts WHERE digest=? AND n=?").get(digest, n);
+    if (!part) {
+      db.prepare("INSERT INTO parts VALUES(?,?,?,?)").run(digest, n, size, encoded);
+    } else if (part.encoded !== encoded || part.size !== size) {
+      // Old clients can still retry identical chunks but never overwrite a
+      // different chunk. A racing repair must preview the new receipt first.
+      if (!replaceTag || receipt(part).tag !== replaceTag) throw new TypeError();
+      db.prepare("UPDATE parts SET size=?, encoded=? WHERE digest=? AND n=?").run(size, encoded, digest, n);
     }
-  });
+    return { n, size };
+  }));
 }
 
 export function unpack(store: WorkStore, input: JsonValue): JsonValue {

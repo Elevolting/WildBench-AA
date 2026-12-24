@@ -3,7 +3,7 @@ import { figureEdge, insetEdge } from "../figure-paint";
 import { metricPalette } from "./metric-paint";
 import { resolveModelColorList } from "../color-palette";
 import { ModelAttributionMark } from "../model-attribution-mark";
-import { formatValue, type BenchmarkEditionsChartSpec } from "./chart-spec";
+import { formatValue, type BenchmarkEditionsChartSpec } from "../../../shared/charts/chart-spec";
 import type { MetricAppearance } from "./metric-views";
 import styles from "./benchmark-edition-view.module.css";
 

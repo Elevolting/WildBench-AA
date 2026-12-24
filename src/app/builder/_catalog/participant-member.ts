@@ -1,6 +1,6 @@
 import type { BenchmarkMember } from "../../../shared/benchmark-participant";
-import type { ModelPreset } from "../model-preset-entries";
-import { participantCatalogKind } from "./model-library-filter";
+import type { ModelPreset } from "../../../shared/catalog/model-preset-entries";
+import { participantCatalogKind } from "../../../shared/catalog/model-library-filter";
 
 export interface PickOrigin { category:string; effort:string|null }
 export type CatalogSelect=(model:ModelPreset,origin?:PickOrigin)=>void;

@@ -1,4 +1,4 @@
-import { textDigest } from "../storage-receipts";
+import { textDigest } from "../../../shared/document-digest";
 import { asStaticChartTemplate } from "./template-captions";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
@@ -6,7 +6,7 @@ import { validId } from "../../../shared/work-library";
 import { workClient, WorkConflict } from "../studio/work-client";
 import { inspectCreatedItem, withWorkIntent, type IntentOperation } from "../studio/work-intent";
 import { styleKey, validStyleKey, withFigure } from "./figure-field";
-import { readChartDocument, serializeChartDocument } from "./chart-document";
+import { readChartDocument, serializeChartDocument } from "../../../shared/charts/chart-document";
 import type { LibraryCard } from "./chart-library-session";
 import { joinedHeaders } from "../work-session-headers";
 

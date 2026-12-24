@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import panel from "./ranking-overview.module.css";
-import { clearedFilters } from "./_leaderboards/ranking-filters-data";
+import { clearedFilters } from "../../shared/ranking-query";
 import { changeRankingQuery } from "./ranking-browser-state";
 import type { RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";

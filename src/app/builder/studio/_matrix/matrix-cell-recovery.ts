@@ -1,4 +1,6 @@
+import { fingerprint } from "../../../../shared/draft-integrity";
 import { sameDocumentValue } from "../../../../shared/document-json";
+import { editMatrixCell, measurementAt, replaceMatrixCell } from "../../../../shared/matrix-value-edit";
 import { prepareMatrixWrite, type MatrixDraft } from "../../matrix-store";
 import { validId } from "../../../../shared/work-library";
 import type { MatrixOperation } from "../../joined-item";
@@ -7,16 +9,16 @@ type Value = number | null;
 type Position = { row: string; column: string };
 type Entry = Position & {
   operation: MatrixOperation; axes: string;
-  original: Value; target: Value; attempted?: Value;
+  original: Value; target: Value; attempted?: Value; originalHandEdited?: boolean;
 };
-export interface CellEdit {
-  entry: Entry; base: MatrixDraft; draft: MatrixDraft; attempted?: MatrixDraft;
-  raw?: string; issue?: string;
+export interface CellRecord { entry: Entry; raw?: string }
+export interface CellEdit extends CellRecord {
+  base: MatrixDraft; draft: MatrixDraft; attempted?: MatrixDraft; issue?: string;
 }
 
 type Source = { library: string; id: string; version: number };
 const invalid = "待核对记录损坏或与当前工作库不符，已保留，未写入。";
-const moved = "矩阵行列、模型身份、指标或方向已变化，请核对原表；未覆盖工作库。";
+const moved = "暂存与原表的行列、参评身份、指标方向或出处无法匹配。请下载数值核对，工作库未改动。";
 const offline = "浏览器无法保留这笔暂存。请在关闭前先下载待保存稿。";
 const key = (source: Pick<Source, "library" | "id">) => "wildbench.matrix-cell.v1." + source.library + "." + source.id + ".";
 const name = (op: MatrixOperation) => key(op) + op.operationId;
@@ -24,11 +26,6 @@ const limit = 4096;
 const numeric = (v: unknown): v is Value => v === null || typeof v === "number" && Number.isFinite(v);
 
 // Corruption and identity checks, not authentication. Store no names, artwork or full table.
-function fingerprint(value: string) {
-  let h = 2166136261;
-  for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
-  return (h >>> 0).toString(16);
-}
 
 function position(draft: MatrixDraft, cell: Position) {
   const r = draft.rowIds?.indexOf(cell.row) ?? -1;
@@ -38,18 +35,13 @@ function position(draft: MatrixDraft, cell: Position) {
 }
 
 function context(draft: MatrixDraft, cell: Position) {
-  const { r } = position(draft, cell);
+  const { r, c } = position(draft, cell);
   const row = draft.spec.rows[r];
+  const citation = measurementAt(draft, r, c);
   const measures = draft.spec.measures.map(m => Object.entries(m).filter(([, v]) => v !== undefined).sort());
   return fingerprint(JSON.stringify([draft.presetId, draft.spec.kind, draft.rowIds, draft.columnIds, measures,
-    row && [row.name, row.provider, row.group]]));
-}
-
-function replace(draft: MatrixDraft, cell: Position, value: Value): MatrixDraft {
-  const { r, c } = position(draft, cell);
-  const rows = draft.spec.rows.map((row, i) => i !== r ? row :
-    { ...row, values: row.values.map((n, j) => j === c ? value : n) });
-  return { ...draft, spec: { ...draft.spec, rows } };
+    row && [row.name, row.provider, row.group], ...(row?.participant ? [row.participant] : []),
+    ...(citation ? [citation.dataset, citation.datasetVersion, citation.sourceUrl] : [])]));
 }
 
 function difference(base: MatrixDraft, draft: MatrixDraft) {
@@ -63,23 +55,27 @@ function difference(base: MatrixDraft, draft: MatrixDraft) {
     const i = a.findIndex((value, j) => value !== b[j]);
     if (i < 0) continue;
     const cell = { row: base.rowIds[r], column: base.columnIds[i] };
-    if (!sameDocumentValue(replace(base, cell, b[i]), draft)) return;
-    return { ...cell, original: a[i], target: b[i] };
+    if (!sameDocumentValue(editMatrixCell(base, r, i, b[i]), draft)) return;
+    const citation = measurementAt(base, r, i);
+    return { ...cell, original: a[i], target: b[i], ...(citation && { originalHandEdited: citation.handEdited }) };
   }
 }
 
-export function verifyCell(edit: CellEdit) {
+export function verifyCell(edit: CellRecord) {
   if (edit.raw && localStorage.getItem(name(edit.entry.operation)) !== edit.raw) {
     throw new Error("暂存已在其他页面变更，请重新读取原表。");
   }
 }
 
-export function forgetCell(edit: CellEdit) {
+export function removeCellRecord(edit: CellRecord) {
   if (!edit.raw) return;
-  try {
-    verifyCell(edit);
-    localStorage.removeItem(name(edit.entry.operation));
-  } catch { /* Do not invalidate a confirmed save. Never delete a replacement entry. */ }
+  verifyCell(edit);
+  localStorage.removeItem(name(edit.entry.operation));
+}
+
+export function forgetCell(edit: CellEdit) {
+  try { removeCellRecord(edit); }
+  catch { /* A replacement record or a storage error cannot invalidate a confirmed work revision. */ }
 }
 
 export function stageCell(source: Source, displayed: MatrixDraft, draft: MatrixDraft, prior?: CellEdit): CellEdit | undefined {
@@ -102,6 +98,7 @@ export function stageCell(source: Source, displayed: MatrixDraft, draft: MatrixD
     const earlier = prior.entry.operation.previous ?? prior.entry.operation;
     operation.previous = { operationId: earlier.operationId, baseVersion: earlier.baseVersion };
     entry.original = prior.entry.original;
+    entry.originalHandEdited = prior.entry.originalHandEdited;
     entry.attempted = prior.entry.attempted === undefined ? prior.entry.target : prior.entry.attempted;
   }
   const edit = { entry, base, draft, attempted: prior?.attempted ?? prior?.draft };
@@ -127,6 +124,7 @@ function decode(source: Source, raw: string, storedKey: string): Entry {
   if (op.library !== source.library || op.id !== source.id || name(op) !== storedKey || !valid(op) ||
       !validId(entry.column) || !validId(entry.row) ||
       !numeric(entry.original) || !numeric(entry.target) || typeof entry.axes !== "string" ||
+      (entry.originalHandEdited !== undefined && typeof entry.originalHandEdited !== "boolean") ||
       (op.previous ? !valid(op.previous) || op.previous.baseVersion > op.baseVersion ||
         op.previous.operationId === op.operationId || !numeric(entry.attempted) : entry.attempted !== undefined)) throw new Error(invalid);
   return entry;
@@ -135,7 +133,7 @@ function decode(source: Source, raw: string, storedKey: string): Entry {
 export function cellRecoveries(source: Source, current: MatrixDraft) {
   const files: CellEdit[] = [];
   let issue = "";
-  const unmatched: string[] = [];
+  const unmatched: (CellRecord & { text: string })[] = [];
   if (source.version > 0) try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -144,16 +142,19 @@ export function cellRecoveries(source: Source, current: MatrixDraft) {
         const raw = localStorage.getItem(k);
         if (!raw) throw new Error(invalid);
         const entry = decode(source, raw, k);
-        if (!current.rowIds?.includes(entry.row) || !current.columnIds?.includes(entry.column) ||
-            entry.axes !== context(current, entry)) {
+        const r = current.rowIds?.indexOf(entry.row) ?? -1, c = current.columnIds?.indexOf(entry.column) ?? -1;
+        if (r < 0 || c < 0 || entry.axes !== context(current, entry) ||
+            !!measurementAt(current, r, c) !== (entry.originalHandEdited !== undefined)) {
           issue = moved;
-          unmatched.push(JSON.stringify({ id: source.id, version: entry.operation.baseVersion, row: entry.row,
-            column: entry.column, original: entry.original, attempted: entry.attempted, target: entry.target }));
+          const text = JSON.stringify({ id: source.id, version: entry.operation.baseVersion, row: entry.row,
+            column: entry.column, original: entry.original, attempted: entry.attempted, target: entry.target });
+          unmatched.push({ entry, raw, text });
           continue;
         }
-        const base = replace(current, entry, entry.original);
-        const draft = replace(current, entry, entry.target);
-        const attempted = entry.attempted === undefined ? undefined : replace(current, entry, entry.attempted);
+        const base = replaceMatrixCell(current, r, c, { value: entry.original, handEdited: entry.originalHandEdited ?? false });
+        const draft = replaceMatrixCell(current, r, c, { value: entry.target, handEdited: true });
+        const attempted = entry.attempted === undefined ? undefined :
+          replaceMatrixCell(current, r, c, { value: entry.attempted, handEdited: true });
         prepareMatrixWrite(base);
         prepareMatrixWrite(draft);
         if (attempted) prepareMatrixWrite(attempted);

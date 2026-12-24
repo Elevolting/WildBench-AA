@@ -9,12 +9,14 @@ import { PublishedRankingTable } from "../published-ranking-table";
 import { PublishedComparisonPanel } from "./published-comparison-panel";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { costPlotCount } from "../_leaderboards/ranking-chart-data";
-import { clearedFilters } from "../_leaderboards/ranking-filters-data";
+import { clearedFilters } from "../../../shared/ranking-query";
 import { metricDirectionCaption, publicationOrderCaption, publicationSource } from "../ranking-publication";
 import { ScoreChart } from "../score-chart";
 import type { OverviewBoards } from "./use-overview-boards";
 import type { OverviewPublication } from "./use-overview-publication";
 import styles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
+import scoreStyles from "../score-chart.module.css";
 import motion from "../motion.module.css";
 import { useJoinedLibrary } from "../work-session";
 
@@ -148,7 +150,7 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
             </div>
 
             <div className={styles.cardTools} data-export-exclude="true">
-              <div className={styles.toolRow}>
+              <div className={fieldStyles.toolRow}>
                 {pngButton}
                 <button id="builder-edit-chart" type="button" className={styles.iconBtn} disabled={editingBlocked} onClick={openEditor}>
                   <Pencil size={14} /> 自定义数据
@@ -161,7 +163,7 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
           <div className={styles.chartBody}>
             <div className={styles.chartSubBar}>
               {sorted.some((model) => model.publicApi === false) ? (
-                <p className={`${styles.patternKey} ${styles.scoreKey}`}>
+                <p className={`${styles.patternKey} ${scoreStyles.scoreKey}`}>
                   <span /> 无公开 API
                 </p>
               ) : (
@@ -202,7 +204,7 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
             </div>
 
             <div className={styles.cardTools} data-export-exclude="true">
-              <div className={styles.toolRow}>
+              <div className={fieldStyles.toolRow}>
                 {pngButton}
                 <select
                   id="builder-scatter-xscale"

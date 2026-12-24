@@ -12,7 +12,7 @@ with sync_playwright() as pw, pw.chromium.launch(executable_path=os.getenv("QA_C
             subprocess.run(["node", "-e", """
               const { WorkStore } = require(process.argv[1]);
               const store = new WorkStore(process.argv[2]);
-              const data = require("./src/app/builder/example.json");
+              const data = require("./src/shared/catalog/example.json");
               data.models.forEach((m,i)=>m.rowId="r-"+i);
               data.sortDirection = "desc";
               for(let i=0;i<Number(process.argv[3]);i++){

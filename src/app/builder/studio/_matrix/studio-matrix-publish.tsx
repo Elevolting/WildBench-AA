@@ -1,5 +1,6 @@
+import { downloadBlob } from "../../download-blob";
 import { entryFileNote } from "../../../../shared/participant-table";
-import { pagedMatrixPng } from "./matrix-paged-png";
+import { pagedMatrixPng } from "../chart-pages";
 import { paintValue } from "../../../../shared/figure-style";
 import { type MouseEvent, type ReactNode, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ImageDown } from "lucide-react";
@@ -8,11 +9,11 @@ import { collectMatrixArtwork, readMatrixArtwork } from "../../matrix-artwork";
 import { MatrixFileControls } from "../../matrix-file-controls";
 import { StudioIntervalFileRestore } from "./studio-interval-file-restore";
 import { prepareStudioIntervalMatrix } from "./studio-interval-work";
-import { matrixThemes } from "../../matrix-presentation";
+import { matrixThemes } from "../../../../shared/matrix-presentation";
 import { handoffMarkdownScope, publishedMatrixMarkdown } from "./matrix-publication";
 import { exportMatrixCsv, serializeMatrixFile, type MatrixDraft } from "../../matrix-store";
 import { downloadJson } from "../../download-json";
-import { copyExportText, verifyExportHead, type ExportHead } from "../live-export-head";
+import { copyExportText, verifyExportHead, type ExportHead } from "../../live-export-head";
 import { visibleBasePublishers } from "../../model-attribution-mark";
 import { modelColorOverride, type ModelColorsSnapshot } from "../../model-colors";
 import { downloadButton, DownloadStatus, StudioCopyButton } from "../../studio-copy-button";
@@ -84,19 +85,19 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     };
   }, [snapshot]);
 
-  const verify = source && (async () => {
+  async function verify() {
     const check = () => {
-      if (current.current !== snapshot || !selected(source)) throw new Error("矩阵预览已变化，请核对后重新导出。");
+      if (current.current !== snapshot || (source && !selected(source))) throw new Error("矩阵预览已变化，请核对后重新导出。");
     };
     check();
     // A reserved blank document has not yet been written to this library.
-    if (source.version !== 0) await verifyExportHead(source);
+    if (source && source.version !== 0) await verifyExportHead(source);
     check();
-  });
+  }
 
   async function exportProject() {
     if (draft.privateHandoff) throw new TypeError("私有交接完整档案不能通过普通矩阵导出。");
-    if (verify) await verify();
+    await verify();
     if (issue) throw new Error("本地草稿无法读取，请先下载原稿。");
     const project: MatrixDraft = { ...draft, presentation,
       artwork: readMatrixArtwork(collectMatrixArtwork(draft.spec.rows, draft.artwork,
@@ -105,7 +106,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   }
 
   async function exportIntervalProject() {
-    if (!verify || !canExportInterval) throw new Error("请先加入并核对已保存的区间矩阵。");
+    if (!source || !canExportInterval) throw new Error("请先加入并核对已保存的区间矩阵。");
     await verify();
     downloadJson(prepareStudioIntervalMatrix(draft).raw, "wildbench-interval-matrix-v3.json");
   }
@@ -165,15 +166,10 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
 
   async function handleExportCsv() {
     if (privateDerived) throw new TypeError("固定侧或增益来源须保存完整可编辑 JSON。");
-    if (verify) await verify();
+    await verify();
     const csv = exportMatrixCsv(publication.previewSpec, publication.effectiveWeights, publication.publishedRows,{draft,visibleIndices:publication.visibleIndices});
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${publication.previewSpec.title.slice(0, 24) || "comparison-table"}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(blob, `${publication.previewSpec.title.slice(0, 24) || "comparison-table"}.csv`);
   }
 
   return <>

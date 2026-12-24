@@ -1,3 +1,4 @@
+import { invalid } from "./errors";
 import { isDeepStrictEqual } from "node:util";
 import type { JsonObject } from "../../shared/document-json";
 import type { EvaluationBatch, EvaluationCell, EvaluationField, EvaluationTarget, EvaluationTargetReceipt } from "../../shared/evaluation-batch";
@@ -9,19 +10,15 @@ import { benchmarkParticipantKey } from "../../shared/benchmark-participant";
 import { preserveMeasurement } from "../../shared/score-measurement";
 import { validateBoard, validId, type WorkSnapshot } from "../../shared/work-library";
 
-export function fail(code: "VERSION_CONFLICT" | "OPERATION_CONFLICT" | "NO_CHANGE" | "INVALID" = "INVALID"): never {
-  throw Object.assign(new Error(code), { code });
-}
-
 export function keys(value: unknown, allowed: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).some(k => !allowed.includes(k))) fail();
+      Object.keys(value).some(k => !allowed.includes(k))) invalid();
 }
 
 export function checkBatch(input: EvaluationBatch, library: string) {
   keys(input, ["library", "batchId", "targets"]);
   if (!validId(library) || input.library !== library || !validId(input.batchId) ||
-      !Array.isArray(input.targets) || !input.targets.length || input.targets.length > 20) fail();
+      !Array.isArray(input.targets) || !input.targets.length || input.targets.length > 20) invalid();
   const works = new Set<string>();
   for (const target of input.targets) {
     keys(target, ["review", "settings", "mapping", "format", "fileDigest", "conversionConfirmed", "accept"]);
@@ -30,7 +27,7 @@ export function checkBatch(input: EvaluationBatch, library: string) {
         !Number.isSafeInteger(review.version) || review.version < 1 || !Array.isArray(review.rows) ||
         !review.rows.length || review.rows.length > 2000 || !Array.isArray(accept) || accept.length > review.rows.length * 3 ||
         typeof fileDigest !== "string" || !/^[a-f0-9]{64}$/.test(fileDigest) ||
-        (format !== "csv" && format !== "json") || typeof conversionConfirmed !== "boolean") fail();
+        (format !== "csv" && format !== "json") || typeof conversionConfirmed !== "boolean") invalid();
     works.add(review.id);
   }
 }
@@ -42,7 +39,7 @@ function measured(value: number | null): Quantity {
 function amount(quantity: Quantity) {
   if (quantity.state === "measured" && typeof quantity.value === "number") return quantity.value;
   if (quantity.state === "missing" || quantity.state === "not-evaluated") return null;
-  return fail();
+  return invalid();
 }
 
 // Reconstitute only mapped columns. No private file blob or unrelated column
@@ -55,13 +52,13 @@ function recheck(target: EvaluationTarget, work: WorkSnapshot) {
   const extra = ["scoreState", "latencyState", "cost", "costState"];
   keys(mapping, primary);
   keys(settings, [...extra, "scoreDirection", "latencyDirection", "latencyUnit", "costDirection", "costUnit"]);
-  if ([...Object.values(mapping), ...Object.values(settings)].some(v => typeof v !== "string" || v.length > 128)) fail();
+  if ([...Object.values(mapping), ...Object.values(settings)].some(v => typeof v !== "string" || v.length > 128)) invalid();
   const { modelId, endpoint, effort, score, latencyMs, source } = mapping;
   const { scoreState, latencyState, cost, costState } = settings;
   const columns = [modelId, endpoint, effort, score, latencyMs, source, scoreState, latencyState, cost, costState];
   const headings = columns.filter((v): v is string => !!v);
   if (columns.slice(0, 6).some(v => !v?.trim()) ||
-      new Set(headings.map(name => name.trim())).size !== headings.length) fail();
+      new Set(headings.map(name => name.trim())).size !== headings.length) invalid();
   const additions: { rowId: string; endpoint: string; effort: string }[] = [];
   let preceding = 0;
   const table: EvaluationTable = {
@@ -69,7 +66,7 @@ function recheck(target: EvaluationTarget, work: WorkSnapshot) {
     rows: review.rows.map(r => {
       if (!Number.isSafeInteger(r.line) || r.line <= preceding || r.line > 1048576 ||
           !r.endpoint || !r.effort || typeof r.source !== "string" ||
-          /[\x00-\x1f\x7f]|(?:^|\s)(?:[a-z]:[\\/]|\.{0,2}\/)|file:|data:|\\|Bearer\s|[?&](?:key|token|signature)=/i.test(r.source)) fail();
+          /[\x00-\x1f\x7f]|(?:^|\s)(?:[a-z]:[\\/]|\.{0,2}\/)|file:|data:|\\|Bearer\s|[?&](?:key|token|signature)=/i.test(r.source)) invalid();
       preceding = r.line;
       if (r.addition) additions.push({ rowId: r.rowId, endpoint: r.endpoint, effort: r.effort });
       const cells = [r.rowId, r.endpoint, r.effort, amount(r.score), amount(r.latency), r.source,
@@ -80,7 +77,7 @@ function recheck(target: EvaluationTarget, work: WorkSnapshot) {
   const scope = { library, id, version };
   const regenerated = reviewEvaluationQuantities(table, mapping, settings, { ...scope, dataset: work.body.dataset },
     { ...scope, table, mapping, rows: additions });
-  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(regenerated)), review)) fail();
+  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(regenerated)), review)) invalid();
   return previewEvaluationDiff(library, work, regenerated, conversionConfirmed ? regenerated : undefined);
 }
 
@@ -100,7 +97,7 @@ export function planImport(input: EvaluationTarget, work: WorkSnapshot, previous
     const key = fieldKey(action.rowId, action.field);
     if (choices.has(key) || typeof action.rowId !== "string" ||
         !["score", "cost", "latencyMs"].includes(action.field) ||
-        (action.override !== undefined && typeof action.override !== "boolean")) fail();
+        (action.override !== undefined && typeof action.override !== "boolean")) invalid();
     choices.set(key, !!action.override);
   }
   const body = structuredClone(work.body) as unknown as JsonObject;
@@ -109,7 +106,7 @@ export function planImport(input: EvaluationTarget, work: WorkSnapshot, previous
   const cells: EvaluationCell[] = [];
   for (const [index, row] of diff.rows.entries()) {
     const { rowId, line, endpoint, effort, incomingSource: source } = row;
-    if (!endpoint || !effort) fail();
+    if (!endpoint || !effort) invalid();
     const model = models.get(rowId);
     const original = model && { ...model };
     const proposal = review.rows[index];
@@ -125,7 +122,7 @@ export function planImport(input: EvaluationTarget, work: WorkSnapshot, previous
       const projected = field !== "latencyMs" && incoming.state === "measured";
       const before = model && field !== "latencyMs" && projected ? measured(model[field]) :
         comparable ? prior.incoming : null;
-      if (selected && (!model || (change?.status === "conflict" && !override))) fail();
+      if (selected && (!model || (change?.status === "conflict" && !override))) invalid();
       const unchanged = projected ? change?.status === "unchanged" && (!comparable || prior.incoming?.state === "measured") :
         isDeepStrictEqual(before, incoming) && prior?.source === source;
       const accepted = selected && !unchanged;
@@ -146,7 +143,7 @@ export function planImport(input: EvaluationTarget, work: WorkSnapshot, previous
       Object.assign(model, updated);
     }
   }
-  if (choices.size) fail();
+  if (choices.size) invalid();
   const acceptedVersion = cells.some(c => c.accepted) ? work.version + 1 : null;
   if (acceptedVersion !== null) body.updatedAt = timestamp;
   validateBoard(body, work.id);

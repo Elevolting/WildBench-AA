@@ -1,5 +1,6 @@
 "use client";
 
+import type { WorkAttempt } from "../../work-attempt";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { readProtectedPairedMatrix, serializeProtectedPairedMatrix,
   type ProtectedPairedMatrix } from "../../../../shared/charts/paired-matrix-copy";
@@ -15,12 +16,11 @@ import {StudioPairedNativeCopyControl} from "./studio-paired-native-copy-control
 import {prepareStudioNativePairedCopy,nativePairedGalleryHref} from "../../chart-library/protected-paired-chart-work";
 import { StudioPairedProtectedPanel } from "./studio-paired-protected-panel";
 import { publicStudioPairedChart, serializePublicStudioPairedChart } from "./studio-paired-public-chart";
-import { PairedSaveUnconfirmed, prepareStudioPairedSave, readStudioPairedItem,
-  type PairedAttempt } from "./studio-paired-work";
+import { PairedSaveUnconfirmed, prepareStudioPairedSave, readStudioPairedItem } from "./studio-paired-work";
 import paint from "./studio-paired-work-panel.module.css";
 
 type Session = { library: string; item: Item; undo: readonly string[] };
-type Operation = { kind: "save" | "undo"; base: Session; next: string; attempt: PairedAttempt<Item> };
+type Operation = { kind: "save" | "undo"; base: Session; next: string; attempt: WorkAttempt<Item> };
 
 export function StudioPairedPublicFigure({ library, item, paper }: { library: string; item: Item; paper?: Ref<HTMLElement> }) {
   const { spec, appearance } = publicStudioPairedChart(library, item);

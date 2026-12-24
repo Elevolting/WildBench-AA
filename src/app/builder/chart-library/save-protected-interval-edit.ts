@@ -2,7 +2,7 @@ import { assertProtectedIntervalUpdate, readProtectedIntervalDocument, serialize
   type ProtectedIntervalDocument } from "../../../shared/charts/protected-interval-document";
 import type { Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
-import { verifyExportHead } from "../studio/live-export-head";
+import { verifyExportHead } from "../live-export-head";
 import { WorkConflict } from "../studio/work-client";
 import { storageDigest } from "../storage-receipts";
 import { joinedHeaders } from "../work-session-headers";

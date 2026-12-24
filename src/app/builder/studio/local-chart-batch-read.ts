@@ -4,9 +4,9 @@ import { readChartDocument, type ChartDocument } from "../../../shared/charts/ch
 import { validId } from "../../../shared/work-library";
 import type { Item } from "../../../shared/work-items";
 import { joinedHeaders } from "../work-session-headers";
-import { verifyExportHead, type ExportHead } from "./live-export-head";
+import { verifyExportHead, type ExportHead } from "../live-export-head";
 import { ProtectedChartDetailRequired, workClient } from "./work-client";
-import { requireCumulativeBatchAxis } from "./local-cumulative-ready";
+import { requireCumulativeBatchAxis } from "../chart-library/cumulative-paper-ready";
 import { supportsCumulativeBatchFrame } from "../../../shared/charts/cumulative-paper";
 
 export type PinnedLocalChart={id:string;version:number;title:string;kind:"chart"};

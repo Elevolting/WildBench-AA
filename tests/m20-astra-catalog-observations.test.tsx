@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { AA_ASTRA_OBSERVATION, astraReferenceForCard } from "../src/app/builder/astra-standard-observations";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { AA_ASTRA_OBSERVATION, astraReferenceForCard } from "../src/shared/catalog/astra-standard-observations";
 import { AstraObservationPanel } from "../src/app/builder/_catalog/astra-observation-panel";
-import { astraComparison, historicalExample, currentExample } from "../src/app/builder/ranking-snapshot-data";
+import { astraComparison, historicalExample, currentExample } from "../src/shared/catalog/ranking-snapshot-data";
 
 const language = MODEL_CATEGORIES.find(s => s.id === "language")!;
 const previous = language.models.find(m => m.id === "OpenAI:gpt-6.2-astra")!;

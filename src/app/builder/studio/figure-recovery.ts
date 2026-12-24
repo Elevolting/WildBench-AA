@@ -1,3 +1,4 @@
+import { fingerprint } from "../../../shared/draft-integrity";
 import { framePresets } from "../../../shared/figure-frame";
 import { sameDocumentValue } from "../../../shared/document-json";
 import { figurePresets, paints, readFigureStyle, type FigureChannel, type FigureStyle } from "../../../shared/figure-style";
@@ -28,9 +29,7 @@ const key = (intent: Intent) => prefix(intent) + intent.operationId;
 
 /** A corruption check, not authentication. No work body, artwork, title, or model catalog is stored. */
 function protect(body: string) {
-  let hash = 2166136261;
-  for (let i = 0; i < body.length; ++i) hash = Math.imul(hash ^ body.charCodeAt(i), 16777619);
-  return (hash >>> 0).toString(16).padStart(8, "0") + ":" + body;
+  return fingerprint(body).padStart(8, "0") + ":" + body;
 }
 
 function readIntent(value: Intent): Intent {

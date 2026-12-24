@@ -1,14 +1,8 @@
+import { textDigest } from "./document-digest";
 import { recomputePublication, type PublicationSnapshot, type PublicationRecord } from "./matrix-publication-snapshot";
 import { checkPublicationScope, type PublicationExport } from "./publication-scope";
 import { publicationArchive } from "./publication-archive";
 import { rankedPublicationRows } from "./ranking-publication-snapshot";
-
-const encoder = new TextEncoder();
-
-async function sha(text: string) {
-  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(text));
-  return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
-}
 
 export function csvCell(cell: string | number | null): string {
   if (cell === null) return "";
@@ -58,7 +52,7 @@ export async function verifiedPublicProjection(record: PublicationRecord, mode: 
     throw new TypeError("发布版本或摘要无效。");
   }
   const body = JSON.stringify(snapshot);
-  if (await sha(body) !== digest) throw new TypeError("发布原值与已存摘要不符。");
+  if (await textDigest(body) !== digest) throw new TypeError("发布原值与已存摘要不符。");
   // All artifact inputs come from the same immutable byte string, even if a
   // caller modifies its original object while Web Crypto is pending.
   const frozen = JSON.parse(body) as PublicationSnapshot;
@@ -92,7 +86,7 @@ export async function preparePublicationFiles(record: PublicationRecord, mode: "
 }
 
 export async function checksummedPublication(files: ReadonlyArray<readonly [string, string]>, maxBytes: number) {
-  const checks = await Promise.all(files.map(async ([name, text]) => (await sha(text)) + "  " + name));
+  const checks = await Promise.all(files.map(async ([name, text]) => (await textDigest(text)) + "  " + name));
   return publicationArchive([...files, ["SHA256SUMS", checks.join("\n") + "\n"]], maxBytes);
 }
 

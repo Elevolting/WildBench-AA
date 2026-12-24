@@ -11,6 +11,8 @@ export type ViewOwner = {
   stillCurrent?:()=>boolean;
 };
 type Store = Pick<Storage, "getItem" | "setItem">;
+const locationLimit = 32;
+export const maxCanvasZoom = 2.5;
 const slot = "wildbench.saved-work-view.v1";
 const editors: readonly ViewEditor[] = ["matrix", "work-chart", "gallery-chart", "studio-ranking"];
 const id = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -32,6 +34,12 @@ function validKey(k: unknown): k is string {
       k === JSON.stringify(a);
   } catch { return false; }
 }
+function parseCanvas(c: unknown): SavedCanvas | undefined {
+  if (!obj(c) || !allowed(c, ["mode", "left", "top"]) || !within(c.left, 0, 100000) || !within(c.top, 0, 100000)) return;
+  if (c.mode !== "actual" && c.mode !== "width" && c.mode !== "window" && !within(c.mode, Number.MIN_VALUE, maxCanvasZoom)) return;
+  return { mode: c.mode, left: c.left, top: c.top };
+}
+
 function parse(v: unknown): SavedView | undefined {
   if (!obj(v) || !Object.keys(v).length || !allowed(v, ["canvas", "panel", "panelScrollTop"])) return;
   const out: SavedView = {};
@@ -44,10 +52,9 @@ function parse(v: unknown): SavedView | undefined {
     out.panelScrollTop = v.panelScrollTop;
   }
   if ("canvas" in v) {
-    const c = v.canvas;
-    if (!obj(c) || !allowed(c, ["mode", "left", "top"]) || !within(c.left, 0, 100000) || !within(c.top, 0, 100000)) return;
-    if (c.mode !== "actual" && c.mode !== "width" && c.mode !== "window" && !within(c.mode, Number.MIN_VALUE, 2.5)) return;
-    out.canvas = { mode: c.mode, left: c.left, top: c.top };
+    const canvas = parseCanvas(v.canvas);
+    if (!canvas) return;
+    out.canvas = canvas;
   }
   return out;
 }
@@ -61,14 +68,14 @@ function readEntries(s: Store): Entry[] {
   if (!Array.isArray(rows)) return [];
   const seen = new Set<string>();
   const good: Entry[] = [];
-  for (const r of rows.slice(0, 32)) {
+  for (const r of rows.slice(0, locationLimit)) {
     if (!Array.isArray(r) || r.length !== 2 || !validKey(r[0]) || seen.has(r[0])) continue;
     const snapshot = parse(r[1]);
     if (snapshot) { seen.add(r[0]); good.push([r[0], snapshot]); }
   }
   return good;
 }
-export function createSavedWorkViews(storage: () => Store = () => window.localStorage) {
+export function createSavedWorkViews(storage: () => Store) {
   return {
     read(o: ViewOwner | undefined): SavedView | undefined {
       const key = savedViewOwnerKey(o); if (!key) return;
@@ -85,9 +92,45 @@ export function createSavedWorkViews(storage: () => Store = () => window.localSt
         const next = parse({ ...old, ...safe });
         if (!next) return false;
         if (old && JSON.stringify(old) === JSON.stringify(next)) return true;
-        s.setItem(slot, JSON.stringify([[key, next], ...rows.filter(([k]) => k !== key)].slice(0, 32)));
+        s.setItem(slot, JSON.stringify([[key, next], ...rows.filter(([k]) => k !== key)].slice(0, locationLimit)));
         return true;
       } catch { return false; } // Existing session cache and actual UI continue working.
     },
   };
+}
+
+export const savedViews = createSavedWorkViews(() => window.localStorage);
+
+export function canvasRememberKey(editor: ViewEditor, library: string | undefined, work: string | null) {
+  return work ? JSON.stringify([editor, library || null, work]) : undefined;
+}
+
+// A tab can retain a view before joining a library. Never promote automatic layout to a saved preference.
+const viewStorage = "wildbench.canvas-view.v1";
+const canvasLocations = new Map<string, SavedCanvas>();
+
+export function readLocation(key: string | undefined): SavedCanvas | undefined {
+  if (!key) return;
+  const memory = canvasLocations.get(key);
+  if (memory) return memory;
+  try {
+    const entries: unknown = JSON.parse(sessionStorage.getItem(viewStorage) ?? "[]");
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries.slice(0, locationLimit)) {
+      if (Array.isArray(entry) && entry[0] === key) return parseCanvas(entry[1]);
+    }
+  } catch { /* Session preferences are optional when browser storage is disabled. */ }
+}
+
+export function rememberLocation(key: string, location: SavedCanvas) {
+  const old = canvasLocations.get(key);
+  if (old?.mode === location.mode && old.left === location.left && old.top === location.top) return;
+  canvasLocations.delete(key);
+  canvasLocations.set(key, location);
+  while (canvasLocations.size > locationLimit) canvasLocations.delete(canvasLocations.keys().next().value!);
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(viewStorage) ?? "[]");
+    const prior = Array.isArray(raw) ? raw.filter(entry => Array.isArray(entry) && typeof entry[0] === "string" && entry[0] !== key) : [];
+    sessionStorage.setItem(viewStorage, JSON.stringify([[key, location], ...prior].slice(0, locationLimit)));
+  } catch { /* Browser memory still retains this session. */ }
 }

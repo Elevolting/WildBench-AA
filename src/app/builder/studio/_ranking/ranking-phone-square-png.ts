@@ -1,7 +1,7 @@
+import { textDigest } from "../../../../shared/document-digest";
 import { competitionRanks, type RankedModel, type SortDirection } from "../../../../shared/ranking";
-import { publicationArchive } from "../../../../shared/publication-archive";
-import { parsePngQuality } from "../../chart-library/export-chart-png";
-import { planMatrixPages } from "../_matrix/matrix-paged-png";
+import { selectedPngQuality } from "../../chart-library/export-chart-png";
+import { checkPageRows, downloadPngPages, type PngPages } from "../paged-png";
 
 import { phoneParticipantLabels } from "./phone-participant-labels";
 
@@ -13,7 +13,6 @@ const modelLeading = 16;
 const sourceLeading = 16;
 const sourceSize = 13;
 const stripInset = 13;
-const maxBytes = 32 * 1024 * 1024;
 const ink = "#201b2d";
 const muted = "#514a60";
 const accent = "#6d28d9";
@@ -80,9 +79,7 @@ async function phoneIdentityLabels(models: readonly RankedModel[], typed = phone
     if (row.participant) return "";
     if (!row.endpoint && (!row.serviceTier || publicTierNames.has(row.serviceTier.trim().toLowerCase())) &&
         labelCounts.get(labels[index]) === 1) return "";
-    const key = new TextEncoder().encode("wildbench-phone-configuration/v1:" + row.rowId);
-    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", key));
-    return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("").toUpperCase();
+    return (await textDigest("wildbench-phone-configuration/v1:" + row.rowId)).toUpperCase();
   }));
   return labels.map((label, i) => {
     const digest = digests[i];
@@ -101,24 +98,26 @@ function encoded(canvas: HTMLCanvasElement): Promise<Blob> {
 
 export type PhoneSquareReview = { image: Blob; pages: number };
 
-export async function previewPhoneSquareRanking(input: PhoneRanking): Promise<PhoneSquareReview> {
-  const review = await renderPhoneSquareRanking(input, true);
-  if (!review) throw new Error("手机分享预览没有可显示的页面。");
-  return review;
+export function previewPhoneSquareRanking(input: PhoneRanking): Promise<PhoneSquareReview> {
+  return withPhonePages(input, async ({ groups, render, quality }) => {
+    const image = await render(groups[0], 0);
+    if (selectedPngQuality() !== quality) throw new Error("PNG 分辨率已变化，请重新预览。");
+    return { image, pages: groups.length };
+  });
 }
 
-export async function phoneSquareRankingPng(input: PhoneRanking, verify?: () => Promise<void>) {
-  await renderPhoneSquareRanking(input, false, verify);
+export function phoneSquareRankingPng(input: PhoneRanking, verify?: () => Promise<void>) {
+  return withPhonePages(input, pages => downloadPngPages(pages, "ranking-phone-square.zip", verify));
 }
 
-async function renderPhoneSquareRanking(input: PhoneRanking, firstPageOnly: boolean, verify?: () => Promise<void>): Promise<PhoneSquareReview | undefined> {
+async function withPhonePages<T>(input: PhoneRanking, consume: (pages: PngPages) => Promise<T>): Promise<T> {
+  const quality = selectedPngQuality();
   const { models, title, caption, order, source, direction, format } = input;
   const ids = models.map(item => item.rowId ?? "");
   // Reuse the identity and size checks before projecting the public rows.
-  planMatrixPages(ids, maxRows);
+  checkPageRows(ids);
   const ranks = competitionRanks(models, direction);
   const names = await phoneIdentityLabels(models, input.participantLabels);
-  const quality = parsePngQuality(document.documentElement.dataset.pngQuality ?? null);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size * quality;
   try {
@@ -186,14 +185,7 @@ async function renderPhoneSquareRanking(input: PhoneRanking, firstPageOnly: bool
     const basis = max / magnitude - min / magnitude || 1;
     const scale = (score: number) => ((score / magnitude - min / magnitude) / basis) * (inner - 36);
     const zero = scale(0);
-    const files: Array<[string, Uint8Array | string]> = [];
-    const pages: Array<{ page: number; file: string; first: number; last: number; sha256: string }> = [];
-    let total = 0;
-    for (const [index, { start, end }] of groups.entries()) {
-      await verify?.();
-      if (parsePngQuality(document.documentElement.dataset.pngQuality ?? null) !== quality) {
-        throw new Error("PNG 分辨率已变化，请重新导出。");
-      }
+    const render: PngPages["render"] = ({ start, end }, index) => {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, size, size);
       ctx.fillStyle = accent;
@@ -233,29 +225,9 @@ async function renderPhoneSquareRanking(input: PhoneRanking, firstPageOnly: bool
       ctx.font = font(500, 12);
       ctx.fillText("第 " + (index + 1) + "/" + groups.length + " 页 · 第 " + (start + 1) + "–" + end + " 项" + (input.watermark ? " · WildBench-AA" : ""),
         margin, footTop + sourceLines.length * sourceLeading);
-      const image = await encoded(canvas);
-      if (firstPageOnly) return { image, pages: groups.length };
-      const bytes = new Uint8Array(await image.arrayBuffer());
-      total += bytes.length;
-      if (total > maxBytes - 65536) throw new RangeError("方形分页超出 32 MiB；请选标准 2×后重试。");
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      const sha256 = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
-      const file = "page-" + String(index + 1).padStart(2, "0") + ".png";
-      files.push([file, bytes]);
-      pages.push({ page: index + 1, file, first: start + 1, last: end, sha256 });
-    }
-    await verify?.();
-    if (parsePngQuality(document.documentElement.dataset.pngQuality ?? null) !== quality) {
-      throw new Error("PNG 分辨率已变化，请重新导出。");
-    }
-    files.push(["manifest.json", JSON.stringify({ version: 1, layout: "phone-square",
-      totalRows: models.length, pageRows: maxRows, quality, pages }, null, 2) + "\n"]);
-    const url = URL.createObjectURL(new Blob([publicationArchive(files, maxBytes)], { type: "application/zip" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "ranking-phone-square.zip";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return encoded(canvas);
+    };
+    return await consume({ layout: "phone-square", totalRows: models.length, pageRows: maxRows, quality, groups, render });
   } finally {
     canvas.width = 0;
     canvas.height = 0;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Item } from "../../../../shared/work-items";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { pinWorkDestination } from "../../work-session-headers";
-import { verifyExportHead } from "../live-export-head";
+import { verifyExportHead } from "../../live-export-head";
 import { WorkConflict } from "../work-conflict";
 import { observationPageSize } from "./observation-page";
 import type { Observation, observationWork } from "./observation-work";

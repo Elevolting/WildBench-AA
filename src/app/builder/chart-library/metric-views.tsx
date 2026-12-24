@@ -12,8 +12,9 @@ import { ChartReadout } from "../chart-tooltip";
 import { chartTheme } from "../chart-theme";
 import type { AxisTickPosition } from "../model-axis-tick";
 import { scoreAxis } from "../model-ranking";
-import { ScoreChart, type ColumnAxis } from "../score-chart";
-import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import { ScoreChart } from "../score-chart";
+import type { ColumnAxis } from "../score-chart-data";
+import { formatValue, type ChartMeasure, type MetricChartSpec, type MetricRow } from "../../../shared/charts/chart-spec";
 import { radarOutline, SeriesLegend } from "./series-legend";
 import { RankView } from "./rank-view";
 import { radarLabels } from "./radar-labels";
@@ -66,18 +67,19 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
     else setLocalSelection(index);
   }
   const measure = spec.measures[selected];
+  const caption = <span className={styles.metricCaption}>指标<span>{measure.label}</span></span>;
   return (
     <>
-      {sample ? <p className={styles.inlineNote}>{measure.label} · {measure.better === "higher" ? "越高越好" : "越低越好"}</p> : <div className={styles.controls}>
-        <PaperTool name="metric" caption={<label>指标<span style={{ overflowWrap: "anywhere" }}>{measure.label}</span></label>}>
+      <div className={styles.controls}>
+        {sample ? caption : <PaperTool name="metric" caption={caption}>
           <label>指标
             <select id="library-metric-select" data-export-selected-label="true" value={selected} onChange={e => setSelected(Number(e.target.value))}>
               {spec.measures.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
             </select>
           </label>
-        </PaperTool>
+        </PaperTool>}
         <span>{measure.better === "higher" ? "越高越好" : "越低越好"} · 显示全部有效项</span>
-      </div>}
+      </div>
       {appearance.onGalleryColumnActivate && <PaperTool name="column-hint">
         <p className={styles.inlineNote} data-export-exclude="true">点柱子可改颜色和显示标签，不改分数。</p>
       </PaperTool>}

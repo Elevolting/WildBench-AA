@@ -1,4 +1,4 @@
-import type { ChartExample } from "./chart-examples";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
 export const bandLineExample: ChartExample = {
   id:"template-band-line", spec:{
     kind:"band-line", title:"质量随轮次变化", description:"单一轨迹的中值与原始上下界，保留缺测和显式断开，可改为自己的观测。",

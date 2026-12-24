@@ -1,6 +1,6 @@
 import { figureColumnVisualOrder, figureRankColumnKey, figureRankColumnOptions, figureVisibleColumnIndices,
   type FigureFrame, type FigureRankColumn } from "../../../shared/figure-frame";
-import type { MetricChartSpec } from "./chart-spec";
+import type { MetricChartSpec } from "../../../shared/charts/chart-spec";
 
 export interface Rank {
   rank: number;

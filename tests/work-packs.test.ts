@@ -11,7 +11,7 @@ import { sampleHeaders, parseSnapshot } from "../src/shared/work-library";
 import { preserveMeasurement } from "../src/shared/score-measurement";
 import { readDocumentJson } from "../src/shared/document-json";
 import fixture from "./work-pack-synthetic.json";
-import original from "../src/app/builder/example.json";
+import original from "../src/shared/catalog/example.json";
 
 function open(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "work-packs-"));

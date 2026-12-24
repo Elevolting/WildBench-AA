@@ -44,7 +44,7 @@ function fixture(t:TestContext){
   return {store,writes,requests,memory,get markerWrites(){return markerWrites;},
     open:async()=>{store.refresh(id);await Promise.all(store.pending());assert.equal(store.read().base?.id,id);assert.equal(store.read().status,"saved");},
     hold(){const seen=new Promise<void>(ok=>{lockSeen=ok;});wait=new Promise<void>(ok=>{release=ok;});return seen;},
-    resume(){release();},fork(){assert.ok(visible);store.save(visible,true);return Promise.all(store.pending());},loseAfterSend(){switchedAfterSend=true;}};
+    resume(){release();},fork(){assert.ok(visible);store.fork(visible);return Promise.all(store.pending());},loseAfterSend(){switchedAfterSend=true;}};
 }
 test("a fresh saved native copy cannot establish its first marker after leaving and rejoining the library",async t=>{
   const x=fixture(t);await x.open();const seen=x.hold(),done=x.fork();await seen;

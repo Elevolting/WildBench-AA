@@ -3,6 +3,7 @@ import {useRef,useState} from "react";
 import {approvedTimeUnits,convertTimeDraftValues,migrateTimeColumnLayout,readMatrixUnitLabels,registerMatrixTimeColumnUnit} from "../../../../shared/matrix-column-unit";
 import type {MatrixDraft} from "../../../../shared/matrix-document";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 type Scope={library?:string;work?:string|null;version?:number};
 type UnitOperation="label"|"register"|"convert";
@@ -90,7 +91,7 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
   return <>
     <button ref={trigger} type="button" disabled={!allowed} onClick={show}>指标列单位…</button>
     {notice&&<p role="status">{notice}</p>}
-    <dialog className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.scopeDialog}`} ref={dialog} aria-labelledby="matrix-unit-dialog-title" onCancel={e=>{e.preventDefault();close();}}>
+    <dialog className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.scopeDialog}`} ref={dialog} aria-labelledby="matrix-unit-dialog-title" onCancel={e=>{e.preventDefault();close();}}>
       <header><h2 id="matrix-unit-dialog-title">指标列单位</h2></header>
       <div className={ui.rectangleBody}>
       <label>指标列 <select value={column} disabled={busy||stale} onChange={e=>choose(e.target.value)}>
@@ -147,7 +148,7 @@ export function MatrixColumnUnitControl({draft,scope,disabled,commit}:{
       {stale&&<p role="alert">作品版本已变化，请重新选择指标列。</p>}
       {(issue||error)&&<p role="alert">{issue||error}</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" onClick={close} disabled={busy}>取消单位设置</button>
         <button className={ui.unitCommit} type="button" onClick={()=>void apply()} disabled={busy||stale||!measure||!valid}>
           {kind==="convert"?"确认换算整列":kind==="register"?"确认登记原单位":"保存展示注记"}

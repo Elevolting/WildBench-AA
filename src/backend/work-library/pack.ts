@@ -8,7 +8,8 @@ import { retainMeasurement } from "../../shared/score-measurement";
 import { object, validateBoard } from "../../shared/work-library";
 import builtin from "./pack-builtin.json";
 import { protect } from "./routes";
-import type { DatabaseSync, WorkStore } from "./store";
+import { connect, type DatabaseSync } from "./database";
+import type { WorkStore } from "./store";
 
 function invalid(message: string): never { throw new TypeError(message); }
 function digest(value: unknown) {
@@ -53,8 +54,7 @@ export class PackLibrary {
     const path = join(folder, "catalog.sqlite");
     const file = lstatSync(path, { throwIfNoEntry: false });
     if (file && !file.isFile()) invalid("资料包路径不可用。");
-    const sqlite = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new(path: string) => DatabaseSync };
-    this.db = new sqlite.DatabaseSync(path);
+    this.db = connect(path, { readOnly: false });
     try {
       chmodSync(path, 0o600);
       this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;

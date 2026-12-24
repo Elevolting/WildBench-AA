@@ -1,3 +1,4 @@
+import { fail, invalid } from "./errors";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { evaluationRequestText, type EvaluationBatch, type EvaluationCell, type EvaluationReceipt,
@@ -5,9 +6,10 @@ import { evaluationRequestText, type EvaluationBatch, type EvaluationCell, type 
 import { HistoryEvaluationChecks } from "../../shared/evaluation-record";
 import type { JsonObject } from "../../shared/document-json";
 import { parseSnapshot, validId, validateBoard, type WorkSnapshot } from "../../shared/work-library";
-import { binding, checkBatch, fail, fieldKey, keys, planImport, type ChangePlan } from "./evaluation-changes";
+import { binding, checkBatch, fieldKey, keys, planImport, type ChangePlan } from "./evaluation-changes";
 import { publicationSchema } from "./publications";
-import type { DatabaseSync, SaveRequest, Snapshot } from "./store";
+import { writeTransaction, type DatabaseSync } from "./database";
+import type { SaveRequest, Snapshot } from "./revisions";
 
 function sealed(table: string, condition: string) {
   return ["UPDATE", "DELETE", "INSERT"].map(operation =>
@@ -46,12 +48,12 @@ const installed = (db: DatabaseSync) => Number(db.prepare("PRAGMA user_version")
 const operation = (batchId: string, id: string) => "eval:" + batchId + ":" + id;
 
 function decode(row: Row): EvaluationReceipt {
-  if (typeof row.receipt !== "string" || hash(row.receipt) !== row.digest) fail();
+  if (typeof row.receipt !== "string" || hash(row.receipt) !== row.digest) invalid();
   const receipt: EvaluationReceipt = JSON.parse(row.receipt);
   if (!validId(receipt.batchId) || receipt.batchId !== row.batch_id || receipt.requestDigest !== row.request_digest ||
       !Array.isArray(receipt.targets) || !receipt.targets.length ||
       (receipt.undoBinding !== undefined && (receipt.kind !== "undo" || receipt.undoBinding !== "participant-v1")) ||
-      new Date(receipt.createdAt).toISOString() !== receipt.createdAt) fail();
+      new Date(receipt.createdAt).toISOString() !== receipt.createdAt) invalid();
   return receipt;
 }
 
@@ -61,7 +63,7 @@ export function list(db: DatabaseSync) {
 }
 
 export function lookup(db: DatabaseSync, batchId: string, digest?: string) {
-  if (!validId(batchId) || (digest !== undefined && !/^[0-9a-f]{64}$/.test(digest))) fail();
+  if (!validId(batchId) || (digest !== undefined && !/^[0-9a-f]{64}$/.test(digest))) invalid();
   if (!installed(db)) return null;
   const row = db.prepare("SELECT * FROM evaluation_batches WHERE batch_id=?").get(batchId) ??
     (digest && db.prepare("SELECT * FROM evaluation_batches WHERE request_digest=?").get(digest));
@@ -73,9 +75,9 @@ export function lookup(db: DatabaseSync, batchId: string, digest?: string) {
 
 function load(db: DatabaseSync, read: Read, id: string, version: number, checks?: HistoryEvaluationChecks) {
   const row = db.prepare("SELECT * FROM revisions WHERE id=? AND version=?").get(id, version);
-  if (!row) fail();
+  if (!row) invalid();
   const snapshot = read(row);
-  if ("kind" in snapshot.body) fail();
+  if ("kind" in snapshot.body) invalid();
   return parseSnapshot(snapshot as unknown as JsonObject, checks);
 }
 
@@ -97,14 +99,14 @@ function previous(db: DatabaseSync, id: string, end: number, start = 0) {
   const reversed = new Map<string, Set<string>>();
   for (const row of rows) {
     const receipt = decode(row);
-    const target = receipt.targets.find(t => t.id === id) ?? fail();
+    const target = receipt.targets.find(t => t.id === id) ?? invalid();
     const accepted = target.cells.filter(c => c.accepted);
     // Undo restores the ranking value, not a new measurement. For the
     // independent ledger, look through exactly the reverted fields to
     // recover the preceding state AND source (including no record at all).
     // When examining later edits, even a reversal still counts as an edit.
     if (start === 0 && receipt.kind === "undo") {
-      reversed.set(receipt.undoOf ?? fail(), new Set(accepted.map(c => fieldKey(c.rowId, c.field))));
+      reversed.set(receipt.undoOf ?? invalid(), new Set(accepted.map(c => fieldKey(c.rowId, c.field))));
       continue;
     }
     for (const cell of accepted) {
@@ -117,7 +119,7 @@ function previous(db: DatabaseSync, id: string, end: number, start = 0) {
 
 function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt, head: number, timestamp: string, participantScoped = true): ChangePlan {
   const { id, acceptedVersion } = origin;
-  if (!acceptedVersion || acceptedVersion > head) fail();
+  if (!acceptedVersion || acceptedVersion > head) invalid();
   const after = load(db, read, id, acceptedVersion);
   const current = head === acceptedVersion ? after : load(db, read, id, head);
   const body = structuredClone(current.body) as unknown as JsonObject;
@@ -144,7 +146,7 @@ function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt,
   for (const cell of relevant) {
     const { rowId, field, projected } = cell;
     const row = currentRows.get(rowId);
-    const original = originalRows.get(rowId) ?? fail();
+    const original = originalRows.get(rowId) ?? invalid();
     const key = fieldKey(rowId, field);
     const accepted = !!row && !blocked.has(key);
     const value = field !== "latencyMs" && projected && row ? row[field] : undefined;
@@ -171,7 +173,7 @@ function undoPlan(db: DatabaseSync, read: Read, origin: EvaluationTargetReceipt,
 function originalTarget(db: DatabaseSync, batchId: string, id: string) {
   const original = lookup(db, batchId);
   const target = original?.targets.find(t => t.id === id);
-  if (original?.kind !== "import" || !target?.acceptedVersion) fail();
+  if (original?.kind !== "import" || !target?.acceptedVersion) invalid();
   return target;
 }
 
@@ -200,7 +202,7 @@ function persist(db: DatabaseSync, append: Append, plans: ChangePlan[], receipt:
   if (!plans.some(p => p.target.acceptedVersion !== null)) fail("NO_CHANGE");
   if (!installed(db)) {
     const version = db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version !== 5 && version !== 6 && version !== 7 && version !== 8) fail();
+    if (version !== 5 && version !== 6 && version !== 7 && version !== 8) invalid();
     if (version === 5) for (const sql of publicationSchema) db.exec(sql);
     for (const sql of evaluationSchema) db.exec(sql);
     db.exec("PRAGMA user_version=9");
@@ -224,19 +226,15 @@ export function commit(db: DatabaseSync, read: Read, append: Append, library: st
   if (undo) {
     keys(data, ["library", "operationId", "baseVersion"]);
     if (reversal.library !== library || !validId(reversal.operationId) || !validId(undo.id) || !validId(undo.batchId) ||
-        !Number.isSafeInteger(reversal.baseVersion) || reversal.baseVersion < 1) fail();
+        !Number.isSafeInteger(reversal.baseVersion) || reversal.baseVersion < 1) invalid();
   } else checkBatch(batch, library);
   const batchId = undo ? reversal.operationId : batch.batchId;
   const request = undo ? evaluationRequestText(reversal, undo.batchId, undo.id) : evaluationRequestText(batch);
-  if (Buffer.byteLength(request) > 8 * 1024 * 1024) fail();
+  if (Buffer.byteLength(request) > 8 * 1024 * 1024) invalid();
   const requestDigest = hash(request);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  return writeTransaction(db, () => {
     const existing = lookup(db, batchId, requestDigest);
-    if (existing) {
-      db.exec("COMMIT");
-      return { receipt: existing, replay: true };
-    }
+    if (existing) return { receipt: existing, replay: true };
     const createdAt = new Date().toISOString();
     let plans: ChangePlan[];
     if (undo) {
@@ -247,12 +245,8 @@ export function commit(db: DatabaseSync, read: Read, append: Append, library: st
     const receipt: EvaluationReceipt = { batchId, requestDigest, createdAt, kind: undo ? "undo" : "import",
       ...(undo ? { undoOf: undo.batchId, undoBinding: "participant-v1" as const } : {}), targets: plans.map(p => p.target) };
     persist(db, append, plans, receipt, request);
-    db.exec("COMMIT");
     return { receipt, replay: false };
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 export function verifyLedger(db: DatabaseSync, read: Read, deep: boolean) {
@@ -261,35 +255,35 @@ export function verifyLedger(db: DatabaseSync, read: Read, deep: boolean) {
       db.prepare(`SELECT 1 FROM revisions r LEFT JOIN evaluation_targets t ON r.id=t.id AND r.version=t.accepted_version
         WHERE substr(r.operation_id,1,5)='eval:' AND t.batch_id IS NULL`).get() ||
       db.prepare(`SELECT 1 FROM evaluation_batches b WHERE NOT EXISTS
-        (SELECT 1 FROM evaluation_targets t WHERE t.batch_id=b.batch_id AND t.accepted_version IS NOT NULL)`).get()) fail();
+        (SELECT 1 FROM evaluation_targets t WHERE t.batch_id=b.batch_id AND t.accepted_version IS NOT NULL)`).get()) invalid();
   if (!deep) return;
   for (const row of db.prepare("SELECT * FROM evaluation_batches ORDER BY seq").iterate()) {
     const receipt = decode(row);
-    if (typeof row.request !== "string" || hash(row.request) !== receipt.requestDigest) fail();
+    if (typeof row.request !== "string" || hash(row.request) !== receipt.requestDigest) invalid();
     const raw = JSON.parse(row.request);
     const { createdAt, batchId, undoOf } = receipt;
     let plans: ChangePlan[];
     if (receipt.kind === "undo" && undoOf) {
       if (raw.undoOf !== undoOf || !validId(raw.id) || !Number.isSafeInteger(raw.baseVersion) ||
-          evaluationRequestText(raw, undoOf, raw.id) !== row.request) fail();
+          evaluationRequestText(raw, undoOf, raw.id) !== row.request) invalid();
       // Verify immutable old receipts with the historical acceptance rule;
       // never apply that rule to a new preview or new commit. A legacy
       // receipt cannot retroactively invalidate a saved user's library.
       plans = [undoPlan(db, read, originalTarget(db, undoOf, raw.id), raw.baseVersion, createdAt,
         receipt.undoBinding === "participant-v1")];
     } else {
-      if (receipt.kind !== "import" || undoOf || evaluationRequestText(raw) !== row.request) fail();
+      if (receipt.kind !== "import" || undoOf || evaluationRequestText(raw) !== row.request) invalid();
       const batch = { ...raw, batchId };
       checkBatch(batch, batch.library);
       plans = importPlans(db, read, batch, createdAt, true);
     }
     const targets = db.prepare("SELECT * FROM evaluation_targets WHERE batch_id=? ORDER BY id").all(batchId);
-    if (targets.length !== plans.length || !isDeepStrictEqual(plans.map(p => p.target), receipt.targets)) fail();
+    if (targets.length !== plans.length || !isDeepStrictEqual(plans.map(p => p.target), receipt.targets)) invalid();
     for (const [i, plan] of plans.entries()) {
       const { id, acceptedVersion, baseVersion } = plan.target;
       if (targets[i].id !== id || targets[i].base_version !== baseVersion || targets[i].accepted_version !== acceptedVersion ||
-          targets[i].undo_of !== (undoOf ?? null)) fail();
-      if (acceptedVersion && !isDeepStrictEqual(load(db, read, id, acceptedVersion).body, plan.body)) fail();
+          targets[i].undo_of !== (undoOf ?? null)) invalid();
+      if (acceptedVersion && !isDeepStrictEqual(load(db, read, id, acceptedVersion).body, plan.body)) invalid();
     }
   }
 }

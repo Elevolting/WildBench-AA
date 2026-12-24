@@ -1,3 +1,4 @@
+import type { WorkAttempt } from "../../work-attempt";
 import { useEffect, useRef, useState } from "react";
 import { assertBenchmarkEditionMatrixUpdate, readBenchmarkEditionMatrixWork, type BenchmarkEditionMatrixWork }
   from "../../../../shared/charts/benchmark-edition-matrix-work";
@@ -7,10 +8,9 @@ import { joinedHeaders } from "../../work-session-headers";
 import { benchmarkEditionEditOperation, prepareStudioBenchmarkEditionSave, readStudioBenchmarkEditionItem }
   from "./studio-benchmark-edition-work";
 import { ProtectedMatrixSaveUnconfirmed } from "./studio-protected-matrix-transport";
-import type { LinkedAttempt } from "./studio-linked-work";
 
 type Saved = { item: Item; work: BenchmarkEditionMatrixWork; undo: string[]; sequence: number };
-type Pending = { base: Saved; next: string; attempt: LinkedAttempt<Item>; undo: boolean };
+type Pending = { base: Saved; next: string; attempt: WorkAttempt<Item>; undo: boolean };
 type Export = (saved: Saved, check: () => Promise<void>) => Promise<void>;
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 

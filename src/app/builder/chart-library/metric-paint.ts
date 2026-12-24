@@ -2,7 +2,7 @@ import { paints, seriesPaint, validFigureOverrideId, type FigureStyle } from "..
 import { distinguishSeries, modelSeriesStyle } from "./series-identity";
 import { markContrast } from "./chart-bar-fill";
 import { figureRows, figureInk } from "../figure-paint";
-import type { ChartSpec, MetricRow } from "./chart-spec";
+import type { ChartSpec, MetricRow } from "../../../shared/charts/chart-spec";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
 
 // Legacy chart rows have no permanent row IDs. Keep slots stable across value
@@ -140,7 +140,7 @@ export function heatCell(style: FigureStyle, normalized: number) {
 }
 
 /** This maps the actual mark encoding, not the legacy provider-color selector. */
-export function chartStyleMode(kind: import("./chart-spec").ChartSpec["kind"]) {
+export function chartStyleMode(kind: import("../../../shared/charts/chart-spec").ChartSpec["kind"]) {
   switch (kind) {
     case "column": case "category": case "multiples": return "bars";
     case "scatter": case "frontier": return "scatter";

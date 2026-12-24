@@ -1,11 +1,11 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {renderToStaticMarkup} from "react-dom/server";
-import {MODEL_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 import {customModel,parseCustomData} from "../src/shared/model-card-records";
-import {benchmarksForModel} from "../src/app/builder/model-benchmark-library";
+import {benchmarksForModel} from "../src/shared/catalog/model-benchmark-library";
 import {ModelBenchmarkPanel} from "../src/app/builder/model-benchmark-panel";
-import {filterCatalog,isFirstParty,type CatalogFilters} from "../src/app/builder/_catalog/model-library-filter";
+import {filterCatalog,isFirstParty,type CatalogFilters} from "../src/shared/catalog/model-library-filter";
 
 test("independently authored exact namesake cannot inherit known public results merely from name/provider",()=>{
   const language=MODEL_CATEGORIES.find(c=>c.id==="language")!;

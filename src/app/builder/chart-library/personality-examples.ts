@@ -1,6 +1,6 @@
-import { domains, omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscience-snapshot";
-import { brandExamples } from "../brand-examples";
-import type { ChartMeasure, MetricRow } from "./chart-spec";
+import { domains, omniscienceModels, omniscienceSource, omniscienceUrl } from "../../../shared/catalog/charts/omniscience-snapshot";
+import { brandExamples } from "../../../shared/catalog/brand-examples";
+import type { ChartMeasure, MetricRow } from "../../../shared/charts/chart-spec";
 
 const names = ["Natural Sounding", "Lexically Varied", "Eloquent", "Literate", "Metaphorical", "Concise", "Analytical", "Creative", "Formal", "Warm", "Direct", "Detailed", "Optimistic", "Skeptical", "Empathetic", "Playful", "Precise", "Reflective", "Persuasive", "Structured", "Curious", "Cautious", "Confident", "Conversational", "Imaginative", "Patient", "Practical", "Nuanced", "Expressive", "Reserved"];
 const measures: ChartMeasure[] = names.map((label) => ({ label, format: "number", better: "higher", scale: "linear", reversed: false }));

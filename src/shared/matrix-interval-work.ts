@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "./document-json";
+import { readDocumentJson, sameDocumentValue, type JsonValue } from "./document-json";
 import { readIntervalMatrixCodec, serializeIntervalMatrixCodec, type IntervalMatrixCodec } from "./matrix-document";
 import { defaultMatrixPresentation } from "./matrix-presentation";
 import type { MetricRow } from "./charts/chart-spec";
@@ -7,12 +7,15 @@ export const intervalMatrixWorkHeader = "X-WildBench-Matrix-Work";
 export const intervalMatrixWorkMode = "interval-v3";
 
 /** Treat a mismatched version/metadata claim as a candidate too, so strict reading can refuse it. */
+export function isIntervalMatrixWorkEnvelope(raw: JsonValue): boolean {
+  return raw !== null && typeof raw === "object" && !Array.isArray(raw) &&
+    (raw.version === 3 || Object.hasOwn(raw, "intervalTransfer"));
+}
+
 export function isIntervalMatrixWorkText(text: unknown): boolean {
   if (typeof text !== "string") return false;
   try {
-    const raw = readDocumentJson(text);
-    return raw !== null && typeof raw === "object" && !Array.isArray(raw) &&
-      (raw.version === 3 || Object.hasOwn(raw, "intervalTransfer"));
+    return isIntervalMatrixWorkEnvelope(readDocumentJson(text));
   } catch {
     return false; // Ordinary invalid files still reach the ordinary validator.
   }

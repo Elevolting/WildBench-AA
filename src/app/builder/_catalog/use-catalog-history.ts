@@ -1,7 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { CatalogFilters } from "./model-library-filter";
-import { dateLabels } from "../catalog-browse-groups";
-import { universityFilter } from "../university-entries";
+import type { CatalogFilters } from "../../../shared/catalog/model-library-filter";
+import { dateLabels } from "../../../shared/catalog/catalog-browse-groups";
+import { universityFilter } from "../../../shared/catalog/university-entries";
 import type { CardPosition } from "./use-model-library-position";
 import { hasUnsavedChanges } from "../use-unsaved-warning";
 

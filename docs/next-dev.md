@@ -1,6 +1,8 @@
-# WildBench-AA 下一轮 dev 开发方向
+# WildBench-AA 开发路线与阶段验收
 
-调研日期为 2026 年 12 月 1 日。基线为 `1.0.5-dev-202612012109`。本轮先交付用户点名的**模型胶囊编辑**。接下来的一个开发增量，建议集中做**可编辑矩阵备份与恢复**。下表的候选项供后续选题，按独立功能验收。[调研基线 57831ce](https://github.com/Elevolting/WildBench-AA/tree/57831ce9464b5cb7cc0a0971a5766283d5ac0f89)
+本文保留从 1.0.5 到 M24 的方案和当时的验收依据。M21–M24 已归入 [dev 的 M24 修订](https://github.com/Elevolting/WildBench-AA/commit/6875107c35724a55af4fa84b5ff977f563b7e3ce)。2.0.0 的当前范围见[重构与交付](../goal.md)，启动与备份见[本机说明](2.0.0-local-delivery.md)。
+
+调研日期为 2026 年 12 月 1 日。基线为 `1.0.5-dev-202612012109`。当时优先交付**模型胶囊编辑**。接下来的一个开发增量，建议集中做**可编辑矩阵备份与恢复**。下表的候选项供后续选题，按独立功能验收。[调研基线 57831ce](https://github.com/Elevolting/WildBench-AA/tree/57831ce9464b5cb7cc0a0971a5766283d5ac0f89)
 
 ## 本轮交付：先找到模型，再编辑一条
 
@@ -49,7 +51,7 @@ Studio 的「评测覆盖」逐列显示已测行数和参评行数。「名次�
 
 模型卡基线已有 261 个名称预设，其中 29 张附一手资料。下一批优先补证据粒度。Hugging Face 为模型说明和评测结果分别提供结构；Artificial Analysis 的 Coding Agent Index v2.1 公开了三个等权分项和每项重复次数。可以参考这些字段整理新快照，历史快照沿用其当时记录的口径。[Hugging Face 模型卡](https://huggingface.co/docs/hub/model-cards) · [Hugging Face 评测结果](https://huggingface.co/docs/hub/eval-results) · [Artificial Analysis 方法](https://artificialanalysis.ai/methodology/coding-agents-benchmarking)
 
-二次元模板已有画风、角色一致性、Tag 等维度。GenEval 的对象数量、颜色、位置任务适合借鉴来测试提示词遵循；画风偏好另用匿名配对投票，记录平局与缺测。优先取得一小组可重复评测的样图，再扩充版本覆盖。[GenEval 官方项目](https://github.com/djghosh13/geneval) · [现有矩阵预设](../src/app/builder/chart-library/release-presets.ts)
+二次元模板已有画风、角色一致性、Tag 等维度。GenEval 的对象数量、颜色、位置任务适合借鉴来测试提示词遵循；画风偏好另用匿名配对投票，记录平局与缺测。优先取得一小组可重复评测的样图，再扩充版本覆盖。[GenEval 官方项目](https://github.com/djghosh13/geneval) · [现有矩阵预设](../src/shared/catalog/charts/release-presets.ts)
 
 ## M8–M12：2.0.1 至 2.4.0 路线图
 
@@ -142,7 +144,7 @@ Studio 的「评测覆盖」逐列显示已测行数和参评行数。「名次�
 
 ## rc.3 规划：从 M12 接续
 
-基线：[`a2b2fe8`](https://github.com/Elevolting/WildBench-AA/commit/a2b2fe8afcab395ab213c45465f3e07065e9cfde)；以下为待实施与验收范围，不代表已经发布。保留 AA 榜排版、品牌、双库联动与高校卡两行规则。
+基线：[`a2b2fe8`](https://github.com/Elevolting/WildBench-AA/commit/a2b2fe8afcab395ab213c45465f3e07065e9cfde)；以下为 rc.3 计划中的实施与验收范围。保留 AA 榜排版、品牌、双库联动与高校卡两行规则。
 
 ## M13 · 试用问题清单与下拉交互
 
@@ -302,7 +304,9 @@ Studio 的「评测覆盖」逐列显示已测行数和参评行数。「名次�
 - 将名称、别名、版本、状态、发布日期、来源链接、核验日期与评测集／分区、指标方向、单位、运行配置和成绩关联。组合页能追到组件和原始证据，组件页能反查可用组合。复用 `model-preset-catalog.ts`、`model-benchmark-library.ts` 和现有双库，保留用户别名、改色、手改值及历史快照。验证更新前预览差异、冲突保留、取消零写入、重复更新不增重、回退和离线回读，不在打开页面时强制联网。
 - 用一份组合榜串起「查来源 → 新建组合 → 改数据 → 选预设并定制 → 套外框 → 切图 → 保存 → 另一浏览器回读 → 发布」；老作品也复跑。按 rc.3 阶段候选检查包清单、锁文件、运行版本、构建 ID 与实际源码一致；保留残余问题及复跑入口，经独验后按整 M 备份。正式 rc.3 的版本、最终集成独验与冻结在 M24 结清。
 
-## 执行与交付边界
+## M13–M20 云端阶段的执行与交付边界
+
+以下三条记录当时的隔离开发和备份范围。当前版本的交付目标见[项目目标](../goal.md)。
 
 1. 仅在隔离云端工作区开发。按可用能力安排 Astra 6.3 Max 集成、两位 High 分别开发和独验，说明真实可用情况。重任务错峰。先读仓库 AGENTS、设计交接、相关本地 Next 文档和 `tests/ordinary-acceptance.md`。持续推进，有独立任务就继续，跨会话记录可恢复的下一步。
 2. Node 24，按仓库做相关检查，候选完成 lint、test、build。用生产产物 desk.cjs、新隔离库、普通地址主动加入，在 Chromium 与 Firefox 检查桌面 1440×900、手机模拟 390×844，窄屏 360 和 1366×768 定向复测。使用稳定 ID、测试 ID 或无障碍标识。对照实图和实际导出，保留失败、修复、同场景复测和可复跑路径。标清模拟与实机边界。不要把构建成功或自述当成 UI 实测。

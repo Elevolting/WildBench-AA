@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Pencil, Search, X } from "lucide-react";
-import { formatValue, type ChartMeasure, type MetricRow } from "./chart-library/chart-spec";
+import { formatValue, type ChartMeasure, type MetricRow } from "../../shared/charts/chart-spec";
 import { parseMatrixCellEdit, type NewMatrixParticipant } from "./matrix-store";
 import { ModelCapsuleContent } from "./model-capsule-editor";
 import { ModelLibraryPicker } from "./model-library-picker";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import styles from "./model-library.module.css";
 import motion from "./motion.module.css";

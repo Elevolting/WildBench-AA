@@ -1,4 +1,6 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { digestBytes } from "../document-digest";
+import { exactUtf8 } from "../document-text";
+import { exactNumberJsonWriter, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { readLinkedMatrixWorkDocument, type LinkedMatrixWorkDocument } from "../matrix-linked-work";
@@ -41,10 +43,6 @@ export interface ProtectedLinkedDocument {
   };
 }
 
-export function isProtectedLinkedEnvelope(input: unknown): boolean {
-  return !!input && typeof input === "object" && Object.hasOwn(input, "type") && "type" in input && input.type === format;
-}
-
 function fields(input: unknown, required: readonly string[], label: string, optional: readonly string[] = []): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input) || !required.every(key => Object.hasOwn(input, key)) ||
       Object.keys(input).some(key => !required.includes(key) && !optional.includes(key))) {
@@ -75,12 +73,7 @@ function list(value: unknown, label: string): unknown[] {
   return value;
 }
 
-function json(input: unknown, indent?: number) {
-  return JSON.stringify(input, (_, n: unknown) => {
-    if (typeof n === "number" && (!Number.isFinite(n) || Object.is(n, -0))) throw new TypeError("档位原值不得丢失非有限值或负零。");
-    return n;
-  }, indent);
-}
+const json = exactNumberJsonWriter("档位原值不得丢失非有限值或负零。");
 
 function nativeDocument(input: unknown) {
   const wire = fields(input, ["type", "version", "document", "privateOrigin"], "受保护档位图");
@@ -144,24 +137,8 @@ function nativeDocument(input: unknown) {
   return { native, document };
 }
 
-function strictJson(text: string) {
-  const input = readDocumentJson(text);
-  const seen: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") seen.push(new Set());
-    else if (match[0] === "}") seen.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const object = seen.at(-1);
-      if (object?.has(key)) throw new TypeError("私有档位图含重复字段。");
-      object?.add(key);
-    }
-  }
-  return input;
-}
-
 export function readProtectedLinkedDocument(text: string): ProtectedLinkedDocument {
-  return nativeDocument(strictJson(text)).document;
+  return nativeDocument(readUniqueDocumentJson(text, "私有档位图含重复字段。")).document;
 }
 
 export function serializeProtectedLinkedDocument(document: ProtectedLinkedDocument): string {
@@ -172,19 +149,6 @@ export function serializeProtectedLinkedDocument(document: ProtectedLinkedDocume
  * hashes or nested proof. Missing native samples/order are omitted, not zero. */
 export function projectPublicLinkedDocument(document: ProtectedLinkedDocument): NativeLinkedSpec {
   return nativeDocument(document).native;
-}
-
-function utf8(text: string) {
-  const bytes = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("原档位矩阵含无法按 UTF-8 原样保存的字符。");
-  }
-  return bytes;
-}
-
-async function sha(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const result = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(result), n => n.toString(16).padStart(2, "0")).join("");
 }
 
 function plan(head: LinkedMatrixSourceHead, selection: readonly string[]) {
@@ -250,8 +214,8 @@ function finish(prepared: ReturnType<typeof plan>, source: FrozenHead, targetDig
 export async function createProtectedLinkedDocument(head: LinkedMatrixSourceHead,
   selected: readonly string[]): Promise<ProtectedLinkedDocument> {
   const prepared = plan(head, selected);
-  const source = { ...prepared.source, rawSha256: await sha(utf8(prepared.raw)) };
-  return finish(prepared, source, await sha(utf8(namespace(source, prepared.rows))));
+  const source = { ...prepared.source, rawSha256: await digestBytes(exactUtf8(prepared.raw)) };
+  return finish(prepared, source, await digestBytes(exactUtf8(namespace(source, prepared.rows))));
 }
 
 /** Server must supply its own same-library active matrix row inside its write
@@ -262,9 +226,9 @@ export function verifyNewProtectedLinkedDocumentSync(offered: ProtectedLinkedDoc
   const candidate = nativeDocument(offered).document;
   const bound = candidate.privateOrigin.source;
   if (head.library !== bound.library || head.id !== bound.id || head.version !== bound.version ||
-      hash(utf8(head.raw)) !== bound.rawSha256) throw new TypeError("原档位矩阵的库、作品、活动版本或原字节已变化。");
+      hash(exactUtf8(head.raw)) !== bound.rawSha256) throw new TypeError("原档位矩阵的库、作品、活动版本或原字节已变化。");
   const prepared = plan(head, candidate.privateOrigin.rows.map(row => row.sourceRowId));
-  const expected = finish(prepared, bound, hash(utf8(namespace(bound, prepared.rows))));
+  const expected = finish(prepared, bound, hash(exactUtf8(namespace(bound, prepared.rows))));
   if (serializeProtectedLinkedDocument(expected) !== serializeProtectedLinkedDocument(candidate)) {
     throw new TypeError("初始原生档位与完整系列、初值或稳定来源绑定不一致。");
   }

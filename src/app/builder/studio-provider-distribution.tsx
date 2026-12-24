@@ -1,6 +1,6 @@
 import { useStylePreview } from "./chart-library/chart-preview";
 import { memo, useMemo } from "react";
-import { formatExactValue } from "./chart-library/chart-spec";
+import { formatExactValue } from "../../shared/charts/chart-spec";
 import type { ChartSurfaceTokens } from "./chart-theme";
 import type { FigureStyle } from "../../shared/figure-style";
 import { figureSurface } from "./figure-paint";

@@ -1,4 +1,4 @@
-import type { ChartMeasure } from "../../chart-library/chart-spec";
+import type { ChartMeasure } from "../../../../shared/charts/chart-spec";
 import { modelOrder, numericUnit, type ComparisonProps } from "./matrix-comparison";
 import { isMatrixEvaluationMeasure, type MatrixOverlayPair, type MatrixParticipation, type MatrixPosterSettings } from "../../matrix-store";
 import { normalizeColumn } from "../../weighted-ranking";

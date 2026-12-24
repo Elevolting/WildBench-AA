@@ -1,9 +1,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {MODEL_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
-import {benchmarksForModel} from "../src/app/builder/model-benchmark-library";
-import {combinationObservationsForCard} from "../src/app/builder/public-combination-observations";
+import {benchmarksForModel} from "../src/shared/catalog/model-benchmark-library";
+import {combinationObservationsForCard} from "../src/shared/catalog/public-combination-observations";
 
 test("verified official API capability options keep the existing base identity and never inherit combined scores",()=>{
   const language=MODEL_CATEGORIES.find(c=>c.id==="language")!;

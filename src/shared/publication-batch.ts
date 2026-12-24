@@ -1,3 +1,4 @@
+import { digestBytes } from "./document-digest";
 import type { PublicationRecord } from "./matrix-publication-snapshot";
 import type { WorkSummary } from "./work-library";
 import { checkImageScope, PublicationScopeError } from "./publication-scope";
@@ -50,11 +51,6 @@ export function enqueuePublication(jobs: BatchJob[], work: WorkSummary, record: 
     work: { ...work }, version: record.version, digest: record.digest, template, ordinal: jobs.length + 1 + i,
     sourceSlot, attempts: 0, status: "queued",
   })));
-}
-
-async function sha(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
 }
 
 type QueueItem = Pick<BatchJob, "ordinal" | "status" | "attempts" | "error">;
@@ -129,7 +125,7 @@ export async function runPublicationBatch(input: BatchJob[], options: {
       const png = new Uint8Array(await blob.arrayBuffer());
       if (!active()) return job;
       if (png.length < 24 || ![137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => png[i] === n)) throw new Error();
-      const sha256 = await sha(png);
+      const sha256 = await digestBytes(png);
       if (!active()) return job;
       const file = String(job.ordinal).padStart(2, "0") + "-v" + job.version + "-" + job.template +
         "-" + job.digest.slice(0, 12) + ".png";
@@ -149,10 +145,10 @@ export async function exportPublicationBatch(jobs: BatchJob[]) {
       bytes: result?.png.length ?? null, sha256: result?.sha256 ?? null }));
   const manifest = JSON.stringify({ schema: 1, batchId, jobs: rows }, null, 2) + "\n";
   const files: [string, string | Uint8Array][] = [["manifest.json", manifest]];
-  const sums = [await sha(new TextEncoder().encode(manifest)) + "  manifest.json"];
+  const sums = [await digestBytes(new TextEncoder().encode(manifest)) + "  manifest.json"];
   for (const { status, result } of jobs) {
     if (status !== "success") continue;
-    if (!result || await sha(result.png) !== result.sha256) throw new Error("图片校验失败。");
+    if (!result || await digestBytes(result.png) !== result.sha256) throw new Error("图片校验失败。");
     files.push([result.file, result.png]);
     sums.push(result.sha256 + "  " + result.file);
   }

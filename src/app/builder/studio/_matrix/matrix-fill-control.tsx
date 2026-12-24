@@ -4,8 +4,10 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, type Reac
 import { fillShortcut } from "../entrant-navigation";
 import { matrixRowLabels } from "../../matrix-row-labels";
 import type { MatrixDraft } from "../../../../shared/matrix-document";
+import { editMatrixRows } from "../../../../shared/matrix-value-edit";
 import {planMatrixFill, verifiedFillChanges, type MatrixFillPlan} from "../../../../shared/matrix-fill-plan";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 
 type Origin={rowId:string;columnId:string};
@@ -95,14 +97,10 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
       const changes=verifiedFillChanges(plan,{...measure,column:selection.origin.columnId},band);
       if(!changes.length){success=true;setNotice("数值没有变化，没有写入。");return;}
       const edits=new Map(changes.map(item=>[item.row,item.value]));
-      const spec={...draft.spec,rows:draft.spec.rows.map((row,index)=>{
-        const id=rowIds[index];if(!edits.has(id))return row;
-        const values=[...row.values];values[colIndex]=edits.get(id)??null;
-        return {...row,values};
-      })};
-      const publicMeasurements=draft.publicMeasurements?.map(item=>
-        item.columnId===selection.origin.columnId&&edits.has(item.rowId)?{...item,handEdited:true}:item);
-      const next={...draft,spec,...(publicMeasurements?{publicMeasurements}:{})};
+      const next = editMatrixRows(draft, draft.spec.rows.map((row, index) => {
+        const value = edits.get(rowIds[index]);
+        return value === undefined ? row : { ...row, values: row.values.with(colIndex, value) };
+      }));
       if(await commit(next,selection.scope)){
         success=true;setNotice(`已填充 ${changes.length} 格，可整次撤销。原来源未被复制。`);
       }else setError("保存未确认，原预览保留。请核对工作版本。");
@@ -130,7 +128,7 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
       <button type="button" id="studio-matrix-fill" aria-haspopup="dialog" className={ui.fillTrigger} disabled={!allowed||!cursor} onClick={()=>{if(cursor)begin(cursor);}}>向下填充…</button>
       {notice&&<p role="status">{notice}</p>}
       {children}
-      <dialog id="studio-matrix-fill-dialog" ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.fillDialog}`} aria-labelledby="studio-matrix-fill-title"
+      <dialog id="studio-matrix-fill-dialog" ref={dialog} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.fillDialog}`} aria-labelledby="studio-matrix-fill-title"
         onCancel={ev=>{ev.preventDefault();close();}}>
         <header><h2 id="studio-matrix-fill-title">预览向下填充</h2></header>
         <div className={ui.rectangleBody}>
@@ -152,7 +150,7 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
             {(error||previewError)&&<p role="alert">{error||previewError}</p>}
           </>}
         </div>
-        <footer className={ui.actions}>
+        <footer className={dialogs.actions}>
           <button type="button" id="studio-matrix-fill-cancel" disabled={busy} onClick={close}>取消填充</button>
           {selection&&<button type="button" id="studio-matrix-fill-apply" className={ui.unitCommit} disabled={busy||stale||!plan} onClick={()=>void apply()}>确认填充</button>}
         </footer>

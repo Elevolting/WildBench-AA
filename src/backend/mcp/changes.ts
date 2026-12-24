@@ -7,6 +7,7 @@ import { defaultTaskCostLabel } from "../../shared/ranking-measures";
 import { sameBenchmarkParticipant } from "../../shared/benchmark-participant";
 import { serializeMatrixFile } from "../../shared/matrix-document";
 import { matrixTableColumns } from "../../shared/matrix-paper-columns";
+import { measurementAt, replaceMatrixCell } from "../../shared/matrix-value-edit";
 import { normalizeDocument } from "../../shared/work-items";
 import { readChartWorkDocument } from "../../shared/charts/chart-work-document";
 import { pin, version, workId, type Pin, type Session } from "./access";
@@ -51,7 +52,7 @@ function locateMatrix(saved: Snapshot, library: string, cell: Cell) {
   if (layout.options[j]?.hidden) fail("CELL_NOT_FOUND", "指定的指标列已隐藏，请先在工作台显示。");
   if (draft.appearance.participation[j]?.includes(i) === false) fail("NOT_ENTERED", "该行未参评，未改动原值。");
   if (measure.role && measure.role !== "score") fail("NOT_SCORE", "仅允许编辑原始指标值。");
-  const citation = draft.publicMeasurements?.find(c => c.rowId === cell.rowId && c.columnId === cell.columnId);
+  const citation = measurementAt(draft, i, j);
   return { draft, i, j, row, measure, citation, oldValue: row.values[j] };
 }
 
@@ -77,11 +78,7 @@ function editMatrix(saved: Snapshot, args: FieldInput, restoreCitation: boolean 
   const { draft, i, j, row, measure, oldValue } = locateMatrix(saved, args.library, args);
   unchanged(oldValue, args.value);
   if (args.value !== null && Math.abs(args.value) > 1e15) fail("VALUE", "矩阵数值的绝对值不能超过 10¹⁵。");
-  const values = row.values.map((v, col) => col === j ? args.value : v);
-  const rows = draft.spec.rows.map((r, index) => index === i ? { ...r, values } : r);
-  const publicMeasurements = draft.publicMeasurements?.map(c => c.rowId === args.rowId && c.columnId === args.columnId
-    ? { ...c, handEdited: restoreCitation ?? true } : c);
-  const next = { ...draft, spec: { ...draft.spec, rows }, ...(publicMeasurements && { publicMeasurements }) };
+  const next = replaceMatrixCell(draft, i, j, { value: args.value, handEdited: restoreCitation ?? true });
   const document = normalizeDocument("matrix", serializeMatrixFile(next));
   return { body: { ...saved.body, document }, effect: { ...editSubject(row), label: safeLabel(measure.label), oldValue } };
 }

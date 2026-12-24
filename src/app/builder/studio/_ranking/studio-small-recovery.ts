@@ -1,9 +1,10 @@
+import { fingerprint } from "../../../../shared/draft-integrity";
 import { readFigureStyle } from "../../../../shared/figure-style";
 import { changesCoveredColor } from "../../ranking-merge";
 import { readDocumentJson, sameDocumentValue } from "../../../../shared/document-json";
 import { readDataset, type RankingDataset } from "../../../../shared/ranking";
 import { apiPrefix } from "../../../../shared/import-api";
-import { context, fingerprint, validHistoricalMetric, validScoreRow } from "../../../../shared/ranking-score-context";
+import { context, validHistoricalMetric, validScoreRow } from "../../../../shared/ranking-score-context";
 import { object, validId, workRoute, type WorkSnapshot } from "../../../../shared/work-library";
 import { joinedHeaders } from "../../work-session-headers";
 import type { LeaderboardStorage } from "../../leaderboard-storage";

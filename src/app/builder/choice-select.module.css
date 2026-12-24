@@ -5,7 +5,7 @@
   min-width: 0;
   max-width: min(100%, 280px);
   color: var(--ink);
-  font: 500 12px/1.4 "Inter Variable", "Noto Sans SC", sans-serif;
+  font: var(--ui-control-font);
 }
 
 .wrap .control {
@@ -18,8 +18,8 @@
   min-width: 0;
   max-width: 100%;
   padding: 0 28px 0 10px;
-  min-height: 32px;
-  border-radius: 8px;
+  min-height: var(--ui-tool-height);
+  border-radius: var(--ui-radius);
   background: var(--control);
   color: inherit;
   border: 1px solid var(--line);
@@ -61,11 +61,11 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  border-radius: 11px;
-  border: 1px solid var(--line);
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: 0 12px 34px -8px rgb(15 23 42 / 24%), 0 2px 6px rgb(15 23 42 / 8%);
+  border-radius: var(--ui-card-radius);
+  border: 1px solid var(--ui-panel-edge);
+  color: var(--ui-ink);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-dialog-shadow);
   font: inherit;
   white-space: normal;
   text-align: left;
@@ -90,15 +90,6 @@
 .option[data-value="editorial"] .sample { font-family: "Newsreader Variable", "Noto Serif SC Variable", Georgia, serif; }
 .option[data-value="sans"] .sample { font-family: "Inter Variable", "Noto Sans SC", system-ui, sans-serif; }
 
-:global(html[data-ui-theme="dark"]) .panel {
-  --surface: #141418;
-  --line: #33333c;
-  --control-hover: #25252e;
-  --accent-plum: #c4b5fd;
-  --accent-tint: rgb(167 139 250 / 14%);
-  --ink: #f4f4f6;
-  box-shadow: 0 16px 36px rgb(0 0 0 / 38%), inset 0 1px 0 rgb(255 255 255 / 3%);
-}
 @media (max-width: 760px), (pointer: coarse) {
   .wrap .control, .wrap[data-prefix] .control { min-height: 44px; }
   .option { min-height: 46px; font-size: 14px; }

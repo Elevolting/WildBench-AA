@@ -1,3 +1,4 @@
+import { singleWrite, type WorkAttempt } from "../work-attempt";
 import { intervalChartWorkHeader, linkedChartWorkMode, protectedLinkedChartOperationPrefix, protectedLinkedChartWorkPrefix }
   from "../../../shared/charts/chart-work-document";
 import { assertProtectedLinkedUpdate, readProtectedLinkedDocument, serializeProtectedLinkedDocument }
@@ -5,10 +6,9 @@ import { assertProtectedLinkedUpdate, readProtectedLinkedDocument, serializeProt
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
-import { joinedDirectory } from "../joined-item";
+import { readActiveHead } from "../live-work-head";
 import { storageDigest } from "../storage-receipts";
-import { activeLinkedWork, linkedAttempt, LinkedSaveUnconfirmed, LinkedWriteRefused, type LinkedAttempt }
-  from "../studio/_matrix/studio-linked-work";
+import { LinkedSaveUnconfirmed, LinkedWriteRefused } from "../studio/_matrix/studio-linked-work";
 import { WorkConflict } from "../studio/work-client";
 import { joinedHeaders } from "../work-session-headers";
 
@@ -63,7 +63,7 @@ async function hasReceipt(library: string, id: string, activeVersion: number, ac
 export async function proveProtectedLinkedChartHead(library: string, id: string, stillCurrent: () => boolean,
   accept: (item: Item) => boolean = () => true, receipt?: { version: number; operationId: string }): Promise<Item> {
   const { check } = scope(library, id, stillCurrent);
-  const active = activeLinkedWork(await joinedDirectory(), id, "chart");
+  const active = await readActiveHead({ library, id, kind: "chart" });
   check();
   if (!active) throw new WorkConflict("受保护档位图不在当前原库的活动目录。");
   const head = await readPrivateHead(library, id, stillCurrent);
@@ -72,7 +72,7 @@ export async function proveProtectedLinkedChartHead(library: string, id: string,
     throw new WorkConflict("档位图正文、活动版本或原操作回执不匹配。");
   }
   check();
-  const latest = activeLinkedWork(await joinedDirectory(), id, "chart");
+  const latest = await readActiveHead({ library, id, kind: "chart" });
   check();
   if (latest?.version !== head.version) throw new WorkConflict("活动档位图已变化，请重开核对。");
   return head;
@@ -137,7 +137,7 @@ export async function protectedLinkedChartEditOperation(library: string, base: I
 /** No generic merge or ordinary save. Call verify, not a write retry, after
  * ambiguous I/O. The original chart author and both lineage hops stay frozen. */
 export function prepareProtectedLinkedChartSave(library: string, base: Item, nextText: string, operationId: string,
-  stillCurrent = () => true): LinkedAttempt<Item> {
+  stillCurrent = () => true): WorkAttempt<Item> {
   const { id, version } = base;
   const { check } = scope(library, id, stillCurrent);
   if (!validId(operationId) || operationId.startsWith(protectedLinkedChartOperationPrefix)) {
@@ -159,7 +159,7 @@ export function prepareProtectedLinkedChartSave(library: string, base: Item, nex
     }
   }
 
-  return linkedAttempt(async () => {
+  return singleWrite(async () => {
     const head = await readProtectedLinkedChartItem(library, id, stillCurrent);
     if (!matches(head, version, previous)) {
       if (matches(head, expected, raw)) return verify();
@@ -175,7 +175,7 @@ export function prepareProtectedLinkedChartSave(library: string, base: Item, nex
 /** Undo appends the confirmed preceding private body as a new revision. It
  * may not change identity or restore a competing newer head implicitly. */
 export function prepareProtectedLinkedChartUndo(library: string, base: Item, preceding: Item, operationId: string,
-  stillCurrent = () => true): LinkedAttempt<Item> {
+  stillCurrent = () => true): WorkAttempt<Item> {
   if (preceding.id !== base.id || preceding.body.id !== base.id || preceding.body.kind !== "chart" ||
       !Number.isSafeInteger(preceding.version) || preceding.version < 1 || preceding.version + 1 !== base.version) {
     throw new WorkConflict("只能撤销到上一个已核对的同一图表版本。");

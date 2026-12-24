@@ -11,7 +11,7 @@ import { SampleLibrary, type RankingUndo } from "../src/app/builder/studio/sampl
 import type { LeaderboardStoreState } from "../src/app/builder/leaderboard-store";
 import { previewBoardUndo } from "../src/app/builder/leaderboard-undo";
 import { parseSnapshot } from "../src/shared/work-library";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 
 async function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "work-undo-"));

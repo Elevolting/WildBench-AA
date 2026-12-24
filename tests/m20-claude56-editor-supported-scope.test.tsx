@@ -1,10 +1,10 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {renderToStaticMarkup} from "react-dom/server";
-import {documentedConfigurationGroups,modelReasoningOptions,splitModelLabel,formatModelLabel} from "../src/app/builder/model-label";
+import {documentedConfigurationGroups,modelReasoningOptions,splitModelLabel,formatModelLabel} from "../src/shared/catalog/model-label";
 import {ModelLabelEditor} from "../src/app/builder/model-label-editor";
 import {useModelLabelDrafts} from "../src/app/builder/_leaderboards/model-label-drafts";
-import {MODEL_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 
 function Form({name}:{name:string}){
   const drafts=useModelLabelDrafts("synthetic-cl56");

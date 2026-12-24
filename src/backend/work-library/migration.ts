@@ -1,8 +1,9 @@
+import { fail, invalid } from "./errors";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { pack, unpack, pruneUnreferenced } from "./images";
 import { indexSnapshot } from "./catalog";
-import type { DatabaseSync } from "./store";
+import { readTransaction, writeTransaction, type DatabaseSync } from "./database";
 
 export type MigrationInput = {
   source: string;
@@ -42,10 +43,6 @@ export const migrationSchema = [
   ) STRICT`,
 ];
 
-function fail(code: "INVALID" | "VERSION_CONFLICT" = "INVALID"): never {
-  throw Object.assign(new Error(code), { code });
-}
-
 function token(value: unknown): value is string {
   return typeof value === "string" && !!value.trim() && value.length <= 512 && !value.includes("\0") &&
     Buffer.from(value).toString() === value;
@@ -53,21 +50,21 @@ function token(value: unknown): value is string {
 
 function validate(input: MigrationInput) {
   if (!input || !token(input.source) || !Array.isArray(input.records) || !input.records.length ||
-      Object.keys(input).some(k => !["source", "records"].includes(k))) fail();
+      Object.keys(input).some(k => !["source", "records"].includes(k))) invalid();
   const keys = new Set<string>();
   for (const item of input.records) {
     if (!item || !token(item.key) || keys.has(item.key) || typeof item.raw !== "string" ||
         (item.reason !== undefined && typeof item.reason !== "string") ||
-        Object.keys(item).some(k => !["key", "raw", "body", "reason"].includes(k))) fail();
+        Object.keys(item).some(k => !["key", "raw", "body", "reason"].includes(k))) invalid();
     keys.add(item.key);
     const body = item.body;
     if (body !== null && (!body || typeof body !== "object" || Array.isArray(body) || "id" in body ||
-        (body.kind !== undefined && !["matrix", "chart", "asset"].some(kind => kind === body.kind)))) fail();
+        (body.kind !== undefined && !["matrix", "chart", "asset"].some(kind => kind === body.kind)))) invalid();
   }
   try {
     if (isDeepStrictEqual(input, JSON.parse(JSON.stringify(input)))) return;
   } catch { /* Non-JSON input. */ }
-  fail();
+  invalid();
 }
 
 // Ignore JSON object key order, never reorder arrays or normalize the archived raw string.
@@ -99,9 +96,9 @@ export function batches(db: DatabaseSync) {
 }
 
 function lookup(db: DatabaseSync, batchId: string) {
-  if (!token(batchId)) fail();
+  if (!token(batchId)) invalid();
   const row = db.prepare("SELECT * FROM migration_batches WHERE batch_id=?").get(batchId);
-  return row ?? fail();
+  return row ?? invalid();
 }
 
 export function raw(db: DatabaseSync, batchId: string): MigrationInput {
@@ -132,25 +129,13 @@ function plan(db: DatabaseSync, input: MigrationInput) {
   return { planId: digest([input, rows, generation?.n, generation?.undone]), rows };
 }
 
-function transaction<T>(db: DatabaseSync, fn: () => T, readOnly = false): T {
-  db.exec(readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
-  try {
-    const result = fn();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
 export function preview(db: DatabaseSync, input: MigrationInput) {
-  return transaction(db, () => plan(db, input), true);
+  return readTransaction(db, () => plan(db, input));
 }
 
 export function migrate(db: DatabaseSync, input: MigrationInput, planId: string): MigrationBatch {
-  if (!token(planId)) fail();
-  return transaction(db, () => {
+  if (!token(planId)) invalid();
+  return writeTransaction(db, () => {
     const prior = db.prepare("SELECT * FROM migration_batches WHERE batch_id=?").get(planId);
     if (prior) {
       if (!isDeepStrictEqual(input, JSON.parse(String(prior.input)))) fail("VERSION_CONFLICT");
@@ -186,7 +171,7 @@ export function migrate(db: DatabaseSync, input: MigrationInput, planId: string)
 }
 
 export function rollback(db: DatabaseSync, batchId: string): MigrationBatch {
-  return transaction(db, () => {
+  return writeTransaction(db, () => {
     const batch = summary(lookup(db, batchId));
     if (batch.rolledBack) return batch;
     const last = db.prepare("SELECT version, operation_id FROM revisions WHERE id=? ORDER BY version DESC LIMIT 1");
@@ -222,32 +207,32 @@ export function verifyMigrations(db: DatabaseSync) {
   for (const batch of batches(db).reverse()) {
     const input = raw(db, batch.batchId);
     validate(input);
-    if (batch.source !== input.source || batch.rows.length !== input.records.length) fail();
+    if (batch.source !== input.source || batch.rows.length !== input.records.length) invalid();
     input.records.forEach((record, i) => {
       const row = batch.rows[i];
-      if (row.key !== record.key) fail();
+      if (row.key !== record.key) invalid();
       if (row.status === "duplicate") return;
-      if (row.status !== (record.body === null ? "damaged" : "new")) fail();
+      if (row.status !== (record.body === null ? "damaged" : "new")) invalid();
       const logical = identity(input.source, record.key);
       const generation = generations.get(logical) ?? 0;
-      if (row.id !== identity(input.source, record.key, generation)) fail();
+      if (row.id !== identity(input.source, record.key, generation)) invalid();
       if (batch.rolledBack) {
         const prior = retired.get(row.id);
-        if (prior?.batch_id !== batch.batchId || prior.logical_id !== logical || first.get(row.id)) fail();
+        if (prior?.batch_id !== batch.batchId || prior.logical_id !== logical || first.get(row.id)) invalid();
         generations.set(logical, generation + 1);
         retiredCount++;
         return;
       }
       count++;
       const owner = key.get(row.id);
-      if (owner?.batch_id !== batch.batchId || (owner.checksum !== checksum(record) && owner.checksum !== digest(record))) fail();
+      if (owner?.batch_id !== batch.batchId || (owner.checksum !== checksum(record) && owner.checksum !== digest(record))) invalid();
       if (record.body !== null) {
         const rev = first.get(row.id);
         if (rev?.operation_id !== "import:" + batch.batchId + ":" + row.id ||
-            !isDeepStrictEqual(JSON.parse(unpack(db, row.id, 1, String(rev.body))), { ...record.body, id: row.id })) fail();
+            !isDeepStrictEqual(JSON.parse(unpack(db, row.id, 1, String(rev.body))), { ...record.body, id: row.id })) invalid();
       }
     });
   }
-  if (db.prepare("SELECT count(*) AS n FROM migration_retired").get()?.n !== retiredCount) fail();
-  if (db.prepare("SELECT count(*) AS n FROM migration_keys").get()?.n !== count) fail();
+  if (db.prepare("SELECT count(*) AS n FROM migration_retired").get()?.n !== retiredCount) invalid();
+  if (db.prepare("SELECT count(*) AS n FROM migration_keys").get()?.n !== count) invalid();
 }

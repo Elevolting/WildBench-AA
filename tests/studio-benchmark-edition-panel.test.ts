@@ -67,7 +67,7 @@ test("panel edit, same-value zero writes and undo use the actual dedicated work 
   const library = libraryIdentity(store).id, work = sampleWork(library), wire = writeBenchmarkEditionMatrixWork(work);
   store.save({ id: nativeId, body: { id: nativeId, kind: "chart", document: raw }, baseVersion: 0, operationId: "panel-benchmark-native" });
   const { id, operationId } = benchmarkEditionGalleryTokens(sha(benchmarkEditionGalleryTargetInput(work)));
-  store.save({ id, baseVersion: 0, operationId, body: { id, kind: "matrix", document: wire } }, undefined, undefined, library);
+  store.save({ id, baseVersion: 0, operationId, body: { id, kind: "matrix", document: wire } }, { library });
   bindLibrary(library);
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; bindLibrary(); store.close(); rmSync(dir, { recursive: true, force: true }); });

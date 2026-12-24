@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download-blob";
 import { useRef, useState } from "react";
 import { publicationNativeSvg, publicationSvgText, type PublicationStyle, type PublicationSvgFont } from "../../../shared/publication-native-svg";
 import { publicationPngToRasterPdf } from "../../../shared/publication-raster-pdf";
@@ -93,14 +94,6 @@ async function rasterize(svg: Blob, fonts: readonly PublicationSvgFont[]) {
   }
 }
 
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = name;
-  document.body.append(a);
-  try { a.click(); } finally { a.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 2000); }
-}
-
 export function PublicationFormats({ record, isCurrent, onIssue }: {
   record: PublicationRecord; isCurrent: () => boolean; onIssue: (message: string) => void;
 }) {
@@ -164,7 +157,7 @@ export function PublicationFormats({ record, isCurrent, onIssue }: {
         }
         blob = format === "png" ? png : await publicationPngToRasterPdf(png);
       }
-      if (isCurrent()) save(blob, "publication-v" + record.version + "-" + record.digest.slice(0, 12) + suffix + "." + format);
+      if (isCurrent()) downloadBlob(blob, "publication-v" + record.version + "-" + record.digest.slice(0, 12) + suffix + "." + format);
     } catch (error) {
       if (isCurrent()) onIssue(error instanceof PublicationScopeError || error instanceof RasterLimitError ? error.message :
         (format === "preview" ? "样式预览失败" : "图像导出失败") + "。请检查发布字体和图片尺寸后重试。");

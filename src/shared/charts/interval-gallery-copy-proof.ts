@@ -1,5 +1,5 @@
 import { writeIntervalMatrixWorkDocument } from "../matrix-interval-work";
-import { readDocumentJson } from "../document-json";
+import { assertUniqueJsonFields, readDocumentJson } from "../document-json";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { validId } from "../work-library";
 import type { IntervalChartSpec } from "./chart-spec";
@@ -68,18 +68,6 @@ export function readStrictIntervalGallerySource(text: string): IntervalChartSpec
   void _appearance; // This copy deliberately excludes Gallery appearance.
   requireIntervalProjection(saved, spec, "原区间图");
 
-  // JSON.parse keeps the last spelling of a key. A protected copy must not
-  // silently choose between two claims, including escape-equivalent keys.
-  const objects: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const fields = objects.at(-1);
-      if (fields?.has(key)) throw new TypeError("已保存的区间图含重复字段，未创建副本。");
-      fields?.add(key);
-    }
-  }
+  assertUniqueJsonFields(text, "已保存的区间图含重复字段，未创建副本。");
   return spec;
 }

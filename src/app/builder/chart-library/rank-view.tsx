@@ -13,7 +13,7 @@ import { chartTheme } from "../chart-theme";
 import { ChartReadout } from "../chart-tooltip";
 import { ModelAttributionMark, visibleBasePublishers } from "../model-attribution-mark";
 import { SvgModelAttribution, svgAttributionWidth } from "../svg-model-attribution";
-import { formatValue, type MetricChartSpec } from "./chart-spec";
+import { formatValue, type MetricChartSpec } from "../../../shared/charts/chart-spec";
 import { modelSeriesStyle } from "./series-identity";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./library.module.css";

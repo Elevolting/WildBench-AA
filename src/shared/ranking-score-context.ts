@@ -1,13 +1,9 @@
+import { fingerprint } from "./draft-integrity";
 import { evaluationBinding } from "./evaluation-record";
 import type { RankingDataset } from "./ranking";
 
 // A synchronous corruption check, not an authorization mechanism. Old records cannot
 // furnish a PUT: only Studio's ordinary edit/merge + current library version check can.
-export function fingerprint(value: string) {
-  let result = 2166136261;
-  for (let i = 0; i < value.length; i++) result = Math.imul(result ^ value.charCodeAt(i), 16777619);
-  return (result >>> 0).toString(16);
-}
 export function context(dataset: RankingDataset, changes: readonly { row?: string; field: string }[]) {
   const cells = new Set(changes.map(change => change.row));
   const scores = changes.some(c => !c.row && c.field === "metric");

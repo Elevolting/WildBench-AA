@@ -1,4 +1,4 @@
-import {savedViewOwnerKey,type SavedCanvas,type ViewOwner} from "./saved-work-view";
+import {maxCanvasZoom,savedViewOwnerKey,type SavedCanvas,type ViewOwner} from "./saved-work-view";
 
 /** Durable screen preferences only. A trusted gesture owns an intent, not a
  * position: only the layout that actually placed its anchor can supply offsets. */
@@ -23,7 +23,7 @@ export function trackCanvasZoom(write:(owner:ViewOwner,canvas:SavedCanvas)=>void
       run={id:++sequence,kind};return run.id;
     },
     target(id:number|undefined,from:number,to:number){
-      const r=mine(id);if(!r || r.ended || !Number.isFinite(from+to) || to<=0 || to>2.5 || from===to)return;
+      const r=mine(id);if(!r || r.ended || !Number.isFinite(from+to) || to<=0 || to>maxCanvasZoom || from===to)return;
       r.target=to;r.sample=undefined;
     },
     placed(id:number|undefined,mode:SavedCanvas["mode"],left:number,top:number,ready:boolean){

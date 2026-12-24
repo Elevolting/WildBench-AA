@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultMatrixPresentation } from "../src/app/builder/matrix-presentation";
+import { defaultMatrixPresentation } from "../src/shared/matrix-presentation";
 import { defaultMatrixAppearance, type MatrixDraft } from "../src/shared/matrix-document";
 import { matrixPublication } from "../src/app/builder/studio/_matrix/matrix-publication";
 import { matrixScoreBreakdown } from "../src/app/builder/studio/_matrix/matrix-score-breakdown";

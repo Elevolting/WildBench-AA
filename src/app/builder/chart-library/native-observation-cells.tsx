@@ -2,7 +2,7 @@ import { parseBandDateInput } from "../../../shared/charts/chart-date-input";
 import type { Dispatch, SetStateAction } from "react";
 import { type nativeEditorColumns, editNativeObservationCell, type NativeEditorField } from "../../../shared/charts/native-observation-edit";
 import type { NativeObservationSpec } from "../../../shared/charts/native-observation-order";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 import { DateField, NumericTextInput } from "./chart-edit-inputs";
 
 type Columns=ReturnType<typeof nativeEditorColumns>;

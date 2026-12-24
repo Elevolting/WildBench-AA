@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
-import { benchmarksForModel, relatedEndpointModelRecords, usageStatisticsForModel } from "../src/app/builder/model-benchmark-library";
-import { catalogSearchIndex, filterCatalog, searchCatalog, type CatalogFilters } from "../src/app/builder/_catalog/model-library-filter";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
+import { benchmarksForModel, relatedEndpointModelRecords, usageStatisticsForModel } from "../src/shared/catalog/model-benchmark-library";
+import { catalogSearchIndex, filterCatalog, searchCatalog, type CatalogFilters } from "../src/shared/catalog/model-library-filter";
 import { ModelLibraryDetails } from "../src/app/builder/_catalog/model-library-details";
 import type { CatalogEditGuard } from "../src/app/builder/_catalog/catalog-edit-guard";
 

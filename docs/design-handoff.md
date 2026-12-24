@@ -1,6 +1,6 @@
-# WildBench-AA 设计案与防跑偏护栏交接文档（v1.0.5）
+# WildBench-AA 2.0.0 设计与交互规范
 
-本文档是 **WildBench-AA（野榜）** 的产品设计、视觉体系、交互动效与数据架构主源，供后续所有开发会话与 AI Agent（含 Codex / GPT 系列）在修改代码前强制遵循，防止界面审美退化、防御性垃圾文案回流或双库数据脱节。
+本文维护工作台的页面职责、视觉系统、动效和目录一致性规则。修改组件前先核对共用样式和图卡的独立主题。
 
 ---
 
@@ -65,6 +65,12 @@
 
 顶栏全局开关 `#workspace-theme-toggle`（`workspace-header.tsx` + `ui-theme.ts`）在全站 4 大路由可用，文案固定为 **`月之暗面`**（暗黑）/ **`阳之亮面`**（明亮），持久化于 `localStorage["wildbench-ui-theme"]` 并在 `src/app/layout.tsx` 注入水合前防闪烁脚本。
 
+[工作台主题](../src/app/workspace-theme.css)提供 `--ui-*` 变量。页面和弹窗沿用同一组前景、面板、分隔线、选中、危险操作和焦点颜色。图内排版使用纸张自己的主题。控件用 `--ui-control-font`，输入区用 `--ui-field-font`，弹窗标题用 `--ui-title`。常规圆角依次为控件 8、面板 12、弹窗 18 像素。
+
+- 工具按钮在桌面上至少 36 像素高，宽度不超过 760 像素或使用粗指针时提高到 44 像素。窄屏允许分组换行，保留工作库、当前版本和主要操作。大表横向滚动留在表内。
+- 键盘焦点使用 `--ui-focus`。按 Esc 只退出最上层操作，返回发起控件。迟到的保存回执保留用户已经移到其他位置的焦点。清除待稿要确认具体范围，连续按键或双击只处理原条目。
+- 画布缩放、平移和编辑工具与成品隔离。临时放大至宽屏后回到窄屏，按当前作品恢复视图。切换工作库时重新核对作品与版本。预检、PNG 和 MCP 复用同一份图纸及数据，导出分页时固定输出倍率。
+
 ### 3.1 亮色模式（`阳之亮面`）
 - 摒弃生硬 `#000000` 纯黑块与死白 1px 线框：
   - 主字/深色按钮：`#111318` / `#141720`；次级字：`#333845`；弱化字：`#646b7a`
@@ -105,10 +111,12 @@
 
 ## 5. 核心文件索引
 
-- **样式与主题**：`src/app/globals.css`、`src/app/layout.tsx`、`src/app/builder/ui-theme.ts`、`src/app/builder/workspace-header.tsx`、`src/app/builder/motion.module.css`、`src/app/builder/builder.module.css`、`src/app/builder/icon-library.module.css`、`src/app/builder/provider-capsule-picker.module.css`、`src/app/builder/model-library.module.css`、`src/app/builder/model-label-editor.module.css`、`src/app/builder/chart-library/library.module.css`
-- **目录与数据主源**：`src/app/builder/provider-catalog.ts`、`src/app/builder/model-preset-catalog.ts`、`src/app/builder/model-preset-entries.ts`、`src/app/builder/official-model-library.ts`、`src/app/builder/published-model-details.ts`、`src/app/builder/agent-library-entries.ts`、`src/app/builder/coding-plan-entries.ts`、`src/app/builder/model-publisher-scope.ts`、`src/app/builder/company-posttrained-models.ts`
-- **身份归并与持久化**：`src/app/builder/catalog-entities.ts`、`src/app/builder/catalog-display-name.ts`、`src/app/builder/catalog-browse-groups.ts`、`src/app/builder/model-brand.ts`、`src/app/builder/custom-logos.ts`、`src/app/builder/custom-models.ts`
+- **样式与主题**：`src/app/workspace-theme.css`、`src/app/globals.css`、`src/app/layout.tsx`、`src/app/builder/ui-theme.ts`、`src/app/builder/workspace-header.tsx`、`src/app/builder/motion.module.css`、`src/app/builder/builder.module.css`、`src/app/builder/icon-library.module.css`、`src/app/builder/provider-capsule-picker.module.css`、`src/app/builder/model-library.module.css`、`src/app/builder/model-label-editor.module.css`、`src/app/builder/chart-library/library.module.css`
+- **目录与数据主源**：`src/shared/catalog/provider-catalog.ts`、`src/shared/catalog/model-preset-catalog.ts`、`src/shared/catalog/model-preset-entries.ts`、`src/shared/catalog/official-model-library.ts`、`src/shared/catalog/published-model-details.ts`、`src/shared/catalog/agent-library-entries.ts`、`src/shared/catalog/coding-plan-entries.ts`、`src/shared/catalog/model-publisher-scope.ts`、`src/shared/catalog/company-posttrained-models.ts`
+- **身份归并与持久化**：`src/shared/catalog/catalog-entities.ts`、`src/shared/catalog/catalog-display-name.ts`、`src/shared/catalog/catalog-browse-groups.ts`、`src/app/builder/model-brand.ts`、`src/app/builder/custom-logos.ts`、`src/app/builder/custom-models.ts`
 - **核心交互组件**：`src/app/builder/model-label-editor.tsx`、`src/app/builder/provider-library-modal.tsx`、`src/app/builder/provider-capsule-picker.tsx`、`src/app/builder/model-library-browser.tsx`、`src/app/builder/ranking-reorder.tsx`、`src/app/builder/score-chart.tsx`、`src/app/builder/chart-library/metric-views.tsx`
+- [图表绘制](../src/app/builder/chart-library/chart-library-artwork.tsx)、[画布交互](../src/app/builder/figure-canvas-viewport.tsx)、[图表工具](../src/app/builder/chart-library/gallery-toolbar.tsx)和[分页导出](../src/app/builder/studio/paged-png.ts)分别处理成品、视口、编辑和交付。
+- [模型卡详情](../src/app/builder/_catalog/model-library-details.tsx)、[简介与用途编辑](../src/app/builder/_catalog/model-description-settings.tsx)和[待稿核对](../src/app/builder/_catalog/description-drafts.tsx)共用原卡身份与操作 ID。
 
 ---
 

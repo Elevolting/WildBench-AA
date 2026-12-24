@@ -1,10 +1,11 @@
-import { textDigest } from "../storage-receipts";
+import { textDigest } from "../../../shared/document-digest";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { workClient, WorkConflict, request } from "./work-client";
 import { inspectCreatedItem, withWorkIntent, type IntentOperation } from "./work-intent";
 import { verifyCopyDirectory } from "./work-draft-copy";
+import { centerDocument, namedDocument } from "./center-entry-inputs";
 
 // Studio copies a published-to-library revision with a new title. Chart Library
 // can instead fork local edits; never adopt or clear the other surface's intent.
@@ -154,9 +155,8 @@ export async function copyCenterChart(library: string, prior: Intent | undefined
     verify: Check, apply: Apply) {
   if (!input) return commit("copy", library, prior, undefined, verify, apply);
   const { id: source, version, body } = input.item;
-  const doc = JSON.parse(body.document);
-  doc.title = input.title;
-  const copy = { source, version, body: { ...body, document: JSON.stringify(doc) } };
+  const document = namedDocument("chart", centerDocument(body.document), input.title);
+  const copy = { source, version, body: { ...body, document } };
   return commit("copy", library, prior, copy, verify, apply);
 }
 

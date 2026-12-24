@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { currentExample as example } from "../ranking-snapshot-data";
+import { currentExample as example } from "../../../shared/catalog/ranking-snapshot-data";
 import { Suspense } from "react";
 import { StudioEntry } from "./studio-entry";
 import styles from "../builder.module.css";

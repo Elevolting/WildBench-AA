@@ -101,8 +101,7 @@ test("page-two save and undo use actual protected Hono transactions; unchanged a
   store.save({ id, body: { id, kind: "chart", document: sourceText }, baseVersion: 0, operationId: "seed-native" });
   const original = fixture(library), raw = serializeQuarterSnapshot(original);
   const { id: target, operationId } = quarterGalleryTokens(sha(quarterGalleryTargetInput(raw)));
-  store.save({ id: target, body: { id: target, kind: "matrix", document: raw }, baseVersion: 0, operationId },
-    undefined, undefined, library);
+  store.save({ id: target, body: { id: target, kind: "matrix", document: raw }, baseVersion: 0, operationId }, { library });
   bindLibrary(library);
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; bindLibrary(); store.close(); rmSync(dir, { recursive: true, force: true }); });

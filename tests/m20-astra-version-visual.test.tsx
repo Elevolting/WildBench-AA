@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {renderToStaticMarkup} from "react-dom/server";
 import {BenchmarkEditionView} from "../src/app/builder/chart-library/benchmark-edition-view";
-import {astraVersionExample} from "../src/app/builder/chart-library/astra-version-example";
+import {astraVersionExample} from "../src/shared/catalog/charts/astra-version-example";
 import {readChartSpec} from "../src/shared/charts/chart-spec";
 
 test("actual edition view renders all source rows, unequal protocols and unreported cells without shared bars",()=>{

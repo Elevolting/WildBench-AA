@@ -262,7 +262,7 @@ for (const mode of ["before", "after", "unreadable", "cancel", "quota"] as const
     }
     state.lost = 0;
     state.readFailure = state.blocked = false;
-    cold.save(shown.at(-1)!, true);
+    cold.fork(shown.at(-1)!);
     await Promise.all(cold.pending());
     assert.equal(cold.read().status, "saved");
     assert.equal(cold.read().base?.id, intent.id);

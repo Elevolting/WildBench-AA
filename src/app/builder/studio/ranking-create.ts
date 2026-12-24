@@ -1,4 +1,4 @@
-import { textDigest } from "../storage-receipts";
+import { textDigest } from "../../../shared/document-digest";
 import { apiPrefix } from "../../../shared/import-api";
 import { parseSnapshot, validId, workRoute, type WorkBoard, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";

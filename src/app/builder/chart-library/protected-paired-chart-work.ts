@@ -1,3 +1,4 @@
+import { activeWork, singleWrite, type WorkAttempt } from "../work-attempt";
 import { intervalChartWorkHeader, pairedNativeChartWorkMode } from "../../../shared/charts/chart-work-document";
 import { assertProtectedPairedUpdate, protectedPairedChartOperationPrefix, protectedPairedChartWorkPrefix,
   readProtectedPairedDocument, serializeProtectedPairedDocument } from "../../../shared/charts/protected-paired-document";
@@ -7,18 +8,12 @@ import { intervalMatrixWorkHeader } from "../../../shared/matrix-interval-work";
 import { pairedMatrixWorkMode } from "../../../shared/matrix-paired-work";
 import { itemsRoute, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
-import { storageDigest } from "../storage-receipts";
 import { joinedHeaders } from "../work-session-headers";
-import { NativePairedRefused, NativePairedUnconfirmed, prepareNativePairedCopy, prepareNativePairedEdit,
-  type NativePairedAttempt, type NativePairedCopyInput, type NativePairedPorts } from "../studio/_matrix/studio-paired-native-actions";
+import { NativePairedRefused, NativePairedUnconfirmed, prepareNativePairedCopy, prepareNativePairedEdit, type NativePairedCopyInput, type NativePairedPorts }
+  from "../studio/_matrix/studio-paired-native-actions";
 
 type Current = () => boolean;
 type Fetcher = (path: string, init: RequestInit) => Promise<Response>;
-const active = (items: Awaited<ReturnType<NativePairedPorts["directory"]>>, id: string) => {
-  const found = items.filter(row => row.id === id);
-  return found.length === 1 && found[0].kind === "chart" && found[0].trashed === false ? found[0] : undefined;
-};
-
 /** Optional UI selector only. It does not authorize opening an ordinary chart. */
 export function isNativePairedChartId(id: unknown): id is string {
   return validId(id) && id.startsWith(protectedPairedChartWorkPrefix) && /^[a-f0-9]{64}$/.test(id.slice(protectedPairedChartWorkPrefix.length));
@@ -43,10 +38,9 @@ export function decodeNativePairedChart(item: Item, library: string, id: string)
 
 /** A dedicated transport, not workClient.save (which has generic retries).
  * Test injection replaces network only, using the same paths and headers. */
-export function createNativePairedChartTransport({ fetcher = (path, init) => fetch(path, init),
-  sessionHeaders = joinedHeaders, digest = storageDigest }: {
-  fetcher?: Fetcher; sessionHeaders?: () => Record<string, string>; digest?: typeof storageDigest;
-} = {}) {
+export function createNativePairedChartTransport({ fetcher, sessionHeaders }: {
+  fetcher: Fetcher; sessionHeaders: () => Record<string, string>;
+}) {
   const verified = new WeakMap<Item, { library: string; id: string; version: number; raw: string }>();
   const certify = (library: string, item: Item) => {
     decodeNativePairedChart(item, library, item.id);
@@ -138,29 +132,27 @@ export function createNativePairedChartTransport({ fetcher = (path, init) => fet
       decodeNativePairedChart({ id, version: baseVersion || 1, body }, library, id);
       await write(library, current, chartPath(id), "PUT", { baseVersion, operationId, body });
     },
-    digestExactText: digest,
   };
 
   async function read(library: string, id: string, current: Current = () => true): Promise<Item> {
-    const before = active(await ports.directory(library, current), id);
+    const before = activeWork(await ports.directory(library, current), id, "chart");
     if (!before) throw new NativePairedRefused("受保护配对图不在当前原库活动目录。");
     const item = await ports.readChart(library, id, current);
-    const after = active(await ports.directory(library, current), id);
+    const after = activeWork(await ports.directory(library, current), id, "chart");
     scope(library, current);
     if (item.version !== before.version || item.version !== after?.version) {
       throw new NativePairedRefused("已保存配对图版本正在变化，先重新打开。");
     }
     return certify(library, item);
   }
-  function track(library: string, attempt: NativePairedAttempt<Item>): NativePairedAttempt<Item> {
-    let pending: Promise<Item> | undefined;
-    return { commit: () => pending ??= attempt.commit().then(item => certify(library, item)),
-      verify: async () => certify(library, await attempt.verify()) };
+  function track(library: string, attempt: WorkAttempt<Item>): WorkAttempt<Item> {
+    return singleWrite(async () => certify(library, await attempt.commit()),
+      async () => certify(library, await attempt.verify()));
   }
   function prepare(library: string, base: Item, next: string, operationId: string, current: Current = () => true) {
     return track(library, prepareNativePairedEdit(library, base, next, operationId, ports, current));
   }
-  function prepareUndo(library: string, base: Item, previous: Item, operationId: string, current: Current = () => true): NativePairedAttempt<Item> {
+  function prepareUndo(library: string, base: Item, previous: Item, operationId: string, current: Current = () => true): WorkAttempt<Item> {
     scope(library, current);
     if (!previousWitness(library, base) || !previousWitness(library, previous) || previous.id !== base.id ||
         previous.version >= base.version || base.version >= Number.MAX_SAFE_INTEGER || !validId(operationId) ||
@@ -173,15 +165,14 @@ export function createNativePairedChartTransport({ fetcher = (path, init) => fet
     async function verify() {
       const head = await read(library, id, current);
       const proof = await ports.receipt(library, id, operationId, current);
-      const after = active(await ports.directory(library, current), id);
+      const after = activeWork(await ports.directory(library, current), id, "chart");
       if (!matches(head, expected, raw) || after?.version !== expected ||
           proof?.version !== expected || proof.acceptedVersion !== expected) {
         throw new NativePairedUnconfirmed("原生配对撤销尚未核实，只能核对本次回执。");
       }
       return head;
     }
-    let submitted: Promise<Item> | undefined;
-    return { commit: () => submitted ??= Promise.resolve().then(async () => {
+    return singleWrite(async () => {
       const live = await read(library, id, current);
       if (matches(live, expected, raw)) return verify();
       if (!matches(live, base.version, base.body.document)) throw new NativePairedRefused("活动配对图已变化，未撤销。");
@@ -195,12 +186,14 @@ export function createNativePairedChartTransport({ fetcher = (path, init) => fet
       try { await write(library, current, chartPath(id) + "/recover", "POST", { baseVersion: base.version, targetVersion, operationId }); }
       catch (error) { if (error instanceof NativePairedRefused) throw error; }
       return verify();
-    }), verify };
+    }, verify);
   }
   return { read, prepare, prepareUndo, prepareCopy: (input: NativePairedCopyInput, current = () => true) => prepareNativePairedCopy(input, ports, current) };
 }
 
-const browserTransport = createNativePairedChartTransport();
+const browserTransport = createNativePairedChartTransport({
+  fetcher: (path, init) => fetch(path, init), sessionHeaders: joinedHeaders,
+});
 export const readProtectedNativePairedChart = browserTransport.read;
 export const prepareProtectedNativePairedChart = browserTransport.prepare;
 export const prepareProtectedNativePairedChartUndo = browserTransport.prepareUndo;

@@ -1,3 +1,4 @@
+import { digestBytes } from "../../../shared/document-digest";
 import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { apiPrefix } from "../../../shared/import-api";
 
@@ -23,7 +24,7 @@ export async function stagePayload(text: string, transfer?: Transfer, rankingImp
   if (bytes.length > 32 * 1024 * 1024) throw new Error("超过 32 MiB，请分批导入。");
   const headers: Record<string, string> = { ...joinedHeaders(), "Content-Type": "application/json" };
   const check = pinWorkVisit(headers["X-WildBench-Library"]);
-  const digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  const digest = await digestBytes(bytes);
   const url = apiPrefix + "/migrations/stage/" + digest;
   const options = () => ({ headers, signal: transfer ? AbortSignal.any([transfer.signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
   check();
@@ -41,7 +42,7 @@ export async function stagePayload(text: string, transfer?: Transfer, rankingImp
     const prior = known.get(n);
     if (!receipts && parts.includes(n)) continue; // Previous server: whole-file check still applies.
     if (prior && prior.size === bytes.length &&
-        prior.sha256 === hex(new Uint8Array(await crypto.subtle.digest("SHA-256", chunk)))) continue;
+        prior.sha256 === await digestBytes(chunk)) continue;
     transfer?.report((prior ? "修复暂存块 " : "分块暂存 ") + (n + 1) + "/" + total);
     const body = JSON.stringify({ n, size: bytes.length, encoded: hex(chunk), replaceTag: prior?.tag });
     check();

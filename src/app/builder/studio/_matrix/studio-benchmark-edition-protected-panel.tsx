@@ -13,6 +13,7 @@ import { applyBenchmarkEditionInputs, benchmarkEditionCellKey, benchmarkEditionI
   benchmarkEditionPairEditor, type BenchmarkEditionCellInput, type BenchmarkEditionInput } from "./studio-benchmark-edition-panel-model";
 import { useBenchmarkEditionSession } from "./studio-benchmark-edition-session";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 import paint from "./studio-timeline-protected-panel.module.css";
 
 type Pick = { row: number; pair: number };
@@ -65,7 +66,7 @@ export function BenchmarkEditionCells({ work, pick, setPick, disabled, onDirty, 
     <p>按原图序号找同名行，按完整指标对显示左右版本。两边各用原单位和口径，不做差值、百分比转换或合并。
       0 是数值；未报告须单独选择。切换原行或指标会保留未保存输入。</p>
     <div className={paint.actions}>
-      <label className={styles.field} style={choiceWidth}>定位原图记录
+      <label className={fieldStyles.field} style={choiceWidth}>定位原图记录
         <select id="studio-benchmark-editions-row" style={touchControl} disabled={disabled} value={rowOrdinal}
           onChange={event => setPick({ row: Number(event.currentTarget.value), pair: metricOrdinal })}>
           {work.rows.map((binding, index) => {
@@ -76,7 +77,7 @@ export function BenchmarkEditionCells({ work, pick, setPick, disabled, onDirty, 
           })}
         </select>
       </label>
-      <label className={styles.field} style={choiceWidth}>定位完整指标对
+      <label className={fieldStyles.field} style={choiceWidth}>定位完整指标对
         <select id="studio-benchmark-editions-pair" style={touchControl} disabled={disabled} value={metricOrdinal}
           onChange={event => setPick({ row: rowOrdinal, pair: Number(event.currentTarget.value) })}>
           {work.pairs.map((binding, index) => <option key={binding.metricOrdinal} value={binding.metricOrdinal}>
@@ -96,7 +97,7 @@ export function BenchmarkEditionCells({ work, pick, setPick, disabled, onDirty, 
             <strong>{cell.editionOrdinal === 1 ? "左版" : "右版"}：{cell.edition.label}</strong>
             <p>{cell.edition.protocol}</p><p>{cell.definition}{cell.axis.unit ? " · 原单位 " + cell.axis.unit : ""}</p>
             <p data-benchmark-original-value={cell.captured === null ? "missing" : cell.captured}>复制时原值：{text(cell.captured)}</p>
-            <label className={styles.field} style={fieldWidth} htmlFor={"studio-benchmark-editions-state-" + field}>当前原值状态
+            <label className={fieldStyles.field} style={fieldWidth} htmlFor={"studio-benchmark-editions-state-" + field}>当前原值状态
               <select id={"studio-benchmark-editions-state-" + field} style={touchControl} value={input.state}
                 aria-label={cell.edition.label + " · 当前原值状态"}
                 onChange={event => record(cell.columnId, cell.current, event.currentTarget.value === "missing" ?
@@ -104,7 +105,7 @@ export function BenchmarkEditionCells({ work, pick, setPick, disabled, onDirty, 
                 <option value="value">数值</option><option value="missing">未报告</option>
               </select>
             </label>
-            {input.state === "value" && <label className={styles.field} style={fieldWidth} htmlFor={"studio-benchmark-editions-value-" + field}>当前原数
+            {input.state === "value" && <label className={fieldStyles.field} style={fieldWidth} htmlFor={"studio-benchmark-editions-value-" + field}>当前原数
               <input id={"studio-benchmark-editions-value-" + field} style={touchControl} type="text" inputMode="decimal" autoComplete="off"
                 aria-label={cell.edition.label + " · 当前原数"} value={input.text}
                 onChange={event => record(cell.columnId, cell.current, { state: "value", text: event.currentTarget.value })}

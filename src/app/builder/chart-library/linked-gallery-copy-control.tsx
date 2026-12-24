@@ -9,6 +9,7 @@ import { planEditableLinkedMatrixCopy } from "../../../shared/charts/linked-matr
 import { joinedHeaders } from "../work-session-headers";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import styles from "../builder.module.css";
+import dialogs from "../editor-dialog.module.css";
 import ui from "./library.module.css";
 
 type Receipt={id:string;version:number};
@@ -95,7 +96,7 @@ export function LinkedGalleryCopyControl({library,base,disabled,matches,prepare}
   if(!library||!base)return null;
   return <>
     <button type="button" id="library-editable-copy" ref={trigger} className={styles.iconBtn} disabled={disabled} onClick={open}><CopyPlus size={14}/>复制到 Studio…</button>
-    <dialog ref={dialog} aria-labelledby="linked-copy-title" className={ui.editableCopyDialog} data-export-exclude="true"
+    <dialog ref={dialog} aria-labelledby="linked-copy-title" className={`${dialogs.panel} ${styles.formControls} ${ui.editableCopyDialog}`} data-export-exclude="true"
       onCancel={event=>{event.preventDefault();close();}}>
       <h2 id="linked-copy-title">复制完整档位连线为可编辑原值</h2>
       {capture&&<>
@@ -120,7 +121,7 @@ export function LinkedGalleryCopyControl({library,base,disabled,matches,prepare}
       {issue&&<p role="alert">{issue}</p>}
       {receipt&&<p role="status">副本已保存或已核实 · v{receipt.version}</p>}
       {pending&&<p>尚未核对本次创建结果。只读核对同一操作，不重新提交。</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.iconBtn} disabled={busy} onClick={close}>{receipt?"关闭":pending?"暂不核对":"取消"}</button>
         {capture&&!receipt&&!pending&&<button type="button" className={styles.presetApplyBtn}
           disabled={busy||stale||!preview.valid} onClick={()=>void save()}>创建独立副本</button>}

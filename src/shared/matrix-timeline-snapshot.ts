@@ -1,4 +1,4 @@
-import { readDocumentJson } from "./document-json";
+import { exactNumberJsonWriter, readDocumentJson, readUniqueDocumentJson } from "./document-json";
 import { defaultMatrixAppearance, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "./matrix-document";
 import { defaultMatrixPresentation } from "./matrix-presentation";
 import { validId } from "./work-library";
@@ -54,29 +54,10 @@ function fields(input: unknown, names: readonly string[], label: string): Record
 }
 
 function readStrict(text: string) {
-  const input = readDocumentJson(text);
-  const levels: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const current = levels.at(-1);
-      if (current?.has(key)) throw new TypeError("时序文档含重复字段。");
-      current?.add(key);
-    }
-  }
-  return input;
+  return readUniqueDocumentJson(text, "时序文档含重复字段。");
 }
 
-function encode(input: unknown, spaces?: number): string {
-  return JSON.stringify(input, (_, value) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("时序快照无法无损保存非有限数或负零。");
-    }
-    return value;
-  }, spaces);
-}
+const encode = exactNumberJsonWriter("时序快照无法无损保存非有限数或负零。");
 
 export function isTimelineEpochMs(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 1e15 && !Object.is(value, -0);

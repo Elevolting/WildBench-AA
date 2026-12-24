@@ -1,7 +1,7 @@
 import { nativeAxisSummary, nativeExactValue } from "../../../shared/charts/native-unit-display";
 import { paintValue, type FigureStyle } from "../../../shared/figure-style";
 import { bulletScale, type BulletObservation } from "../../../shared/charts/bullet";
-import { type BulletChartSpec } from "./chart-spec";
+import { type BulletChartSpec } from "../../../shared/charts/chart-spec";
 import styles from "./bullet.module.css";
 
 type Scale = ReturnType<typeof bulletScale>;

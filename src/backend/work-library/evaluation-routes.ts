@@ -1,3 +1,4 @@
+import { knownFailure } from "./http-errors";
 import { Hono, type Context } from "hono";
 import { readDocumentJson } from "../../shared/document-json";
 import { validId } from "../../shared/work-library";
@@ -6,11 +7,8 @@ import type { WorkStore } from "./store";
 
 function failure(c: Context, issue: unknown) {
   const code = issue instanceof Error && "code" in issue ? issue.code : null;
-  if (code === "OPERATION_CONFLICT" || code === "VERSION_CONFLICT") return c.json({ error: code }, 409);
-  if (issue instanceof SyntaxError) return c.json({ error: "MALFORMED_JSON" }, 400);
   if (code === "NO_CHANGE") return c.json({ error: code }, 422);
-  if (code === "INVALID" || issue instanceof RangeError || issue instanceof TypeError) return c.json({ error: "INVALID" }, 422);
-  return c.json({ error: "EVALUATION_FAILED" }, 503);
+  return knownFailure(c, issue) ?? c.json({ error: "EVALUATION_FAILED" }, 503);
 }
 
 export function evaluationRoutes(store: WorkStore, library: string) {

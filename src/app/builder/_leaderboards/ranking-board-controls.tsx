@@ -4,7 +4,7 @@ import { dismissRankingCreate, rankingCreatePending, watchRankingCreates, type R
 import { onBoardAction } from "../board-action";
 import type { StoredLeaderboard } from "../leaderboard-store";
 import { projectMenuLabels, workMenuCodes } from "../project-menu-labels";
-import { HISTORICAL_EXAMPLE_WORK } from "../ranking-snapshot-data";
+import { HISTORICAL_EXAMPLE_WORK } from "../../../shared/catalog/ranking-snapshot-data";
 import type { WorkSummary } from "../../../shared/work-library";
 import type { useBoardCommands } from "./use-ranking-boards";
 import styles from "../builder.module.css";

@@ -24,6 +24,18 @@ function table(): MatrixDraft {
   };
 }
 const origin = { rowId: "row-a", columnId: "score" };
+test("rectangle updates only changed measurement flags for duplicate names, zero and missing values", () => {
+  const publicMeasurements = ["row-a", "row-b"].flatMap(rowId => ["score", "speed"].map(columnId => ({
+    rowId, columnId, sourceUrl: "https://example.org/data", dataset: "Synthetic", datasetVersion: "v1", handEdited: false,
+  })));
+  const draft = { ...table(), publicMeasurements };
+  const preview = matrixRectPreview(draft, origin, "70\t0\n\t200");
+  const changed = applyMatrixRectPreview(draft, preview);
+  assert.deepEqual(changed.spec.rows.map(r => r.values), [[70, 0], [null, 200], [60, 120]]);
+  assert.deepEqual(changed.publicMeasurements?.map(entry => entry.handEdited), [false, true, true, false]);
+  assert.ok(publicMeasurements.every(entry => !entry.handEdited));
+  assert.equal(changed.spec.rows[2], draft.spec.rows[2]);
+});
 test("Excel CRLF, quoted cells and a blank row preserve the paste geometry", () => {
   const input = "\uFEFF\"0\"\t80\r\n\t\r\n73\t\r\n";
   assert.deepEqual(readExcelRectangle(input).map(row => row.cells), [["0", "80"], ["", ""], ["73", ""]]);

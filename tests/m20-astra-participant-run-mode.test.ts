@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {MODEL_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
 import {publicCompositionCaption} from "../src/app/builder/studio/matrix-public-combination-roster";
 import {readBenchmarkParticipant,benchmarkParticipantKey} from "../src/shared/benchmark-participant";
@@ -11,7 +11,7 @@ import {projectPublicComposition,readPublicComposition} from "../src/shared/publ
 import {appendRankingParticipant} from "../src/shared/participant-add";
 import {readDataset} from "../src/shared/ranking";
 import {projectCombinationRanking} from "../src/shared/participant-ranking-publication";
-import {astraComparison} from "../src/app/builder/ranking-snapshot-data";
+import {astraComparison} from "../src/shared/catalog/ranking-snapshot-data";
 
 const family=MODEL_CATEGORIES.find(s=>s.id==="language")!.models.find(m=>m.id==="effort-family:openai/gpt 6.3 astra")!;
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");

@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { NativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
 import { parseHistogramPaste } from "../../../shared/charts/histogram-paste";
-import type { HistogramChartSpec } from "./chart-spec";
-import builderStyles from "../builder.module.css";
+import type { HistogramChartSpec } from "../../../shared/charts/chart-spec";
+import fieldStyles from "../editor-fields.module.css";
 
 export function HistogramPasteField({ count, apply, onPending }: {
   count: number;
@@ -25,8 +25,8 @@ export function HistogramPasteField({ count, apply, onPending }: {
     field.current?.setCustomValidity(""); onPending(false); setText("");
     setNote("已" + (append ? "追加 " : "替换为 ") + rows.length + " 条原观测，仍是编辑草稿。");
   }
-  return <fieldset className={builderStyles.editorSection}><legend>从表格粘贴原观测</legend>
-    <label className={builderStyles.field}>名称、厂商、原值（三列，Tab 分隔）
+  return <fieldset className={fieldStyles.editorSection}><legend>从表格粘贴原观测</legend>
+    <label className={fieldStyles.field}>名称、厂商、原值（三列，Tab 分隔）
       <textarea ref={field} rows={3} value={text}
         placeholder={"名称\t厂商\t原值\n观测甲\t合成\t0"}
         onChange={event => {

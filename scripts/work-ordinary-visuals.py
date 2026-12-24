@@ -4,7 +4,8 @@ python scripts/work-ordinary-acceptance.py --only visuals --evidence NEW_DIR --s
 A rendered-gallery and persistence smoke test; not a human design sign-off, a
 pixel-perfect reference comparison, or exhaustive coverage of all presets.
 """
-import csv, io, re
+import base64, csv, io, re
+from xml.etree import ElementTree
 from PIL import Image,ImageDraw
 from playwright.sync_api import expect
 
@@ -53,20 +54,71 @@ def contact_sheet(q,rows):
         index.save(q.out/f"index-{1+start//9}.png")
 
 
-def check_unframed_tools(page):
+def gallery_preview_bytes(page):
+    preview=page.locator("#library-preflight-image")
+    expect(preview).to_be_visible()
+    encoded=preview.evaluate("""async node=>{
+        const file=await (await fetch(node.src)).blob()
+        const reader=new FileReader()
+        const loaded=new Promise((resolve,reject)=>{ reader.onload=()=>resolve(reader.result); reader.onerror=reject })
+        reader.readAsDataURL(file)
+        return (await loaded).split(",")[1]
+    }""")
+    return base64.b64decode(encoded)
+
+
+def check_title_cancel(page):
+    trigger=page.locator("#library-title-quick-edit")
+    trigger.press("Enter")
+    draft=page.locator("#library-title-draft")
+    expect(draft).to_be_focused()
+    draft.fill("未保存的图表标题")
+    for key in ("refresh","undo","fork"):
+        expect(page.locator("#joined-chart-"+key)).to_be_disabled()
+    draft.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(page.locator("#joined-chart-refresh")).to_be_enabled()
+    expect(page.locator("#joined-chart-fork")).to_be_enabled()
+
+
+def check_unframed_tools(q, page, url, browser, work):
+    original_size=page.viewport_size
+    check_title_cancel(page)
+    image=q.export(page,"#library-card-png","column-wide.png")
+    assert Image.open(io.BytesIO(image)).size[0]==3072
+    studio=q.page_for(browser,url,"studio","column-work-center")
+    studio.locator("#sample-library").click()
+    studio.locator("#center-list").select_option(work)
+    studio.locator("#center-open").click()
+    expect(studio.locator("#work-items")).to_have_value(work)
+    assert q.export(studio,"#work-png","column-studio.png")==image
+    studio.close()
+    page.set_viewport_size({"width":390,"height":844})
+    assert q.export(page,"#library-card-png","column-mobile.png")==image
+    page.set_viewport_size(original_size)
+    q.step("column-paper",work=work,sha256=q.sha(image))
     opener=page.locator("#library-preflight")
     theme=page.locator("#workspace-theme-toggle")
     original=page.locator("html").get_attribute("data-ui-theme")
-    for _ in range(2):
+    transparent=q.export(page,"#library-transparent-png","column-transparent.png")
+    alpha=Image.open(io.BytesIO(transparent))
+    assert alpha.size==Image.open(io.BytesIO(image)).size and alpha.getchannel("A").getextrema()==(0,255)
+    for index in range(2):
         theme.click()
         opener.press("Enter")
-        expect(page.locator("#library-preflight-image")).to_be_visible()
+        assert gallery_preview_bytes(page)==image
+        if not index:
+            page.locator("#library-preflight-paper").click()
+            expect(page.locator("#library-preflight-dark")).to_be_visible()
+            page.locator("#library-preflight-dark").click()
+            expect(page.locator("#library-preflight-stage")).to_have_attribute("data-backdrop","dark")
+            assert gallery_preview_bytes(page)==transparent
         panel=page.locator("#library-preflight-dialog")
-        assert panel.evaluate("""node=>{
-            const ui=getComputedStyle(node.closest("main")), style=getComputedStyle(node)
-            return !node.closest("[data-theme]") && style.color===ui.color &&
-                style.getPropertyValue("--surface-subtle")===ui.getPropertyValue("--surface-subtle")
+        colors=panel.evaluate("""node=>{
+            const palette=e=>{const s=getComputedStyle(e);return [s.color,s.getPropertyValue("--surface-subtle")]}
+            return [!!node.closest("[data-theme]"),palette(node.closest("main")),palette(node)]
         }""")
+        assert not colors[0] and colors[1]==colors[2],colors
         page.locator("#library-preflight-close").press("Escape")
         expect(opener).to_be_focused()
     expect(page.locator("html")).to_have_attribute("data-ui-theme",original)
@@ -126,8 +178,16 @@ def exercise(q,url,chrome,firefox):
             assert {k:v for k,v in doc.items() if k!="libraryAppearance"}=={k:v for k,v in template.items() if k!="libraryAppearance"},kind
             saved[kind]=doc
             if kind=="column":
-                check_unframed_tools(a)
+                check_unframed_tools(q,a,url,chrome,work)
                 expect(status).to_have_attribute("data-version","1")
+            if kind in ("histogram","bullet","area-bubble","band-line"):
+                svg=q.export(a,"#library-native-svg",kind+"-vector.svg")
+                root=ElementTree.fromstring(svg)
+                assert root.tag=="{http://www.w3.org/2000/svg}svg" and root.get("viewBox")
+                assert len(root.findall(".//{*}text"))>3 and not root.findall(".//{*}image")
+                assert not root.findall(".//{*}foreignObject") and not root.findall(".//{*}script")
+                expect(status).to_have_attribute("data-version","1")
+                q.step("gallery-svg",kind=kind,bytes=len(svg),sha256=q.sha(svg))
             capture=screen(q,a,kind)
             png=(i==0)
             if png:q.png(a,"#library-png",f"published-{kind}")

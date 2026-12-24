@@ -1,3 +1,4 @@
+import { readDocumentFile } from "../../../../shared/document-text";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { numericText, parseDecimalNumber } from "../../../../shared/ranking-number";
 import { downloadJson } from "../../download-json";
@@ -176,7 +177,7 @@ function SchemeEditor({ selection, visuals, setBusy, isCurrent }: {
   function load(file: File) {
     void run("import", async () => {
       if (file.size > maxSchemeBytes) throw new RangeError("评分方案不能超过 64 KiB。");
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      const text = await readDocumentFile(file);
       const scheme = matchMatrixScheme(draft, readMatrixScheme(text));
       if (valid()) edit(scheme, scheme.columns.map(column => String(column.weight)));
     });

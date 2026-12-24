@@ -74,8 +74,7 @@ test("panel-shaped second-page edit and undo hit the actual Hono/SQLite work rou
   store.save({ id, body: { id, kind: "chart", document: sourceText }, baseVersion: 0, operationId: "seed-native" });
   const original = fixture(library), raw = serializeCalibrationSnapshot(original);
   const { id: target, operationId } = calibrationGalleryTokens(sha(calibrationGalleryTargetInput(raw)));
-  store.save({ id: target, body: { id: target, kind: "matrix", document: raw }, baseVersion: 0, operationId },
-    undefined, undefined, library);
+  store.save({ id: target, body: { id: target, kind: "matrix", document: raw }, baseVersion: 0, operationId }, { library });
   bindLibrary(library);
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; bindLibrary(); store.close(); rmSync(dir, { recursive: true, force: true }); });

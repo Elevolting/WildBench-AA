@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { applyStudioDraft, editStudioRanking, protectsPendingColors } from "../src/app/builder/studio/_ranking/studio-ranking-session";
 import { previewBoardUndo } from "../src/app/builder/leaderboard-undo";
 import { defaultLeaderboardStore } from "../src/app/builder/leaderboard-store";
-import { chartExamples } from "../src/app/builder/chart-library/chart-examples";
+import { chartExamples } from "../src/shared/catalog/charts/chart-examples";
 import { scopedFigure, takesChannel } from "../src/app/builder/figure-scope";
 import { matrixDisplayStyle, matrixFigureOptions, matrixFigureMode, matrixMarkerRows } from "../src/app/builder/studio/_matrix/matrix-figure-roles";
 import { insideLabelColor, stackSegmentPaint, studioFigure, figureRowSlots, figureRows, figureEdge, insetEdge, figureSurface, rankingPaint, figureInk, figureDark, figureCardStyle } from "../src/app/builder/figure-paint";

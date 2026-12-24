@@ -1,5 +1,6 @@
 import { readExcelRectangle } from "./delimited-table";
 import { parseMatrixCellEdit } from "./matrix-import";
+import { editMatrixRows } from "./matrix-value-edit";
 import type { MatrixDraft } from "./matrix-document";
 
 export interface MatrixPasteCell {
@@ -95,11 +96,8 @@ export function applyMatrixRectPreview(draft: MatrixDraft, preview: MatrixRectPr
     changed.set(r, values);
   }
   if (!changed.size) return draft;
-  return {
-    ...draft,
-    spec: { ...draft.spec, rows: draft.spec.rows.map((row, r) => {
-      const values = changed.get(r);
-      return values ? { ...row, values } : row;
-    }) },
-  };
+  return editMatrixRows(draft, draft.spec.rows.map((row, r) => {
+    const values = changed.get(r);
+    return values ? { ...row, values } : row;
+  }));
 }

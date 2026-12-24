@@ -1,6 +1,6 @@
 import type { RankedModel } from "../../../shared/ranking";
 import { hasParticipantBinding } from "../../../shared/score-measurement";
-import { isAstra63Family, splitModelLabel } from "../model-label";
+import { isAstra63Family, splitModelLabel } from "../../../shared/catalog/model-label";
 
 // A ranking row has no catalog-card ID. A name or endpoint match alone
 // cannot attach a catalog version to this result. Only report an explicit,

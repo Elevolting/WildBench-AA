@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
+import example from "../src/shared/catalog/example.json";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
 import { rankingToMarkdown } from "../src/app/builder/markdown-export";
-import { rankingFilter, taskMeasures } from "../src/app/builder/_leaderboards/ranking-filters-data";
+import { rankingFilter, taskMeasures } from "../src/shared/ranking-query";
 import { importRanking } from "../src/backend/ranking/import";
 import { secondaryMeasure, type RankingDataset } from "../src/shared/ranking";
 import { exportedRankingMetrics } from "../src/shared/ranking-columns";

@@ -1,14 +1,12 @@
+import { invalid } from "./errors";
 import {createHash} from "node:crypto";
 import {readDocumentJson} from "../../shared/document-json";
 import {validId} from "../../shared/work-library";
 import {protectedChartWorkKind} from "../../shared/charts/chart-work-document";
 import {readChartDocument,type ChartDocument} from "../../shared/charts/chart-document";
 import {projectNativeVisiblePublication,readNativeVisiblePublication,nativeVisibleBody} from "../../shared/charts/native-visible-publication";
-import type {Snapshot} from "./store";
+import type { Snapshot } from "./revisions";
 
-export function nativeIssue(code:"INVALID"|"VERSION_CONFLICT"="INVALID"):never {
-  throw Object.assign(new Error(code),{code});
-}
 export const nativeDigest=(body:string)=>createHash("sha256").update(body,"utf8").digest("hex");
 export const sourceVersion=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=1;
 const hex=/^[0-9a-f]{64}$/;
@@ -16,20 +14,20 @@ export const nativeHash=(v:unknown):v is string=>typeof v==="string"&&hex.test(v
 export const nativeDate=(v:unknown):v is string=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 export const nativeKind=(kind:string)=>["histogram","bullet","area-bubble","band-line"].includes(kind);
 export function ordinaryChartSource(source:Snapshot){
-  if(!validId(source.id)||!sourceVersion(source.version)||source.body.id!==source.id)nativeIssue();
+  if(!validId(source.id)||!sourceVersion(source.version)||source.body.id!==source.id)invalid();
   const text=source.body.document;
   if(source.body.kind!=="chart"||typeof text!=="string")return null;
   try{
     if(protectedChartWorkKind(text))return null;
     return readChartDocument(text);
-  }catch{return nativeIssue();}
+  }catch{return invalid();}
 }
 export function visibleNativeSource(source:Snapshot){
   const doc=ordinaryChartSource(source);
   return doc&&nativeKind(doc.spec.kind)?doc:null;
 }
 export function visibleNativeDocumentProjection(doc:ChartDocument) {
-  try{return projectNativeVisiblePublication(doc);}catch{return nativeIssue();}
+  try{return projectNativeVisiblePublication(doc);}catch{return invalid();}
 }
 export function visibleNativeProjection(source:Snapshot) {
   const doc=visibleNativeSource(source);return doc?visibleNativeDocumentProjection(doc):null;
@@ -43,11 +41,11 @@ export function isSchema4Body(bytes:unknown):boolean{
 export function checkedNativeRecord(row:Record<string,unknown>,source:Snapshot) {
   const {id,version,body,digest,publishedAt}=row;
   if(!validId(id)||!sourceVersion(version)||id!==source.id||version!==source.version||!nativeDate(publishedAt)||
-    !nativeHash(digest)||typeof body!=="string"||Buffer.byteLength(body)>1024*1024||nativeDigest(body)!==digest)nativeIssue();
+    !nativeHash(digest)||typeof body!=="string"||Buffer.byteLength(body)>1024*1024||nativeDigest(body)!==digest)invalid();
   try{
     const snapshot=readNativeVisiblePublication(readDocumentJson(body));
     const projected=visibleNativeProjection(source);
-    if(!projected||nativeVisibleBody(snapshot)!==body||nativeVisibleBody(projected)!==body)nativeIssue();
+    if(!projected||nativeVisibleBody(snapshot)!==body||nativeVisibleBody(projected)!==body)invalid();
     return {id,version,digest,publishedAt,snapshot};
-  }catch{return nativeIssue();}
+  }catch{return invalid();}
 }

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { readChartDocument, serializeChartDocument } from "../src/shared/charts/chart-document";
 import { planProtectedPairedMatrix, readProtectedPairedMatrix, serializeProtectedPairedMatrix } from "../src/shared/charts/paired-matrix-copy";
-import { assertProtectedPairedUpdate, planProtectedPairedChartCreation, projectPublicPairedDocument,
+import { preparePairedPlan } from "../src/shared/charts/paired-plan";
+import { assertProtectedPairedUpdate, pairedChartSteps, planProtectedPairedChartCreation, projectPublicPairedDocument,
   readProtectedPairedDocument, serializeProtectedPairedDocument, verifyNewProtectedPairedChartSync } from "../src/shared/charts/protected-paired-document";
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -66,6 +67,12 @@ test("native paired reverse retains current raw left/right on stable same-name r
   const a = planProtectedPairedChartCreation(original.library, actual, { ...origin, rows: [origin.rows[0]] }, hash);
   const b = planProtectedPairedChartCreation(original.library, actual, { ...origin, rows: [origin.rows[1]] }, hash);
   assert.notEqual(a.id, b.id);
+});
+
+test("reverse copy keeps the exact native document and stable row IDs across Web Crypto and Node", async () => {
+  const matrix = fixture();
+  const prepared = await preparePairedPlan(pairedChartSteps(original.library, matrix, origin), () => {});
+  assert.deepEqual(verifyNewProtectedPairedChartSync(original.library, matrix, prepared, hash), prepared);
 });
 
 test("new source proof rejects unrelated, stale, whitespace-changed, removed, swapped and lossy sources or tampered creation", () => {

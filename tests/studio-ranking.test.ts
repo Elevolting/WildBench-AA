@@ -1,7 +1,7 @@
 import { checkMeasurementContext } from "../src/app/builder/ranking-merge";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import {
   createBlankDataset, createBoard, defaultLeaderboardStore, deleteBoard, duplicateBoard, parseLeaderboardStore, readableLeaderboards, restoreRemovedBoard,
 } from "../src/app/builder/leaderboard-store";

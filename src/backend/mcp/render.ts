@@ -5,8 +5,9 @@ import type { Page } from "playwright-core";
 import { createServerApp } from "../server";
 import { normalizeDocument } from "../../shared/work-items";
 import { readMatrixFile } from "../../shared/matrix-document";
+import { readPngHeader } from "../../shared/png-header";
 import type { Session } from "./access";
-import { fail } from "./diagnostics";
+import { fail, logProblem, type Problem } from "./diagnostics";
 
 const origin = "http://127.0.0.1";
 
@@ -26,21 +27,58 @@ async function download(page: Page, selector: string) {
   return readFile(await file.path());
 }
 
-/** Route only packaged assets in-process. No listener, desktop profile or work-library request is needed. */
-export async function chartPng(session: Session, kind: "chart" | "matrix", document: string, signal: AbortSignal) {
+async function startRenderer(session: Session, signal: AbortSignal) {
   if (!session.browser) fail("BROWSER", "启动时需要指定制图浏览器。");
   const root = join(__dirname, "../../..");
   const buildId = (await readFile(join(root, ".next/BUILD_ID"), "utf8")).trim();
   const app = createServerApp({ version: session.version, buildId }, join(root, "web"));
   signal.throwIfAborted();
   const browser = await launchRenderer(session.browser);
-  const abort = () => { void browser.close(); };
-  signal.addEventListener("abort", abort, { once: true });
-  try {
+  return { app, browser };
+}
+
+type Renderer = Awaited<ReturnType<typeof startRenderer>>;
+type PlotKind = "chart" | "matrix";
+
+/** Jobs run sequentially. Share one browser per run, never a profile, page or library connection. */
+export function createBatchRenderer(session: Session, signal: AbortSignal) {
+  let engine: Renderer | undefined;
+  let closing: Promise<Problem | undefined> | undefined;
+
+  function stop() {
+    if (!engine || closing) return;
+    closing = engine.browser.close().then(() => undefined, (cause: Error) => {
+      const issue = { code: "BROWSER_CLOSE", message: "制图浏览器未能正常关闭，请检查本次批处理进程。" };
+      logProblem("mcp.export.browser.close", cause, issue);
+      return issue;
+    });
+  }
+  signal.addEventListener("abort", stop, { once: true });
+
+  async function render(kind: PlotKind, document: string) {
     signal.throwIfAborted();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1,
-      serviceWorkers: "block", reducedMotion: "reduce", acceptDownloads: true });
-    page.setDefaultTimeout(10000);
+    engine ??= await startRenderer(session, signal);
+    signal.throwIfAborted();
+    if (!engine.browser.isConnected()) fail("BROWSER_CLOSED", "制图浏览器已退出，请在批次结束后重试此项。");
+    return chartPng(engine, kind, document);
+  }
+
+  async function close() {
+    signal.removeEventListener("abort", stop);
+    stop();
+    return closing;
+  }
+  return { render, close };
+}
+
+export type BatchRenderer = ReturnType<typeof createBatchRenderer>;
+
+/** Route only packaged assets in-process. All browsing data and downloads belong to this page. */
+async function chartPng({ app, browser }: Renderer, kind: PlotKind, document: string) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1,
+    serviceWorkers: "block", reducedMotion: "reduce", acceptDownloads: true });
+  page.setDefaultTimeout(10000);
+  try {
     await page.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== origin || request.method() !== "GET") return route.abort("blockedbyclient");
@@ -70,11 +108,14 @@ export async function chartPng(session: Session, kind: "chart" | "matrix", docum
       }
     } else if (normalizeDocument("chart", actual) !== document) fail("CANVAS_MISMATCH", "当前画布与指定图表版本不符。");
     const png = await download(page, matrix ? "#studio-matrix-export-png" : "#library-png");
-    if (png.length < 32 || png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
-        !png.readUInt32BE(16) || !png.readUInt32BE(20)) fail("INVALID_PNG", "没有生成完整的 PNG 文件。");
-    return png;
+    if (png.length < 33) fail("INVALID_PNG", "下载的图像缺少完整的 PNG 头块。");
+    try {
+      return { bytes: png, dimensions: readPngHeader(png) };
+    } catch (issue) {
+      if (!(issue instanceof TypeError || issue instanceof RangeError)) throw issue;
+      fail("INVALID_PNG", issue.message);
+    }
   } finally {
-    signal.removeEventListener("abort", abort);
-    await browser.close();
+    await page.close();
   }
 }

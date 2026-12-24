@@ -35,7 +35,7 @@ test("Gallery joined session keeps interval explicit, verifies one edit receipt,
   const sqlite = process.getBuiltinModule("node:sqlite") as { DatabaseSync: new(path: string) => DatabaseSync };
   const db = new sqlite.DatabaseSync(":memory:");
   const store = Object.assign(Object.create(WorkStore.prototype), { db, rootDirectory: "/synthetic-gallery-in-memory" }) as WorkStore;
-  const routes = workRoutes(store, true);
+  const routes = workRoutes(store, "items");
   const library = "synthetic-private-library", sourceId = "synthetic-private-source", id = "selected-interval";
   const baseUrl = "http://localhost/builder/charts";
   const fakeWindow = { location: { href: baseUrl }, history: {
@@ -165,7 +165,7 @@ test("Gallery joined session keeps interval explicit, verifies one edit receipt,
     const v3 = session.read().base!;
     const v3Card = seen.at(-1)!;
     store.save({ id, body: { id, kind: "chart", document: serializeProtectedIntervalDocument(next) }, baseVersion: 3,
-      operationId: "same-body-other-editor" }, undefined, undefined, library);
+      operationId: "same-body-other-editor" }, { library });
     assert.equal(await session.saveProtectedInterval(v3Card, v3, next), false);
     assert.equal(traffic.filter(row => row.method === "PUT").length, 2);
     assert.equal(store.get(id)?.version, 4);

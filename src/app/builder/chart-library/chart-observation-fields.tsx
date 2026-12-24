@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import builderStyles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 import styles from "./library.module.css";
-import type { XYChartSpec } from "./chart-spec";
+import type { XYChartSpec } from "../../../shared/charts/chart-spec";
 import { DateField, NumericTextInput } from "./chart-edit-inputs";
 
 const observationsPerPage = 20;
@@ -21,7 +22,7 @@ function useObservationPage(rows: readonly unknown[]) {
 }
 
 function ObservationPage({total,page,setPage}: {total:number;page:number;setPage:(page:number)=>void}) {
-  return <nav className={`${builderStyles.toolRow} ${styles.observationPagination}`} aria-label="原始观测分页">
+  return <nav className={`${fieldStyles.toolRow} ${styles.observationPagination}`} aria-label="原始观测分页">
     <button type="button" className={builderStyles.chipBtn} disabled={page===0} onClick={()=>setPage(page-1)}>上一页观测</button>
     <span aria-live="polite">第 {page+1} 页 · 每页 20 条 · 共 {total} 条</span>
     <button type="button" className={builderStyles.chipBtn} disabled={(page+1)*observationsPerPage>=total} onClick={()=>setPage(page+1)}>下一页观测</button>
@@ -37,7 +38,7 @@ export function ThresholdObservationFields({draft,onChange}: {
   type Row=typeof source.observations[number];
   const change=(i:number,next:Partial<Row>)=>onChange({...draft,thresholdHistory:{...source,
     observations:source.observations.map((row,j)=>i===j?{...row,...next}:row)}});
-  return <section className={builderStyles.editorSection} aria-label="阶梯原始观测编辑">
+  return <section className={fieldStyles.editorSection} aria-label="阶梯原始观测编辑">
     <h3>编辑阶梯原始观测</h3><p>更改原始观测或门槛后重新推导阶梯，不删除原始观测与引用。</p>
     <label>门槛指标名<input value={source.indexName??""} onChange={e=>onChange({...draft,thresholdHistory:{...source,indexName:e.target.value||undefined}})}/></label>
     <div>{source.thresholds.map((threshold,i)=><label key={i}>门槛 {i+1}
@@ -54,7 +55,7 @@ export function ThresholdObservationFields({draft,onChange}: {
         {name:"",provider:"",series:"原始观测",x:Number.NaN,y:Number.NaN,progress:Number.NaN}]}});
     }}>添加阶梯观测</button>
     <ObservationPage total={source.observations.length} page={pageNow} setPage={setPage} />
-    <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
+    <div className={fieldStyles.editorTableWrap}><table className={fieldStyles.editorTable}><thead><tr>
       {["名称","厂商","系列","UTC 日期","数值","能力进度","操作"].map(x=><th key={x} scope="col">{x}</th>)}
     </tr></thead><tbody>{source.observations.slice(pageNow*observationsPerPage,(pageNow+1)*observationsPerPage).map((row,local)=>{
       const i=pageNow*observationsPerPage+local;
@@ -80,14 +81,14 @@ export function CalibrationObservationFields({draft,onChange}:{
   const {pageNow,setPage,keys,append,remove}=useObservationPage(observations);
   type Row=typeof observations[number];
   const change=(i:number,next:Partial<Row>)=>onChange({...draft,calibrationObservations:observations.map((row,j)=>i===j?{...row,...next}:row)});
-  return <section className={builderStyles.editorSection} aria-label="校准原始观测编辑">
+  return <section className={fieldStyles.editorSection} aria-label="校准原始观测编辑">
     <h3>编辑校准原始观测</h3><p>置信度用 0 到 1。拒答与错误分开保存，分箱结果在应用后重新计算。</p>
     <button type="button" disabled={observations.length>=20000} onClick={()=>{
       append();
       onChange({...draft,calibrationObservations:[...observations,{name:"",provider:"",series:"",benchmark:"",confidence:Number.NaN,correct:null}]});
     }}>添加校准观测</button>
     <ObservationPage total={observations.length} page={pageNow} setPage={setPage} />
-    <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
+    <div className={fieldStyles.editorTableWrap}><table className={fieldStyles.editorTable}><thead><tr>
       {["名称","厂商","系列","基准","置信度","结果","操作"].map(x=><th key={x} scope="col">{x}</th>)}
     </tr></thead><tbody>{observations.slice(pageNow*observationsPerPage,(pageNow+1)*observationsPerPage).map((row,local)=>{
       const i=pageNow*observationsPerPage+local;

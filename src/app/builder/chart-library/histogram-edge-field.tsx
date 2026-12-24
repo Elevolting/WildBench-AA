@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { numericText, parseDecimalNumber } from "../../../shared/ranking-number";
 import { readHistogramEdges } from "../../../shared/charts/histogram";
-import builderStyles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 // Let the browser deliver the entire edit. A decimal prefix may be a different
 // valid set of boundaries; validate the length before trimming or tokenizing it.
@@ -16,8 +16,8 @@ export function parseHistogramEdgeText(raw: string): number[] {
 export function HistogramEdgeField({ edges, change }: { edges: number[]; change: (edges: number[]) => void }) {
   const [text, setText] = useState(() => edges.join(", "));
   const [error, setError] = useState("");
-  return <fieldset className={builderStyles.editorSection}><legend>自定义分箱</legend>
-    <label className={builderStyles.field}>分箱边界
+  return <fieldset className={fieldStyles.editorSection}><legend>自定义分箱</legend>
+    <label className={fieldStyles.field}>分箱边界
       <input type="text" aria-invalid={!!error} value={text} aria-describedby="histogram-edge-help" onChange={event => {
         const field = event.currentTarget, next = field.value;
         setText(next);

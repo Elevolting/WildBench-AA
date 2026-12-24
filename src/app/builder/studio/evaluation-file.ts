@@ -1,3 +1,5 @@
+import { digestBytes } from "../../../shared/document-digest";
+import { decodeDocumentBytes } from "../../../shared/document-text";
 import { prepareEvaluationImport } from "../../../shared/evaluation-import";
 
 const byteLimit = 1024 * 1024;
@@ -12,16 +14,10 @@ export async function readEvaluationFile(file: Pick<File, "name" | "size" | "arr
   const bytes = await file.arrayBuffer();
   if (!current()) return;
   if (bytes.byteLength !== file.size) throw new TypeError("读取期间文件大小有变化，请重新选择。");
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw new TypeError("文件不是有效的 UTF-8，请核对编码后重新选择。");
-  }
+  const text = decodeDocumentBytes(bytes);
   const table = prepareEvaluationImport(format, text);
   // Hash the bytes before BOM stripping or CSV/JSON normalization.
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  const fileDigest = await digestBytes(bytes);
   if (!current()) return;
-  const fileDigest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
   return { ...table, fileDigest };
 }

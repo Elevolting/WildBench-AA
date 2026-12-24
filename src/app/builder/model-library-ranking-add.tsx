@@ -8,7 +8,7 @@ import { collectMatrixArtwork } from "./matrix-artwork";
 import { rankingPublishers } from "./_leaderboards/ranking-artwork";
 import { changedCatalogField, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { confirmWorkspaceExit, useUnsavedWarning } from "./use-unsaved-warning";
-import type { ModelPreset } from "./model-preset-entries";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { appendPresetModel, parseRankingInput, presetTarget, type PresetTarget } from "./_leaderboards/ranking-input";
 import styles from "./model-library.module.css";
 
@@ -16,7 +16,7 @@ const prefix = "studio-model-library-detail";
 
 async function loadRankingActions() {
   const [store, storage, example] = await Promise.all([
-    import("./leaderboard-store"), import("./leaderboard-storage"), import("./ranking-snapshot-data"),
+    import("./leaderboard-store"), import("./leaderboard-storage"), import("../../shared/catalog/ranking-snapshot-data"),
   ]);
   return { ...store, ...storage, example: example.currentExample };
 }

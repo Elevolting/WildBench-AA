@@ -24,6 +24,51 @@ export function readDocumentJson(text: string): JsonValue {
   return JSON.parse(json, checkMagnitude);
 }
 
+/** Inspect the original text after successful JSON parsing. Count decoded names within each object. */
+export function assertUniqueJsonFields(text: string, message: string): void {
+  const scopes: Set<string>[] = [];
+  // Scan string boundaries without a backtracking frame for every byte of a large image.
+  const token = /[{}"]/g, boundary = /["\\]/g, colon = /\s*:/y;
+  while (token.test(text)) {
+    const start = token.lastIndex - 1;
+    if (text[start] === "{") {
+      scopes.push(new Set());
+      continue;
+    }
+    if (text[start] === "}") {
+      scopes.pop();
+      continue;
+    }
+    boundary.lastIndex = start + 1;
+    while (boundary.test(text)) {
+      if (text[boundary.lastIndex - 1] === '"') break;
+      boundary.lastIndex++;
+    }
+    if (!boundary.lastIndex) throw new SyntaxError("作品中的字符串缺少结束引号。");
+    token.lastIndex = colon.lastIndex = boundary.lastIndex;
+    if (!colon.test(text)) continue;
+    const raw = text.slice(start, boundary.lastIndex);
+    const key: string = raw.includes("\\") ? JSON.parse(raw) : raw.slice(1, -1);
+    const fields = scopes.at(-1);
+    if (!fields || fields.has(key)) throw new TypeError(message);
+    fields.add(key);
+  }
+}
+
+export function readUniqueDocumentJson(text: string, duplicateMessage: string) {
+  const input = readDocumentJson(text);
+  assertUniqueJsonFields(text, duplicateMessage);
+  return input;
+}
+
+/** Keep authored numeric values intact before serialization, including in nested source material. */
+export function exactNumberJsonWriter(message: string) {
+  return (input: object | JsonValue, indent?: number): string => JSON.stringify(input, (_, value: JsonValue) => {
+    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) throw new TypeError(message);
+    return value;
+  }, indent);
+}
+
 /** Reloading a saved document can reorder JSON keys and omit undefined fields. */
 export function sameDocumentValue<T>(left: T, right: T): boolean {
   if (left === right) return true;

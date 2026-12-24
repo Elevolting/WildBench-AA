@@ -1,4 +1,4 @@
-import { textDigest } from "../storage-receipts";
+import { textDigest } from "../../../shared/document-digest";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";

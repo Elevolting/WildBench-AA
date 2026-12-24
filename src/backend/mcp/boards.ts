@@ -6,6 +6,7 @@ import { unsafePublicationText } from "../../shared/publication-scope";
 import { matrixTableColumns } from "../../shared/matrix-paper-columns";
 import { defaultTaskCostLabel, taskUnit } from "../../shared/ranking-measures";
 import { competitionRanks, type RankedModel } from "../../shared/ranking";
+import { rankingQuery, serviceLabel } from "../../shared/ranking-query";
 import { selectRankingPublication } from "../../shared/ranking-roster";
 import { rankingPublicText } from "../../shared/ranking-publication-snapshot";
 import { hasIdentityChange, hasMeasurementEdit, manualSource } from "../../shared/score-measurement";
@@ -90,7 +91,8 @@ export function ranking(session: Session, args: z.infer<typeof rankQuery>) {
   for (const [key, value] of Object.entries({ q, vendor, tier, api, budget, minutes })) {
     if (value !== undefined) query.set(key, String(value));
   }
-  const { match, measure } = session.refs.ranking(dataset, query);
+  // Private endpoint text must not affect public search results.
+  const { match, measure } = rankingQuery(dataset, query, row => serviceLabel({ ...row, endpoint: undefined }));
   const top = args.top ?? studioPresentation?.topN ?? 0;
   const visible = participantLabelScope(dataset.models).filter(row => !row.hidden &&
     (!args.combinationsOnly || row.participant?.members.length === 2));

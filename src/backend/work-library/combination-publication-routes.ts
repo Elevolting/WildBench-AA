@@ -1,3 +1,4 @@
+import { knownFailure } from "./http-errors";
 import {Hono,type Context} from "hono";
 import {bodyLimit} from "hono/body-limit";
 import {validId} from "../../shared/work-library";
@@ -7,12 +8,8 @@ import {readCombinationPublishRequest} from "../../shared/combination-publicatio
 import type {WorkStore} from "./store";
 import {protect} from "./routes";
 
-function failure(c:Context,e:unknown){
-  const code=e instanceof Error&&"code" in e?e.code:undefined;
-  if(code==="VERSION_CONFLICT")return c.json({error:code},409);
-  if(e instanceof SyntaxError)return c.json({error:"MALFORMED_JSON"},400);
-  if(code==="INVALID"||e instanceof TypeError||e instanceof RangeError)return c.json({error:"INVALID"},422);
-  return c.json({error:"COMBINATION_PUBLICATION_UNAVAILABLE"},500);
+function failure(c: Context, issue: unknown) {
+  return knownFailure(c, issue) ?? c.json({ error: "COMBINATION_PUBLICATION_UNAVAILABLE" }, 500);
 }
 function editionRoutes(store:WorkStore,library:string,kind:"ranking"|"matrix"){
   const matrix=kind==="matrix";

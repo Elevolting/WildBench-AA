@@ -1,5 +1,5 @@
-import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
-import type { ModelIdentity } from "../model-preset-entries";
+import { catalogDisplayName, catalogPublisherLabel } from "../../../shared/catalog/catalog-display-name";
+import type { ModelIdentity } from "../../../shared/catalog/model-preset-entries";
 import { modelIdentityKey, type CustomModelData, type ModelColorOverrides } from "../../../shared/model-card-records";
 export * from "../../../shared/model-card-records";
 

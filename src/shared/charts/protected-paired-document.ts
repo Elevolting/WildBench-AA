@@ -1,11 +1,12 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactNumberJsonWriter, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance } from "../matrix-document";
 import { defaultMatrixPresentation } from "../matrix-presentation";
 import { validId } from "../work-library";
 import { defaultChartAppearance, type ChartDocument } from "./chart-document";
 import { readChartSpec, type MetricChartSpec, type MetricRow } from "./chart-spec";
 import { pairedAxisCompatibility } from "./paired-axis-compatibility";
-import type { PairedCopySha256 } from "./paired-gallery-copy-proof";
+import { exactUtf8 } from "../document-text";
+import { resolvePairedPlan, type PairedCopySha256, type PairedPlan } from "./paired-plan";
 import { projectProtectedPairedToGallery, readProtectedPairedMatrix } from "./paired-matrix-copy";
 
 export const protectedPairedChartEnvelope = "wildbench-protected-paired";
@@ -42,10 +43,6 @@ interface ProtectedPairedCreation {
   body: { id: string; kind: "chart"; document: string };
 }
 
-export function isProtectedPairedEnvelope(input: unknown): boolean {
-  return !!input && typeof input === "object" && Object.hasOwn(input, "type") && "type" in input && input.type === protectedPairedChartEnvelope;
-}
-
 function fields(input: unknown, keys: readonly string[], label: string): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
       Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
@@ -71,14 +68,6 @@ function hexDigest(value: unknown): string {
   return value;
 }
 
-function digest(text: string, hash: PairedCopySha256): string {
-  const bytes = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("配对正文无法按 UTF-8 原样保存。");
-  }
-  return hexDigest(hash(bytes));
-}
-
 function roster(input: unknown, label: string): unknown[] {
   if (!Array.isArray(input) || !input.length || input.length > 200 || Object.keys(input).length !== input.length ||
       Array.from(input, (_, i) => i).some(i => !Object.hasOwn(input, i))) {
@@ -87,14 +76,7 @@ function roster(input: unknown, label: string): unknown[] {
   return input;
 }
 
-function json(input: unknown, spacing?: number): string {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("原生配对不能无损保存非有限值或负零。");
-    }
-    return value;
-  }, spacing);
-}
+const json = exactNumberJsonWriter("原生配对不能无损保存非有限值或负零。");
 
 function normalize(input: unknown): { protectedDocument: ProtectedPairedDocument; visual: ChartDocument & { spec: NativePairedSpec } } {
   const envelope = fields(input, ["type", "version", "document", "privateOrigin"], "受保护原生配对");
@@ -161,18 +143,7 @@ function normalize(input: unknown): { protectedDocument: ProtectedPairedDocument
 }
 
 export function readProtectedPairedDocument(text: string): ProtectedPairedDocument {
-  const parsed = readDocumentJson(text);
-  const objects: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") objects.push(new Set());
-    else if (token[0] === "}") objects.pop();
-    else if (token[1]) {
-      const key: string = JSON.parse(token[0].slice(0, -token[1].length));
-      const current = objects.at(-1);
-      if (current?.has(key)) throw new TypeError("受保护原生配对含有重复字段。");
-      current?.add(key);
-    }
-  }
+  const parsed = readUniqueDocumentJson(text, "受保护原生配对含有重复字段。");
   return normalize(parsed).protectedDocument;
 }
 
@@ -186,15 +157,16 @@ export function projectPublicPairedDocument(document: ProtectedPairedDocument) {
 }
 
 /** Source is the actual saved protected matrix, not a browser-submitted public projection. */
-export function planProtectedPairedChartCreation(library: string, active: ProtectedPairedMatrixHead,
-  selection: Selection, hash: PairedCopySha256): ProtectedPairedCreation {
+export function* pairedChartSteps(library: string, active: ProtectedPairedMatrixHead,
+  selection: Selection): PairedPlan<ProtectedPairedCreation> {
   if (active?.trashed !== false || active.library !== library || active.body?.id !== active.id ||
       active.body.kind !== "matrix" || typeof active.body.document !== "string") {
     throw new TypeError("须从同一工作库的活动受保护配对矩阵复制。");
   }
   const head = source({ library: active.library, id: active.id, version: active.version });
-  const matrix = { ...head, rawSha256: digest(active.body.document, hash) };
-  const payload = readProtectedPairedMatrix(active.body.document);
+  const raw = active.body.document;
+  const matrix = { ...head, rawSha256: yield exactUtf8(raw) };
+  const payload = readProtectedPairedMatrix(raw);
   const draft = payload.draft;
   // A native pair has no way to store matrix-specific view toggles, artwork,
   // score weighting or filters. Block instead of dropping any author change.
@@ -205,8 +177,8 @@ export function planProtectedPairedChartCreation(library: string, active: Protec
     throw new TypeError("原矩阵含无法在原生配对图保真的外观、筛选或设置，未准备副本。");
   }
   const { spec, provenance } = projectProtectedPairedToGallery(payload, head, selection);
-  const key = digest(json([protectedPairedChartOperationPrefix, matrix.library, matrix.id, matrix.version, matrix.rawSha256,
-    selection.left, selection.right, provenance.rows.map(row => row.rowId)]), hash);
+  const key = yield exactUtf8(json([protectedPairedChartOperationPrefix, matrix.library, matrix.id, matrix.version, matrix.rawSha256,
+    selection.left, selection.right, provenance.rows.map(row => row.rowId)]));
   const targetId = protectedPairedChartWorkPrefix + key;
   if (targetId === matrix.id || targetId === provenance.originalGallery.id) throw new TypeError("配对副本不得覆盖任何来源作品。");
   const rows = provenance.rows.map(({ rowId, originalIndex }) => ({
@@ -220,8 +192,12 @@ export function planProtectedPairedChartCreation(library: string, active: Protec
     body: { id: targetId, kind: "chart", document: serializeProtectedPairedDocument(protectedDocument) } };
 }
 
-/** Recompute against the independently loaded exact active row inside the
- * future save transaction. This pure function gives no historical replay grant. */
+export function planProtectedPairedChartCreation(library: string, active: ProtectedPairedMatrixHead,
+  selection: Selection, hash: PairedCopySha256): ProtectedPairedCreation {
+  return resolvePairedPlan(pairedChartSteps(library, active, selection), hash);
+}
+
+/** Recompute against the independently loaded active row inside the save transaction. */
 export function verifyNewProtectedPairedChartSync(library: string, active: ProtectedPairedMatrixHead, offered: unknown,
   hash: PairedCopySha256): ProtectedPairedCreation {
   const proposed = fields(offered, ["id", "operationId", "baseVersion", "body"], "新建配对副本");

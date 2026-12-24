@@ -1,5 +1,5 @@
-import type { MetricChartSpec } from "./chart-spec";
-import type { ChartAppearance } from "./chart-document";
+import type { MetricChartSpec } from "../../../shared/charts/chart-spec";
+import type { ChartAppearance } from "../../../shared/charts/chart-document";
 import type { ChartLabel } from "../_leaderboards/ranking-chart-labels";
 
 export interface MetricAppearance {

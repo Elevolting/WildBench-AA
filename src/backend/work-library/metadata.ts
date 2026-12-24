@@ -1,4 +1,5 @@
-import type { DatabaseSync } from "./store";
+import { fail, invalid } from "./errors";
+import { writeTransaction, type DatabaseSync } from "./database";
 
 // The catalog is repairable. Attach user labels to immutable creation instead,
 // so rebuilding a missing index row cannot accidentally remove those labels.
@@ -11,10 +12,6 @@ export const metadataSchema = `CREATE TABLE work_metadata (
   lastEditedAt TEXT, CHECK ((editOrder IS NULL)=(lastEditedAt IS NULL)),
   FOREIGN KEY (id,firstVersion) REFERENCES revisions(id,version) ON DELETE CASCADE
 ) STRICT`;
-
-function invalid(): never {
-  throw Object.assign(new Error("INVALID"), { code: "INVALID" });
-}
 
 function labels(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 24) invalid();
@@ -87,23 +84,15 @@ export function change(db: DatabaseSync, items: boolean, id: string, data: Recor
       baseVersion < 1 || typeof metadataVersion !== "number" || !Number.isSafeInteger(metadataVersion) ||
       metadataVersion < 0 || typeof favorite !== "boolean") invalid();
   const tags = JSON.stringify(labels(data.tags));
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  return writeTransaction(db, () => {
     const current = read(db, items, id);
-    if (current && (current.version !== baseVersion || current.metadataVersion !== metadataVersion)) {
-      throw Object.assign(new Error("VERSION_CONFLICT"), { code: "VERSION_CONFLICT" });
-    }
-    if (current && (current.favorite !== favorite || JSON.stringify(current.tags) !== tags)) {
-      if (!Number.isSafeInteger(metadataVersion + 1)) invalid();
-      db.prepare(`INSERT INTO work_metadata(id,metadataVersion,favorite,tags) VALUES (?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET metadataVersion=excluded.metadataVersion,
-          favorite=excluded.favorite,tags=excluded.tags`).run(id, metadataVersion + 1, Number(favorite), tags);
-    }
-    const result = read(db, items, id);
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+    if (!current) return null;
+    if (current.version !== baseVersion || current.metadataVersion !== metadataVersion) fail("VERSION_CONFLICT");
+    if (current.favorite === favorite && JSON.stringify(current.tags) === tags) return current;
+    if (!Number.isSafeInteger(metadataVersion + 1)) invalid();
+    db.prepare(`INSERT INTO work_metadata(id,metadataVersion,favorite,tags) VALUES (?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET metadataVersion=excluded.metadataVersion,
+        favorite=excluded.favorite,tags=excluded.tags`).run(id, metadataVersion + 1, Number(favorite), tags);
+    return read(db, items, id);
+  });
 }

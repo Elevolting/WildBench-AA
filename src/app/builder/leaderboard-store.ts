@@ -1,4 +1,4 @@
-import { exampleWorkId } from "./ranking-snapshot-data";
+import { exampleWorkId } from "../../shared/catalog/ranking-snapshot-data";
 import { readDocumentJson, type JsonValue } from "../../shared/document-json";
 import {
   readDatasetFields, readLeaderboardColors, readRankingProjectFields, withRankingDirection, type RankingDataset, type RankingProject,

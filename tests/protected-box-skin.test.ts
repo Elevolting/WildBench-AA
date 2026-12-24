@@ -40,7 +40,7 @@ test("protected skin and five-number edits share one exact save; undo leaves pri
   });
   const bytes = serializeProtectedBoxDocument(initial);
   store.save({ id: targetId, operationId: "skin-seed", baseVersion: 0,
-    body: { id: targetId, kind: "chart", document: bytes } }, undefined, undefined, library);
+    body: { id: targetId, kind: "chart", document: bytes } }, { library });
   const app = createServerApp({ version: "test", buildId: "m17-protected-skin" }, null, store);
   const operations: string[] = [];
   bindLibrary(library);

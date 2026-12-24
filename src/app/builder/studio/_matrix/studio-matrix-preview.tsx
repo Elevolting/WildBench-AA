@@ -1,14 +1,15 @@
 import { MatrixData } from "./matrix-data-table";
-import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { canvasRememberKey } from "../../saved-work-view";
 import { activeFigurePaper } from "../../../../shared/figure-frame";
 import { FrameContent } from "../../figure-frame-content";
 import { paints } from "../../../../shared/figure-style";
 import { memo, type RefObject } from "react";
 import { figureTypeStyle, frameData, framePaperStyle } from "../../figure-frame-render";
 import paper from "../../figure-frame-layout.module.css";
-import { ChartSubBar } from "../../score-chart";
+import { ChartSubBar } from "../../chart-sub-bar";
 import { MatrixArtworkContext } from "../../matrix-artwork";
-import { matrixViews as MATRIX_TABS, type MatrixPresentation } from "../../matrix-presentation";
+import { matrixViews as MATRIX_TABS, type MatrixPresentation } from "../../../../shared/matrix-presentation";
 import { isMatrixEvaluationMeasure, type MatrixAppearance, type MatrixPosterSettings, type NewMatrixParticipant } from "../../matrix-store";
 import { MatrixImageNotice } from "./matrix-image-notice";
 import {FrozenGainChart} from "../gain-work-controls";
@@ -162,12 +163,10 @@ export function StudioMatrixPreview({ visuals, previewRef, actions, library, wor
     </MatrixArtworkContext.Provider>
   </div>;
   const tabs = (
-    <StudioChartTabs label="矩阵图表类型" view={viewMode}>
-      {MATRIX_TABS.map(([id, label]) => (
-        <button key={id} type="button" role="tab" id={`studio-matrix-tab-${id === "weighted-bar" ? "weighted" : id}`}
-          className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={viewMode === id ? 0 : -1} aria-selected={viewMode === id} onClick={() => updatePresentation({ viewMode: id })}>{label}</button>
-      ))}
-    </StudioChartTabs>
+    <StudioChartTabs id="studio-matrix-views" label="矩阵图表类型" view={viewMode}
+      choices={MATRIX_TABS.map(([value, label]) => ({ value, label,
+        id: `studio-matrix-tab-${value === "weighted-bar" ? "weighted" : value}` }))}
+      select={viewMode => updatePresentation({ viewMode })} />
   );
   const paint = figureCardStyle(comparisonProps.figureStyle);
   const card = (

@@ -1,3 +1,4 @@
+import { textDigest } from "../../shared/document-digest";
 import { useSyncExternalStore } from "react";
 import { parseCustomData, serializeCustomData, type CustomModelData } from "../../shared/model-card-records";
 import { readAsset, migrationRoute, type Batch, type Item, normalizeDocument } from "../../shared/work-items";
@@ -347,9 +348,8 @@ export async function changeJoinedProvider(source: ProviderSource, field: Provid
   if (batch && !source.id) throw new WorkConflict("此批次没有该厂商，请切换到默认资料再创建。");
   // An untouched built-in has no override to retire. Do not stage a removal or consume another undo.
   if (!baseVersion && !draft && field !== "create") return;
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name));
+  const id = source.id || prefix + await textDigest(name);
   check();
-  const id = source.id || prefix + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
   const recovery = JSON.stringify({ name, draft, library, batch, id, baseVersion, field });
   return run(async token => {
     const file = stageProvider(owner, { ...source, id }, field, draft);

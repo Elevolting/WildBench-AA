@@ -6,6 +6,7 @@ import {applyCellDisplay,matrixCellKey,matrixCellRect,type CellDisplayChange,typ
 import {approvedTimeUnits} from "../../../../shared/matrix-column-unit";
 import {planMatrixRangeTimeConversion,wholeMatrixRangeUnitColumns} from "../../../../shared/matrix-range-unit";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 
 type Scope={library?:string;work?:string|null;version?:number};
@@ -140,7 +141,7 @@ export function MatrixRangeControl({draft,scope,disabled,commit,children}:{
       {picking&&<p role="status">从起点拖到终点，也可分别点两个格子。<button type="button" onClick={close}>取消框选</button></p>}
       {notice&&<p role="status">{notice}</p>}
       {children}
-      <dialog ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.scopeDialog}`} aria-labelledby="matrix-range-title" onCancel={e=>{e.preventDefault();close();}}>
+      <dialog ref={dialog} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.scopeDialog}`} aria-labelledby="matrix-range-title" onCancel={e=>{e.preventDefault();close();}}>
         <header><h2 id="matrix-range-title">批量显示样式</h2></header>
         <div className={ui.rectangleBody}>
         {chosen&&<div className={ui.rangeScope} role="status">
@@ -184,7 +185,7 @@ export function MatrixRangeControl({draft,scope,disabled,commit,children}:{
         {stale&&<p role="alert">作品版本已变化，请重新框选。</p>}
         {(error||invalid)&&<p role="alert">{error||invalid}</p>}
         </div>
-        <footer className={ui.actions}>
+        <footer className={dialogs.actions}>
           <button type="button" disabled={busy} onClick={close}>取消样式设置</button>
           <button type="button" className={ui.unitCommit} disabled={busy||stale||!chosen||(timeUnit?(!unitPlan||stylePending):(colorMode==="keep"&&(digits==="keep"||dateCount===chosen.length)))} onClick={()=>void apply()}>{timeUnit?"确认换算所选整列":"确认设置范围"}</button>
         </footer>

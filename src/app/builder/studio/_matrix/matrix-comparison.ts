@@ -1,5 +1,5 @@
 import type { chartSurfaceTokens } from "../../chart-theme";
-import { formatValue, type ChartMeasure, type MetricChartSpec } from "../../chart-library/chart-spec";
+import { formatValue, type ChartMeasure, type MetricChartSpec } from "../../../../shared/charts/chart-spec";
 import type { FigureStyle } from "../../../../shared/figure-style";
 
 export interface MatrixViewProps {

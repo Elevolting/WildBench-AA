@@ -1,0 +1,552 @@
+.toolRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Visual Custom Leaderboard Editor Drawer */
+.editorHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--soft-line);
+}
+
+.editorHead h2 {
+  margin: 0;
+  font: 500 20px/1.2 var(--heading-face);
+}
+
+.editorBody {
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.editorSection {
+  display: grid;
+  gap: 10px;
+}
+
+.metadata {
+  border-top: 1px solid var(--soft-line);
+  color: var(--ink-secondary);
+}
+
+.metadata > summary {
+  cursor: pointer;
+  min-height: var(--ui-tool-height);
+  padding-block: 10px;
+  font: var(--ui-control-font);
+}
+
+.metadata > summary:hover { color: var(--accent-plum); }
+.metadata h3 { margin-block: 12px 8px; }
+
+.nativePasteActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nativePasteActions > button {
+  height: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: normal;
+}
+.nativePasteActions > button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.editorSection h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.editorActionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.editorActionHeader h3,
+.editorActionHeader .toolRow > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.editorActionHeader .toolRow {
+  max-width: 100%;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.axisCard {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+
+.axisCard h4 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 10px 14px;
+}
+
+.field {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.field input,
+.field select,
+.pasteBox {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.pasteBox {
+  min-height: 96px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.editorTableWrap {
+  scrollbar-width: thin;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.editorTable {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.editorTable th {
+  text-align: left;
+  padding: 8px 9px;
+  background: var(--control);
+  color: var(--ink-secondary);
+  font-weight: 600;
+  border-bottom: 1px solid var(--soft-line);
+}
+
+.editorTable td {
+  padding: 6px 7px;
+  border-top: 1px solid var(--soft-line);
+  vertical-align: middle;
+}
+
+.editorTable td:has(> [data-compact="true"]) {
+  min-width: 162px;
+}
+
+.matrixCellIssue {
+  display: block;
+  min-width: 12ch;
+  max-width: 24ch;
+  margin-top: 3px;
+  color: var(--ui-danger);
+  overflow-wrap: anywhere;
+}
+
+.editorTable input[type="text"]:not([data-studio-column-header]),
+.editorTable input[type="number"],
+.editorTable select {
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid #e2e2e2;
+  border-radius: 5px;
+  font-size: 12.5px;
+  background: #fff;
+}
+
+/* Keep text caret repainting separate from the large table only while a cell has focus. */
+.editorTable input[type="text"]:focus {
+  will-change: transform;
+}
+
+.editorTable input[data-studio-column-header] {
+  width: 100%;
+  min-width: 7ch;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.editorTable input[data-studio-column-header]::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+
+.editorTable input[data-studio-column-header]:hover {
+  border-color: var(--line);
+  background: var(--control-hover);
+}
+
+.editorTable input[data-studio-column-header]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Batch columns can be narrow even on desktop. Keep the native input as
+   the sole hit target; the wrapped copy reserves its height while editing. */
+.editorTable th:has(> .columnHeader) { padding-inline: 7px; }
+
+.columnHeader {
+  display: grid;
+  min-width: 6em;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editorTable[data-ranking-drag-zone] .columnHeader { min-width: 7.5em; }
+.columnHeader > * { grid-area: 1 / 1; }
+
+.columnHeader > span {
+  min-width: 0;
+  align-self: center;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.columnHeader input:hover + span {
+  border-color: var(--line);
+  background: var(--control-hover);
+}
+
+.columnHeader input:not(:focus) { opacity: 0; }
+.columnHeader input:focus + span { visibility: hidden; }
+
+/* Hidden from the publication does not mean disabled in the editor. */
+.editorTable :where(tbody > tr[data-studio-row-hidden="true"]) {
+  background: var(--surface-subtle);
+}
+
+.rowVisibility[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-plum);
+}
+
+.rowVisibility {
+  display: inline-grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.rowVisibility:hover,
+.rowVisibility:focus-visible {
+  border-color: var(--line);
+  background: var(--control-hover);
+  color: var(--accent);
+}
+
+.hiddenRowsControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.colorSwatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.colorChip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.colorChip input[type="color"] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.logoPreview {
+  object-fit: contain;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.logoUploadBtn {
+  position: relative;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--control);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.logoUploadBtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.logoUploadBtn:hover {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+
+.logoResetBtn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+  cursor: pointer;
+}
+
+.colorChip .logoResetBtn { min-width: 28px; min-height: 28px; }
+.logoResetBtn:hover { color: var(--ui-danger); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .colorChip input[type="color"], .colorChip .logoResetBtn { width: 44px; height: 44px; }
+  .logoUploadBtn { min-height: 44px; }
+}
+
+.providerAddRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.providerAddRow > input[type="text"] {
+  flex: 1 1 220px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.matrixColList {
+  display: grid;
+  gap: 8px;
+}
+
+.matrixColRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 108px 96px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.matrixColRow input,
+.matrixColRow select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+
+/* v4.0 Weighted Sliders & Datawrapper Inline Cell Bars */
+.weightGrid {
+  display: grid;
+  gap: 8px;
+}
+
+.weightRow {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(100px, 1.4fr) 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.weightRow span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.weightRow input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.weightRow strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+[data-studio-editor] .editorSection {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-studio-editor] .editorTable {
+  min-width: 540px;
+}
+
+[data-studio-editor] .metaGrid select {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 680px) {
+  .metaGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  :global(#editor-batch-dialog) .editorSection h3 {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  :global(#editor-batch-dialog) .editorSection h3 button {
+    white-space: nowrap;
+  }
+  .matrixColRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+  .matrixColRow > input,
+  .matrixColRow > label {
+    grid-column: 1 / -1;
+  }
+  .matrixColRow > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .matrixColRow > label input {
+    flex: 1;
+  }
+  .matrixColRow :is(input, select) {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 359px) {
+  :global(#editor-batch-dialog) .editorHead {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+  :global(#editor-batch-dialog) .editorHead h2 {
+    font-size: 17px;
+  }
+  :global(#editor-batch-dialog) .editorHead .toolRow {
+    flex-shrink: 0;
+  }
+}
+
+:global(html[data-ui-theme="dark"]) .editorTable :is(input[type="text"]:not([data-studio-column-header]), input[type="number"], select),
+:global(html[data-ui-theme="dark"]) .providerAddRow > input[type="text"] {
+  background: var(--control);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:global(html[data-ui-theme="dark"]) [data-studio-editor] :is(.field > input, .field > select, .pasteBox):not(:disabled) {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--action-edge);
+}
+
+:global(html[data-ui-theme="dark"]) [data-studio-editor] :is(.field > input, .pasteBox)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+:global(html[data-ui-theme="dark"]) [data-studio-editor] .editorTable :is(button, input, select):focus-visible {
+  outline-offset: -2px;
+}
+
+/* Long metric names must not set the width of the direction review. */
+.editorSection :global(#studio-matrix-paste-review) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.editorSection :global(#studio-matrix-paste-review) label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.editorSection :global(#studio-matrix-paste-review) :is(legend, select) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}

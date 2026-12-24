@@ -4,7 +4,7 @@ import { matrixDocumentOptions } from "./matrix-directory";
 import { MATRIX_PRESETS, createBlankDraft, createDraft, readMatrixDirectory, readMatrixDocument } from "./matrix-documents";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { requestMatrixImport } from "../../local-api";
-import { replacementPresentation } from "../../matrix-presentation";
+import { replacementPresentation } from "../../../../shared/matrix-presentation";
 import type { RecoveryFile } from "../../matrix-recovery";
 import { saveSavedMatrix, type MatrixDraft } from "../../matrix-store";
 import type { useMatrixPasteDrafts } from "./studio-matrix-paste-drafts";

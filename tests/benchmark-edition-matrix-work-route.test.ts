@@ -152,7 +152,7 @@ test("real benchmark routes pin exact active paired editions, keep stable value 
   await issue(await put(id, ordinary, 2, "benchmark-no-unprotect"), 422, "INVALID");
   await issue(await put(id, ordinary, 2, "benchmark-missing-mode", joined), 403, "PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED");
   assert.throws(() => store?.save({ id, baseVersion: 2, operationId: "benchmark-store-no-unprotect",
-    body: { id, kind: "matrix", document: ordinary } }, undefined, undefined, library), /不能移除/);
+    body: { id, kind: "matrix", document: ordinary } }, { library }), /不能移除/);
   assert.deepEqual(await (await get(id, { ...mode, "X-WildBench-Operation": "benchmark-right-cell" }, "/receipt")).json(),
     { version: 2, acceptedVersion: 2 });
   const undo = await post(id, "/recover", { baseVersion: 2, targetVersion: 1, operationId: "benchmark-undo-right" });

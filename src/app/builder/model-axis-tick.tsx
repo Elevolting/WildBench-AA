@@ -1,7 +1,7 @@
 import { chartTheme } from "./chart-theme";
 import type { ChartLabel } from "./_leaderboards/ranking-chart-labels";
-import { splitModelLabel } from "./model-label";
-import type { ModelIdentity } from "./model-preset-entries";
+import { splitModelLabel } from "../../shared/catalog/model-label";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { visibleBasePublishers } from "./model-attribution-mark";
 import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
 

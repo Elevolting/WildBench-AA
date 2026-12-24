@@ -1,6 +1,6 @@
 import { useStylePreview } from "./chart-library/chart-preview";
 import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
-import { formatValue, type MetricChartSpec, type MetricRow } from "./chart-library/chart-spec";
+import { formatValue, type MetricChartSpec, type MetricRow } from "../../shared/charts/chart-spec";
 import { markContrast } from "./chart-library/chart-bar-fill";
 import { figureEdge, insetEdge, figureSurface, insideLabelColor } from "./figure-paint";
 import { paintValue, type FigureStyle } from "../../shared/figure-style";

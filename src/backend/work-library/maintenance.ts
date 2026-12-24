@@ -1,12 +1,11 @@
 import { lstatSync } from "node:fs";
 import { readLibraryUsage } from "../../shared/library-usage";
-import type { DatabaseSync } from "./store";
+import { readTransaction, type DatabaseSync } from "./database";
 
 // A reference is a distinct (work, revision, image), not an occurrence of a
 // data URL. Do not read image payloads or hydrate revisions for accounting.
 export function libraryUsage(db: DatabaseSync, filename: string) {
-  db.exec("BEGIN");
-  try {
+  return readTransaction(db, () => {
     const format = Number(db.prepare("PRAGMA user_version").get()?.user_version);
     if (!Number.isSafeInteger(format) || format < 5) throw new TypeError("不支持的库格式。");
     // Libraries with no publications are still format 5. A read must not
@@ -51,12 +50,7 @@ export function libraryUsage(db: DatabaseSync, filename: string) {
     if (!stat.isFile()) throw new TypeError("工作库文件不可用。");
     // POSIX st_blocks uses 512-byte units. Null means unknown, not zero.
     const allocatedBytes = process.platform !== "win32" && Number.isSafeInteger(stat.blocks) ? stat.blocks * 512 : null;
-    const result = readLibraryUsage({ ...summary, references: summary.links, pageSize, pageCount,
+    return readLibraryUsage({ ...summary, references: summary.links, pageSize, pageCount,
       databaseBytes: pageSize * pageCount, freePageBytes: pageSize * free, fileBytes: stat.size, allocatedBytes });
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }

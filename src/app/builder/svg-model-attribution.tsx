@@ -4,7 +4,7 @@ import { insideLabelColor, tint } from "./figure-paint";
 import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
 import { modelBrand } from "./model-brand";
 import { visibleBasePublishers } from "./model-attribution-mark";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { providerBrand, providerMonogram } from "./model-ranking";
 
 const upstreamLimit = 1;

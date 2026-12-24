@@ -4,7 +4,7 @@ import type { BubbleObservation } from "./area-bubble";
 import { readBulletBands, type BulletBand, type BulletObservation } from "./bullet";
 import { readHistogramEdges } from "./histogram";
 import { galleryColumnIdPattern } from "./gallery-column-presentation";
-import { readDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
+import { readUniqueDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
 import { calibrationPoints, thresholdPoints } from "./aggregate-series";
 import { chartDefinitions, chartKinds, type personalityKinds, tracksEditedValues } from "./chart-definitions";
 
@@ -374,7 +374,10 @@ function readBenchmarkEditions(info: ChartInfo, raw: JsonObject, measures: Chart
 }
 
 export function readChartSpec(text: string): ChartSpec {
-  const parsed = readDocumentJson(text);
+  return readChartFields(readUniqueDocumentJson(text, "图表文件含有重复字段，请核对原件。"));
+}
+
+export function readChartFields(parsed: Json): ChartSpec {
   const raw = object(parsed, "图表");
   const kind = choice(raw.kind, chartKinds, "kind");
   const info = chartInfo(raw);

@@ -1,5 +1,5 @@
 import { readFigureStyle, type FigureStyle } from "../../../shared/figure-style";
-import type { ChartDocument } from "./chart-document";
+import type { ChartDocument } from "../../../shared/charts/chart-document";
 
 // The scalar intent has a unique spelling, including when restoring defaults.
 // No work document, series values, assets or personal preset names are stored.

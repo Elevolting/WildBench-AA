@@ -1,4 +1,4 @@
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 
 const captions = new Map<string, { kind: ChartSpec["kind"]; description: string; guide: string }>([
   ["performance-history", {

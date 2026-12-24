@@ -4,6 +4,7 @@ import { participantNameFor } from "../../../../shared/participant-display";
 import type { RankingDataset } from "../../../../shared/ranking";
 import { guardPointerContinuation } from "../../board-action";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "../_matrix/matrix-rect-paste-control.module.css";
 import { previewRankingFill, type RankingRectangle } from "./studio-ranking-rectangle";
 
@@ -81,7 +82,7 @@ export function StudioRankingFill({ dataset, origin, initialTarget, work, close,
     catch(error){setFailure(error instanceof Error?error.message:String(error));}
     finally{writing.current=false;setBusy(false);}
   }
-  return <dialog id="studio-ranking-fill-dialog" ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="rank-fill-heading"
+  return <dialog id="studio-ranking-fill-dialog" ref={dialog} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="rank-fill-heading"
     onCancel={event=>{event.preventDefault();if(!writing.current)dismiss();}}>
     <header><h2 id="rank-fill-heading">预览单榜向下填充</h2></header>
     <div className={ui.rectangleBody}>
@@ -104,7 +105,7 @@ export function StudioRankingFill({ dataset, origin, initialTarget, work, close,
       </>}
       {(failure||preview.error||issues[0]?.issue)&&<p role="alert">{failure||preview.error||issues[0]?.issue}</p>}
     </div>
-    <footer className={ui.actions}>
+    <footer className={dialogs.actions}>
       <button type="button" id="studio-ranking-fill-cancel" disabled={busy} onClick={dismiss}
         onPointerDown={event=>{
           if (event.isPrimary && event.pointerType==="touch" && event.button===0) cancelTouch.current={id:event.pointerId,x:event.clientX,y:event.clientY};

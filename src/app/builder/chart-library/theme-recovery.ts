@@ -1,10 +1,12 @@
+import { encodeDraft } from "../../../shared/draft-integrity";
+import { readDrafts, storeNewDraft } from "../local-drafts";
 import { sameDocumentValue } from "../../../shared/document-json";
 import { validId } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import type { ChartOperation } from "../joined-chart-theme";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { styleKey, validStyleKey, withFigure } from "./figure-field";
-import type { ChartAppearance, ChartDocument } from "./chart-document";
+import type { ChartAppearance, ChartDocument } from "../../../shared/charts/chart-document";
 
 export type Theme = ChartAppearance["theme"];
 type Source = { id: string; library: string; version: number; kind: string };
@@ -32,9 +34,7 @@ const title = (v: unknown): v is string => typeof v === "string" && !!v && v.len
 // Check for accidental corruption, not authentication. Never persist a chart or its assets.
 function encode(entry: Entry) {
   const body = JSON.stringify(entry);
-  let hash = 2166136261;
-  for (let i = 0; i < body.length; i++) hash = Math.imul(hash ^ body.charCodeAt(i), 16777619);
-  return JSON.stringify([hash >>> 0, body]);
+  return encodeDraft(body);
 }
 
 export function withTheme<T extends ChartDocument>(card: T, target: Theme): T {
@@ -161,42 +161,28 @@ function stage(src: Source, original: string, target: string, prior?: ChartEdit,
   validate(src, entry);
   const raw = encode(entry);
   try {
-    if (raw.length > limit(field) || localStorage.getItem(key(entry)) !== null) throw new Error(offline);
-    localStorage.setItem(key(entry), raw);
-    if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
+    if (raw.length > limit(field)) throw new Error(offline);
+    storeNewDraft(key(entry), raw, offline);
   } catch { return issueEdit(entry, raw, false); }
   if (prior) try { forgetEdit(prior); } catch { /* Leave a changed record for review. */ }
   return issueEdit(entry, raw, true);
 }
 
-export const readThemes = (src: Source) => read(src);
-export const readTitles = (src: Source) => read(src, "title");
-
-export function readEdits(src: Source) {
-  const themes = readThemes(src);
-  const titles = readTitles(src);
-  const figures = read(src, "figure");
-  return { files: [...themes.files, ...titles.files, ...figures.files], issue: themes.issue || titles.issue || figures.issue };
+function readFields(src: Source, fields: readonly Entry["field"][]) {
+  if (!(src.version > 0)) return { files: [] as ChartEdit[], issue: "" };
+  return readDrafts<ChartEdit>(fields.map(field => ({
+    prefix: prefix(src, field), limit: limit(field),
+    decode(text, name, raw) {
+      const entry = JSON.parse(text) as Entry;
+      validate(src, entry);
+      if (entry.field !== field || key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
+      return issueEdit(entry, raw, true);
+    },
+  })), invalid, offline);
 }
 
-function read(src: Source, field?: Entry["field"]) {
-  const files: ChartEdit[] = [];
-  let issue = "";
-  if (src.version > 0) try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k?.startsWith(prefix(src, field))) continue;
-      try {
-        const raw = localStorage.getItem(k);
-        if (!raw || raw.length > limit(field)) throw new Error(invalid);
-        const entry = JSON.parse(JSON.parse(raw)[1]) as Entry;
-        validate(src, entry);
-        if (entry.field !== field || key(entry) !== k || encode(entry) !== raw) throw new Error(invalid);
-        files.push(issueEdit(entry, raw, true));
-      } catch { issue = invalid; }
-    }
-  } catch { issue = offline; }
-  return { files, issue };
-}
+export const readThemes = (src: Source) => readFields(src, [undefined]);
+export const readTitles = (src: Source) => readFields(src, ["title"]);
+export const readEdits = (src: Source) => readFields(src, [undefined, "title", "figure"]);
 
 export { verifyEdit as verifyTheme, forgetEdit as forgetTheme };

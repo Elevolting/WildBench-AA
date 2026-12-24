@@ -5,6 +5,7 @@ import {readMatrixFile} from "../../../../shared/matrix-document";
 import {joinedHeaders} from "../../work-session-headers";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
 import styles from "../../builder.module.css";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 import type {MatrixGalleryOrigin} from "./create-matrix-gallery-copy";
 import {captureNativeTableSource,NativeTableCreateUnconfirmed,NativeTableTargetMoved,prepareNativeTableGalleryCreate,
@@ -116,7 +117,7 @@ export function NativeTableGalleryCreateControl({origin,disabled,matches,prepare
       disabled={holding?origin.library!==source?.library:disabled} onClick={()=>void open()}>
       {holding?"核对上次新图…":"按原值新建图库图…"}
     </button>
-    <dialog ref={dialog} className={ui.dialog+" "+ui.unitDialog+" "+ui.rectangleDialog}
+    <dialog ref={dialog} className={dialogs.panel+" "+ui.dialog+" "+ui.unitDialog+" "+ui.rectangleDialog}
       aria-labelledby={title} onCancel={event=>{event.preventDefault();close();}}>
       <header><h2 id={title}>按原值新建独立图表</h2></header>
       <div className={ui.rectangleBody}>
@@ -169,7 +170,7 @@ export function NativeTableGalleryCreateControl({origin,disabled,matches,prepare
         {holding&&<p role="status">本次回执尚未确认。只读核对原操作，不重复发送。</p>}
         {result&&<p role="status">已核实新图 · v{result.version} · 记录 {result.id.slice(-8)}。</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" disabled={busy} onClick={close}>{holding?"暂不核对":result?"关闭":"取消"}</button>
         {holding&&<button type="button" disabled={busy} onClick={()=>void confirm(true)}>只读核对本次新建</button>}
         {!holding&&!result&&<button type="button" className={ui.unitCommit}

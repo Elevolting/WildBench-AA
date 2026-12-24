@@ -1,6 +1,6 @@
 import { participantCompact, participantCaption, participantLabelScope } from "../../../shared/participant-display";
 import type { RankedModel } from "../../../shared/ranking";
-import { splitModelLabel } from "../model-label";
+import { splitModelLabel } from "../../../shared/catalog/model-label";
 
 export interface ChartLabel {
   name: string;
@@ -96,15 +96,17 @@ export function chartLabelsFor(models: readonly RankedModel[]): readonly ChartLa
 /** Preserve a saved observation token across independent chart sorts. */
 export function chartLabelsForObservations<T extends RankedModel & { sourceObservation?: number }>(models: readonly T[]): readonly ChartLabel[] {
   const labels = chartLabelsFor(models);
+  if (!models.some(model => model.sourceObservation !== undefined)) return labels;
+  const observation = (model: T) => JSON.stringify([model.sourceObservation, model.name, model.provider]);
+  const byObservation = groupBy(models, observation);
   return labels.map((original, index) => {
     const model = models[index];
     if (model.sourceObservation === undefined) return original;
     const token = "原点 " + model.sourceObservation;
     if(model.participant) return {...original,detail:joinDetails([original.detail,token]),full:joinDetails([original.full,token]),
       compact:shorten(original.compact,pointLimit-token.length-3)+" · "+token};
-    const also = models.filter(peer => peer.sourceObservation === model.sourceObservation &&
-      peer.name === model.name && peer.provider === model.provider);
-    const detail = also.length > 1 ? joinDetails([token, original.detail]) : token;
+    const peers = byObservation.get(observation(model))!;
+    const detail = peers.length > 1 ? joinDetails([token, original.detail]) : token;
     return { ...splitModelLabel(model.name), detail, full: joinDetails([model.name, detail]), compact: compactName(model.name, detail) };
   });
 }

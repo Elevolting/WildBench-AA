@@ -1,4 +1,5 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactUtf8 } from "../document-text";
+import { exactNumberJsonWriter, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { validId } from "../work-library";
 import { readChartDocument, serializeChartDocument, type ChartAppearance } from "./chart-document";
 import type { BenchmarkEditionsChartSpec, MetricRow } from "./chart-spec";
@@ -51,34 +52,16 @@ function list(input: unknown, low: number, high: number, label: string): unknown
   return input;
 }
 
-function exactJson(input: unknown, indent?: number): string {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("评测版本原数不能无损保留负零或非有限数。");
-    }
-    return value;
-  }, indent);
-}
+const exactJson = exactNumberJsonWriter("评测版本原数不能无损保留负零或非有限数。");
 
 function parse(text: string, limit: number) {
   if (new TextEncoder().encode(text).length > limit) throw new RangeError("评测版本资料超过完整保存上限，不截取。");
-  const data = readDocumentJson(text);
-  const stack: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") stack.push(new Set());
-    else if (token[0] === "}") stack.pop();
-    else if (token[1]) {
-      const key: string = JSON.parse(token[0].slice(0, -token[1].length)), scope = stack.at(-1);
-      if (scope?.has(key)) throw new TypeError("评测版本资料含重复字段。");
-      scope?.add(key);
-    }
-  }
-  return data;
+  return readUniqueDocumentJson(text, "评测版本资料含重复字段。");
 }
 
 export function benchmarkEditionSourceUtf8(text: string): Uint8Array {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length > sourceByteLimit || new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
+  const bytes = exactUtf8(text);
+  if (bytes.length > sourceByteLimit) {
     throw new TypeError("原评测版本资料不能逐字核对 UTF-8 或超过完整上限。");
   }
   return bytes;

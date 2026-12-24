@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {currentExample,astraComparison,historicalExample} from "../src/app/builder/ranking-snapshot-data";
-import {LEADERBOARD_PRESETS} from "../src/app/builder/leaderboard-presets";
-import {taskReader,rankingFilter} from "../src/app/builder/_leaderboards/ranking-filters-data";
+import {currentExample,astraComparison,historicalExample} from "../src/shared/catalog/ranking-snapshot-data";
+import {LEADERBOARD_PRESETS} from "../src/shared/catalog/leaderboard-presets";
+import {taskReader,rankingFilter} from "../src/shared/ranking-query";
 import {parseEditableRows,toEditableRows} from "../src/app/builder/_overview/editable-ranking-rows";
 import {readDataset} from "../src/shared/ranking";
 

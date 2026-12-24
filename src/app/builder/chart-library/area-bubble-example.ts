@@ -1,4 +1,4 @@
-import type { ChartExample } from "./chart-examples";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
 export const areaBubbleExample: ChartExample = {
   id: "template-area-bubble",
   spec: {

@@ -1,10 +1,11 @@
-import type { MetricChartSpec, MetricRow } from "../../chart-library/chart-spec";
+import type { MetricChartSpec, MetricRow } from "../../../../shared/charts/chart-spec";
 import type { MatrixAppearance, MatrixDraft, MatrixPosterSettings, NewMatrixParticipant } from "../../matrix-store";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixSession } from "./studio-matrix-session";
-import type { ModelPreset } from "../../model-preset-entries";
+import type { ModelPreset } from "../../../../shared/catalog/model-preset-entries";
 import { matrixRowAction, withoutRow, type MatrixRowAction } from "./matrix-edits";
 import { matrixEditAxesMatch } from "./matrix-record-lease";
+import { editMatrixCell, editMatrixRows } from "../../../../shared/matrix-value-edit";
 
 export function useMatrixEditing(session: MatrixSession, visibleIndices: readonly number[]) {
   const { saved, setError, commitDraft, currentDraft, presentationRef, replaceMatrix } = session;
@@ -44,8 +45,7 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function editableParticipationDraft(metricIndex: number): MatrixDraft | null {
     const current = currentDraft();
-    if (!spec.measures[metricIndex] || current.spec.measures !== spec.measures ||
-        current.spec.rows.length !== spec.rows.length) {
+    if (!spec.measures[metricIndex] || !matrixEditAxesMatch(saved.draft, current)) {
       setError("指标列或模型行正在更新。请等待对比表更新后，再编辑。");
       return null;
     }
@@ -119,10 +119,8 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
       setError("对比表结构正在更新。请等待对比表更新后，再编辑模型。");
       return Promise.resolve(false);
     }
-    return commitSpec(snapshot => ({
-      ...snapshot,
-      rows: snapshot.rows.map((row, index) => index === rowIndex ? { ...row, ...patch } : row),
-    }));
+    const rows = current.spec.rows;
+    return commitDraft(editMatrixRows(current, rows.with(rowIndex, { ...rows[rowIndex], ...patch })));
   }
 
   async function updateCellValue(metricIndex: number, rowIndex: number, score: number | null): Promise<boolean> {
@@ -132,15 +130,8 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
       setError("模型行已不存在，请确认当前对比表后再编辑分数。");
       return false;
     }
-    return commitDraft({
-      ...current,
-      spec: {
-        ...current.spec,
-        rows: current.spec.rows.map((row, index) => index === rowIndex
-          ? { ...row, values: row.values.map((value, column) => column === metricIndex ? score : value) }
-          : row),
-      },
-    });
+    const next = editMatrixCell(current, rowIndex, metricIndex, score);
+    return next === current || commitDraft(next);
   }
 
   function addRow() {

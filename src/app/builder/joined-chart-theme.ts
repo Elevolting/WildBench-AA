@@ -6,7 +6,7 @@ import { validId } from "../../shared/work-library";
 import { styleKey, withFigure } from "./chart-library/figure-field";
 import type { JoinedChange } from "./joined-item";
 import { workClient, WorkConflict } from "./studio/work-client";
-import { joinedHeaders } from "./work-session-headers";
+import { joinedHeaders, pinWorkDestination } from "./work-session-headers";
 
 export interface ChartOperation {
   library: string;
@@ -72,8 +72,9 @@ async function saveField<T extends string>(field: Projection<T>, base: Item, doc
         prior.baseVersion < 1 || prior.baseVersion > operation.baseVersion))) {
     throw new WorkConflict("待保存操作与原图表或版本不符。");
   }
+  const current = pinWorkDestination(operation.library);
   const check = () => {
-    if (joinedHeaders()["X-WildBench-Library"] !== operation.library) throw new WorkConflict("工作库已切换，未写入新库。请回原工作库核对待稿。");
+    if (!current()) throw new WorkConflict("工作库已切换，未写入新库。请回原工作库核对待稿。");
   };
   check();
   const original = readChartDocument(base.body.document);

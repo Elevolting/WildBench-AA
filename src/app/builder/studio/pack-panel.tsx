@@ -1,6 +1,7 @@
 "use client";
 
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
+import { readDocumentFile } from "../../../shared/document-text";
 import { useState } from "react";
 import { apiPrefix } from "../../../shared/import-api";
 import { downloadJson } from "../download-json";
@@ -77,7 +78,11 @@ export function PackPanel({ disabled, onImport }: { disabled: boolean; onImport(
           e.target.value = "";
           if (file) void run(async () => {
             if (file.size > 4 * 1024 * 1024) throw new Error("单份资料包上限为 4 MiB。");
-            const info: PackInfo = await request("/install", await file.text());
+            const check = pinWorkVisit(joinedHeaders()["X-WildBench-Library"]);
+            const text = await readDocumentFile(file);
+            check();
+            const info: PackInfo = await request("/install", text);
+            check();
             await load(info.sha256);
             return "已校验并安装，未自动切换。";
           });

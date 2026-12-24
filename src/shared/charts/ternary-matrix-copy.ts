@@ -1,4 +1,6 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { digestBytes } from "../document-digest";
+import { exactUtf8 } from "../document-text";
+import { assertUniqueJsonFields, exactNumberJsonWriter, readDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance, prepareMatrixWrite, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { defaultMatrixPresentation } from "../matrix-presentation";
@@ -20,29 +22,12 @@ export interface TernaryMatrixCopyPlan {
   originalColumns: Triple<string>;
 }
 
-function safeJson(value: unknown): string {
-  return JSON.stringify(value, (_, n: unknown) => {
-    if (typeof n === "number" && (!Number.isFinite(n) || Object.is(n, -0))) {
-      throw new TypeError("原组成量无法无损保留负零或非有限数。");
-    }
-    return n;
-  });
-}
+const safeJson = exactNumberJsonWriter("原组成量无法无损保留负零或非有限数。");
 
 function rawSource(text: string): NativeTernary {
   const raw = readDocumentJson(text);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("原三元构成作品格式无效。");
-  const fields: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") fields.push(new Set());
-    else if (token[0] === "}") fields.pop();
-    else if (token[1]) {
-      const canonical: string = JSON.parse(token[0].slice(0, -token[1].length));
-      const current = fields.at(-1);
-      if (current?.has(canonical)) throw new TypeError("原三元构成图含重复字段。");
-      current?.add(canonical);
-    }
-  }
+  assertUniqueJsonFields(text, "原三元构成图含重复字段。");
   const { spec, appearance } = readChartDocument(text);
   if (spec.kind !== "ternary") throw new TypeError("需要原生三元构成的三个原始组成项。");
   const { libraryAppearance, ...data } = raw;
@@ -53,19 +38,6 @@ function rawSource(text: string): NativeTernary {
     throw new TypeError("三元构成的作者外观不能无损复制到普通矩阵；未生成副本。");
   }
   return { ...spec, kind: "ternary" };
-}
-
-function utf8(text: string) {
-  const bytes = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("原组成文件含无法按 UTF-8 原样保存的字符。");
-  }
-  return bytes;
-}
-
-async function sha(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, n => n.toString(16).padStart(2, "0")).join("");
 }
 
 function originalRows(spec: NativeTernary): number[] {
@@ -116,8 +88,8 @@ function finish(proposed: ReturnType<typeof plan>, source: SourceProof, namespac
 /** Originals only. This candidate does not add an ordinary UI or write path. */
 export async function makeTernaryMatrixCopy(head: SourceHead, selected: readonly number[]): Promise<TernaryMatrixCopyPlan> {
   const proposed = plan(head, selected);
-  const source = { ...proposed.source, rawSha256: await sha(utf8(proposed.raw)) };
-  return finish(proposed, source, await sha(utf8(key(source))));
+  const source = { ...proposed.source, rawSha256: await digestBytes(exactUtf8(proposed.raw)) };
+  return finish(proposed, source, await digestBytes(exactUtf8(key(source))));
 }
 
 /** The future caller must use its exact active joined record inside the save
@@ -125,9 +97,9 @@ export async function makeTernaryMatrixCopy(head: SourceHead, selected: readonly
 export function verifyNewTernaryMatrixCopySync(candidate: TernaryMatrixCopyPlan, head: SourceHead,
   hash: (bytes: Uint8Array) => string): void {
   const proposed = plan(head, candidate.source.originalIndices);
-  const source = { ...proposed.source, rawSha256: hash(utf8(proposed.raw)) };
+  const source = { ...proposed.source, rawSha256: hash(exactUtf8(proposed.raw)) };
   if (!sameDocumentValue(candidate.source, source)) throw new TypeError("库、原三元图、活动版本或原字节不一致。");
-  const expected = finish(proposed, source, hash(utf8(key(source))));
+  const expected = finish(proposed, source, hash(exactUtf8(key(source))));
   safeJson(candidate);
   if (!sameDocumentValue(candidate, expected)) throw new TypeError("原始三个组成、行列绑定或原始观测被换成其他数据。");
 }

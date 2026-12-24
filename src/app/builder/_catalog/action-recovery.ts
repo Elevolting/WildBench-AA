@@ -1,3 +1,5 @@
+import { encodeDraft } from "../../../shared/draft-integrity";
+import { readDrafts, storeNewDraft } from "../local-drafts";
 import { customModel, readDetails, readHexColor, type CustomModelInput } from "../../../shared/model-card-records";
 import { validId } from "../../../shared/work-library";
 
@@ -41,9 +43,7 @@ function encode(entry: ActionEntry) {
   if (text !== JSON.stringify(entry)) throw new Error(invalid);
   if (text.length > 131072) throw new Error(offline);
   // Detect accidental corruption. A local checksum is never a write receipt.
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  return JSON.stringify([hash >>> 0, text]);
+  return encodeDraft(text);
 }
 
 export function stageAction(source: ActionSource, change: CardAction, last?: ActionFile): ActionFile {
@@ -56,9 +56,7 @@ export function stageAction(source: ActionSource, change: CardAction, last?: Act
   if (last) entry.operationId = crypto.randomUUID();
   const raw = encode(entry);
   try {
-    if (localStorage.getItem(key(entry)) !== null) throw new Error(offline);
-    localStorage.setItem(key(entry), raw);
-    if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
+    storeNewDraft(key(entry), raw, offline);
     return { entry, raw };
   } catch { return { entry, issue: offline }; }
 }
@@ -73,21 +71,13 @@ export function forgetAction(file: ActionFile) {
 }
 
 export function readActions(library: string, id: string, batch?: string) {
-  const files: ActionFile[] = [];
-  let issue = "";
-  if (validId(library) && validId(id)) try {
-    const scope = prefix(library, id);
-    for (let i = 0; i < localStorage.length; i++) {
-      const name = localStorage.key(i);
-      if (!name?.startsWith(scope)) continue;
-      try {
-        const raw = localStorage.getItem(name);
-        if (!raw || raw.length > 524288) throw new Error(invalid);
-        const entry = JSON.parse(JSON.parse(raw)[1]) as ActionEntry;
-        if (entry.library !== library || entry.id !== id || key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
-        if (entry.batch === batch) files.push({ entry, raw });
-      } catch { issue = invalid; }
-    }
-  } catch { issue = offline; }
-  return { files, issue };
+  if (!validId(library) || !validId(id)) return { files: [] as ActionFile[], issue: "" };
+  return readDrafts<ActionFile>([{
+    prefix: prefix(library, id), limit: 524288,
+    decode(text, name, raw) {
+      const entry = JSON.parse(text) as ActionEntry;
+      if (entry.library !== library || entry.id !== id || key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
+      return entry.batch === batch ? { entry, raw } : undefined;
+    },
+  }], invalid, offline);
 }

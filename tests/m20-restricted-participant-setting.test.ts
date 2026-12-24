@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {MODEL_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
 import {participantSettingView} from "../src/shared/astra-standard-identity";
 import {participantBrief,participantCaption,participantCompact} from "../src/shared/participant-display";
@@ -9,7 +9,7 @@ import {appendRankingParticipant} from "../src/shared/participant-add";
 import {readDataset} from "../src/shared/ranking";
 import {projectCombinationRanking} from "../src/shared/participant-ranking-publication";
 import {publicCompositionCaption} from "../src/app/builder/studio/matrix-public-combination-roster";
-import {astraComparison} from "../src/app/builder/ranking-snapshot-data";
+import {astraComparison} from "../src/shared/catalog/ranking-snapshot-data";
 
 test("fixed or tool-only scopes qualify author input and output without mutating recipe, zero or public wire",()=>{
  const catalog=MODEL_CATEGORIES.find(c=>c.id==="language")!.models;

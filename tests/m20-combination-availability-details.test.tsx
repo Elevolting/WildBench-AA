@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/app/builder/model-preset-catalog";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
 import { ModelLibraryDetails } from "../src/app/builder/_catalog/model-library-details";
 import type { CatalogEditGuard } from "../src/app/builder/_catalog/catalog-edit-guard";
-import type { ModelPreset } from "../src/app/builder/model-preset-entries";
-import { combinationObservationsForCard } from "../src/app/builder/public-combination-observations";
+import type { ModelPreset } from "../src/shared/catalog/model-preset-entries";
+import { combinationObservationsForCard } from "../src/shared/catalog/public-combination-observations";
 
 function locate(id:string){
   for(const section of MODEL_CATEGORIES)for(const model of section.models){

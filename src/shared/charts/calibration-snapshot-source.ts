@@ -1,4 +1,4 @@
-import { readDocumentJson } from "../document-json";
+import { readUniqueDocumentJson } from "../document-json";
 import { readChartDocument } from "./chart-document";
 import type { CalibrationObservation, ChartInfo, XYChartSpec } from "./chart-spec";
 
@@ -29,19 +29,7 @@ export function exactCalibrationValue(a: unknown, b: unknown): boolean {
 
 export function readCalibrationJson(text: string, limit: number, label: string) {
   if (new TextEncoder().encode(text).length > limit) throw new RangeError(label + "超过可完整保存的大小，不会截取原观测。");
-  const value = readDocumentJson(text);
-  const objects: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const field: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const found = objects.at(-1);
-      if (found?.has(field)) throw new TypeError(label + "包含重复字段。");
-      found?.add(field);
-    }
-  }
-  return value;
+  return readUniqueDocumentJson(text, label + "包含重复字段。");
 }
 
 export function calibrationRecord(raw: unknown, required: readonly string[], label: string,

@@ -1,0 +1,146 @@
+/* Authoring chrome and portals inherit one theme. Each figure starts with the AA paper. */
+:root {
+  --aa-ink: #111318;
+  --aa-ink-secondary: #333845;
+  --aa-muted: #646b7a;
+  --aa-line: #e2e5ec;
+  --aa-soft-line: #eff1f5;
+  --aa-control: #f5f6fa;
+  --aa-control-hover: #ebedf5;
+  --aa-accent: #7c3aed;
+  --aa-accent-plum: #6d28d9;
+  --aa-accent-tint: #f4efff;
+  --aa-surface: #ffffff;
+  --aa-surface-subtle: #fafbfe;
+
+  --ink: var(--aa-ink);
+  --ink-secondary: var(--aa-ink-secondary);
+  --muted: var(--aa-muted);
+  --line: var(--aa-line);
+  --soft-line: var(--aa-soft-line);
+  --control: var(--aa-control);
+  --control-hover: var(--aa-control-hover);
+  --accent: var(--aa-accent);
+  --accent-plum: var(--aa-accent-plum);
+  --accent-tint: var(--aa-accent-tint);
+  --surface: var(--aa-surface);
+  --surface-subtle: var(--aa-surface-subtle);
+
+  --ui-ink: var(--ink);
+  --ui-ink-secondary: var(--ink-secondary);
+  --ui-muted: var(--muted);
+  --ui-line: var(--line);
+  --ui-soft-line: var(--soft-line);
+  --ui-control: var(--control);
+  --ui-control-hover: var(--control-hover);
+  --ui-accent: var(--accent);
+  --ui-accent-plum: var(--accent-plum);
+  --ui-accent-tint: var(--accent-tint);
+  --ui-surface: var(--surface);
+  --ui-surface-subtle: var(--surface-subtle);
+  --ui-on-accent: #fff;
+  --ui-danger: #b91c1c;
+  --ui-danger-tint: #fef2f2;
+  --ui-danger-line: #fecaca;
+  --ui-backdrop: rgb(15 23 42 / 35%);
+  --ui-dialog-shadow: 0 24px 60px rgb(15 23 42 / 18%), 0 4px 14px rgb(15 23 42 / 6%);
+  --ui-panel: var(--surface);
+  --ui-panel-edge: var(--line);
+  --ui-active: var(--accent-tint);
+  --ui-active-ink: #5b21b6;
+  --ui-field: var(--surface);
+  --ui-radius: 8px;
+  --ui-card-radius: 12px;
+  --ui-dialog-radius: 18px;
+  --ui-screen-inset: 24px;
+  --ui-tool-height: 36px;
+  --ui-panel-padding: clamp(12px, 3vw, 22px);
+  --ui-focus: 2px solid var(--accent);
+  --ui-control-font: 500 13px/1.4 var(--body-face);
+  --ui-field-font: 400 14px/1.5 var(--body-face);
+  --ui-title: 650 18px/1.35 var(--heading-face);
+
+  --heading-face: var(--font-victor-serif);
+  --body-face: var(--font-suisse-intl);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 12px 28px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
+  --action-fill: var(--surface);
+  --action-hover: var(--control);
+  --action-edge: var(--line);
+  --action-hover-edge: #cfd5e2;
+  --action-shadow: var(--shadow-xs);
+  --selected-fill: var(--surface);
+  --selected-ink: #5b21b6;
+  --editor-control-height: 40px;
+  --editor-gap: 8px;
+  --editor-label: 500 14px/1.4 var(--body-face);
+}
+
+:root[data-ui-theme="dark"] {
+  --surface: #0b0b0e;
+  --surface-subtle: #141418;
+  --control: #1b1b21;
+  --control-hover: #25252e;
+  --ink: #f4f4f6;
+  --ink-secondary: #d4d4dc;
+  --muted: #9b9ba8;
+  --line: #272730;
+  --soft-line: #1e1e26;
+  --accent: #a78bfa;
+  --accent-plum: #c4b5fd;
+  --accent-tint: rgba(167, 139, 250, 0.14);
+
+  --ui-on-accent: #0b0b0e;
+  --ui-danger: #fca5a5;
+  --ui-danger-tint: rgb(248 113 113 / 12%);
+  --ui-danger-line: rgb(248 113 113 / 32%);
+  --ui-backdrop: rgb(0 0 0 / 72%);
+  --ui-dialog-shadow: 0 28px 72px rgb(0 0 0 / 68%), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --ui-panel: var(--surface-subtle);
+  --ui-panel-edge: rgb(255 255 255 / 9%);
+  --ui-active: var(--control-hover);
+  --ui-active-ink: var(--ink);
+  --ui-field: var(--control);
+  --action-fill: var(--control);
+  --action-hover: var(--control-hover);
+  --action-edge: #494951;
+  --action-hover-edge: var(--muted);
+  --action-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  --selected-fill: var(--control-hover);
+  --selected-ink: var(--ink);
+  --shell-edge: #35353e;
+  --shell-inactive-fill: #16161b;
+  --shell-inactive-ink: #9898a5;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  :root { --editor-control-height: 44px; --ui-tool-height: 44px; }
+}
+
+@media (max-width: 680px) {
+  :root { --ui-screen-inset: 12px; }
+}
+
+@layer base {
+  dialog {
+    box-sizing: border-box;
+    color: var(--ui-ink);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-panel-edge);
+    border-radius: var(--ui-dialog-radius);
+    box-shadow: var(--ui-dialog-shadow);
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background: var(--ui-backdrop);
+    backdrop-filter: blur(6px);
+  }
+
+  dialog > * { min-width: 0; max-width: 100%; }
+  :where(main, dialog) :where(button, a, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: var(--ui-focus);
+    outline-offset: 2px;
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 import type { GroupedGalleryProps } from "./grouped-gallery-copy-control";
 import { EditableCopyControl } from "./editable-copy-control";
 import { CalibrationGalleryCopyControl } from "./calibration-gallery-copy-control";

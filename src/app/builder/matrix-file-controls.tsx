@@ -1,9 +1,13 @@
 import { downloadButton } from "./studio-copy-button";
+import { readDocumentFile } from "../../shared/document-text";
+import { joinedHeaders, pinWorkVisit } from "./work-session-headers";
 import { useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { Download, Upload } from "lucide-react";
 import { readMatrixDocument } from "./studio/_matrix/matrix-documents";
 import type { MatrixDraft } from "./matrix-store";
 import styles from "./builder.module.css";
+import presetStyles from "./preset-gallery.module.css";
+import fieldStyles from "./editor-fields.module.css";
 
 export function MatrixFileControls({ blocked, exportPending, creating, onExport, createCopy, onError }: {
   creating: boolean;
@@ -25,7 +29,9 @@ export function MatrixFileControls({ blocked, exportPending, creating, onExport,
   async function openFile(file: File) {
     setBusy(true);
     try {
-      const draft = await readMatrixDocument(await file.text());
+      const check = pinWorkVisit(joinedHeaders()["X-WildBench-Library"]);
+      const draft = await readMatrixDocument(await readDocumentFile(file));
+      check();
       if (draft.privateHandoff) throw new TypeError("私有交接作品不能作为普通矩阵副本导入，请在作品中心使用私有交接专用入口。");
       if (!dialog.current?.isConnected) return;
       setPending(draft);
@@ -56,14 +62,14 @@ export function MatrixFileControls({ blocked, exportPending, creating, onExport,
       if (file) void openFile(file);
     }} />
     <dialog id="studio-matrix-import-preview" ref={dialog} aria-labelledby="studio-matrix-import-title"
-      className={styles.presetDialog} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => {
+      className={presetStyles.presetDialog} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => {
         setPending(null);
         const button = opener.current;
         requestAnimationFrame(() => {
           if (button?.isConnected && !button.disabled && document.activeElement === document.body) button.focus();
         });
       }}>
-      {pending && <div className={styles.editorSection}>
+      {pending && <div className={fieldStyles.editorSection}>
         <h2 id="studio-matrix-import-title">{pending.spec.title}</h2>
         <p>{pending.spec.rows.length} 行模型 · {pending.spec.measures.length} 列指标
           {pending.artwork && pending.artwork.entries.length > 0 && ` · ${pending.artwork.entries.length} 项作品配色与图标`}</p>
@@ -71,7 +77,7 @@ export function MatrixFileControls({ blocked, exportPending, creating, onExport,
           作品中的图标和模型卡配色按模型名与厂商匹配。修改其中一项后，将按新名称和厂商重新匹配。
         </small>}
         {copyError && <p id="studio-matrix-import-error" className={styles.error} role="alert">{copyError}</p>}
-        <div className={styles.toolRow}>
+        <div className={fieldStyles.toolRow}>
           <button id="studio-matrix-import-cancel" type="button" className={styles.chipBtn} disabled={busy || creating} onClick={() => dialog.current?.close()}>取消</button>
           <button id="studio-matrix-import-copy" type="button" className={styles.presetApplyBtn} disabled={busy || creating} onClick={importCopy}>作为新作品打开</button>
         </div>

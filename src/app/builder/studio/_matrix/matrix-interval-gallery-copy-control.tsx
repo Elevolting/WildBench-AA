@@ -7,6 +7,7 @@ import { createProtectedIntervalDocument, projectPublicIntervalDocument,
   type ProtectedIntervalDocument } from "../../../../shared/charts/protected-interval-document";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { createProtectedIntervalGalleryCopy } from "./create-matrix-interval-gallery-copy";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 import styles from "../../builder.module.css";
 
@@ -59,7 +60,7 @@ export function MatrixIntervalGalleryCopyControl({ origin, draft, disabled, matc
   return <>
     <button type="button" ref={trigger} id="studio-matrix-copy-gallery" className={styles.chipBtn}
       disabled={disabled} onClick={open}>复制到图表库…</button>
-    <dialog ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`}
+    <dialog ref={dialog} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`}
       aria-labelledby="matrix-interval-gallery-copy-title" onCancel={event=>{event.preventDefault();close();}}>
       <header><h2 id="matrix-interval-gallery-copy-title">复制为可编辑原生区间图</h2></header>
       <div className={ui.rectangleBody}>
@@ -92,7 +93,7 @@ export function MatrixIntervalGalleryCopyControl({ origin, draft, disabled, matc
         {(error||invalid||stale)&&<p role="alert">{error||invalid||"原区间版本已变化，请重新打开选择。"}</p>}
         {saved&&<p role="status">独立区间图表副本已核实 · v{saved.version}</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" disabled={busy} onClick={close}>{saved?"关闭":"取消复制"}</button>
         {!saved&&<button type="button" className={ui.unitCommit} disabled={!preview||busy||stale}
           onClick={()=>void confirm()}>创建独立图表副本</button>}

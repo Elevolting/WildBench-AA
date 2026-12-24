@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useRef, useState, type PointerEvent } from "react";
 import { rankColumnWidthRange, type FigureFrame } from "../../../shared/figure-frame";
 import gripStyles from "../figure-frame-editor.module.css";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 
 type Choices = {
   fingerprint: number;

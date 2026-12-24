@@ -123,3 +123,74 @@
   font-weight: 600;
   text-align: right;
 }
+
+[data-theme="dark"] .compareVerdict {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .comparePicker select {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+/* Head-to-Head Compare Tab */
+.compareWrap {
+  padding: 18px 24px 22px;
+  display: grid;
+  gap: 18px;
+}
+
+.comparePickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+
+.comparePicker {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.comparePicker select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--control);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.compareGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.compareVerdict {
+  padding: 13px 16px;
+  border-radius: 8px;
+  background: var(--control);
+  border: 1px solid var(--soft-line);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 900px) {
+  .compareGrid,
+  .comparePickers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

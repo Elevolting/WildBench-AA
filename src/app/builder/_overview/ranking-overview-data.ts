@@ -1,6 +1,6 @@
 import { compareMetric, competitionRanks, knownCostModels, type RankedModel, type RankingDataset } from "../../../shared/ranking";
 import { RANKING_MODEL_LIMIT } from "../../../shared/ranking-limits";
-import { displayedSecondary, invalidLimits, rankingQuery, serviceLabel } from "../_leaderboards/ranking-filters-data";
+import { displayedSecondary, invalidLimits, rankingQuery, serviceLabel } from "../../../shared/ranking-query";
 import { orderPublishedRows, publicationAttribution, rankingOrder, selectRankingPublication, type PublicationScope } from "../ranking-publication";
 
 export interface PublishedModel extends RankedModel {

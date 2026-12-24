@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "./document-json";
+import { sameDocumentValue } from "./document-json";
 import { assertProtectedPairedMatrixOriginUnchanged, readProtectedPairedMatrix, serializeProtectedPairedMatrix,
   type ProtectedPairedMatrix } from "./charts/paired-matrix-copy";
 
@@ -10,12 +10,6 @@ export class PairedMatrixWorkConflict extends Error {}
 export function isPairedMatrixWorkEnvelope(input: unknown): boolean {
   return input !== null && typeof input === "object" && !Array.isArray(input) &&
     Object.hasOwn(input, "type") && (input as { type: unknown }).type === pairedMatrixWorkEnvelope;
-}
-
-export function isPairedMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isPairedMatrixWorkEnvelope(readDocumentJson(text)); }
-  catch { return false; }
 }
 
 export function normalizePairedMatrixWorkDocument(text: string): string {

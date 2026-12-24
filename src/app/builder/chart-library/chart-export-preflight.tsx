@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import controls from "../builder.module.css";
 import dialog from "../editor-dialog.module.css";
 import type { LibraryCard } from "./chart-library-session";
-import { capturePngSettings, previewPinnedChartPng, type PngPaper, type PinnedPngSettings } from "./export-chart-png";
+import { capturePngSettings, previewPinnedChartPng, type ChartPngProjection, type PngPaper, type PinnedPngSettings } from "./export-chart-png";
 import { chartBackground } from "./chart-surface";
 import { PngRasterLimitError } from "./png-aspect";
 import { clippingWarnings, pngDimensions } from "./png-preflight";
@@ -13,8 +13,8 @@ import { withSavedPreflight, PreflightHeadError, type PreflightWork } from "./pr
 import s from "./chart-export-preflight.module.css";
 
 type Result={url:string; width:number; height:number; ratio:string; clipped:string[]; rounded:boolean; settings:PinnedPngSettings;confirmedVersion?:number};
-export function ChartExportPreflight({card,source,work,library,choices,disabled,dirty,pendingStyle,className,stillHere}:{
-  card:RefObject<HTMLElement|null>; source:LibraryCard; work?:PreflightWork; library?:string; choices:object; disabled:boolean;
+export function ChartExportPreflight({card,source,work,library,choices,projection,disabled,dirty,pendingStyle,className,stillHere}:{
+  card:RefObject<HTMLElement|null>; source:LibraryCard; work?:PreflightWork; library?:string; choices:object; projection?:ChartPngProjection; disabled:boolean;
   dirty:boolean; pendingStyle:boolean; className:string; stillHere:()=>boolean;
 }) {
   const [open,setOpen]=useState(false), [paper,setPaper]=useState<PngPaper>("authored"),[actual,setActual]=useState(false);
@@ -51,7 +51,7 @@ export function ChartExportPreflight({card,source,work,library,choices,disabled,
         controller,relevant,async signal=>{
           const clipped=clippingWarnings(node);
           const rounded=node.dataset.figureFrame!==undefined && Number(node.dataset.frameRadius)>0;
-          const png=await previewPinnedChartPng(node,chartBackground(source.appearance),mode,settings,signal);
+          const png=await previewPinnedChartPng(node,chartBackground(source.appearance),mode,settings,signal,projection);
           return {png,...await pngDimensions(png),clipped,rounded};
         },({png,...facts},confirmedVersion)=>{
           const url=URL.createObjectURL(png);

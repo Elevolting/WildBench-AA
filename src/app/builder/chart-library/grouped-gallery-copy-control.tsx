@@ -121,7 +121,7 @@ export function GroupedGalleryCopyControl<M extends string,R,G extends Group>({
             <span>{config.groupLabel(group)}</span>
           </label>)}
         </div>
-        {totalPages > 1 && <div className={ui.editableCopyActions}>
+        {totalPages > 1 && <div className={dialogs.actions}>
           <button type="button" id={config.marker+"-copy-previous"} className={styles.iconBtn} disabled={page===0||busy} onClick={()=>setPage(n=>n-1)}>上一页</button>
           <span>第 {page+1} / {totalPages} 页 · 全部 {groups.length} 组，跨页保留选择</span>
           <button type="button" id={config.marker+"-copy-next"} className={styles.iconBtn} disabled={page+1>=totalPages||busy} onClick={()=>setPage(n=>n+1)}>下一页</button>
@@ -133,7 +133,7 @@ export function GroupedGalleryCopyControl<M extends string,R,G extends Group>({
       {issue&&<p role="alert">{issue}</p>}
       {pending&&<p>未核对创建回执。只读核对已发操作，不重复创建。</p>}
       {receipt&&<p role="status">副本已核实 · v{receipt.version}{receipt.preservedEdits?" · 保留已有编辑，未覆盖":""}</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" id={config.marker+"-copy-close"} className={styles.iconBtn} disabled={busy} onClick={close}>{pending?"暂不核对":receipt?"关闭":"取消"}</button>
         {capture&&!receipt&&!pending&&<button type="button" id={config.marker+"-copy-create"} className={styles.presetApplyBtn}
           disabled={busy||stale||!preview.valid} onClick={() => void run("create")}>创建独立副本</button>}

@@ -1,6 +1,6 @@
 import { taskUnit } from "../../shared/ranking-measures";
 import { getCustomProvider } from "./custom-logos";
-import { findCatalogProvider } from "./provider-catalog";
+import { findCatalogProvider } from "../../shared/catalog/provider-catalog";
 import { compareMetric, secondaryMeasure, type CostedModel, type SortDirection } from "../../shared/ranking";
 export * from "../../shared/ranking";
 

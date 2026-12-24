@@ -2,7 +2,7 @@ import { onBoardAction, preventRepeatedBoardAction } from "../board-action";
 import { downloadJson } from "../download-json";
 import { presetScope } from "../figure-presets";
 import builderStyles from "../builder.module.css";
-import { serializeChartDocument } from "./chart-document";
+import { serializeChartDocument } from "../../../shared/charts/chart-document";
 import type { LibraryCard } from "./chart-library-session";
 import type { CopyIntent } from "./chart-copy-intent";
 import { styleValue } from "./figure-field";

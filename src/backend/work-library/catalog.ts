@@ -1,21 +1,20 @@
 import { isProtectedChartWorkEnvelope, protectedLinkedChartEnvelope, protectedLinkedChartWorkPrefix, readChartWorkDocument } from "../../shared/charts/chart-work-document";
-import { isTimelineSnapshotEnvelope, readTimelineSnapshotCodec } from "../../shared/matrix-timeline-snapshot";
-import { isLinkedMatrixWorkEnvelope, readLinkedMatrixWorkDocument } from "../../shared/matrix-linked-work";
-import { calibrationSnapshotType, isCalibrationSnapshotEnvelope } from "../../shared/charts/calibration-snapshot";
-import { calibrationGalleryWorkPrefix, readCalibrationMatrixWorkDocument } from "../../shared/matrix-calibration-work";
-import { isPairedMatrixWorkEnvelope } from "../../shared/matrix-paired-work";
-import { isQuarterMatrixWorkEnvelope, quarterGalleryWorkPrefix, readQuarterMatrixWorkDocument } from "../../shared/matrix-quarter-work";
+import { calibrationSnapshotType } from "../../shared/charts/calibration-snapshot";
+import { calibrationGalleryWorkPrefix } from "../../shared/matrix-calibration-work";
+import { quarterGalleryWorkPrefix } from "../../shared/matrix-quarter-work";
 import { quarterSnapshotType } from "../../shared/charts/quarter-snapshot";
-import { isPersonalityMatrixEnvelope, personalityGalleryWorkPrefix, personalityMatrixEnvelopeType } from "../../shared/matrix-personality-work";
-import { readPersonalityRawMatrixWork } from "../../shared/charts/personality-raw-matrix-work";
-import { benchmarkEditionGalleryWorkPrefix, isBenchmarkEditionMatrixWorkEnvelope } from "../../shared/matrix-benchmark-edition-work";
-import { benchmarkEditionMatrixType, readBenchmarkEditionMatrixWork } from "../../shared/charts/benchmark-edition-matrix-work";
+import { personalityGalleryWorkPrefix, personalityMatrixEnvelopeType } from "../../shared/matrix-personality-work";
+import { benchmarkEditionGalleryWorkPrefix } from "../../shared/matrix-benchmark-edition-work";
+import { benchmarkEditionMatrixType } from "../../shared/charts/benchmark-edition-matrix-work";
 import { rawMetricMatrixEnvelopeType, rawMetricMatrixWorkPrefix } from "../../shared/matrix-raw-metric-work";
-import { isRawMetricMatrixWorkEnvelope, readRawMetricMatrixWorkDocument } from "../../shared/charts/raw-metric-matrix-work";
-import { readProtectedPairedMatrix } from "../../shared/charts/paired-matrix-copy";
 import { protectedPairedChartEnvelope, protectedPairedChartWorkPrefix } from "../../shared/charts/protected-paired-document";
-import { validId } from "../../shared/work-library";
-import type { DatabaseSync, Snapshot } from "./store";
+import { validId, type WorkSummary } from "../../shared/work-library";
+import { privateMatrixEnvelopeKind, type PrivateMatrixKind } from "../../shared/matrix-work-kind";
+import type { JsonValue } from "../../shared/document-json";
+import { decodeMatrix } from "./matrix-protection";
+import { invalid } from "./errors";
+import type { DatabaseSync } from "./database";
+import type { Snapshot } from "./revisions";
 
 export const catalogSchema = `CREATE TABLE work_catalog (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL,
@@ -24,15 +23,15 @@ export const catalogSchema = `CREATE TABLE work_catalog (
   FOREIGN KEY (id,version) REFERENCES revisions(id,version)
 ) STRICT`;
 
-export interface Summary {
-  id: string;
-  title: string;
-  kind: "ranking" | "matrix" | "chart" | "asset";
-  version: number;
-  updatedAt: string;
-  count: number;
-  trashed: boolean;
-  lastOpened: string | null;
+function matrixSummary(text: string, kind: PrivateMatrixKind) {
+  const matrix = decodeMatrix(text, kind);
+  const table = matrix.interval ?? matrix.timeline ?? matrix.linked ?? matrix.paired ?? matrix.rawMetric ?? matrix.personality;
+  if (table) return { title: table.draft.spec.title, count: table.draft.spec.rows.length };
+  const series = matrix.calibration ?? matrix.quarter;
+  if (series) return { title: series.chart.title, count: series.observations.length };
+  const edition = matrix.benchmarkEdition;
+  if (edition) return { title: edition.native.spec.title, count: edition.rows.length };
+  return invalid();
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -46,8 +45,8 @@ function describe({ id, body }: Snapshot) {
     try {
       // The private codec also accepts a BOM. Preserve old metadata behavior
       // for ordinary documents, even when they have a noncanonical prefix.
-      const candidate = object(JSON.parse(kind === "chart" || kind === "matrix"
-        ? body.document.replace(/^\uFEFF/, "") : body.document));
+      const candidate: JsonValue = JSON.parse(kind === "chart" || kind === "matrix"
+        ? body.document.replace(/^\uFEFF/, "") : body.document);
       if (kind === "chart" && isProtectedChartWorkEnvelope(candidate)) {
         try {
           const chart = readChartWorkDocument(body.document);
@@ -57,55 +56,14 @@ function describe({ id, body }: Snapshot) {
         } catch { /* Never fall back to a malformed protected document's fields. */ }
         return { title: id, kind, count: 0 };
       }
-      if (kind === "matrix" && isTimelineSnapshotEnvelope(candidate)) {
-        try {
-          const { draft } = readTimelineSnapshotCodec(body.document);
-          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
+      if (kind === "matrix") {
+        const format = privateMatrixEnvelopeKind(candidate);
+        if (format) {
+          try { return { kind, ...matrixSummary(body.document, format) }; }
+          catch { return { title: id, kind, count: 0 }; }
+        }
       }
-      if (kind === "matrix" && isLinkedMatrixWorkEnvelope(candidate)) {
-        try {
-          const { draft } = readLinkedMatrixWorkDocument(body.document);
-          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isCalibrationSnapshotEnvelope(candidate)) {
-        try {
-          const { chart, observations } = readCalibrationMatrixWorkDocument(body.document);
-          return { title: chart.title, kind, count: observations.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isPairedMatrixWorkEnvelope(candidate)) {
-        try {
-          const { draft } = readProtectedPairedMatrix(body.document);
-          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isQuarterMatrixWorkEnvelope(candidate)) {
-        try {
-          const { chart, observations } = readQuarterMatrixWorkDocument(body.document);
-          return { title: chart.title, kind, count: observations.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isRawMetricMatrixWorkEnvelope(candidate)) {
-        try {
-          const { draft } = readRawMetricMatrixWorkDocument(body.document);
-          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isPersonalityMatrixEnvelope(candidate)) {
-        try {
-          const { draft } = readPersonalityRawMatrixWork(body.document);
-          return { title: draft.spec.title, kind, count: draft.spec.rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if (kind === "matrix" && isBenchmarkEditionMatrixWorkEnvelope(candidate)) {
-        try {
-          const { native: { spec }, rows } = readBenchmarkEditionMatrixWork(body.document);
-          return { title: spec.title, kind, count: rows.length };
-        } catch { return { title: id, kind, count: 0 }; }
-      }
-      if ((kind !== "chart" && kind !== "matrix") || !body.document.startsWith("\uFEFF")) document = candidate;
+      if ((kind !== "chart" && kind !== "matrix") || !body.document.startsWith("\uFEFF")) document = object(candidate);
     } catch { /* Preserve readable legacy metadata. */ }
   }
   const source = kind === "ranking" ? object(body.dataset) : kind === "matrix" ? object(document.spec) : document;
@@ -160,9 +118,9 @@ export function canListSourceCopy(db: DatabaseSync, id: string, library: string 
   return row?.type !== chart.type || (validId(library) && row.scope === library && row.originalScope === library);
 }
 
-export function directory(db: DatabaseSync): Summary[] {
+export function directory(db: DatabaseSync): WorkSummary[] {
   return db.prepare("SELECT * FROM work_catalog ORDER BY id").all().map(row => ({
-    id: String(row.id), title: String(row.title), kind: row.kind as Summary["kind"],
+    id: String(row.id), title: String(row.title), kind: row.kind as WorkSummary["kind"],
     version: Number(row.version), updatedAt: String(row.updatedAt), count: Number(row.count),
     trashed: row.trashed === 1, lastOpened: typeof row.lastOpened === "string" ? row.lastOpened : null,
   }));
@@ -171,6 +129,6 @@ export function directory(db: DatabaseSync): Summary[] {
 export function validateCatalog(db: DatabaseSync) {
   if (db.prepare("PRAGMA foreign_key_check").get() || db.prepare(`SELECT r.id FROM revisions r
       LEFT JOIN work_catalog c ON c.id=r.id GROUP BY r.id HAVING c.version IS NULL OR c.version<>max(r.version)`).get()) {
-    throw Object.assign(new Error("INVALID"), { code: "INVALID" });
+    invalid();
   }
 }

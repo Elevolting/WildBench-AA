@@ -1,11 +1,12 @@
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import type { ChartMeasure, MetricRow, ValueFormat } from "../../chart-library/chart-spec";
+import type { ChartMeasure, MetricRow, ValueFormat } from "../../../../shared/charts/chart-spec";
 import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { createUseCaseEnterGuard } from "../../_catalog/description-enter";
 import { ProviderCapsuleField } from "../../provider-capsule-picker";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 
 function editKey(event: KeyboardEvent<HTMLInputElement>, cancel: () => void) {
   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -166,7 +167,7 @@ export function MatrixCellInput({
           <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" }}>{issue}</span>
         </small>}
       </span>
-    ) : issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
+    ) : issue && <small id={issueId} className={fieldStyles.matrixCellIssue} role="alert">{issue}</small>}
   </>;
 }
 
@@ -225,14 +226,14 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
   onChange: () => void;
 }) {
   const nameEnter = useRef(createUseCaseEnterGuard<Element>());
-  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={styles.editorSection}
+  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={fieldStyles.editorSection}
     onSubmit={event => {
       event.preventDefault();
       if (!nameEnter.current.blocksSave(document.activeElement)) void onSave();
     }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
     <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <div className={styles.metaGrid}>
-        <label className={styles.field}>模型 / Agent 名称
+      <div className={fieldStyles.metaGrid}>
+        <label className={fieldStyles.field}>模型 / Agent 名称
           <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name}
             onCompositionStart={event => nameEnter.current.start(event.currentTarget)}
             onCompositionEnd={() => nameEnter.current.end()}
@@ -242,7 +243,7 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
             onKeyUp={event => nameEnter.current.up(event.nativeEvent)}
             onBlur={() => nameEnter.current.blur()} />
         </label>
-        <div className={styles.field}
+        <div className={fieldStyles.field}
           onCompositionStart={event => { if (isProviderName(event.target)) nameEnter.current.start(event.target); }}
           onCompositionEnd={event => { if (isProviderName(event.target)) nameEnter.current.end(); }}
           onKeyDown={event => {
@@ -257,14 +258,14 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
         {measures.map((measure, index) => {
           const date = measure.format === "date";
           const value = row.values[index];
-          return <label key={index} className={styles.field}>{measure.label}
+          return <label key={index} className={fieldStyles.field}>{measure.label}
             <input id={`${matrixCapsulePrefix}-score-${index}`} name={`score-${index}`} type={date ? "date" : "number"}
               step={date ? undefined : "any"} placeholder="未测"
               defaultValue={value == null ? "" : date ? new Date(value).toISOString().split("T")[0] : value} />
           </label>;
         })}
       </div>
-      <div className={styles.toolRow}>
+      <div className={fieldStyles.toolRow}>
         <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit"
           onPointerDown={() => nameEnter.current.pointer()}
           onClick={event => {

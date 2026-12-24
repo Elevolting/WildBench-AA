@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { isFirstParty, filterCatalog, type CatalogFilters } from "../src/app/builder/_catalog/model-library-filter";
-import { benchmarksForModel, relatedEndpointModelRecords } from "../src/app/builder/model-benchmark-library";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { isFirstParty, filterCatalog, type CatalogFilters } from "../src/shared/catalog/model-library-filter";
+import { benchmarksForModel, relatedEndpointModelRecords } from "../src/shared/catalog/model-benchmark-library";
 import { ModelBenchmarkPanel } from "../src/app/builder/model-benchmark-panel";
 import { ModelLibraryDetails } from "../src/app/builder/_catalog/model-library-details";
 import type { CatalogEditGuard } from "../src/app/builder/_catalog/catalog-edit-guard";

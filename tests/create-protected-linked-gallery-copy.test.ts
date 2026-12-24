@@ -43,7 +43,7 @@ test("Studio reverse and native Gallery edit/undo use one exact linked PUT each;
   const matrix = await makeLinkedMatrixWorkDocument({ library: lib, id: nativeId, version: 1, raw }, [0, 1, 2, 3]);
   const forward = linkedGalleryTokens(createHash("sha256").update(linkedGalleryTargetInput(matrix)).digest("hex"));
   const source: Item = { id: forward.id, version: 1, body: { id: forward.id, kind: "matrix", document: writeLinkedMatrixWorkDocument(matrix) } };
-  store.save({ id: forward.id, baseVersion: 0, operationId: forward.operationId, body: { ...source.body } }, undefined, undefined, lib);
+  store.save({ id: forward.id, baseVersion: 0, operationId: forward.operationId, body: { ...source.body } }, { library: lib });
 
   bindLibrary(lib);
   type Packet = { baseVersion: number; operationId: string; body: Item["body"] };
@@ -73,7 +73,7 @@ test("Studio reverse and native Gallery edit/undo use one exact linked PUT each;
         const peerEdit = structuredClone(matrix);
         peerEdit.draft.spec.rows[0].values[0] = 7;
         store.save({ id: source.id, baseVersion: 1, operationId: "peer-changed-source",
-          body: { ...source.body, document: writeLinkedMatrixWorkDocument(peerEdit) } }, undefined, undefined, lib);
+          body: { ...source.body, document: writeLinkedMatrixWorkDocument(peerEdit) } }, { library: lib });
       }
       const reply = await app.request(url, init);
       if (loseAfterWrite) {

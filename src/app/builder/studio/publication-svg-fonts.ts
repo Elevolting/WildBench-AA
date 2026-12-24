@@ -1,3 +1,4 @@
+import { digestBytes } from "../../../shared/document-digest";
 import { fontHashes, fontInventorySha, unsupportedGlyphs } from "./publication-svg-coverage";
 
 // The static export ships @fontsource/noto-sans-sc in unicode-range shards.
@@ -61,11 +62,6 @@ function expand(ranges: number[][]) {
   return points;
 }
 
-async function sha(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
-}
-
 function faceId(url: string) {
   const face = localFont.exec(new URL(url).pathname)?.[1];
   if (!face || !Object.hasOwn(fontHashes, face)) throw new Error(assetError);
@@ -81,11 +77,11 @@ export async function verifyPublicationFontInventory(rules: readonly Source[], o
     const points = expand(codeRanges(rule.unicodeRange));
     return faceId(localUrl(rule, origin)) + ":" + [...points].sort((a, b) => a - b).join(",");
   });
-  if (await sha(new TextEncoder().encode(inventory.join("\n"))) !== fontInventorySha) throw new Error(assetError);
+  if (await digestBytes(new TextEncoder().encode(inventory.join("\n"))) !== fontInventorySha) throw new Error(assetError);
 }
 
 export async function verifyPublicationFontBytes(url: string, bytes: Uint8Array<ArrayBuffer>) {
-  if (await sha(bytes) !== fontHashes[faceId(url)]) throw new Error("发布字体分片校验失败。");
+  if (await digestBytes(bytes) !== fontHashes[faceId(url)]) throw new Error("发布字体分片校验失败。");
 }
 
 const exclusions = expand(codeRanges("U+" + unsupportedGlyphs.replaceAll(",", ",U+")));

@@ -1,5 +1,6 @@
 "use client";
 
+import type { WorkAttempt } from "../../work-attempt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readPersonalityRawMatrixWork, type PersonalityRawMatrixWork } from "../../../../shared/charts/personality-raw-matrix-work";
 import type { Item } from "../../../../shared/work-items";
@@ -11,9 +12,9 @@ import { exportChartPng } from "../../chart-library/export-chart-png";
 import { preparePersonalityEditorInputs, readPersonalityRawEditorModel, type PersonalityRawCell } from "../../personality-raw-matrix-browser-model";
 import { ProtectedMatrixSaveUnconfirmed } from "./studio-protected-matrix-transport";
 import { personalityEditOperation, prepareStudioPersonalitySave, prepareStudioPersonalityUndo, readStudioPersonalityItem } from "./studio-personality-matrix-work";
-import type { LinkedAttempt } from "./studio-linked-work";
 import { personalityStudioDownload, StudioPersonalityFigure } from "./studio-personality-view";
 import baseStyles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 import paint from "./studio-timeline-protected-panel.module.css";
 import narrow from "./studio-raw-metric-protected-panel.module.css";
 
@@ -49,10 +50,10 @@ export function PersonalityRawCellEditor({wire,busy,onDirty,onSave,onClose}:{
     if(result.kind==="unchanged"){setChanges(new Map());setIssue("原值没有变化，未保存。");return;}
     void onSave(result.wire);
   }
-  return <section className={baseStyles.editorSection} aria-label="编辑人格原值" data-export-exclude="true">
+  return <section className={fieldStyles.editorSection} aria-label="编辑人格原值" data-export-exclude="true">
     <h2>编辑人格原始特质</h2>
     <p>按原登记单位改数字，或明确选缺测。原输入池、权重与指纹/Elo 角色不能在此改绑；只读派生图随已保存原值计算。</p>
-    <label className={baseStyles.field}>原记录
+    <label className={fieldStyles.field}>原记录
       <select value={pick} disabled={busy} onChange={event=>setPick(Number(event.currentTarget.value))}>
         {model.pool.map(r=><option key={r.id} value={r.sourceOrdinal}>第 {r.sourceOrdinal} 条 · {r.name} · {r.provider} · {r.group}{role(r.viewRole)}</option>)}
       </select>
@@ -65,13 +66,13 @@ export function PersonalityRawCellEditor({wire,busy,onDirty,onSave,onClose}:{
         return <div key={id} className={paint.record}>
           <p style={{overflowWrap:"anywhere"}}>{axis.label} · {axis.unit??"单位未登记"} · 原值 {printed(baseline)}
             {model.kind==="personality-ranking"?" · "+(model.rawRankingWeights===undefined?"原稿未登记权重":"原权重 "+model.rawRankingWeights[i]):""}</p>
-          <label className={baseStyles.field}>{label}状态
+          <label className={fieldStyles.field}>{label}状态
             <select value={input.kind} onChange={event=>update(id,baseline,event.currentTarget.value==="missing"?{kind:"missing"}:
               {kind:"number",text:baseline===null?"":String(baseline)})}>
               <option value="number">数值</option><option value="missing">缺测</option>
             </select>
           </label>
-          {input.kind==="number"&&<label className={baseStyles.field}>{label}原值
+          {input.kind==="number"&&<label className={fieldStyles.field}>{label}原值
             <input type="text" inputMode="decimal" value={input.text} onChange={event=>update(id,baseline,{kind:"number",text:event.currentTarget.value})}/>
           </label>}
         </div>;
@@ -86,7 +87,7 @@ export function PersonalityRawCellEditor({wire,busy,onDirty,onSave,onClose}:{
 }
 
 type Session={item:Item;document:PersonalityRawMatrixWork;undo:Item[]};
-type Pending={base:Session;wire:string;mode:"edit"|"undo";attempt:LinkedAttempt<Item>};
+type Pending={base:Session;wire:string;mode:"edit"|"undo";attempt:WorkAttempt<Item>};
 export interface StudioPersonalityPanelProps{library:string;id:string}
 
 function Work({library,id}:StudioPersonalityPanelProps){
@@ -128,7 +129,7 @@ function Work({library,id}:StudioPersonalityPanelProps){
     active.current=true;setBusy(true);setIssue("");setNotice("");
     let pending:Pending|undefined;
     try{
-      let attempt:LinkedAttempt<Item>;
+      let attempt:WorkAttempt<Item>;
       if(mode==="undo"){
         const historical=base.undo.at(-1);
         if(!historical||historical.body.document!==wire)throw new Error("未选择本作品的真实历史。");

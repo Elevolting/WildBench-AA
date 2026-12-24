@@ -11,7 +11,7 @@ import { SampleLibrary } from "../src/app/builder/studio/sample-library";
 import type { LeaderboardStoreState } from "../src/app/builder/leaderboard-store";
 import { applyStudioDraft, editRankingRow, editStudioRanking } from "../src/app/builder/studio/_ranking/studio-ranking-session";
 import { parseSnapshot } from "../src/shared/work-library";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 
 async function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "work-small-save-"));

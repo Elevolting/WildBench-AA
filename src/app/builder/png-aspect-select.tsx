@@ -9,6 +9,7 @@ import {
   PNG_MAX_EDGE,
 } from "./chart-library/png-aspect";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 
 const aspectChangeEvent = "wildbench:png-aspect-change";
 
@@ -51,7 +52,7 @@ export function PngAspectSelect({ onPreferenceFailure }: { onPreferenceFailure: 
     <details className={styles.pngAspectControl}>
       <summary id="png-aspect-settings" title="PNG 导出长宽比" aria-label={`PNG 导出长宽比：${aspectLabel}`}>{aspectLabel}</summary>
       <div className={styles.pngAspectPanel}>
-        <label className={styles.field}>
+        <label className={fieldStyles.field}>
           PNG 导出长宽比
           <select id="png-aspect-preset" value={preset} onChange={(event) => applySetting(event.currentTarget.value)}>
             <option value="original">原始比例</option>
@@ -70,11 +71,11 @@ export function PngAspectSelect({ onPreferenceFailure }: { onPreferenceFailure: 
           applySetting(`custom:${custom.width}:${custom.height}`);
         }}>
           <div className={styles.pngAspectDimensions}>
-            <label className={styles.field}>
+            <label className={fieldStyles.field}>
               自定义宽
               <input id="png-aspect-width" name="width" type="text" inputMode="numeric" required defaultValue={preset === "custom" ? aspect?.width : undefined} />
             </label>
-            <label className={styles.field}>
+            <label className={fieldStyles.field}>
               自定义高
               <input id="png-aspect-height" name="height" type="text" inputMode="numeric" required defaultValue={preset === "custom" ? aspect?.height : undefined} />
             </label>

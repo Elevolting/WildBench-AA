@@ -1,4 +1,4 @@
-import { universityMembershipLabel, type UniversityEntry } from "./university-entries";
+import { universityMembershipLabel, type UniversityEntry } from "../../shared/catalog/university-entries";
 import styles from "./university-card-label.module.css";
 
 export function UniversityCardLabel({ university }: { university: UniversityEntry }) {

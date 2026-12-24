@@ -1,7 +1,7 @@
 import { matrixTableColumns } from "../../../../shared/matrix-paper-columns";
 import { matrixPublication } from "../../../../shared/matrix-scoring";
 import { matrixToMarkdown } from "../../markdown-export";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixDraft } from "../../matrix-store";
 
 export { matrixPublication };

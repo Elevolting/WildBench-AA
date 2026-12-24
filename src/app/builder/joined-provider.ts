@@ -4,7 +4,7 @@ import { joinedDirectory } from "./joined-item";
 import { ModelReceiptUnknown } from "./joined-model-description";
 import { RetiredUndo } from "./joined-model-undo";
 import { workClient, WorkConflict } from "./studio/work-client";
-import { joinedHeaders } from "./work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "./work-session-headers";
 
 export type ProviderField = "alias" | "color" | "logo" | "remove" | "create" | "undo";
 export type ProviderSource = { library: string; batch: string; id: string; baseVersion: number; name: string };
@@ -20,11 +20,12 @@ export async function saveProvider(source: ProviderSource, field: ProviderField,
     transform: (item: Item) => { document: string; remove?: boolean },
     live: () => void, retiring: () => void, undoOperation?: string, stagedOperation?: string) {
   const { library, batch, id, name, baseVersion } = source;
+  const checkVisit = pinWorkVisit(library);
   const path = apiPrefix + itemsRoute + "/" + id;
   const conflict = (reason = changed) => field === "undo" ? new RetiredUndo(reason) : new WorkConflict(reason);
   function check() {
     live();
-    if (!library || joinedHeaders()["X-WildBench-Library"] !== library) throw new WorkConflict("已切换工作库，未继续提交。");
+    checkVisit();
   }
   function headers() {
     check();

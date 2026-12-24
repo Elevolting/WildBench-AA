@@ -1,5 +1,5 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 
 const output = ".next/standalone";
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -8,7 +8,13 @@ const runtime = ["hono", "@hono/node-server", "@modelcontextprotocol/server", "z
 mkdirSync(join(output, ".next"), { recursive: true });
 cpSync(".next/BUILD_ID", join(output, ".next/BUILD_ID"));
 cpSync("out", join(output, "web"), { recursive: true });
-cpSync("build/api", join(output, "api"), { recursive: true });
+// TypeScript leaves obsolete files in the output directory after a move.
+for (const layer of ["backend", "cli", "shared"]) {
+  cpSync(join("build/api", layer), join(output, "api", layer), {
+    recursive: true,
+    filter: file => existsSync(join("src", relative("build/api", file).replace(/\.js$/, ".ts"))),
+  });
+}
 for (const name of [...runtime, "@modelcontextprotocol/core", "@opentelemetry/api"]) {
   cpSync(join("node_modules", name), join(output, "node_modules", name), { recursive: true });
 }

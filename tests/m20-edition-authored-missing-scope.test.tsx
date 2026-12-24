@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
-import { astraVersionExample } from "../src/app/builder/chart-library/astra-version-example";
+import { astraVersionExample } from "../src/shared/catalog/charts/astra-version-example";
 import { BenchmarkEditionView } from "../src/app/builder/chart-library/benchmark-edition-view";
 import { benchmarkEditionSourceUtf8, createBenchmarkEditionMatrixWork, exportUnlinkedBenchmarkEditionChart, readBenchmarkEditionMatrixWork } from "../src/shared/charts/benchmark-edition-matrix-work";
 import { benchmarkEditionPairEditor, applyBenchmarkEditionInputs } from "../src/app/builder/studio/_matrix/studio-benchmark-edition-panel-model";

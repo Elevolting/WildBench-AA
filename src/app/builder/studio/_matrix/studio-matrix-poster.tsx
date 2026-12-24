@@ -1,7 +1,7 @@
 "use client";
 
 import { useStylePreview } from "../../chart-library/chart-preview";
-import type { ChartMeasure } from "../../chart-library/chart-spec";
+import type { ChartMeasure } from "../../../../shared/charts/chart-spec";
 import { useRef, useState } from "react";
 import { figureSurface } from "../../figure-paint";
 import { controlStyle, nativeValue, type ComparisonProps } from "./matrix-comparison";
@@ -11,7 +11,7 @@ import type { MatrixOverlayPair, MatrixParticipation, MatrixPosterSettings, NewM
 import { ModelAttributionMark } from "../../model-attribution-mark";
 import { PosterVerticalBars } from "../../poster-bar-bands";
 import { PosterParticipationEditor } from "../../poster-participation-editor";
-import styles from "../../builder.module.css";
+import matrixStyles from "../../studio/_matrix/matrix-presentation.module.css";
 
 interface PosterProps extends ComparisonProps {
   columnIds?: readonly string[];
@@ -109,7 +109,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
       {!sample && <PosterControls posterSettings={posterSettings} onPosterSettingsChange={updateSettings} layout={layout} tokens={tokens} />}
-      {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={styles.posterLegend} aria-label="模型图例">
+      {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={matrixStyles.posterLegend} aria-label="模型图例">
         {visibleOrder.map(index => <li key={index} data-legend-row={index}>
           <span aria-hidden="true" style={{ background: rowColors[index] }} />
           {numbered && <small>#{index + 1}</small>}
@@ -151,7 +151,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     const amount = <strong>{included ? nativeValue(value, measure) : "未参评"} {rankIdx >= 0 && <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small>}</strong>;
                     return (
                       <div key={col} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
-                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={styles.posterBenchmarkBadge}>{measure.label}</div></>
+                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={matrixStyles.posterBenchmarkBadge}>{measure.label}</div></>
                           : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}><span>{measure.label}</span>{amount}</div>{bar}</>}
                       </div>
                     );
@@ -165,8 +165,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
             return (
               <section key={col} data-poster-metric={col} data-poster-overview={col === overview ? "true" : undefined}
                 data-poster-enhanced-metric={enhancedCol} aria-labelledby={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`}
-                className={styles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
-                {!sample && <div className={styles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
+                className={matrixStyles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
+                {!sample && <div className={matrixStyles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
                   const label = spec.measures[index].label;
                   const count = participatingRows[index].size;
                   return <button key={index} id={`studio-matrix-poster-participants-${index}`} type="button"
@@ -207,8 +207,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     </div>;
                   })}
                 </div>}
-                <div className={styles.posterPanelCaption}>
-                  <h3 id={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={styles.posterBenchmarkBadge}>{measure.label}</h3>
+                <div className={matrixStyles.posterPanelCaption}>
+                  <h3 id={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={matrixStyles.posterBenchmarkBadge}>{measure.label}</h3>
                   {enhancedMeasure && !toolsSuffix.test(enhancedMeasure.label) && <small>{enhancedMeasure.label}</small>}
                 </div>
               </section>

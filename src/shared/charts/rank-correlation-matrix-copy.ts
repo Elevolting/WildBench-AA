@@ -1,4 +1,6 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { digestBytes } from "../document-digest";
+import { exactUtf8 } from "../document-text";
+import { assertUniqueJsonFields, exactNumberJsonWriter, readDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance, prepareMatrixWrite, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { defaultMatrixPresentation } from "../matrix-presentation";
@@ -18,33 +20,12 @@ export interface RankCorrelationCopyPlan {
   columnBindings: { columnId: string; sourceIndex: number }[];
 }
 
-function plainJson(input: unknown): string {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("不能把非有限数字或负零静默转换成原值。");
-    }
-    return value;
-  });
-}
-
-function rejectDuplicateFields(raw: string) {
-  const levels: Set<string>[] = [];
-  for (const part of raw.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (part[0] === "{") levels.push(new Set());
-    else if (part[0] === "}") levels.pop();
-    else if (part[1]) {
-      const key: string = JSON.parse(part[0].slice(0, -part[1].length));
-      const seen = levels.at(-1);
-      if (seen?.has(key)) throw new TypeError("秩相关原图含重复字段。");
-      seen?.add(key);
-    }
-  }
-}
+const plainJson = exactNumberJsonWriter("不能把非有限数字或负零静默转换成原值。");
 
 function original(raw: string): NativeCorrelation {
   const input = readDocumentJson(raw);
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new TypeError("秩相关原图格式无效。");
-  rejectDuplicateFields(raw);
+  assertUniqueJsonFields(raw, "秩相关原图含重复字段。");
   const { spec, appearance } = readChartDocument(raw);
   if (spec.kind !== "rank-correlation" || spec.measures.length < 2 || spec.measures.length > 8) {
     throw new TypeError("秩相关复制需要 2 至 8 列原始指标。");
@@ -57,19 +38,6 @@ function original(raw: string): NativeCorrelation {
     throw new TypeError("秩相关原图的作者外观不能无损复制到普通矩阵，未生成副本。");
   }
   return { ...spec, kind: "rank-correlation" };
-}
-
-function exactUtf8(raw: string) {
-  const bytes = new TextEncoder().encode(raw);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== raw) {
-    throw new TypeError("秩相关原文件含不能逐字保存的 UTF-8 字符。");
-  }
-  return bytes;
-}
-
-async function sha(input: Uint8Array<ArrayBuffer>) {
-  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", input)),
-    byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function define(head: RankCorrelationSourceHead, indices: readonly number[]) {
@@ -122,8 +90,8 @@ function finish(input: ReturnType<typeof define>, source: RankCorrelationCopyPla
 export async function makeRankCorrelationMatrixCopy(head: RankCorrelationSourceHead,
   indices: readonly number[]): Promise<RankCorrelationCopyPlan> {
   const proposed = define(head, indices);
-  const source = { ...proposed.source, rawSha256: await sha(exactUtf8(proposed.raw)) };
-  return finish(proposed, source, await sha(exactUtf8(key(source))));
+  const source = { ...proposed.source, rawSha256: await digestBytes(exactUtf8(proposed.raw)) };
+  return finish(proposed, source, await digestBytes(exactUtf8(key(source))));
 }
 
 /** A future write gate must supply the actual same-library active file from

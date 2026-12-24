@@ -17,6 +17,11 @@ def new_input(q):
     spec["spec"]["measures"][1]["better"]="lower"
     spec["rowIds"]=[f"r{seed}-{j}" for j in range(3)]
     spec["columnIds"]=[f"c{seed}-{j}" for j in range(3)]
+    spec["version"]=2
+    spec["publicMeasurements"]=[
+        dict(rowId=spec["rowIds"][i],columnId=spec["columnIds"][j],dataset="Synthetic",
+             datasetVersion="v1",sourceUrl="https://example.org/results",handEdited=False)
+        for i,j in [(0,0),(0,1),(1,0)]]
     spec["spec"]["rows"]=[]
     colors=[]
     for i,values in enumerate([[0,rng.randint(56,77)+.375,81.625],[34.5,5.25,0],[49.375,None,18.5]]):
@@ -76,7 +81,11 @@ def check(q,page,url,spec,work,version,x,y):
     expect(status).to_have_attribute("data-state","saved")
     obj=q.v2["fetch"](url,"work-items/"+work)
     assert obj["id"]==obj["body"]["id"]==work and obj["version"]==version
-    validate(spec,q.v2["document"](obj),x,y)
+    document=q.v2["document"](obj)
+    validate(spec,document,x,y)
+    assert document["publicMeasurements"]==[
+        {**citation,"handEdited":changed} for citation,changed in
+        zip(spec["publicMeasurements"],[False,version>=2,version>=3],strict=True)]
     q.write(f"matrix-v{version}.json",obj)
     toggle(page)
     for i,j,v in [(0,0,"0"),(0,1,str(x)),(1,0,str(y)),(2,1,"")]:
@@ -100,13 +109,21 @@ def exercise(q,url,chrome,firefox):
     update(a,0,1,31.125)
     check(q,a,url,spec,work,2,31.125,34.5)
     update(b,1,0,67.625)
-    check(q,b,url,spec,work,3,31.125,67.625)
+    peer=check(q,b,url,spec,work,3,31.125,67.625)
+    # Never restore a whole old snapshot over another window's newer edit.
     a.locator("#studio-matrix-undo").click()
+    expect(a.locator("#studio-matrix-error")).to_be_visible()
+    assert q.v2["fetch"](url,"work-items/"+work)==peer
+    a.locator("#studio-matrix-refresh").click()
+    check(q,a,url,spec,work,3,31.125,67.625)
+    update(a,0,1,initial)
     check(q,a,url,spec,work,4,initial,67.625)
+    a.locator("#studio-matrix-undo").click()
+    check(q,a,url,spec,work,5,31.125,67.625)
     b.locator("#studio-matrix-refresh").click()
-    check(q,b,url,spec,work,4,initial,67.625)
+    check(q,b,url,spec,work,5,31.125,67.625)
     update(a,0,1,42.875)
-    final=check(q,a,url,spec,work,5,42.875,67.625)
+    final=check(q,a,url,spec,work,6,42.875,67.625)
     update(b,0,1,86.125)
     expect(b.locator("#studio-matrix-save-status")).to_have_attribute("data-state","failed",timeout=12000)
     draft=q.decoded(q.export(b,"#studio-matrix-export-unsaved-0","matrix-conflict-draft.json"))
@@ -118,11 +135,33 @@ def exercise(q,url,chrome,firefox):
     return spec,colors,final
 
 
+def check_frame_resize(page):
+    original=page.viewport_size
+    page.locator("#studio-matrix-inspector-style").click()
+    trigger=page.get_by_test_id("frame-open")
+    trigger.click()
+    dialog=page.get_by_test_id("frame-dialog")
+    dialog.locator('[role=combobox][id$="-rank-column"]').click()
+    dialog.locator('[role=listbox]:visible [role=option]:not([data-value=""]):not([aria-disabled=true])').first.click()
+    width=dialog.locator('[id$="-rank-width"]')
+    width.fill("1")
+    expect(dialog.locator("[data-frame-footer=apply]")).to_be_disabled()
+    width.fill("135")
+    expect(dialog.locator("[data-frame-footer=apply]")).to_be_enabled()
+    page.set_viewport_size({"width":320,"height":800})
+    expect(dialog).to_be_visible()
+    expect(width).to_have_value("135")
+    page.set_viewport_size(original)
+    dialog.locator("[data-frame-footer=cancel]").click()
+    expect(trigger).to_be_focused()
+    expect(page.locator("#studio-matrix-save-status")).to_have_attribute("data-version","6")
+
+
 def readback(q,url,chrome,result):
     spec,colors,final=result
     work=final["id"]
     page=open_matrix(q,chrome,url,"restored-matrix",work)
-    assert check(q,page,url,spec,work,5,42.875,67.625)==final
+    assert check(q,page,url,spec,work,6,42.875,67.625)==final
     data=q.decoded(q.export(page,"#studio-matrix-export-project","matrix-restored.json"))
     validate(spec,data,42.875,67.625)
     raw=q.export(page,"#studio-matrix-export-csv","matrix-restored.csv")
@@ -135,4 +174,5 @@ def readback(q,url,chrome,result):
     counts=[px.get(c,0) for c in colors]
     assert min(counts)>15,counts
     q.step("matrix-readback",work=work,logoPixels=counts,size=image.size,csv=rows)
+    check_frame_resize(page)
     page.close()

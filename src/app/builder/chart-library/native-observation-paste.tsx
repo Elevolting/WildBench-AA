@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { NativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
 import { bandPasteAppendIssue, parseBandObservationTable, parseObservationTable, type ObservationColumn } from "../../../shared/charts/native-observation-table";
-import b from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 export type ObservationPasteRow = { id: string; name: string; provider: string; values: (number | null)[]; breakBefore?:boolean };
 export function NativeObservationPaste({ columns, count, bandRows, onPending, apply }: {
@@ -27,8 +27,8 @@ export function NativeObservationPaste({ columns, count, bandRows, onPending, ap
   }
   const names = ["名称", "厂商", ...columns.map(f => f.label)];
   const cells = preview.rows?.flatMap(row => row.values);
-  return <fieldset className={b.editorSection}><legend>从表格粘贴原观测</legend>
-    <label className={b.field}>{names.join("、")}（Tab 分隔）
+  return <fieldset className={fieldStyles.editorSection}><legend>从表格粘贴原观测</legend>
+    <label className={fieldStyles.field}>{names.join("、")}（Tab 分隔）
       <textarea rows={3} value={raw} ref={field} placeholder={names.join("\t")}
         onChange={e => { const next = e.currentTarget.value;
           e.currentTarget.setCustomValidity(next ? "先追加或替换到草稿，或清空尚未应用的粘贴。" : "");

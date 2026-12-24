@@ -1,5 +1,5 @@
 import type { PasteNumberFormat } from "../../shared/ranking-import";
-import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 
 export function PasteNumberFormatField({ id, value, onChange }: {
   id: string;
@@ -7,7 +7,7 @@ export function PasteNumberFormatField({ id, value, onChange }: {
   onChange: (format: PasteNumberFormat) => void;
 }) {
   return (
-    <label className={styles.field}>
+    <label className={fieldStyles.field}>
       数字格式
       <select id={id} value={value} onChange={event => {
         const format = event.currentTarget.value;

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { RANKING_TEXT_LIMITS } from "../../../shared/ranking";
 import { useRowDraft, useRowDraftStore } from "./row-draft-store";
-import { formatModelLabel, MODEL_LABEL_MAX_LENGTH, splitModelLabel } from "../model-label";
+import { formatModelLabel, MODEL_LABEL_MAX_LENGTH, splitModelLabel } from "../../../shared/catalog/model-label";
 
 export type RowTextField = "name" | "provider";
 

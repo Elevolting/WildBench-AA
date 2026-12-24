@@ -6,7 +6,7 @@ import type { MetricRow } from "../../../shared/charts/chart-spec";
 import { ProtectedMatrixSaveUnconfirmed } from "../studio/_matrix/studio-protected-matrix-transport";
 import { prepareGalleryBenchmarkEditionCopy } from "./create-benchmark-edition-editable-copy";
 import { GroupedGalleryCopyControl, type GroupedGalleryConfig, type GroupedGalleryProps } from "./grouped-gallery-copy-control";
-import styles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 type Row = { firstObservation: number; total: 1; record: MetricRow };
 type Pending = Awaited<ReturnType<typeof prepareGalleryBenchmarkEditionCopy>>;
@@ -21,7 +21,7 @@ export function BenchmarkEditionPairPicker({ native, version, picked, locked, re
   useLayoutEffect(() => { reset(); }, [native, reset]);
   return <>
     <p>「{spec.title}」 · 工作库源图 v{version}。固定保留下面原定左右两版，不合并、不换分母或重算。</p>
-    <fieldset className={styles.editorSection} disabled={locked} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+    <fieldset className={fieldStyles.editorSection} disabled={locked} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
       <legend>固定原版与指标整对</legend>
       <ol aria-label="原定左右两版">
         {spec.editions.map((edition, side) => <li key={edition.label} data-benchmark-copy-edition={side + 1}>

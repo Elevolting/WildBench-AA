@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { RankingDataset } from "../../../shared/ranking";
 import { useJoinedLibrary } from "../work-session";
 import { hasIdentityChange, hasMeasurementEdit } from "../../../shared/score-measurement";
-import { serviceLabel } from "../_leaderboards/ranking-filters-data";
+import { serviceLabel } from "../../../shared/ranking-query";
 import { comparisonLimit, comparisonOptions, comparisonScope, comparisonSlots, readComparison,
   type ComparisonOption } from "./published-comparison";
 import type { PublishedModel } from "./ranking-overview-data";

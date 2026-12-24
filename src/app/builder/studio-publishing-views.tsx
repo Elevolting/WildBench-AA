@@ -6,7 +6,7 @@ import type { FigureStyle } from "../../shared/figure-style";
 import { figureSurface } from "./figure-paint";
 
 import { Rectangle } from "recharts";
-import type { MetricChartSpec } from "./chart-library/chart-spec";
+import type { MetricChartSpec } from "../../shared/charts/chart-spec";
 import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { competitionRanks, type RankedModel, type SortDirection } from "./model-ranking";

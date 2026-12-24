@@ -1,7 +1,7 @@
 import { hasParticipantBinding } from "../../../shared/score-measurement";
 import type { RankedModel, RankingDataset } from "../../../shared/ranking";
-import { historicalExample } from "../ranking-snapshot-data";
-import { LEADERBOARD_PRESETS } from "../leaderboard-presets";
+import { historicalExample } from "../../../shared/catalog/ranking-snapshot-data";
+import { LEADERBOARD_PRESETS } from "../../../shared/catalog/leaderboard-presets";
 import type { RankingPair } from "./ranking-pair";
 
 export const rankingPresets = [historicalExample, ...LEADERBOARD_PRESETS.map(item => item.dataset)];

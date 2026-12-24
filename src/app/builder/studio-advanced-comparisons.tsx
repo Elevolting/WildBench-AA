@@ -4,8 +4,8 @@ import { useStylePreview } from "./chart-library/chart-preview";
 import { figureSurface } from "./figure-paint";
 
 import type { CSSProperties } from "react";
-import { formatValue, type ChartMeasure } from "./chart-library/chart-spec";
-import type { MatrixPlotControls } from "./matrix-presentation";
+import { formatValue, type ChartMeasure } from "../../shared/charts/chart-spec";
+import type { MatrixPlotControls } from "../../shared/matrix-presentation";
 import { normalizeColumn } from "./weighted-ranking";
 import { Figure, Mark, segmentColor, type MatrixProps } from "./studio-advanced-comparison-figure";
 

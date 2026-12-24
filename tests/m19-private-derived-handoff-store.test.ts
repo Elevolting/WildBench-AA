@@ -34,9 +34,9 @@ function seedFixed(store:WorkStore,library:string){
  const body={id:pin.id,kind:"matrix",document};store.save({id:pin.id,baseVersion:0,operationId:"seed-source-m",body});
  const data=fixedMatrixSource(readMatrixFile(document),pin),hashes=new Map(data.roster.map(r=>{const k=benchmarkParticipantKey(r.participant);return [k,hash(k)] as const;}));
  const selection={anchorRowId:"r17",slot:0 as const,columnId:"time",picks:[{participantId:a.id,sourceRowId:"r15",runId:"r15"}]},title="固定侧原稿",seed=hash(fixedCopyIntent(data,selection,title).input),tokens=fixedCopyTokens(seed),draft=projectFixedCopy(data,selection,title,seed,hashes);
- store.save({id:tokens.id,baseVersion:0,operationId:tokens.operationId,body:{id:tokens.id,kind:"matrix",document:normal(draft)}},undefined,undefined,library);
+ store.save({id:tokens.id,baseVersion:0,operationId:tokens.operationId,body:{id:tokens.id,kind:"matrix",document:normal(draft)}}, { library });
  const changed={...draft,spec:{...draft.spec,title:"固定侧编辑稿",rows:draft.spec.rows.map((r,i)=>i===1?{...r,values:[1.25]}:r)}};
- store.save({id:tokens.id,baseVersion:1,operationId:"edit-fixed-v2",body:{id:tokens.id,kind:"matrix",document:normal(changed)}},undefined,undefined,library);
+ store.save({id:tokens.id,baseVersion:1,operationId:"edit-fixed-v2",body:{id:tokens.id,kind:"matrix",document:normal(changed)}}, { library });
  store.save({id:pin.id,baseVersion:1,operationId:"source-m-v2",body:{...body,document:normal({...readMatrixFile(document),spec:{...readMatrixFile(document).spec,title:"原来源已升版"}})}});
  return {id:tokens.id,source:pin.id,expected:[15,1.25,null,9]};
 }
@@ -47,9 +47,9 @@ function seedGain(store:WorkStore,library:string){
  const dataset=readDataset(JSON.stringify({title:"原榜",metric:"正确率",source:"合成",sourceUrl:"#",models}));const body={id:pin.id,updatedAt:"2026-01-01T00:00:00Z",dataset,customColors:{}};store.save({id:pin.id,baseVersion:0,operationId:"seed-source-r",body:JSON.parse(JSON.stringify(body))});
  const data=gainWorkSource(pin,store.get(pin.id)!.body),hashes=new Map(data.source.roster.map(r=>{const k=benchmarkParticipantKey(r.participant);return [k,hash(k)] as const;}));
  const [a,b]=gainOptionsByHashes(data,hashes).map(o=>readGainClaim({level:"author",record:{...o.record,value:o.value},assay,scope:"result",measurementRef:"合成记录 "+o.record.run}));const sheet={title:"作者声明",baseline:a,combination:b},seed=hash(gainWorkIntent(data,sheet,hashes).input),tokens=gainWorkTokens(seed),draft=projectGainWork(data,sheet,seed,hashes);
- store.save({id:tokens.id,baseVersion:0,operationId:tokens.operationId,body:{id:tokens.id,kind:"matrix",document:normal(draft)}},undefined,undefined,library);
+ store.save({id:tokens.id,baseVersion:0,operationId:tokens.operationId,body:{id:tokens.id,kind:"matrix",document:normal(draft)}}, { library });
  const changed={...draft,spec:{...draft.spec,title:"增益编辑稿",rows:draft.spec.rows.map((r,i)=>i?{...r,values:[18]}:r)}};
- store.save({id:tokens.id,baseVersion:1,operationId:"edit-gain-v2",body:{id:tokens.id,kind:"matrix",document:normal(changed)}},undefined,undefined,library);
+ store.save({id:tokens.id,baseVersion:1,operationId:"edit-gain-v2",body:{id:tokens.id,kind:"matrix",document:normal(changed)}}, { library });
  return {id:tokens.id,source:pin.id,expected:[0,18]};
 }
 test("explicit private handoff from exact A histories into independent B, cold-edit and all ordinary gates remain closed",async t=>{

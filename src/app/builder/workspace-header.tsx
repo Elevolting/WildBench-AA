@@ -48,16 +48,10 @@ export function WorkspaceMain({ className, children }: { className: string; chil
 }
 
 export function WorkspaceHeading({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className={styles.headingBand}>
-    <div className={styles.heading}>
-      <div>
-        <div className={styles.sectionTitleRow}>
-          <span className={styles.sectionSquare} aria-hidden="true" />
-          <h1>{title}</h1>
-        </div>
-        {children}
-      </div>
-    </div>
+  return <div className={styles.pageTitle}>
+    <span className={styles.sectionSquare} aria-hidden="true" />
+    <h1>{title}</h1>
+    {children}
   </div>;
 }
 

@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {SWE_BENCH_RUN_CARDS,readSubmissionReference,searchSubmissionReferences} from "../src/app/builder/agent-benchmark-results";
+import {SWE_BENCH_RUN_CARDS,readSubmissionReference,searchSubmissionReferences} from "../src/shared/catalog/agent-benchmark-results";
 import {ParticipantSubmissionReference,SubmissionFacts} from "../src/app/builder/studio/participant-submission-reference";
 import {compareSubmissionScope,type SubmissionReference,type SubmissionAssay,type SubmissionDeclaration,type SubmissionIntent} from "../src/shared/participant-submission-scope";
 import {readBenchmarkParticipant,type BenchmarkMember} from "../src/shared/benchmark-participant";

@@ -3,7 +3,7 @@ import { nativeAxisSummary, nativeDisplayFormat, nativeExactValue as exact } fro
 import { paintValue, type FigureStyle } from "../../../shared/figure-style";
 import { bandPartialScaleNotice, bandProjection } from "../../../shared/charts/band-line";
 import { bandXAxisLabel as xLabel, bandXDisplay } from "../../../shared/charts/band-x-display";
-import { type BandLineChartSpec, type ChartMeasure } from "./chart-spec";
+import { type BandLineChartSpec, type ChartMeasure } from "../../../shared/charts/chart-spec";
 import s from "./band-line.module.css";
 const x=(f:number)=>coordinateX("band",f),y=(f:number)=>coordinateY("band",f);
 const preference=(m:ChartMeasure)=>m.format==="date"?(m.better==="lower"?"较早优先":"较晚优先"):(m.better==="lower"?"越低越好":"越高越好");

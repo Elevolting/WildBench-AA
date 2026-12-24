@@ -1,6 +1,6 @@
 import {validId} from "../../shared/work-library";
 import {folderIndexLimit,folderKind,folderName,invalidFolder,readFolderCreate,readFolderMove,type FolderPlacement,type FolderRecord,type FolderWorkKind} from "../../shared/work-folders";
-import type {DatabaseSync} from "./store";
+import { readTransaction, writeTransaction, readSnapshot, type DatabaseSync } from "./database";
 import {publicationSchema} from "./publications";
 import {evaluationSchema} from "./evaluation-ledger";
 import {reviewSchema} from "./reviews";
@@ -36,8 +36,7 @@ export function listFolders(db:DatabaseSync) {
 // Every visible active work has an explicit row, even before folders have been
 // enabled. Over the cap we return no index, never a truncated list or count.
 export function allPlacements(db:DatabaseSync, beginVisibility:()=>(id:string,kind:FolderWorkKind)=>boolean) {
-  db.exec("BEGIN");
-  try {
+  return readTransaction(db, () => {
     const {schema,folders}=listFolders(db);
     const visible=beginVisibility(); // pins the same read snapshot as the membership scan
     const cols=schema>=11 ? "m.folderId,m.assignmentVersion,f.id AS known" : "NULL AS folderId,NULL AS assignmentVersion,NULL AS known";
@@ -53,9 +52,8 @@ export function allPlacements(db:DatabaseSync, beginVisibility:()=>(id:string,ki
         !(r.folderId===null || validId(r.folderId) && r.folderId===r.known && n!==null)) invalidFolder();
       placements.push({id:r.id,kind:r.kind,baseVersion:r.version,assignmentVersion:n??0,folderId:r.folderId});
     }
-    db.exec("COMMIT");
     return {protocol:"wildbench-folder-placements-v1" as const,schema,complete:true as const,folders,placements};
-  }catch(e){if(db.isTransaction)db.exec("ROLLBACK");throw e;}
+  });
 }
 
 export function verifyFolders(db:DatabaseSync) {
@@ -66,15 +64,10 @@ export function verifyFolders(db:DatabaseSync) {
       typeof r.assignmentVersion!=="number"||!Number.isSafeInteger(r.assignmentVersion)||r.assignmentVersion<1) invalidFolder();
   }
 }
-function atomic<T>(db:DatabaseSync, fn:()=>T):T {
-  db.exec("BEGIN IMMEDIATE");
-  try {const out=fn();db.exec("COMMIT");return out;}
-  catch(e){if(db.isTransaction)db.exec("ROLLBACK");throw e;}
-}
 // Caller is the joined WorkStore. verifyDeep is its actual verify(db,true).
 export function createFolder(db:DatabaseSync,input:unknown,verifyDeep:()=>void):FolderRecord {
   const c=readFolderCreate(input);
-  return atomic(db,()=>{
+  return writeTransaction(db, () => {
     const old=format(db);
     if(old!==c.expectedSchema)invalidFolder("VERSION_CONFLICT");
     if(old<11){
@@ -99,10 +92,7 @@ export function createFolder(db:DatabaseSync,input:unknown,verifyDeep:()=>void):
 // no unfiltered listing of work IDs, titles or bodies is provided by this module.
 export type VisibleHead=(id:string,kind:FolderWorkKind)=>number|undefined;
 export function folderPlacement(db:DatabaseSync,id:string,kind:FolderWorkKind,visible:VisibleHead):FolderPlacement|null {
-  if(db.isTransaction)return placementInTransaction(db,id,kind,visible);
-  db.exec("BEGIN");
-  try {const found=placementInTransaction(db,id,kind,visible);db.exec("COMMIT");return found;}
-  catch(e){if(db.isTransaction)db.exec("ROLLBACK");throw e;}
+  return readSnapshot(db, () => placementInTransaction(db, id, kind, visible));
 }
 function placementInTransaction(db:DatabaseSync,id:string,kind:FolderWorkKind,visible:VisibleHead):FolderPlacement|null {
   if(!validId(id)||!folderKind(kind))invalidFolder();
@@ -118,7 +108,7 @@ function placementInTransaction(db:DatabaseSync,id:string,kind:FolderWorkKind,vi
 }
 export function moveFolderWork(db:DatabaseSync,input:unknown,visible:VisibleHead):FolderPlacement|null {
   const m=readFolderMove(input);
-  return atomic(db,()=>{
+  return writeTransaction(db, () => {
     const before=folderPlacement(db,m.id,m.kind,visible);
     if(!before)return null;
     if(before.baseVersion!==m.baseVersion || before.assignmentVersion!==m.expectedAssignmentVersion)invalidFolder("VERSION_CONFLICT");

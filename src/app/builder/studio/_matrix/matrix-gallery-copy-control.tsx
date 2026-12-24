@@ -10,6 +10,7 @@ import { createProtectedBoxDocument, type ProtectedBoxDocument } from "../../../
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { createMatrixGalleryCopy, createProtectedMatrixGalleryCopy, LegacyMatrixGalleryCopy,
   type LegacyMatrixGalleryCopyConfirmation, type MatrixGalleryOrigin } from "./create-matrix-gallery-copy";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 import styles from "../../builder.module.css";
 
@@ -85,7 +86,7 @@ export function MatrixGalleryCopyControl({ origin, draft, disabled, matches }: {
   const displayNotice=matrixGalleryDisplayNotice(captured?.draft.presentation);
   return <>
     <button type="button" ref={trigger} id="studio-matrix-copy-gallery" className={styles.chipBtn} disabled={disabled} onClick={open}>复制到图表库…</button>
-    <dialog ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="matrix-gallery-copy-title"
+    <dialog ref={dialog} className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="matrix-gallery-copy-title"
       onCancel={event=>{event.preventDefault();close();}}>
       <header><h2 id="matrix-gallery-copy-title">复制为可编辑图表</h2></header>
       <div className={ui.rectangleBody}>
@@ -151,7 +152,7 @@ export function MatrixGalleryCopyControl({ origin, draft, disabled, matches }: {
         {(error||invalid)&&<p role="alert">{error||invalid}</p>}
         {saved&&<p role="status">独立图表副本已核实 · v{saved.version} · 记录 {saved.id.slice(-8)}</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" disabled={saving} onClick={close}>{saved?"关闭":"取消复制"}</button>
         {!saved && <button type="button" className={ui.unitCommit} disabled={(!preview&&!protectedPreview)||saving} onClick={()=>void confirm()}>{legacy ? "保留旧副本并另建" : "创建独立图表副本"}</button>}
         {saved&&captured&&matches(captured.origin)&&<a href={"/builder/charts?open="+encodeURIComponent(saved.id)}>打开图库副本</a>}

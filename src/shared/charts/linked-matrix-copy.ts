@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { assertUniqueJsonFields, readDocumentJson, sameDocumentValue } from "../document-json";
 import { readMatrixFile, serializeMatrixFile, defaultMatrixAppearance, type MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { defaultMatrixPresentation } from "../matrix-presentation";
@@ -28,17 +28,7 @@ export interface LinkedMatrixCandidate {
 function readOriginal(raw: string) {
   const input = readDocumentJson(raw);
   if (!object(input)) throw new TypeError("原档位连线格式无效。");
-  const levels: Set<string>[] = [];
-  for (const match of raw.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const level = levels.at(-1);
-      if (level?.has(key)) throw new TypeError("原档位连线含重复字段。");
-      level?.add(key);
-    }
-  }
+  assertUniqueJsonFields(raw, "原档位连线含重复字段。");
   const { spec, appearance } = readChartDocument(raw);
   if (spec.kind !== "linked" || spec.x.format === "date" || spec.y.format === "date") {
     throw new TypeError("只支持双数值轴的原生档位连线。");

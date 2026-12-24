@@ -15,9 +15,10 @@ import { planEditableIntervalMatrixCopy } from "../../../shared/charts/interval-
 import type { ChartMeasure } from "../../../shared/charts/chart-spec";
 import { editableChartCopy, readEditableCopySource, timelineSnapshotTimes } from "../../../shared/charts/editable-chart-copy";
 import { boxStatisticColumns } from "../../../shared/charts/box-columns";
-import { formatExactValue, formatValue } from "./chart-spec";
+import { formatExactValue, formatValue } from "../../../shared/charts/chart-spec";
 import { joinedHeaders, matrixHandoffKey } from "../work-session-headers";
 import styles from "../builder.module.css";
+import dialogs from "../editor-dialog.module.css";
 import ui from "./library.module.css";
 
 type Preview = {
@@ -282,7 +283,7 @@ export function EditableCopyControl({ library, base, disabled, matches }: {
     <button ref={trigger} id="library-editable-copy" type="button" className={styles.iconBtn} disabled={disabled && !pendingTimeline}
       onClick={open}><CopyPlus size={14} />{pendingTimeline ? "核对待确认时序副本…" : "复制到 Studio…"}</button>
     <dialog ref={dialog} aria-labelledby="library-editable-copy-title" data-export-exclude="true"
-      className={ui.editableCopyDialog} onCancel={event => { event.preventDefault(); close(); }}>
+      className={`${dialogs.panel} ${styles.formControls} ${ui.editableCopyDialog}`} onCancel={event => { event.preventDefault(); close(); }}>
       <h2 id="library-editable-copy-title">复制为可编辑矩阵</h2>
       {timeline && <>
         <p>原图「{timeline.title}」 · v{timeline.item.version} · {timeline.item.id.slice(-8)}。只复制这个 UTC 时刻的原值；没有原观测的系列保留缺测，不推算也不补零。</p>
@@ -326,7 +327,7 @@ export function EditableCopyControl({ library, base, disabled, matches }: {
       {issue && <p role="alert">{issue}</p>}
       {pendingTimeline && <p role="status">尚未确认本次时序复制。只核对同一原时刻和框选，不再提交。</p>}
       {completed && <p role="status">副本已保存 · v{completed.version} · 记录 {completed.id.slice(-8)}</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.iconBtn} onClick={close} disabled={saving}>{pendingTimeline ? "暂不核对" : completed || !preview ? "关闭" : "取消"}</button>
         {pendingTimeline && <button type="button" className={styles.presetApplyBtn} disabled={saving}
           onClick={() => void verifyTimeline()}>只读核对本次创建</button>}
@@ -416,13 +417,6 @@ function intervalCopyPreview(item: Item, library: string): Preview {
       };
     }),
   };
-}
-
-export function IntervalEditableCopyDetails({ item, library, checked, disabled, toggle }: {
-  item: Item; library: string; checked: ReadonlySet<number>; disabled: boolean; toggle: (index: number, on: boolean) => void;
-}) {
-  // Use the same captured-data presentation for independent rendering.
-  return <IntervalCopyDetails preview={intervalCopyPreview(item, library)} checked={checked} disabled={disabled} toggle={toggle} />;
 }
 
 function IntervalCopyDetails({ preview, checked, disabled, toggle }: {

@@ -6,9 +6,7 @@ async function launch() {
   const { isAbsolute, join, resolve, relative, dirname, basename, sep } = await import("node:path");
   const { randomUUID, createHash } = await import("node:crypto");
   const { once } = await import("node:events");
-  const { readDocumentJson } = await import("./api/shared/document-json.js");
-  const { validateBoard, validId, object } = await import("./api/shared/work-library.js");
-  const { validateItem } = await import("./api/shared/work-items.js");
+  const { checkPortableSize, readPortableBytes } = await import("./api/shared/work-items.js");
   const { WorkStore } = await import("./api/backend/work-library/store.js");
   const { startServer } = await import("./api/backend/server.js");
   const [mode, directory, ...args] = process.argv.slice(2);
@@ -86,17 +84,9 @@ async function launch() {
   let copy;
   if (filename) {
     const file = lstatSync(filename);
-    if (!file.isFile() || file.size > 32 * 1024 * 1024) throw new Error("Choose a portable JSON file up to 32 MiB.");
-    const input = readDocumentJson(new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(filename)));
-    if (!object(input) || !validId(input.id) || !Number.isSafeInteger(input.version) || input.version < 1 ||
-        !object(input.body) || input.body.id !== input.id) throw new Error("Expected an intact, versioned work snapshot.");
-    if ("kind" in input.body) {
-      if ("dataset" in input.body) throw new Error("Ambiguous work type.");
-      validateItem(input.body, input.id);
-    } else {
-      if ("document" in input.body) throw new Error("Ambiguous work type.");
-      validateBoard(input.body, input.id);
-    }
+    if (!file.isFile()) throw new TypeError("请选择普通便携 JSON 文件。");
+    checkPortableSize(file.size);
+    const input = readPortableBytes(readFileSync(filename));
     const id = randomUUID();
     copy = { id, body: { ...input.body, id }, baseVersion: 0, operationId: randomUUID() };
   }

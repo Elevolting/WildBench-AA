@@ -1,3 +1,4 @@
+import { digestBytes } from "../../../shared/document-digest";
 import { apiPrefix } from "../../../shared/import-api";
 import type { RankingProject } from "../../../shared/ranking";
 import { assignLegacyRowIds, createRankingProject, type StoredLeaderboard } from "../leaderboard-store";
@@ -19,11 +20,6 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const changed = "导入记录已变化，请核对当前工作库与作品中心，未另建副本。";
 const storageError = "无法保存或核对导入记录。请检查浏览器存储权限和可用空间，保留原文件。";
 const notice = "wildbench-import-change";
-
-async function digest(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) {
-  const result = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(result), n => n.toString(16).padStart(2, "0")).join("");
-}
 
 function get(library: string, source: string) {
   try {
@@ -121,13 +117,13 @@ export function requestText(body: StoredLeaderboard, operationId: string) {
 }
 
 export async function matchesIntent(body: StoredLeaderboard, item: ImportIntent) {
-  return body.id === item.id && await digest(new TextEncoder().encode(requestText(body, item.operationId))) === item.digest;
+  return body.id === item.id && await digestBytes(new TextEncoder().encode(requestText(body, item.operationId))) === item.digest;
 }
 
 export async function prepareImport(library: string, original: ArrayBuffer, project: RankingProject): Promise<RankingImport> {
   checkLibrary(library);
   const check = pinWorkVisit(library);
-  const source = await digest(original);
+  const source = await digestBytes(original);
   check();
   // The lock covers allocation only. Other tabs can resume a cancelled upload
   // without ever creating another work ID for the same unresolved import.
@@ -143,11 +139,11 @@ export async function prepareImport(library: string, original: ArrayBuffer, proj
     const bytes = new TextEncoder().encode(text);
     const size = bytes.byteLength;
     if (size > 32 * 1024 * 1024) throw new Error("超过 32 MiB，请分批导入。");
-    const hash = await digest(bytes);
+    const hash = await digestBytes(bytes);
     if (prior && prior.digest !== hash) throw new Error("原文件相同，但准备的正文或素材已变化。请核对原件和作品 " + id);
     const chunks: string[] = [];
     if (size > chunkSize) {
-      for (let i = 0; i < size; i += chunkSize) chunks.push(await digest(bytes.subarray(i, i + chunkSize)));
+      for (let i = 0; i < size; i += chunkSize) chunks.push(await digestBytes(bytes.subarray(i, i + chunkSize)));
     }
     const intent = prior ?? { library, source, id, operationId, updatedAt, digest: hash, originalSize: original.byteLength, size, chunks, submitted: false };
     check();

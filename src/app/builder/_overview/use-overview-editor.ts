@@ -5,7 +5,7 @@ import type { ImportMode } from "../../../shared/ranking-import";
 import { mixedSource, retainMeasurement } from "../../../shared/score-measurement";
 import { downloadJson } from "../download-json";
 import { type EditableRow, parseEditableRows, toEditableRows, toPastedRows } from "./editable-ranking-rows";
-import { collectCustomEfforts } from "../model-label";
+import { collectCustomEfforts } from "../../../shared/catalog/model-label";
 import { useModelLabelDrafts } from "../_leaderboards/model-label-drafts";
 import { compareMetric, type RankingDataset, type RankingProject, type SortDirection } from "../model-ranking";
 import { useRankingFile } from "../_leaderboards/ranking-project-file";
@@ -85,7 +85,6 @@ export function useOverviewEditor({ board, onSave, onSaveCopy, onClose }: Overvi
     if (canClose()) onClose();
   }
 
-  const activeProviders = [...new Set(rows.map((row) => row.provider.trim()).filter(Boolean))];
   const selectedRow = rows.find((row) => row.id === selectedRowId) ?? rows[0];
   const capsuleModels = participantLabelScope(rows).map((row, index) => ({
     key: row.id,
@@ -254,7 +253,7 @@ export function useOverviewEditor({ board, onSave, onSaveCopy, onClose }: Overvi
       source, setSource, sourceUrl, setSourceUrl },
     rows, labels, customEfforts, updateRow, addRow, removeRow, selectedRow, setSelectedRowId, capsuleModels,
     moveRows, sortRowsByScore, resetRowColors,
-    activeProviders, logoWrites, artwork: board.artwork, colors, setColors, paste, pasteTarget, applyPaste, feedback, setFeedback, error, setError,
+    logoWrites, artwork: board.artwork, colors, setColors, paste, pasteTarget, applyPaste, feedback, setFeedback, error, setError,
     batchMode, setBatchMode, confirmDiscard, setConfirmDiscard, dirty, canClose, requestClose,
     failedSave, saving, invalidName, exportDraft,
     handleSave: () => saveChanges(onSave),

@@ -1,13 +1,13 @@
 import { useStylePreview } from "./chart-library/chart-preview";
 import { MatrixImageNotice } from "./studio/_matrix/matrix-image-notice";
 import { useMemo, useState } from "react";
-import { formatExactValue, type ChartMeasure, type MetricChartSpec } from "./chart-library/chart-spec";
+import { formatExactValue, type ChartMeasure, type MetricChartSpec } from "../../shared/charts/chart-spec";
 import { figureSurface, figureEdge } from "./figure-paint";
 import { paintValue, type FigureStyle } from "../../shared/figure-style";
-import type { MatrixSensitivitySettings } from "./matrix-presentation";
+import type { MatrixSensitivitySettings } from "../../shared/matrix-presentation";
 import { prepareSensitivity, sensitivityEnvelope, sensitivityLeaders, sensitivityScore, type SensitivityRow } from "./matrix-sensitivity";
 import type { MatrixParticipation } from "./matrix-store";
-import { sensitivityMeasures } from "./studio/_matrix/matrix-chart-selections";
+import { sensitivityMeasures } from "../../shared/matrix-chart-selections";
 import styles from "./matrix-sensitivity.module.css";
 
 interface Props {

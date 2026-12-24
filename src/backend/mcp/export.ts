@@ -9,7 +9,7 @@ import { chartReceipt, destination } from "./approval";
 import { chartProof } from "./charts";
 import { publicationCsv, verifiedEdition } from "./publications";
 import { checked, change, read, readOnly, result } from "./protocol";
-import { chartPng } from "./render";
+import { createBatchRenderer, type BatchRenderer } from "./render";
 
 const source = { id: workId, version, digest: z.string().regex(/^[a-f0-9]{64}$/) };
 const pick = z.union([
@@ -40,12 +40,14 @@ interface Batch {
   controller?: AbortController;
   manifest?: string;
   failure?: Problem;
+  warning?: Problem;
   files: ExportFolder;
 }
 
 function report(batch: Batch) {
   return { batchId: batch.batchId, folder: batch.folder, running: !!batch.controller, run: batch.run,
     cancelling: batch.controller?.signal.aborted ?? false, manifest: batch.manifest,
+    ...(batch.warning && { warning: batch.warning }),
     ...(batch.failure && { error: batch.failure.message, errorCode: batch.failure.code, errorStage: "manifest" }),
     jobs: batch.jobs.map(({ ordinal, sourceSlot, pick, status, attempts, error, errorCode, errorStage, output }) => ({
       ordinal, sourceSlot, version: pick.version, digest: pick.digest, format: pick.format, status, attempts,
@@ -89,7 +91,7 @@ function itemProblem(error: Error, stage: JobStage) {
   return { code: "EXPORT_READ", message: "读取失败，请核对发布版、制图回执和原工作库。" };
 }
 
-async function execute(session: Session, batch: Batch, job: Job, signal: AbortSignal): Promise<Job> {
+async function execute(session: Session, batch: Batch, job: Job, renderer: BatchRenderer, signal: AbortSignal): Promise<Job> {
   let phase: JobStage = "read";
   try {
     await nextTurn();
@@ -97,7 +99,8 @@ async function execute(session: Session, batch: Batch, job: Job, signal: AbortSi
     session.check(session.library);
     const { kind, text } = readItem(session, job.pick);
     phase = "render";
-    const bytes = job.pick.format === "png" && kind !== "data" ? await chartPng(session, kind, text, signal) : Buffer.from(text);
+    const { bytes, dimensions } = job.pick.format === "png" && kind !== "data"
+      ? await renderer.render(kind, text) : { bytes: Buffer.from(text), dimensions: undefined };
     if (signal.aborted) return job;
     const used = batch.jobs.reduce((n, item) => n + (item.output?.bytes ?? 0), 0);
     if (used + bytes.length > publicationBatchByteLimit) fail("BATCH_LIMIT", "本批超过 32 MiB，请拆分批次。");
@@ -106,8 +109,7 @@ async function execute(session: Session, batch: Batch, job: Job, signal: AbortSi
     if (job.pick.format === "png" && readItem(session, job.pick).text !== text) fail("CHART_CONFLICT", "等待期间图表已变化。");
     phase = "write";
     const output = batch.files.write(outputName(job), bytes);
-    return { ...job, status: "success", output: { ...output,
-      ...(job.pick.format === "png" && { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }) } };
+    return { ...job, status: "success", output: { ...output, ...dimensions } };
   } catch (error) {
     if (signal.aborted) return job;
     if (!(error instanceof Error)) throw error;
@@ -155,14 +157,18 @@ export function registerExports(server: McpServer, session: Session, root: strin
   function launch(batch: Batch, ordinal: number | undefined) {
     const { batchId } = batch;
     const controller = new AbortController();
-    let running: Batch = { ...batch, controller, run: batch.run + 1, manifest: undefined, failure: undefined };
+    const renderer = createBatchRenderer(session, controller.signal);
+    let running: Batch = { ...batch, controller, run: batch.run + 1, manifest: undefined, failure: undefined, warning: undefined };
     active = runPublicationQueue(batch.jobs, {
       active: () => !controller.signal.aborted, onlyOrdinal: ordinal,
       update: jobs => {
         running = { ...running, jobs };
         batches.set(batchId, running);
       },
-      execute: job => execute(session, running, job, controller.signal),
+      execute: job => execute(session, running, job, renderer, controller.signal),
+    }).finally(async () => {
+      const warning = await renderer.close();
+      if (warning) running = { ...running, warning };
     }).then(jobs => {
       batches.set(batchId, finish({ ...running, jobs }));
     }).finally(() => { active = undefined; });

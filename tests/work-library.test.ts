@@ -8,7 +8,7 @@ import { WorkStore } from "../src/backend/work-library/store";
 import { SampleLibrary } from "../src/app/builder/studio/sample-library";
 import { apiPrefix } from "../src/shared/import-api";
 import { sampleHeaders, workRoute } from "../src/shared/work-library";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { applyStudioDraft, editRankingRow, editStudioRanking } from "../src/app/builder/studio/_ranking/studio-ranking-session";
 import { previewBoardUndo } from "../src/app/builder/leaderboard-undo";
 

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
 import { participantSourceNotice, selectedParticipantMember } from "../src/app/builder/_catalog/participant-member";
-import { splitModelLabel } from "../src/app/builder/model-label";
+import { splitModelLabel } from "../src/shared/catalog/model-label";
 import { readBenchmarkParticipant, benchmarkParticipantKey } from "../src/shared/benchmark-participant";
 import { appendRankingParticipant } from "../src/shared/participant-add";
 import { readDataset } from "../src/shared/ranking";

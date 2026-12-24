@@ -1,5 +1,5 @@
 import { defaultMatrixAppearance, prepareMatrixWrite, type MatrixDraft } from "../matrix-document";
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { assertUniqueJsonFields, readDocumentJson, sameDocumentValue } from "../document-json";
 import { readChartDocument } from "./chart-document";
 import { planEditableBaselineMatrixCopy } from "./baseline-matrix-copy";
 import { planEditableCumulativeMatrixCopy } from "./cumulative-matrix-copy";
@@ -31,19 +31,7 @@ export function readEditableCopySource(text: string): ChartSpec {
   if (!sameDocumentValue<unknown>(saved, spec)) {
     throw new TypeError("此副本不能无损保留已保存的原图数据字段；原图未更改。");
   }
-  const objects: Set<string>[] = [];
-  // The JSON is already valid. Catch even escape-equivalent duplicate keys
-  // that the ordinary JSON reader would otherwise collapse.
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const fields = objects.at(-1);
-      if (fields?.has(key)) throw new TypeError("已保存的原图数据含重复字段，未创建副本。");
-      fields?.add(key);
-    }
-  }
+  assertUniqueJsonFields(text, "已保存的原图数据含重复字段，未创建副本。");
   return spec;
 }
 

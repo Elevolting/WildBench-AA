@@ -56,7 +56,6 @@ function ports() {
       receipts.set(write.operationId, target.version);
       if (lostAck) throw new Error("synthetic lost acknowledgement after the write");
     },
-    digestExactText: async text => sha(new TextEncoder().encode(text)),
   };
   return { io, hits, matrix: () => source, chart: () => target!, show: (show: boolean) => { visible = show; },
     setLibrary: (next: string | null) => { lib = next; }, setSource: (next: Item) => { source = next; },

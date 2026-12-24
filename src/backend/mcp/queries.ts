@@ -49,11 +49,11 @@ export function registerQueries(server: McpServer, session: Session) {
   server.registerTool("search_catalog", {
     description: "检索内置知识库、模型、Harness 和有日期的组合记录。聚合参考不能替代单次运行。",
     inputSchema: catalogQuery, annotations: readOnly,
-  }, args => read(session, args.library, () => catalog(session.refs, args)));
+  }, args => read(session, args.library, () => catalog(args)));
   server.registerTool("catalog_sources", {
     description: "按卡片 ID 查看内置来源、关联组合和评测记录，不访问外部网址。",
     inputSchema: sourceQuery, annotations: readOnly,
-  }, args => read(session, args.library, () => sources(session.refs, args)));
+  }, args => read(session, args.library, () => sources(args)));
   server.registerTool("read_publication", {
     description: "按确切版本回读已确认发布的榜单或矩阵。公开行 ID 仅限该快照，编辑请查原作品。",
     inputSchema: z.strictObject({ ...pin, ...page }), annotations: readOnly,

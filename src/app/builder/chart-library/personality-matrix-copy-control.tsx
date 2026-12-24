@@ -9,6 +9,8 @@ import { joinedHeaders } from "../work-session-headers";
 import { ProtectedMatrixSaveUnconfirmed } from "../studio/_matrix/studio-protected-matrix-transport";
 import { prepareGalleryPersonalityCopy } from "./create-personality-editable-copy";
 import styles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
+import dialogs from "../editor-dialog.module.css";
 import ui from "./library.module.css";
 
 type Props={library?:string;item?:Item;disabled?:boolean;matches?:(source:Item)=>boolean;prepare?:typeof prepareGalleryPersonalityCopy};
@@ -94,7 +96,7 @@ export function PersonalityMatrixCopyControl(props:Props){
   }
   if(!pending&&(!item||!library))return null;
   function chooser(label:string,key:"first"|"second"){
-    return <label className={styles.field}>{label}<select value={selection[key]??""}
+    return <label className={fieldStyles.field}>{label}<select value={selection[key]??""}
       onChange={event=>{const value=ordinal(event.currentTarget.value);setIssue("");setSelection(prev=>({...prev,[key]:value}));}}>
       <option value="">明确选择原记录</option>
       {roster?.pool.map(row=><option key={row.sourceOrdinal} value={row.sourceOrdinal-1}>
@@ -106,7 +108,7 @@ export function PersonalityMatrixCopyControl(props:Props){
       disabled={open||(pending?library!==roster?.original.library:disabled)} onClick={start}>
       {pending?"核对未确认的人格副本…":"核对人格原值副本…"}
     </button>
-    {open&&<dialog ref={modal} aria-labelledby={uid+"-title"} className={ui.editableCopyDialog}
+    {open&&<dialog ref={modal} aria-labelledby={uid+"-title"} className={`${dialogs.panel} ${styles.formControls} ${ui.editableCopyDialog}`}
       data-export-exclude="true" onCancel={event=>{event.preventDefault();close();}}>
       <h3 id={uid+"-title"}>确认完整原特质输入池</h3>
       {roster&&<>
@@ -137,7 +139,7 @@ export function PersonalityMatrixCopyControl(props:Props){
       {!!issue&&<p role="alert">{issue}</p>}
       {pending&&<p role="status">只读取本次创建的回执，不再发送。</p>}
       {result&&<p role="status">已核对独立副本 · v{result.version}</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.chipBtn} disabled={busy} onClick={close}>{pending?"暂不核对":result?"关闭":"取消"}</button>
         {!result&&!pending&&<button type="button" className={styles.presetApplyBtn}
           disabled={busy||disabled||stale||!roster||!enough} onClick={()=>void confirm()}>{busy?"正在核对…":"确认完整池与已选模型"}</button>}

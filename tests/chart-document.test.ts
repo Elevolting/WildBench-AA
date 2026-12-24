@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appearanceForSpec, defaultChartAppearance, readChartDocument, serializeChartDocument } from "../src/app/builder/chart-library/chart-document";
-import { chartExamples } from "../src/app/builder/chart-library/chart-examples";
+import { appearanceForSpec, defaultChartAppearance, readChartDocument, serializeChartDocument } from "../src/shared/charts/chart-document";
+import { chartExamples } from "../src/shared/catalog/charts/chart-examples";
 import { readChartSpec } from "../src/shared/charts/chart-spec";
 
 test("legacy ChartSpec and styled chart files share compatible root fields", () => {

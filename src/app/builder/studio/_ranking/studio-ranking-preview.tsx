@@ -1,7 +1,8 @@
 import { RankingData } from "./ranking-data-table";
 import type { ReactNode } from "react";
 import type { FigureFrame } from "../../../../shared/figure-frame";
-import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { FigureCanvasViewport } from "../../figure-canvas-viewport";
+import { canvasRememberKey } from "../../saved-work-view";
 import { FrameContent } from "../../figure-frame-content";
 import { frameData, framePaint, framePaperStyle } from "../../figure-frame-render";
 import paper from "../../figure-frame-layout.module.css";
@@ -19,7 +20,8 @@ import { CompareView } from "../../compare-view";
 import { CostChart } from "../../cost-chart";
 import { MatrixArtworkContext } from "../../matrix-artwork";
 import { knownCostModels, rankingViews } from "../../model-ranking";
-import { ChartSubBar, ScoreChart } from "../../score-chart";
+import { ChartSubBar } from "../../chart-sub-bar";
+import { ScoreChart } from "../../score-chart";
 import { SingleQuadrantMatrixView } from "../../studio-advanced-comparisons";
 import { StudioChartTabs } from "../../studio-tabs";
 import { StudioBudgetCoverage, StudioScoreDistribution } from "../../studio-distribution-views";
@@ -35,6 +37,8 @@ import {
   TierListRankingView,
 } from "../../studio-ranking-styles";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
+import scoreStyles from "../../score-chart.module.css";
 import motion from "../../motion.module.css";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
 import type { RankingAppearance } from "./use-ranking-appearance";
@@ -115,15 +119,10 @@ export function StudioRankingPreview({
   const sourceBlock = <RankingArtworkSource source={source} footerMode={footerMode} frame={frame} />;
   const controls = <>
           <div className={styles.previewHeader} data-export-exclude="true">
-            <StudioChartTabs label="单榜图表类型" view={previewTab}>
-              {rankingViews.map(([id, label]) => (
-                <button key={id} type="button" role="tab" id={`studio-tab-${id}`}
-                  className={`${styles.tabBtn} ${motion.interactivePill}`} tabIndex={previewTab === id ? 0 : -1}
-                  aria-selected={previewTab === id} onClick={() => saveStudioPreview({ view: id })}>
-                  {id === "index" && orientation === "horizontal" ? "横向条形榜" : label}
-                </button>
-              ))}
-            </StudioChartTabs>
+            <StudioChartTabs id="studio-views" label="单榜图表类型" view={previewTab}
+              choices={rankingViews.map(([value, label]) => ({ value, id: `studio-tab-${value}`,
+                label: value === "index" && orientation === "horizontal" ? "横向条形榜" : label }))}
+              select={view => saveStudioPreview({ view })} />
             <div className={styles.previewControls}>
               <ChoiceSelect id="studio-sort-dir" aria-label="分数排名方向" value={sortDirection}
                 onChange={next => { void patchDataset({ sortDirection: next === "asc" ? "asc" : "desc" }); }}
@@ -208,7 +207,7 @@ export function StudioRankingPreview({
               <div className={styles.cardTitleGroup}>
                 {direct.titleNode(<RankingArtworkTitle title={dataset.title} />)}
                 <p className={styles.scoreCaption}>录入或粘贴模型后即可预览和导出。双模型 PK 需要至少两项。</p>
-                <div className={styles.toolRow}>
+                <div className={fieldStyles.toolRow}>
                   <button type="button" id="studio-empty-add-row" className={styles.presetApplyBtn} onClick={addModelRow}><Plus size={14} /> 添加第一条模型</button>
                   <button type="button" id="studio-empty-paste" className={styles.chipBtn} onClick={openPaste}><ClipboardPaste size={14} /> 批量粘贴</button>
                 </div>
@@ -279,7 +278,7 @@ function StudioIndex({ editor, appearance, publication, figureStyle: rawStyle, m
         onActivateModel={sample ? undefined : direct?.openRow}
         formatLabel={formatStudioScore} customColors={providerColors}
         legend={models.some(model => model.publicApi === false) && (
-          <p className={`${styles.patternKey} ${styles.scoreKey}`}><span /> 无公开 API</p>
+          <p className={`${styles.patternKey} ${scoreStyles.scoreKey}`}><span /> 无公开 API</p>
         )}
         styleOptions={{ figureStyle, localOverrides: rawStyle?.localOnly, orientation, labelPosition, barRadius, dark, showGrid,
           ...watermarkOptions, ...(appearance.presentation.figureStyle?.frame?.watermark === "bottom" || appearance.presentation.figureStyle?.frame?.watermark === "hidden" ? { showWatermark: false } : {}), referenceLine: activeRefLine, highlightIds: visibleHighlights, generationArrow: arrowEndpoints }}

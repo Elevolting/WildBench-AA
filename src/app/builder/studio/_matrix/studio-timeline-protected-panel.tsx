@@ -9,7 +9,7 @@ import { downloadJson } from "../../download-json";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
 import { joinedHeaders } from "../../work-session-headers";
 import { WorkspaceHeader, WorkspaceMain } from "../../workspace-header";
-import { verifyExportHead } from "../live-export-head";
+import { verifyExportHead } from "../../live-export-head";
 import { readStudioTimelineItem, saveStudioTimelineItem, TimelineSaveUnconfirmed, verifyStudioTimelineSave } from "./studio-timeline-work";
 import { StudioTimelineFigure } from "./studio-timeline-figure";
 import { applyTimelinePanelValues, TimelineInputError, timelinePanelRows, timelinePanelValue } from "./studio-timeline-panel-model";

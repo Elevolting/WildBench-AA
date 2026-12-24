@@ -1,4 +1,3 @@
-import { readDocumentJson } from "./document-json";
 import { quarterSnapshotType, readQuarterSnapshot, serializeQuarterSnapshot,
   type QuarterCopySource, type QuarterSnapshot } from "./charts/quarter-snapshot";
 
@@ -14,12 +13,6 @@ export interface QuarterMatrixWorkDocument extends QuarterSnapshot {
 export function isQuarterMatrixWorkEnvelope(input: unknown): boolean {
   return input !== null && typeof input === "object" && !Array.isArray(input) &&
     Object.hasOwn(input, "type") && (input as { type: unknown }).type === quarterSnapshotType;
-}
-
-export function isQuarterMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isQuarterMatrixWorkEnvelope(readDocumentJson(text)); }
-  catch { return false; }
 }
 
 export function readQuarterMatrixWorkDocument(text: string): QuarterMatrixWorkDocument {

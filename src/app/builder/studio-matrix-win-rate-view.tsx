@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { ChartMeasure, MetricRow } from "./chart-library/chart-spec";
+import type { ChartMeasure, MetricRow } from "../../shared/charts/chart-spec";
 import { figureSurface } from "./figure-paint";
 import { isMatrixEvaluationMeasure } from "./matrix-store";
 import { Figure, Mark, segmentColor, type MatrixProps } from "./studio-advanced-comparison-figure";

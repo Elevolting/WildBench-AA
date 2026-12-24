@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { parseChartDateInput as dateInput } from "../../../shared/charts/chart-date-input";
 import { parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
-import type { ValueFormat } from "./chart-spec";
+import type { ValueFormat } from "../../../shared/charts/chart-spec";
 
 function showNumber(value: number): string {
   return Number.isFinite(value) ? String(value) : "";

@@ -43,7 +43,7 @@ test("real native paired adapter uses dedicated receipts and authentic multi-und
   const seeded = store.save({ id: originalId, operationId: "original-fixture-1", baseVersion: 0, body: original });
   const matrix = planPairedGalleryCreation(library, { library, id: originalId, version: seeded.snapshot.version, body: original, trashed: false },
     { left: 0, right: 1 }, [0, 1], hash);
-  const source = store.save(matrix.write, undefined, undefined, library, undefined, undefined, matrix.proof).snapshot;
+  const source = store.save(matrix.write, { library, pairedSource: matrix.proof }).snapshot;
   const matrixItem = { id: source.id, version: source.version, body: matrix.write.body };
   const p = readProtectedPairedMatrix(matrixItem.body.document);
   let joined = library, holdReceipt = true;

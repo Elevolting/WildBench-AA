@@ -7,14 +7,14 @@ import { createServerApp } from "../src/backend/server";
 import { WorkStore } from "../src/backend/work-library/store";
 import { libraryIdentity } from "../src/backend/work-library/identity";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
-import { getCustomProvider, editCustomProvider } from "../src/app/builder/custom-logos";
-import { catalogState, closeCatalog, openCatalog, undoCatalog } from "../src/app/builder/joined-catalog";
-import { findCatalogProvider } from "../src/app/builder/provider-catalog";
+import { captureProvider, getCustomProvider, editCustomProvider } from "../src/app/builder/custom-logos";
+import { catalogState, closeCatalog, openCatalog, refreshCatalog, undoCatalog } from "../src/app/builder/joined-catalog";
+import { findCatalogProvider } from "../src/shared/catalog/provider-catalog";
 import { readProviders } from "../src/app/builder/provider-recovery";
 
 const name = "合成蓝图";
 const base = { color: "#3467ac", alias: "旧厂商", logo: null };
-for (const mode of ["builtin-default", "stale", "race", "late", "proof", "lost", "absent", "normal", "undo", "aba"]) {
+for (const mode of ["upload", "builtin-default", "stale", "race", "late", "proof", "lost", "absent", "normal", "undo", "aba"]) {
   test("provider identity and receipt: " + mode, async t => {
     const dir = mkdtempSync(join(tmpdir(), "provider-test-"));
     const db = new WorkStore(join(dir, "isolated"));
@@ -48,6 +48,24 @@ for (const mode of ["builtin-default", "stale", "race", "late", "proof", "lost",
     await openCatalog(library);
     await editCustomProvider(name, null, { kind: "create", ...base });
     const id = catalogState()!.providerIds.get(name)!;
+    if (mode === "upload") {
+      const builtin = findCatalogProvider("Gumloop")!.name;
+      const logo = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>').toString("base64");
+      const held = captureProvider(builtin, null);
+      bindLibrary("other-library");
+      bindLibrary(library);
+      await assert.rejects(editCustomProvider(builtin, null, { kind: "logo", logo }, undefined, held), /工作库已切换/);
+      const beforeRefresh = captureProvider(builtin, null);
+      await refreshCatalog();
+      await assert.rejects(editCustomProvider(builtin, null, { kind: "logo", logo }, undefined, beforeRefresh), /资料来源已切换/);
+      assert.equal(catalogState()!.providerIds.has(builtin), false);
+      assert.equal(db.get(id)?.version, 1);
+      assert.equal(records.size, 0);
+      await editCustomProvider(builtin, null, { kind: "logo", logo }, undefined, captureProvider(builtin, null));
+      assert.equal(getCustomProvider(builtin)?.logo, logo);
+      assert.equal(db.get(catalogState()!.providerIds.get(builtin)!)?.version, 1);
+      return;
+    }
     if (mode === "builtin-default") {
       const builtin = findCatalogProvider("Gumloop")!;
       const prior = catalogState()!.undo;

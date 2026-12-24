@@ -31,7 +31,7 @@ test("interval v3 double loss is reconciled only by exact same-operation receipt
   const { payload } = planEditableIntervalMatrixCopy(chart, undefined, (dimension, i) => dimension + "-receipt-" + i);
   const raw = writeIntervalMatrixWorkDocument(payload);
   const body = { id, kind: "matrix", document: raw } as const, base: Item = { id, version: 1, body };
-  store.save({ id, body, baseVersion: 0, operationId: "synth-interval-v1" }, undefined, undefined, library);
+  store.save({ id, body, baseVersion: 0, operationId: "synth-interval-v1" }, { library });
   const draft = readStudioIntervalMatrix(raw);
   const valueColumn = draft.columnIds!.indexOf(draft.intervalTransfer!.columnIds.value);
   const next = prepareStudioIntervalMatrix({ ...draft, spec: { ...draft.spec, rows: draft.spec.rows.map((row, i) =>

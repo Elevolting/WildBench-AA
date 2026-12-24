@@ -1,5 +1,5 @@
-import { appearanceForSpec, supportsVisibleRegisteredUnits, type ChartAppearance, type ChartDocument } from "./chart-document";
-import type { ChartSpec } from "./chart-spec";
+import { appearanceForSpec, supportsVisibleRegisteredUnits, type ChartAppearance, type ChartDocument } from "../../../shared/charts/chart-document";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 
 function chartMeasurementUnits(spec: ChartSpec): (string | undefined)[] {
   if (spec.kind === "band-line") return [spec.x.unit, spec.measure.unit];

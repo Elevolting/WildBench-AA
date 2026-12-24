@@ -10,8 +10,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readMatrixFile } from "../src/shared/matrix-document";
 import { readChartDocument } from "../src/shared/charts/chart-document";
 import { histogramCounts } from "../src/shared/charts/histogram";
-import { historicalExample } from "../src/app/builder/ranking-snapshot-data";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
+import { historicalExample } from "../src/shared/catalog/ranking-snapshot-data";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
 
 const rows = z.object({ items: z.array(z.object({ rowId: z.string() })) });
 const claim = { measurementRef: "QA1", scope: "result", assay: { benchmark: "Synthetic", version: "v1", split: "test",

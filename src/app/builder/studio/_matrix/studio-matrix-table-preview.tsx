@@ -6,13 +6,14 @@ import { memo, useContext, useRef, type CSSProperties } from "react";
 import { figureDecimalTail, figureHeaderUnit, figureEmphasisForRows, nativeFigureTableRowKey, nativeMatrixFigureUnit } from "../../../../shared/figure-frame";
 import { FrameTableFreezePreview, FrameTableResizePreview, FigureColumnGrip } from "../../chart-library/chart-preview";
 import { figureDecimalLabel, figureNumberAlign, figureNumericMinWidth, figureRowEmphasisData, figureTableDecorationData, figureTableDecorationStyle, figureTypeStyle } from "../../figure-frame-render";
-import { formatValue, type ValueFormat } from "../../chart-library/chart-spec";
+import { formatValue, type ValueFormat } from "../../../../shared/charts/chart-spec";
 import { matrixTableCellCues, matrixTableColumns } from "./matrix-table-emphasis";
 import { ModelAttributionMark } from "../../model-attribution-mark";
 import { ScoreChart } from "../../score-chart";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
 import { isScoreMeasure, toWeightedRankedModels } from "../../weighted-ranking";
 import styles from "../../builder.module.css";
+import matrixStyles from "../../studio/_matrix/matrix-presentation.module.css";
 import paper from "../../figure-frame-layout.module.css";
 import motion from "../../motion.module.css";
 import type { MatrixPreviewProperties } from "./matrix-preview-context";
@@ -105,8 +106,8 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   return (
     <div data-figure-pan={sample || undefined} data-frame-plot-min-width={fixed ? width + 40 : undefined} data-matrix-page-width={width + 40}
       data-editor-freeze-first={freezeFirst || undefined} tabIndex={freezeFirst || resizing ? 0 : undefined}
-      role={freezeFirst || resizing ? "region" : undefined} aria-label={freezeFirst ? "冻结模型列后的横向表格" : resizing ? "可拖列边的横向表格" : undefined} className={`${styles.paperTableWrap} ${motion.panelSwitch}`}>
-      <table className={styles.paperTable + (decoration || marks.size ? " " + paper.tableDecoration : "")} aria-label="Studio 原生矩阵数值表"
+      role={freezeFirst || resizing ? "region" : undefined} aria-label={freezeFirst ? "冻结模型列后的横向表格" : resizing ? "可拖列边的横向表格" : undefined} className={`${matrixStyles.paperTableWrap} ${motion.panelSwitch}`}>
+      <table data-native-paper="" className={matrixStyles.paperTable + (decoration || marks.size ? " " + paper.tableDecoration : "")} aria-label="Studio 原生矩阵数值表"
         {...figureTableDecorationData(decoration)} style={fixed || layout || decoration ? paperStyle : undefined}
         data-native-paper-density={layout?.density} data-native-paper-columns={perColumn || undefined}
         data-native-paper-fit={fittedPaper || undefined}>
@@ -173,8 +174,8 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
             return (
               <tr key={originalIndex} {...figureRowEmphasisData(marks.get(rowKeys[source] ?? ""))} data-matrix-output-row={visuals.draft.rowIds?.[source] ?? `legacy-row-${source}`}>
                 <td>
-                  <div className={styles.paperModelCell}>
-                    <span className={styles.paperAccentBar} style={{ backgroundColor: color }} />
+                  <div className={matrixStyles.paperModelCell}>
+                    <span className={matrixStyles.paperAccentBar} style={{ backgroundColor: color }} />
                     <ModelAttributionMark model={row} size={layout?.logo ?? 18} />
                     <div>
                       <strong style={type.model} data-figure-type={type.model ? "model" : undefined}>{row.name}</strong>
@@ -216,12 +217,12 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   }
                   if (cellStyle === "bars" && val !== null && norm !== null) {
                     return (
-                      <td key={cIdx} data-rank-fit-key={fitKey} style={align} className={isBest ? styles.paperBestCell : undefined}>
-                        <div className={styles.cellBarWrap}>
+                      <td key={cIdx} data-rank-fit-key={fitKey} style={align} className={isBest ? matrixStyles.paperBestCell : undefined}>
+                        <div className={matrixStyles.cellBarWrap}>
                           <span>{display}</span>
-                          <span className={styles.cellBarTrack}>
+                          <span className={matrixStyles.cellBarTrack}>
                             <span
-                              className={styles.cellBarFill}
+                              className={matrixStyles.cellBarFill}
                               style={{ width: `${Math.max(8, Math.round(norm * 100))}%`, backgroundColor: color }}
                             />
                           </span>
@@ -232,14 +233,14 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   return (
                     <td
                       key={cIdx} data-rank-fit-key={fitKey} style={align}
-                      className={isBest ? styles.paperBestCell : isSecond ? styles.paperSecondCell : undefined}
+                      className={isBest ? matrixStyles.paperBestCell : isSecond ? matrixStyles.paperSecondCell : undefined}
                     >
                       {display}
                     </td>
                   );
                 })}
                 {displayAverage && (
-                  <td className={isBestWeighted ? styles.paperBestCell : isSecondWeighted ? styles.paperSecondCell : undefined}>
+                  <td className={isBestWeighted ? matrixStyles.paperBestCell : isSecondWeighted ? matrixStyles.paperSecondCell : undefined}>
                     {type.value && weightedScore !== null ? <span style={type.value} data-figure-type="value">{formatCell(weightedScore, visuals.publication.combinationRoster ? "number" : weightedFormat)}</span> : formatCell(weightedScore, visuals.publication.combinationRoster ? "number" : weightedFormat)}
                     <small> · 覆盖 {measured}/{possible}</small>
                   </td>

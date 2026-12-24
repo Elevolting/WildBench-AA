@@ -1,5 +1,5 @@
-import { readDocumentJson, sameDocumentValue } from "./document-json";
-import { isTimelineEpochMs, isTimelineSnapshotEnvelope, planTimelineSnapshotCodec, readTimelineSnapshotCodec,
+import { sameDocumentValue } from "./document-json";
+import { isTimelineEpochMs, planTimelineSnapshotCodec, readTimelineSnapshotCodec,
   serializeTimelineSnapshotCodec, type TimelineSnapshotCodec } from "./matrix-timeline-snapshot";
 import { validId } from "./work-library";
 
@@ -11,12 +11,6 @@ export interface TimelineGallerySource {
   version: number;
   utcEpochMs: number;
   firstObservations?: readonly number[];
-}
-
-export function isTimelineMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isTimelineSnapshotEnvelope(readDocumentJson(text)); }
-  catch { return false; } // Malformed bodies still reach the appropriate ordinary validator.
 }
 
 export function readTimelineGallerySource(raw: unknown): TimelineGallerySource {

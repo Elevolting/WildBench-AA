@@ -2,9 +2,12 @@ import { assertBenchmarkEditionMatrixUpdate, readBenchmarkEditionMatrixWork, wri
   from "../../../../shared/charts/benchmark-edition-matrix-work";
 import { benchmarkEditionGalleryOperationPrefix, benchmarkEditionGalleryWorkPrefix, benchmarkEditionMatrixWorkMode }
   from "../../../../shared/matrix-benchmark-edition-work";
-import { createProtectedMatrixTransport } from "./studio-protected-matrix-transport";
+import { createProtectedMatrixTransport, ProtectedMatrixSaveUnconfirmed, ProtectedMatrixWriteRefused } from "./studio-protected-matrix-transport";
 
 const lane = createProtectedMatrixTransport({
+  Refused: ProtectedMatrixWriteRefused,
+  Unconfirmed: ProtectedMatrixSaveUnconfirmed,
+  conflictMessage: "原图、原始绑定或框选已变化，没有写入，请重新核对。",
   mode: benchmarkEditionMatrixWorkMode,
   idPrefix: benchmarkEditionGalleryWorkPrefix,
   creationPrefix: benchmarkEditionGalleryOperationPrefix,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useState, type ReactNode, type Ref } from "react";
+import { useContext, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { activeFigurePaper } from "../../../shared/figure-frame";
 import { acceptsLinearXDisplay, acceptsLinearYDisplay } from "../../../shared/charts/chart-axis-display";
@@ -10,7 +10,7 @@ import { chartArtwork, chartBackground, chartDefaults, chartPaintScope, chartPal
 import { FrameContent } from "../figure-frame-content";
 import { figureTableTitleProps, frameData, framePaint, framePaperStyle } from "../figure-frame-render";
 import { figureCardStyle, figureDark } from "../figure-paint";
-import { ChartSubBar } from "../score-chart";
+import { ChartSubBar } from "../chart-sub-bar";
 import { CorrelationView, CumulativeView } from "./sample-statistics-views";
 import { BenchmarkEditionView } from "./benchmark-edition-view";
 import { BaselineView, PairedView, QuarterView } from "./comparison-views";
@@ -28,8 +28,8 @@ import { PaperToolBoundary, PaperTool } from "./paper-controls";
 import { separatesCumulativeControls } from "../../../shared/charts/cumulative-paper";
 import { TernaryView } from "./ternary-view";
 import { xyGroups, XYView } from "./xy-view";
-import type { ChartAppearance } from "./chart-document";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartAppearance } from "../../../shared/charts/chart-document";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 import styles from "./library.module.css";
 import builderStyles from "../builder.module.css";
 import motion from "../motion.module.css";
@@ -78,7 +78,8 @@ export function chartDrawing(spec: ChartSpec, appearance: ChartAppearance) {
   const customPalette = !paints(whole, "palette") && projected?.series?.some(entry => entry.color) ? "单系列覆盖" : mode === "heatmap" ? "自定色阶" : mode === "ink" ? "自定强调色" :
     mode === "correlation" ? "自定正负色" : "自定色板";
   const theme = customSkin ? dark ? "dark" : "aa" : cardTheme;
-  return { defaults, xy, radar, groups, roster, projected, whole, customSkin, customMarks, position, dark, mode, customPalette, theme, byMeasure } as const;
+  return { spec, appearance, defaults, xy, radar, groups, roster, projected, whole, customSkin, customMarks,
+    position, dark, mode, customPalette, theme, byMeasure } as const;
 }
 
 type ChartViewProps = MetricAppearance & { spec: ChartSpec; onWeightsChange: (weights: number[]) => void; onSelect: (indices: number[]) => void; selectionVisible: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean; protectedIntervalView?: boolean };
@@ -87,6 +88,26 @@ export function ChartView(props: ChartViewProps) {
   return <FrameLegend.Provider value={props.library?.settings.figureStyle?.frame?.legend ?? "auto"}>
     <ChartArtwork {...props} />
   </FrameLegend.Provider>;
+}
+
+type ChartSheetProps = Omit<ComponentProps<typeof ChartPaper>, "children" | "spec" | "frame"> &
+  Partial<Pick<ChartViewProps, "onSelect" | "onWeightsChange" | "onGalleryColumnActivate" | "selectionVisible" |
+    "authorProof" | "authoredPlotGeometry" | "protectedIntervalView">> & {
+    update?: (patch: Partial<ChartAppearance>) => void;
+  };
+
+const readOnly = () => {};
+
+/** One projection drives the live editor, style and frame proofs, and pinned batch output. */
+export function ChartSheet({ drawing, update, onSelect, onWeightsChange, selectionVisible,
+    onGalleryColumnActivate, authorProof, authoredPlotGeometry, protectedIntervalView, ...paper }: ChartSheetProps) {
+  const { spec, appearance, projected, dark, position } = drawing;
+  return <ChartPaper {...paper} spec={spec} drawing={drawing} frame={paper.place === "style" ? undefined : appearance.figureStyle?.frame}>
+    <ChartView spec={spec} library={{ settings: { ...appearance, figureStyle: projected }, update: update ?? readOnly }}
+      paletteMode={appearance.paletteMode} labelPosition={position} dark={dark} selectionVisible={!!selectionVisible}
+      onSelect={onSelect ?? readOnly} onWeightsChange={onWeightsChange ?? readOnly} onGalleryColumnActivate={onGalleryColumnActivate}
+      authorProof={authorProof} authoredPlotGeometry={authoredPlotGeometry} protectedIntervalView={protectedIntervalView} />
+  </ChartPaper>;
 }
 
 function ChartArtwork({ spec, onWeightsChange, onSelect, selectionVisible, authorProof, authoredPlotGeometry, protectedIntervalView, ...appearance }: ChartViewProps) {
@@ -150,7 +171,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
   spec: ChartSpec;
   drawing: ReturnType<typeof chartDrawing>;
   frame: NonNullable<ChartAppearance["figureStyle"]>["frame"];
-  place: "gallery" | "studio" | "sample";
+  place: "gallery" | "studio" | "sample" | "style";
   children: ReactNode;
   cardRef?: Ref<HTMLElement>;
   locked?: boolean;
@@ -171,7 +192,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
   const gallery = place === "gallery";
   const separateTools = separatesCumulativeControls(spec, frame) ||
     (gallery && frame && spec.kind !== "cumulative" && rangeControlHost !== undefined);
-  const sample = place === "sample";
+  const sample = place === "sample" || place === "style";
   const tightGallery = Boolean(frame?.trimExtraPaper && (gallery || sample));
   const [tightControls, setTightControls] = useState<HTMLDivElement | null>(null);
   const titleType = figureTableTitleProps(spec.kind === "matrix" ? documentFrame?.tableType : undefined);
@@ -184,7 +205,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
   const watermark = frame && <ChartSubBar styleOptions={{ showWatermark: true }} />;
   const source = <ChartSourceNote spec={spec} gallery={gallery} inert={locked || sample} />;
   const artwork = <section id={place === "studio" ? "work-chart" : undefined} ref={cardRef} inert={sample && !readingPreview && !sizingPreview && !plotResizePreview}
-    className={`${styles.card} ${builderStyles.aaCard}${frame ? " " + paper.paper : ""}`} data-theme={theme}
+    className={`${styles.card} ${builderStyles.aaCard}${place === "style" ? " " + styles.styleSample : ""}${frame ? " " + paper.paper : ""}`} data-theme={theme}
     {...frameData(frame)} data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")}
     style={frame ? { ...figureCardStyle(whole), ...framePaperStyle(frame) } : figureCardStyle(whole)}
     aria-label={titleId ? undefined : spec.title} aria-labelledby={titleId} data-chart-kind={spec.kind}>
@@ -223,7 +244,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
       key={origin} id={gallery ? "library-chart-body" : undefined} inert={locked || pending}>
       <FrameTable.Provider value={documentFrame}>{children}</FrameTable.Provider>
     </div>
-    {(!frame || frame.source === "bottom") && source}
+    {place !== "style" && (!frame || frame.source === "bottom") && source}
     {frame?.watermark === "bottom" && watermark}
     </FrameContent>
   </section>;

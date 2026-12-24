@@ -1,4 +1,5 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactUtf8 } from "../document-text";
+import { exactNumberJsonWriter, readDocumentJson, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { prepareMatrixWrite, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { normalizeDocument } from "../work-items";
 import { validId } from "../work-library";
@@ -51,41 +52,22 @@ function hex(input: unknown): string {
   return input;
 }
 function digest(text: string, hash: DocumentHash): string {
-  const bytes = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("正文不能按原 UTF-8 字节无损保存。");
-  }
-  return hex(hash(bytes));
+  return hex(hash(exactUtf8(text)));
 }
 function count(input: unknown, label: string): unknown[] {
   if (!Array.isArray(input) || !input.length || input.length > 200 || Object.keys(input).length !== input.length ||
       Array.from(input, (_, i) => i).some(i => !Object.hasOwn(input, i))) throw new TypeError(label + "须含 1 至 200 条有效原坐标。");
   return input;
 }
-function json(input: unknown, spacing?: number) {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) throw new TypeError("原坐标不能无损保存非有限值或负零。");
-    return value;
-  }, spacing);
-}
+const json = exactNumberJsonWriter("原坐标不能无损保存非有限值或负零。");
 function strictJson(text: string): unknown {
-  const value = readDocumentJson(text);
-  const levels: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") levels.push(new Set());
-    else if (token[0] === "}") levels.pop();
-    else if (token[1]) {
-      const key: string = JSON.parse(token[0].slice(0, -token[1].length));
-      const matching = levels.at(-1);
-      if (matching?.has(key)) throw new TypeError("原关系文件含有重复字段。");
-      matching?.add(key);
-    }
-  }
+  const value = readUniqueDocumentJson(text, "原关系文件含有重复字段。");
   json(value); // Protect the sign of a zero before any legacy reader can stringify it.
   return value;
 }
 
 function parseNative(raw: unknown): XY {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("原关系图须为完整的图表对象。");
   const parsed = readChartSpec(json(raw));
   if ((parsed.kind !== "scatter" && parsed.kind !== "frontier") || parsed.seriesRole === "metric" ||
       parsed.x.format === "date" || parsed.y.format === "date" || !sameDocumentValue<unknown>(raw, parsed)) {

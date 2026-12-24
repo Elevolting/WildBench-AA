@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PasteNumberFormat, PasteScoreColumn } from "../../shared/ranking-import";
 import type { SortDirection } from "./model-ranking";
-import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 
 export type PasteErrorField = "input" | "score-column" | "score-column-direction";
 
@@ -76,7 +76,7 @@ export function PasteScoreMappingField({ id, mapping, currentDirection, currentC
   const source = mapping.columns.find(({ index }) => index === mapping.selected);
   const ignored = source ? mapping.columns.filter(({ index }) => index !== source.index) : [];
   return <div>
-    {!mapping.fixedColumn && <label className={styles.field}>
+    {!mapping.fixedColumn && <label className={fieldStyles.field}>
       源分数列
       <select id={id} value={mapping.selected ?? ""} aria-invalid={columnError ? true : undefined}
         aria-describedby={columnError ? `${columnError} ${id}-details` : `${id}-details`}
@@ -88,7 +88,7 @@ export function PasteScoreMappingField({ id, mapping, currentDirection, currentC
     <div id={`${id}-details`} aria-live="polite">
       {source ? <>
         <p>覆盖后，榜单指标将使用「{source.label}」。</p>
-        <label className={styles.field}>
+        <label className={fieldStyles.field}>
           新指标的优选方向
           <select id={`${id}-direction`} value={mapping.direction ?? ""} aria-invalid={directionError ? true : undefined}
             aria-describedby={directionError} onChange={event => {

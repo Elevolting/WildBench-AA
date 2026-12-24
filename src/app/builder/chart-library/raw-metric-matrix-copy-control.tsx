@@ -9,6 +9,7 @@ import {prepareGalleryRawMetricCopy} from "./create-raw-metric-editable-copy";
 import {RawMetricSaveUnconfirmed} from "../studio/_matrix/studio-raw-metric-work";
 import type { Item } from "../../../shared/work-items";
 import styles from "../builder.module.css";
+import dialogs from "../editor-dialog.module.css";
 import ui from "./library.module.css";
 
 interface Props {
@@ -116,7 +117,7 @@ export function RawMetricMatrixCopyControl({library,item,disabled=false,matches,
     <button id="library-editable-copy" ref={button} type="button" className={styles.iconBtn} disabled={open||(!pendingVerification&&disabled)||(pendingVerification&&library!==roster?.library)} onClick={start}>
       {pendingVerification?"核对未确认的原值副本…":"核对可编辑原值…"}
     </button>
-    {open && <dialog ref={dialog} aria-labelledby={uid + "-title"} className={ui.editableCopyDialog} data-export-exclude="true" onCancel={event=>{event.preventDefault();close();}}>
+    {open && <dialog ref={dialog} aria-labelledby={uid + "-title"} className={`${dialogs.panel} ${styles.formControls} ${ui.editableCopyDialog}`} data-export-exclude="true" onCancel={event=>{event.preventDefault();close();}}>
       <h3 id={uid + "-title"}>确认原始行与列</h3>
       {roster && <>
         <p style={{ overflowWrap: "anywhere" }}>「{roster.spec.title}」 · v{roster.item.version} ·
@@ -160,7 +161,7 @@ export function RawMetricMatrixCopyControl({library,item,disabled=false,matches,
       {!!analysis.issue && <p role="alert">{analysis.issue}</p>}
       {!!issue && <p role="alert">{issue}</p>}
       {receipt && <p role="status">已核对独立副本 · v{receipt.version}</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.chipBtn} onClick={close} disabled={busy}>{pendingVerification?"暂不核对":confirmed ? "关闭" : "取消"}</button>
         {!confirmed && <button type="button" className={styles.presetApplyBtn} disabled={busy || disabled || stale || !preview || pendingVerification}
           onClick={() => void confirm()}>{busy ? "正在核对…" : "确认所选原值"}</button>}

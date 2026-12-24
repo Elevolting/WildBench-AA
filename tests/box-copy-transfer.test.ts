@@ -155,7 +155,7 @@ test("real matrix PUT route keeps protected source through edits and refuses a w
       return head = { id, version: baseVersion + 1, body };
     },
   };
-  const app = workRoutes(store as unknown as WorkStore, true);
+  const app = workRoutes(store as unknown as WorkStore, "items");
   const send = (document: string) => app.request("http://127.0.0.1/" + id, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-WildBench-Sample": "1" },

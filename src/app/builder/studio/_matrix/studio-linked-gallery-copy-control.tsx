@@ -6,6 +6,7 @@ import {linkedEditGroups} from "./studio-linked-edit-draft";
 import {joinedHeaders} from "../../work-session-headers";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
 import styles from "../../builder.module.css";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 
 type Receipt={id:string;version:number};
@@ -69,7 +70,7 @@ export function StudioLinkedGalleryCopyControl({library,base,disabled,matches,pr
   }
   return <>
     <button type="button" id="studio-linked-copy-gallery" ref={trigger} className={styles.chipBtn} disabled={disabled} onClick={open}>复制回图表库…</button>
-    <dialog ref={dialog} aria-labelledby="linked-gallery-title" className={`${ui.dialog} ${ui.rectangleDialog} ${ui.unitDialog}`}
+    <dialog ref={dialog} aria-labelledby="linked-gallery-title" className={`${dialogs.panel} ${ui.dialog} ${ui.rectangleDialog} ${ui.unitDialog}`}
       onCancel={event=>{event.preventDefault();close();}}>
       <header><h2 id="linked-gallery-title">复制回原生可编辑档位连线</h2></header>
       <div className={ui.rectangleBody}>
@@ -90,7 +91,7 @@ export function StudioLinkedGalleryCopyControl({library,base,disabled,matches,pr
         {pending&&<p>本次创建未确认，可只读核对同一个操作，不重发。</p>}
         {saved&&<p role="status">原生连线副本已核实 · v{saved.version}</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" disabled={busy} onClick={close}>{pending?"暂不核对":saved?"关闭":"取消复制"}</button>
         {!saved&&!pending&&<button type="button" className={ui.unitCommit} disabled={busy||stale||!ids.length} onClick={()=>void confirm()}>创建独立图表副本</button>}
         {pending&&<button type="button" className={ui.unitCommit} disabled={busy} onClick={()=>void confirm(true)}>核对本次创建</button>}

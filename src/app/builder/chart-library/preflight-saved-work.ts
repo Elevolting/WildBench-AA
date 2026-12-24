@@ -1,7 +1,7 @@
 import type { Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
 import { joinedHeaders, watchJoinedRead } from "../work-session-headers";
-import { verifyExportHead, type ExportHead } from "../studio/live-export-head";
+import { verifyExportHead, type ExportHead } from "../live-export-head";
 import { verifiedPngBytes } from "./png-capture-step";
 
 export type PreflightWork=Readonly<{base?:Item;dirty:boolean}>;

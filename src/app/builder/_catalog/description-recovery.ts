@@ -1,3 +1,6 @@
+import { textDigest } from "../../../shared/document-digest";
+import { encodeDraft } from "../../../shared/draft-integrity";
+import { readDrafts, storeNewDraft } from "../local-drafts";
 import { parseCustomData, readDetails, serializeCustomData } from "../../../shared/model-card-records";
 import { validId } from "../../../shared/work-library";
 import type { ModelOperation } from "../joined-model-description";
@@ -20,17 +23,12 @@ const invalid = "模型简介暂存已损坏或身份不符，已保留，未应
 const allowed = (value: unknown) => value === null || typeof value === "string" && !!value && value.trim() === value;
 const bounded = (text: Text) => !text || text.length <= 4096;
 
-export async function descriptionHash(cardId: string) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cardId));
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
-}
+export const descriptionHash = textDigest;
 
 // Accidental corruption check only. Do not store the model, name, purpose, colours or assets.
 function encode(entry: Entry) {
   const text = JSON.stringify(entry);
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  return JSON.stringify([hash >>> 0, text]);
+  return encodeDraft(text);
 }
 function validate(library: string, entry: Entry) {
   const op = entry.operation;
@@ -72,33 +70,24 @@ export function stageDescription(library: string, cardHash: string, version: num
   }
   const raw = encode(entry);
   try {
-    if (raw.length > 32768 || localStorage.getItem(key(entry)) !== null) throw new Error(offline);
-    localStorage.setItem(key(entry), raw);
-    if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
+    if (raw.length > 32768) throw new Error(offline);
+    storeNewDraft(key(entry), raw, offline);
   } catch { return { entry, issue: offline }; }
   if (prior) try { forgetDescription(prior); } catch { /* Retain a replacement for review. */ }
   return { entry, raw };
 }
 export function readDescriptions(library: string, cardHash?: string) {
-  const files: DescriptionFile[] = [];
-  let issue = "";
-  const scope = prefix(library) + (cardHash ? cardHash + "." : "");
-  if (validId(library)) try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const name = localStorage.key(i);
-      if (!name?.startsWith(scope)) continue;
-      try {
-        const raw = localStorage.getItem(name);
-        if (!raw || raw.length > 32768) throw new Error(invalid);
-        const entry = JSON.parse(JSON.parse(raw)[1]) as Entry;
-        validate(library, entry);
-        if (key(entry) !== name || encode(entry) !== raw || !bounded(entry.original) ||
-            !bounded(entry.target) || !bounded(entry.attempted ?? null)) throw new Error(invalid);
-        files.push({ entry, raw });
-      } catch { issue = invalid; }
-    }
-  } catch { issue = offline; }
-  return { files, issue };
+  if (!validId(library)) return { files: [] as DescriptionFile[], issue: "" };
+  return readDrafts<DescriptionFile>([{
+    prefix: prefix(library) + (cardHash ? cardHash + "." : ""), limit: 32768,
+    decode(text, name, raw) {
+      const entry = JSON.parse(text) as Entry;
+      validate(library, entry);
+      if (key(entry) !== name || encode(entry) !== raw || !bounded(entry.original) ||
+          !bounded(entry.target) || !bounded(entry.attempted ?? null)) throw new Error(invalid);
+      return { entry, raw };
+    },
+  }], invalid, offline);
 }
 
 // Construct a portable download on demand, never persist it in browser storage.

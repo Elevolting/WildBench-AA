@@ -1,6 +1,6 @@
 import type {ReactNode} from "react";
 import {nativeCoordinatePaper,type NativeTickDomain} from "../../../shared/charts/native-coordinate-ticks";
-import type {ChartMeasure} from "./chart-spec";
+import type {ChartMeasure} from "../../../shared/charts/chart-spec";
 
 const paper={
   bubble:{left:28,right:472,top:26,bottom:225,clear:28,font:23,height:250},

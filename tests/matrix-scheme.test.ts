@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sample from "../docs/examples/scoring-scheme.json";
-import { defaultMatrixPresentation } from "../src/app/builder/matrix-presentation";
+import { defaultMatrixPresentation } from "../src/shared/matrix-presentation";
 import { defaultMatrixAppearance, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../src/app/builder/matrix-store";
 import { matrixPublication } from "../src/app/builder/studio/_matrix/matrix-publication";
 import {

@@ -83,6 +83,9 @@ test("portable work downloads match the ordinary import boundary; a full local d
     assert.throws(()=>projectWorkPortableEntry(entry),explanation);
     await assert.rejects(exportCenterPortable(entry),explanation);
     assert.throws(()=>readPortable(JSON.stringify(entry)),/原库/);
+    const escaped=raw.replace('"version"', '"\\u0076ersion"').replace('"fixedSideOrigin"', '"\\u0066ixedSideOrigin"').replace('"gainOrigin"', '"\\u0067ainOrigin"');
+    assert.deepEqual(JSON.parse(escaped),JSON.parse(raw));
+    assert.throws(()=>readPortable(JSON.stringify({...entry,body:{...entry.body,document:escaped}})),/原库/);
     assert.equal(serializeMatrixFile(readMatrixFile(raw)),raw);
     assert.equal(entry.body.document,raw);
   }

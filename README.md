@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Elevolting/WildBench-AA/releases/download/v1.1.2/WildBench-AA-1.1.2-win-x64.zip"><strong>下载 Windows x64 便携版 · 1.1.2</strong></a>
+  <a href="docs/2.0.0-local-delivery.md"><strong>2.0.0 本机运行与 MCP</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/Elevolting/WildBench-AA/releases/download/v1.1.2/WildBench-AA-1.1.2-win-x64.zip">历史版本 1.1.2 · Windows x64</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用指南</a>
   &nbsp; · &nbsp; <a href="#从源码运行">从源码运行</a>
   &nbsp; · &nbsp; <a href="https://github.com/Elevolting/WildBench-AA/releases">版本记录</a>
@@ -18,11 +19,15 @@
 
 [![Studio 单榜工作台，左侧设置榜单标题与指标，右侧按得分展示前十名](docs/images/studio.png)](docs/images/studio.png)
 
-## 2.0.0-rc.3 源码候选
+## WildBench-AA 2.0.0
 
-上方 Windows 便携包仍是 1.1.2。新版请用独立目录试用，保留原安装和个人作品。Node 24 下依次运行 `npm ci`、`npm run build`、`node .next/standalone/desk.cjs new "/绝对路径/新试用库"`。打开终端输出的地址，点击「选择本机工作库」核对库 ID，再点「加入此工作库」。每个浏览器都要主动加入。未加入时仍使用各自浏览器的本地作品。重启请将 `new` 改为 `existing`。工作台首次成功启动会在库目录登记本机端口，重启默认复用。需要指定旧地址时请参阅下方「本机运行和备份」。端口占用时不要打开原网址。
+在浏览器里做一张榜，或把单榜、矩阵、图表和素材保存在同一个本机工作库。加入工作库后，Chrome 和 Firefox 可以接着编辑同一份作品。每次写入保留修订记录。未确认的修改可以先下载，再按原操作核对。
 
-[从空目录独立验收](tests/ordinary-acceptance.md) · [迁移、复跑与回退](docs/2.0.0-replay.md) · [本机运行和备份](docs/2.0.0-local-delivery.md) · [连接本机 MCP](docs/2.0.0-local-delivery.md#本机-mcp)
+- **已有 Windows x64 便携包**　完整解压，双击 `启动野榜.cmd` 使用浏览器模式。要保存到本机工作库或连接 MCP，按包内的 `使用说明.md` 运行 `desk.cjs`。
+- **从源码启动工作库**　使用 Node 24，运行 `npm ci`、`npm run build`，再执行 `node .next/standalone/desk.cjs new "/绝对路径/新作品库"`。目录放在程序外。重开同一库时将 `new` 改为 `existing`。
+- **加入工作库**　打开启动窗口本次输出的 `Open` 地址，点击「选择本机工作库」，核对库 ID 后点击「加入此工作库」。每个浏览器都要主动加入。
+
+[编辑与恢复](docs/2.0.0-center-and-charts.md) · [本机运行和备份](docs/2.0.0-local-delivery.md) · [连接本机 MCP](docs/2.0.0-local-delivery.md#本机-mcp) · [复建与验收](tests/ordinary-acceptance.md)
 
 ### 让助手查榜、改分和出图
 
@@ -32,7 +37,7 @@
 
 连接失败时，在终端以 `node mcp.cjs --check` 加上原启动参数做[只读自检](docs/2.0.0-local-delivery.md#连接和导出排障)。连接成功后，`library_info` 会列出程序版本、授权范围、客户端是否支持逐次确认，以及 PNG 使用的浏览器。
 
-### 本机候选版的编辑与导出
+### 编辑与导出
 
 - 窄屏上先点顶部「工具」进入作品中心。榜单和作品列表都把标题放在前面，重名时可用短码区分。选中作品后展开「作品 ID」，可复制完整标识供 MCP 核对。
 - 在 Studio 单榜中，点「编辑标题」直接改图名，「图表标注」里有水印、副标题和来源。窄屏上单榜的文件操作在「数据与复制」，矩阵的文件操作在「导入与分享」，图表库的扩展操作在「更多工具」。按 Esc 可收起工具区并回到展开按钮。
@@ -42,7 +47,8 @@
 - 在 Studio 的组合榜中，可以把同名组合的不同档位分别参评。参评 CSV 按当前发布名单导出，完整作品请保存为 JSON。
 - 在单榜或多基准对比表里展开批量表格。也可以用 Tab 选中「跳到参评配置」并按 Enter。用「定位参评配置」选成员与档位，按 Tab 移到「编辑分数」，再按 Enter。单榜会定位到该行分数，矩阵会定位到第一项指标。
 - 数值格内按 Tab 横移，Enter 下移。输入完成后离开当前格即可提交。保存后，在参评分数格用 Alt + ↑ / ↓ 移动整行，Alt + U 撤销上一步，Alt + P 导出当前 PNG。Alt + Enter 打开向下填充预览，选好终点后再确认。Esc 可以取消预览。
-- 在图表库或 Studio 预览下方展开「查看数据表」，可核对当前对象、指标、单位、方向和原值。矩阵区分 0、缺测和未参评。表格支持横向滚动，第一列始终显示对象。需要跨窗口保持相同的 PNG 尺寸时，请使用同一固定纸张和导出倍率。未设外框的图表会随窗口宽度排版。
+- 在图表库或 Studio 预览下方展开「查看数据表」，可核对对象、指标、单位、方向和原值。矩阵区分 0、缺测和未参评。手动改分会标记该格的公开出处，撤销时一并还原。
+- 预览中的缩放和拖动不改变成图。横向单榜和矩阵数值表支持每页 12 行，手机方图按内容长度分页。ZIP 附带页码、行范围、倍率和每张 PNG 的 SHA-256。导出时切换倍率会停止打包。
 - 模型库的分类导航位于筛选控件与模型卡之间。用 ↑ / ↓、Home 或 End 选分类，Enter 跳到分类标题，再按 Tab 进入该组。Esc 从详情返回原卡。图表编辑器内按 Esc 可收起未应用的草稿，点「继续编辑草稿」恢复。关闭页面前仍需应用并保存。
 - 作品中心的「管理」可新建文件夹或移动作品。目录操作未收到回执时，先点「核对目录」。受保护作品按提示点对应的专用入口。切换工作库会结束之前发起的操作，返回原库后先核对结果再重试。
 
@@ -69,7 +75,7 @@
 | 在明细表里选 A、B，同时看分数、价格和耗时。 | 设置权重算总分，切换雷达图查看各自强项。 |
 | **[图表库 · 对照原始成绩](docs/images/charts.png)** | **[模型卡库 · 找到参评对象](docs/images/catalog.png)** |
 | [![图表库的分组柱图并排展示五款模型的四项基准成绩](docs/images/charts.png)](docs/images/charts.png) | [![深色模式下的中国高校卡片，校名下方显示建设类别](docs/images/catalog.png)](docs/images/catalog.png) |
-| 从 28 种图表中选样例，换数据或对调分组。 | 按名称、厂商或别名检索，也能选用 147 所高校的校徽。 |
+| 从 32 种图型中选样例，换数据或对调分组。 | 按名称、厂商或别名检索，也能选用 147 所高校的校徽。 |
 
 点击图片可查看原图。截图取自内置评测快照和资料库，分数随数据版本而定。野榜工作台由社区独立开发，与评测平台及模型厂商没有官方隶属关系。
 
@@ -82,7 +88,7 @@
 | 让别人复现筛选结果 | 总览 → 发布与筛选 → 下载发布 JSON | 选中的行、顺序、有效的 PK 组合和视图设置 |
 | 以后继续编辑 | 单榜完整 JSON 或「导出可编辑矩阵」 | 整份作品，含隐藏行、未入选项、外观及所需的自定义素材 |
 
-**作品保存在当前浏览器。** 换浏览器、地址或端口前，请先导出完整作品。图表库的临时编辑随标签页保存，关页前请下载图表 JSON。内置榜分享链接只带榜单引用和显示选项。
+**浏览器模式**把作品保存在当前浏览器。图表库的临时编辑随标签页保存，关页前请下载图表 JSON。**本机工作库**把已提交的作品保存在独立目录。升级前先备份工作库，再单独保留尚未提交的浏览器草稿和自行安装的资料包。内置榜分享链接只带榜单引用和显示选项。
 
 [粘贴与计价单位](docs/guide.md#单榜粘贴与图表) · [多基准海报](docs/guide.md#海报与标注) · [保存与恢复](docs/guide.md#保存与恢复) · [高校名录和图源](docs/university-catalog.md) · [自定义图卡示例](docs/images/anime-image-generation-rankings.png)
 
@@ -100,22 +106,29 @@ npm run dev
 <details>
 <summary>开发、检查与打包</summary>
 
-React 前端负责编辑、预览、导出和保存作品。粘贴单榜或矩阵时，前端将表格和相关设置发送到本机 Node.js 服务。后端用 Hono 校验输入并返回解析结果，不保存作品。等待期间切榜或改动粘贴内容，过期结果会被丢弃。更换浏览器配置、地址或端口前，请先导出要继续编辑的作品。
+前端和 MCP 使用同一组目录查询、作品校验和计分规则。浏览器模式将草稿留在本地。加入工作库后，工作台和获得授权的 MCP 客户端通过同一套存储逻辑读取作品、保存版本和核对回执。
 
 ```mermaid
 flowchart LR
-  UI["总览与 Studio"] -->|提交表格| API["本机导入 API"]
-  API -->|返回结果或待选列| UI
-  UI -->|校验并合并| Store["浏览器作品库"]
-  UI -->|读取定义| Shared["共享类型与校验规则"]
-  API -->|读取定义| Shared
+  UI["总览、Studio、图表库与模型库"] --> Browser["浏览器草稿"]
+  UI --> API["本机 Hono 服务"]
+  Client["MCP 客户端"] --> MCP["本机 MCP 服务"]
+  API --> Works["作品、历史和回执"]
+  MCP --> Works
+  Works --> SQLite["SQLite 工作库"]
+  UI --> Core["共享目录、计分与文档校验"]
+  Works --> Core
+  MCP --> Core
+  UI --> Paper["图表画布"]
+  MCP -->|冻结快照| Paper
 ```
 
 | 位置 | 维护内容 |
 |---|---|
 | [src/app](src/app) | React 界面、交互和浏览器存储。总览与 Studio 共享[榜单命令](src/app/builder/_leaderboards/use-ranking-boards.ts)和[发布名单规则](src/app/builder/ranking-publication.ts) |
-| [src/backend](src/backend) | 本机 HTTP 服务、单榜和矩阵导入。接口位于 `/api/v1/rankings/import` 与 `/api/v1/matrices/import` |
-| [src/shared](src/shared) | 数据结构、校验、[图表类型和分类](src/shared/charts/chart-definitions.ts)。两端共同使用，无需导入界面或服务端模块 |
+| [src/backend](src/backend) | [工作库与事务](src/backend/work-library)、[MCP 工具与批量导出](src/backend/mcp)及表格导入 API |
+| [src/shared](src/shared) | [目录和内置数据](src/shared/catalog)、[榜单查询](src/shared/ranking-query.ts)、[矩阵改分与出处](src/shared/matrix-value-edit.ts)和[图表定义](src/shared/charts/chart-definitions.ts) |
+| [src/cli](src/cli) | 本机 MCP 标准输入输出入口 |
 
 工作台按职责组织代码。总览的页面状态和导出设置在[总览模块](src/app/builder/_overview)，总览与 Studio 共用的文件和选择规则在[单榜公共模块](src/app/builder/_leaderboards)。[Studio 单榜](src/app/builder/studio/_ranking)和[矩阵](src/app/builder/studio/_matrix)各自维护编辑会话、保存队列与预览。[卡库](src/app/builder/_catalog)负责查询、列表定位与卡片详情。
 
@@ -132,7 +145,7 @@ npm run build
 npm start
 ```
 
-完整构建将静态前端、导入 API 和运行依赖整理到 `.next/standalone/`。将整个目录复制到另一台同平台、装有兼容 Node.js 的机器，在目录内执行 `node server.js` 即可启动。
+完整构建将静态前端、导入 API、工作库、MCP 和运行依赖整理到 `.next/standalone/`。在同平台的 Node 24 环境中，`node server.js` 启动浏览器模式，`node desk.cjs` 配合目录参数启动工作库模式。
 
 Windows x64 便携版自带 Node.js。解压后运行 `启动野榜.cmd`，在浏览器打开启动窗口显示的地址。使用相同的浏览器配置和端口可继续编辑本地作品。
 

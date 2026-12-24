@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactNumberJsonWriter, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import type { MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { validId } from "../work-library";
@@ -48,14 +48,7 @@ function publicAppearance(appearance: ChartAppearance): void {
   }
 }
 
-function json(input: unknown, spacing?: number): string {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("受保护区间不能无损保存非有限数或负零。");
-    }
-    return value;
-  }, spacing);
-}
+const json = exactNumberJsonWriter("受保护区间不能无损保存非有限数或负零。");
 
 function readOrigin(input: unknown, targets: ReadonlySet<string>): NativeIntervalProvenance {
   const data = fields(input, ["source", "sourceColumns", "rows"], "私有区间来源");
@@ -139,19 +132,7 @@ export function createProtectedIntervalDocument(draft: MatrixDraft, origin: Matr
 }
 
 export function readProtectedIntervalDocument(text: string): ProtectedIntervalDocument {
-  const input = readDocumentJson(text);
-  // Reject duplicate decoded keys, not merely repeated escape spellings.
-  const objects: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const own = objects.at(-1);
-      if (own?.has(key)) throw new TypeError("私有区间草案含有重复字段。");
-      own?.add(key);
-    }
-  }
+  const input = readUniqueDocumentJson(text, "私有区间草案含有重复字段。");
   return normalize(input).protectedDocument;
 }
 

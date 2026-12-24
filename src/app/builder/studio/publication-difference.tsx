@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download-blob";
 import { downloadJson } from "../download-json";
 import { identityRule, labels, movement, publicationPoster, rankRule, type PublicationReport } from "./publication-poster";
 import styles from "./work-history-panel.module.css";
@@ -10,11 +11,7 @@ export function PublicationDifference({ report, onDownload }: {
   const { from, to, rows, warnings } = report;
   const base = "changes-v" + from.version + "-to-v" + to.version + "-" + to.digest.slice(0, 12);
   function downloadPoster() {
-    const url = URL.createObjectURL(new Blob([publicationPoster(report)], { type: "image/svg+xml;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = base + ".svg";
-    try { anchor.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    downloadBlob(new Blob([publicationPoster(report)], { type: "image/svg+xml;charset=utf-8" }), base + ".svg");
   }
   return <div id="publication-diff" data-from={from.version} data-to={to.version}>
     <h3>升降榜 · v{from.version} → v{to.version}</h3>

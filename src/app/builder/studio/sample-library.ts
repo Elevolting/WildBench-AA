@@ -1,4 +1,4 @@
-import { CURRENT_EXAMPLE_WORK, HISTORICAL_EXAMPLE_WORK } from "../ranking-snapshot-data";
+import { CURRENT_EXAMPLE_WORK, HISTORICAL_EXAMPLE_WORK } from "../../../shared/catalog/ranking-snapshot-data";
 import { joinedHeaders, pinWorkVisit, type LibraryIdentity } from "../work-session-headers";
 import { mergeLeaderboardColors, mergeLeaderboardDataset } from "../ranking-merge";
 import { confirmRankingCreate, rankingCreatePending, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
@@ -6,12 +6,13 @@ import { workClient } from "./work-client";
 import { confirmImport, matchesIntent, type RankingImport } from "./ranking-import";
 import { stagePayload } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
-import { readDocumentJson, sameDocumentValue } from "../../../shared/document-json";
+import { readUniqueDocumentJson, sameDocumentValue } from "../../../shared/document-json";
+import { readDocumentFile } from "../../../shared/document-text";
 import { parseSnapshot, validId, workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import type { RankingDataset, RankingProject } from "../../../shared/ranking";
 import { assignLegacyRowIds, createRankingCopy, createRankingProject, defaultLeaderboardStore, duplicateBoard, type LeaderboardStoreState, type StoredLeaderboard } from "../leaderboard-store";
 import type { LeaderboardStorage } from "../leaderboard-storage";
-import { PROVIDER_CATALOG } from "../provider-catalog";
+import { PROVIDER_CATALOG } from "../../../shared/catalog/provider-catalog";
 
 const endpoint = apiPrefix + workRoute;
 
@@ -335,7 +336,7 @@ export class SampleLibrary implements LeaderboardStorage {
     const initial = this.current;
     const generation = this.activity;
     const check = pinWorkVisit(this.identity.id || undefined);
-    const text = await file.text();
+    const text = await readDocumentFile(file);
     check();
     const current = () => attached() && initial === this.current;
     if (!current() || generation !== this.activity) throw new Error("榜单已切换，未提交导入。");
@@ -347,7 +348,7 @@ export class SampleLibrary implements LeaderboardStorage {
   }
 
   importSample(text: string, pack = false, apply?: (rows: WorkSummary[]) => void, checkSelection?: () => void) {
-    const { id, body } = parseSnapshot(readDocumentJson(text));
+    const { id, body } = parseSnapshot(readUniqueDocumentJson(text, "榜单快照中存在重复字段。"));
     return this.enqueue(async check => {
       const verify = () => { check(); checkSelection?.(); };
       if (pack && this.identity.id) {

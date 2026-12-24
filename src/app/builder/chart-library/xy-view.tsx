@@ -14,7 +14,7 @@ import { coincidentPointQualifiers } from "../point-label-coincidence";
 import { ChartAnnotationOverlay } from "./chart-annotation-overlay";
 import type { AuthorAnnotation } from "../../../shared/charts/author-annotations";
 import { pointLabelKey, type PointLabelOffset } from "../../../shared/charts/point-label-offsets";
-import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "./chart-spec";
+import { formatValue, type ChartMeasure, type PlotPoint, type XYChartSpec } from "../../../shared/charts/chart-spec";
 import { SeriesLegend } from "./series-legend";
 import { calibrationPlotSeries } from "./xy-calibration-series";
 import { distinguishSeries, modelSeriesStyle, progressThresholdColor, statisticalColor } from "./series-identity";

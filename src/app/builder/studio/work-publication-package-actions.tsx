@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download-blob";
 import { useRef, useState } from "react";
 import { rankPublishedRows } from "../../../shared/matrix-publication-diff";
 import { buildMatrixPublicationPackage, verifiedPublicProjection } from "../../../shared/matrix-publication-package";
@@ -28,15 +29,7 @@ export function usePublicationDownload(record: PublicationRecord | undefined, is
       const offline = format === "offline";
       const bytes = await (offline ? buildOfflinePublicationPackage : buildMatrixPublicationPackage)(record);
       if (!isCurrent()) return;
-      const link = document.createElement("a");
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-      link.download = (offline ? "offline-v" : "publication-v") + record.version + "-" + record.digest.slice(0, 12) + ".zip";
-      link.href = url;
-      document.body.append(link);
-      try { link.click(); } finally {
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      downloadBlob(new Blob([bytes], { type: "application/zip" }), (offline ? "offline-v" : "publication-v") + record.version + "-" + record.digest.slice(0, 12) + ".zip");
     } catch (error) {
       if (isCurrent()) onIssue(error instanceof PublicationScopeError ? error.message :
         "未生成" + publicationExportLabels[format] + "。请重新读取快照后重试。");

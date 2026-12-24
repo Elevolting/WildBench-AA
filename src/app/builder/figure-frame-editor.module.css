@@ -5,25 +5,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: var(--ui-tool-height);
+  font: var(--ui-control-font);
   gap: .35rem;
   padding: .4rem .65rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   color: var(--ink);
-  background: var(--control);
+  background: var(--action-fill);
 }
 .dialog button:disabled { opacity: .55; }
-.dialog .primary { background: #6d28d9; color: white; }
+.dialog .primary:enabled { background: var(--accent); color: var(--ui-on-accent); border-color: var(--accent); }
 .dialog {
   margin: auto;
   width: min(100% - 24px, 640px);
   max-height: calc(100dvh - 24px);
   padding: 0;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
   overflow: hidden;
 }
 .dialog[open] {
@@ -31,7 +28,6 @@
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 .dialog > * { min-width: 0; max-width: 100%; }
-.dialog::backdrop { background: rgb(0 0 0 / .45); backdrop-filter: blur(4px); }
 .dialog :is(header, footer) {
   display: flex;
   align-items: center;
@@ -94,7 +90,7 @@
 .previewGroup { display: flex; flex-direction: column; align-items: stretch; gap: .55rem; }
 .preview { isolation: isolate; background: var(--surface); max-height: min(34dvh, 280px); overflow: auto; overscroll-behavior: contain; }
 
-.fields fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; min-inline-size: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.fields fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; min-inline-size: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--ui-radius); }
 .fields fieldset > label { display: grid; align-content: start; gap: 4px; }
 .fields fieldset button { justify-self: start; }
 
@@ -175,7 +171,6 @@
 .placementUpper::after, .placementLower::after { content: ""; flex: 1; border-top: 2px dashed #ab76f4; filter: drop-shadow(0 0 1px #fff); }
 .placementUpper[data-snapped="true"]::after, .placementLower[data-snapped="true"]::after { border-top: 3px solid #8b45ec; }
 .placementUpper[data-snapped="true"] > b, .placementLower[data-snapped="true"] > b { background: #452279; }
-
 
 .aspectControls {
   display: grid;

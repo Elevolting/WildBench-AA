@@ -1,4 +1,4 @@
-import { readDocumentJson } from "../document-json";
+import { exactNumberJsonWriter, readUniqueDocumentJson } from "../document-json";
 import type { MatrixDraft } from "../matrix-document";
 import { validId } from "../work-library";
 import { defaultChartAppearance, readChartDocument, type ChartAppearance } from "./chart-document";
@@ -67,14 +67,7 @@ function checkAppearanceBindings(appearance: ChartAppearance): void {
   }
 }
 
-function encode(input: unknown, space?: number): string {
-  return JSON.stringify(input, (_, value: unknown) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError(numberLoss);
-    }
-    return value;
-  }, space);
-}
+const encode = exactNumberJsonWriter(numberLoss);
 
 function readOrigin(input: unknown, targetIds: ReadonlySet<string>): BoxChartMatrixProvenance {
   const origin = fields(input, ["source", "sourceColumns", "rows"], "私有箱线来源");
@@ -162,20 +155,7 @@ export function createProtectedBoxDocument(draft: MatrixDraft, origin: MatrixBox
 
 /** Explicit private input only. The ordinary chart reader intentionally rejects it. */
 export function readProtectedBoxDocument(text: string): ProtectedBoxDocument {
-  const input = readDocumentJson(text);
-  // JSON syntax is already valid here. Check duplicate decoded object keys,
-  // even when one spelling uses escapes; JSON.parse alone keeps only the last.
-  const levels: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const keys = levels.at(-1);
-      if (keys?.has(key)) throw new TypeError("私有箱线草案含有重复字段。");
-      keys?.add(key);
-    }
-  }
+  const input = readUniqueDocumentJson(text, "私有箱线草案含有重复字段。");
   return normalize(input).protectedDocument;
 }
 

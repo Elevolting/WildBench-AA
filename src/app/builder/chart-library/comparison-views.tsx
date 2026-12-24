@@ -13,7 +13,7 @@ import { markEdge, markRing, providerPalette } from "./metric-paint";
 import { useLegendPosition } from "./chart-preview";
 import { chartTheme } from "../chart-theme";
 import { ModelAttributionMark } from "../model-attribution-mark";
-import { formatValue, type MetricChartSpec, type XYChartSpec } from "./chart-spec";
+import { formatValue, type MetricChartSpec, type XYChartSpec } from "../../../shared/charts/chart-spec";
 import { modelSeriesStyle, statisticalColor } from "./series-identity";
 import styles from "./comparison.module.css";
 

@@ -1,5 +1,5 @@
 import type { MatrixDraft } from "../../matrix-store";
-import type { MetricRow } from "../../chart-library/chart-spec";
+import type { MetricRow } from "../../../../shared/charts/chart-spec";
 
 export function indexAfterRemoval(index: number | null, removed: number): number | null {
   if (index === null || index === removed) return null;

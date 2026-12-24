@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { catalogIdentityNotice, catalogSearchIndex, filterCatalog, participantCatalogKind, searchCatalog, type CatalogFilters } from "../src/app/builder/_catalog/model-library-filter";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { catalogIdentityNotice, catalogSearchIndex, filterCatalog, participantCatalogKind, searchCatalog, type CatalogFilters } from "../src/shared/catalog/model-library-filter";
 import { selectedParticipantMember } from "../src/app/builder/_catalog/participant-member";
 
 const filters:CatalogFilters={category:"all",membership:"all",modelScope:"all",browseMode:"category",publisher:"",dateKind:"all",sourceScope:"all",view:"objects"};

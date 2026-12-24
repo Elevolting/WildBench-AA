@@ -1,3 +1,4 @@
+import { downloadBlob } from "../../download-blob";
 import { entryFileNote } from "../../../../shared/participant-table";
 import { defaultPresentation, type RankingPair } from "../../../../shared/ranking-presentation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
@@ -13,11 +14,11 @@ import type { RankingAppearance } from "./use-ranking-appearance";
 import { sameRankingValue } from "../../ranking-merge";
 import { downloadButton, DownloadStatus, StudioCopyButton } from "../../studio-copy-button";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
-import { copyExportText, verifyExportHead } from "../live-export-head";
+import { copyExportText, verifyExportHead } from "../../live-export-head";
 import styles from "../../builder.module.css";
 import { CompactTools } from "../../compact-tools";
 import toolbar from "../../studio-toolbar.module.css";
-import { pagedRankingPng } from "./ranking-paged-png";
+import { pagedRankingPng } from "../chart-pages";
 import { phoneParticipantLabels } from "./phone-participant-labels";
 import { phoneSquareRankingPng, previewPhoneSquareRanking } from "./ranking-phone-square-png";
 import phone from "./studio-phone-share.module.css";
@@ -42,12 +43,7 @@ interface ExportView {
 function exportCsv({ editor: { dataset }, displayModels }: ExportView) {
   if (!displayModels.length) throw new Error("当前范围没有可导出的模型。");
   const csv = rankingCsv(dataset, displayModels);
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${dataset.title.slice(0, 24) || "leaderboard"}.csv`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `${dataset.title.slice(0, 24) || "leaderboard"}.csv`);
 }
 
 function exportJson({ editor: { activeBoard }, comparison: { left, right } }: ExportView, serialize: ReturnType<typeof useRankingFile>) {

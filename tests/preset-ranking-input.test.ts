@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appendPresetModel, presetTarget } from "../src/app/builder/_leaderboards/ranking-input";
 import { defaultLeaderboardStore, deleteBoard, duplicateBoard, updateBoardDataset } from "../src/app/builder/leaderboard-store";
-import example from "../src/app/builder/example.json";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
+import example from "../src/shared/catalog/example.json";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
 import { manualSource } from "../src/shared/score-measurement";
 
 const now = "2026-12-12T08:00:00.000Z";

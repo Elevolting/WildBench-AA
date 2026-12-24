@@ -1,4 +1,4 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactNumberJsonWriter, readDocumentJson, readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { defaultMatrixAppearance, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-document";
 import { requireIntervalProjection } from "../matrix-interval-transfer";
 import { defaultMatrixPresentation, readMatrixPresentation } from "../matrix-presentation";
@@ -50,28 +50,7 @@ function originalValue(value: unknown, kind: Mode): number | null {
   return value;
 }
 
-function json(input: unknown, indent?: number): string {
-  return JSON.stringify(input, (_, n: unknown) => {
-    if (typeof n === "number" && (!Number.isFinite(n) || Object.is(n, -0))) throw new TypeError("原值不得丢失负零或非有限数。");
-    return n;
-  }, indent);
-}
-
-function parseStrict(text: string) {
-  const input = readDocumentJson(text);
-  const seen: Set<string>[] = [];
-  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token[0] === "{") seen.push(new Set());
-    else if (token[0] === "}") seen.pop();
-    else if (token[1]) {
-      const canonical: string = JSON.parse(token[0].slice(0, -token[1].length));
-      const object = seen.at(-1);
-      if (object?.has(canonical)) throw new TypeError("私有原值作品含重复字段。");
-      object?.add(canonical);
-    }
-  }
-  return input;
-}
+const json = exactNumberJsonWriter("原值不得丢失负零或非有限数。");
 
 const standardPresentation = readMatrixPresentation({ ...defaultMatrixPresentation("table"), showAverage: false, footerMode: "show" });
 
@@ -140,7 +119,7 @@ function normalize(input: unknown): RawMetricMatrixWorkDocument {
 
 /** The ordinary reader rejects the outer format instead of discarding its proof. */
 export function readRawMetricMatrixWorkDocument(text: string): RawMetricMatrixWorkDocument {
-  return normalize(parseStrict(text));
+  return normalize(readUniqueDocumentJson(text, "私有原值作品含重复字段。"));
 }
 
 export function writeRawMetricMatrixWorkDocument(document: RawMetricMatrixWorkDocument): string {

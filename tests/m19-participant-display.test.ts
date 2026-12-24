@@ -13,7 +13,7 @@ import { readDataset, type RankingDataset } from "../src/shared/ranking";
 import { appendRankingParticipant } from "../src/shared/participant-add";
 import { readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../src/shared/matrix-document";
 import { defaultMatrixPresentation } from "../src/shared/matrix-presentation";
-import { rankingFilter, rankingLabelFor } from "../src/app/builder/_leaderboards/ranking-filters-data";
+import { rankingFilter, rankingLabelFor } from "../src/shared/ranking-query";
 import { chartLabelsFor, chartLabelsForObservations } from "../src/app/builder/_leaderboards/ranking-chart-labels";
 import { resolveRankingPair } from "../src/app/builder/_leaderboards/ranking-pair";
 import { toEditableRows, parseEditableRows } from "../src/app/builder/_overview/editable-ranking-rows";

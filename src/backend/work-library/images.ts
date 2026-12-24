@@ -1,5 +1,6 @@
+import { invalid } from "./errors";
 import { createHash, randomUUID } from "node:crypto";
-import type { DatabaseSync } from "./store";
+import type { DatabaseSync } from "./database";
 
 export const imageSchema = [
   `CREATE TABLE work_images (
@@ -11,10 +12,6 @@ export const imageSchema = [
     FOREIGN KEY(id,version) REFERENCES revisions(id,version) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
   ) STRICT`,
 ];
-
-function invalid(): never {
-  throw Object.assign(new Error("INVALID"), { code: "INVALID" });
-}
 
 function hash(data: Buffer) {
   return createHash("sha256").update(data).digest("hex");

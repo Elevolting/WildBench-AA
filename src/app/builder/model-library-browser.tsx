@@ -1,17 +1,17 @@
 "use client";
 
 import type { CatalogSelect } from "./_catalog/participant-member";
-import { participantCatalogKind } from "./_catalog/model-library-filter";
+import { useCatalogResults } from "./_catalog/use-catalog-results";
 import { JoinedCatalogControls } from "./joined-catalog-controls";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useDescriptionGuard, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { CatalogModelBlock, createCatalogObserver } from "./_catalog/model-library-block";
 import { combinationEvidenceLinks, type CombinationEvidenceLink } from "./_catalog/combination-evidence-links";
-import { archivedFallbackQueryNotice, catalogIdentityNotice, catalogSearchIndex, filterCatalog, isFirstParty, libraryPublisher, objectTypes, searchCatalog } from "./_catalog/model-library-filter";
+import { libraryPublisher, objectTypes, participantCatalogKind } from "../../shared/catalog/model-library-filter";
 import { useModelLibraryPosition } from "./_catalog/use-model-library-position";
 import { initialCatalogSearch, useCatalogHistory, type CatalogSearch } from "./_catalog/use-catalog-history";
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { browseGroups, catalogBlocks, catalogPublishers, dateLabels, type DateKind } from "./catalog-browse-groups";
+import { dateLabels, type DateKind } from "../../shared/catalog/catalog-browse-groups";
 import { Plus, Search } from "lucide-react";
 import { useCustomProviders } from "./custom-logos";
 import { ActionDownload } from "./_catalog/action-backups";
@@ -19,12 +19,12 @@ import type { ActionFile, ActionSource } from "./_catalog/action-recovery";
 import { actionSource, prepareAction, addCustomModel, deleteCustomModel, updateCustomModel, useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, modelIdentityKey } from "./_catalog/model-card-records";
 import { ModelLibraryNavigator, modelLibrarySectionId } from "./model-library-navigator";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "./model-preset-catalog";
-import type { ModelPreset } from "./model-preset-entries";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../../shared/catalog/model-preset-catalog";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { providerBrand } from "./model-ranking";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { ProviderLibraryPanel, type ProviderLibraryExit } from "./provider-library-modal";
-import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, UNIVERSITY_LABEL, universityByName, universityCount } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, UNIVERSITY_LABEL, universityByName, universityCount } from "../../shared/catalog/university-entries";
 import { UniversityMembershipSelect } from "./university-membership-select";
 import { ModelColorFields, ModelLibraryDetails, modelLibraryPrefix as prefix } from "./_catalog/model-library-details";
 import styles from "./model-library.module.css";
@@ -71,30 +71,8 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
   useUnsavedWarning(customPending || (editing !== null && (formDirty || editingProvider !== (editing.model?.provider ?? ""))));
   const modal = onSelect !== null;
   const categories = useMemo(() => participantOnly?catalogSections("objects",[]).filter(s=>participantCatalogKind(s.id)):catalogSections(view, custom.models), [view, custom.models,participantOnly]);
-  const firstParty = useMemo(() => new Set(categories.flatMap(section => section.models.filter(isFirstParty).map(modelIdentityKey))).size, [categories]);
-  const publishers = useMemo(() => browseMode === "publisher" ? catalogPublishers(categories) : [], [browseMode, categories]);
-  const filters = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
-  const searching = filters.length > 0;
-  const filtered = useMemo(() => filterCatalog(categories, {
-    category, membership, sourceScope, browseMode, publisher, dateKind, view, modelScope,
-  }), [categories, category, membership, sourceScope, browseMode, publisher, dateKind, view, modelScope]);
-  const index = useMemo(() => searching ? catalogSearchIndex(filtered, custom.descriptions, providers) : null,
-    [filtered, custom.descriptions, providers, searching]);
-  const unsearched = useMemo(() => {
-    const sections = searchCatalog(filtered, sourceScope, null, []);
-    return { sections, groups: browseGroups(sections, browseMode, dateKind) };
-  }, [filtered, sourceScope, browseMode, dateKind]);
-  const { sections, groups } = useMemo(() => {
-    if (!filters.length) return unsearched;
-    const sections = searchCatalog(filtered, sourceScope, index, filters);
-    return { sections, groups: browseGroups(sections, browseMode, dateKind) };
-  }, [filtered, sourceScope, index, filters, unsearched, browseMode, dateKind]);
-  const blocks = useMemo(() => groups.map(({ id, label, groups }) => ({
-    id, label, pages: catalogBlocks(groups),
-  })), [groups]);
-  const resultCount = sections.reduce((count, section) => count + section.models.length, 0);
-  const identityNotice = view==="objects" || view==="evaluations"
-    ? archivedFallbackQueryNotice(filters) || (view==="objects" ? catalogIdentityNotice(filters,sections) : "") : "";
+  const { sections, groups, blocks, resultCount, searching, filters, identityNotice, publishers, firstParty, filterKey } =
+    useCatalogResults(search, categories, custom.descriptions, providers);
   const detailSection = detail && categories.find(section => section.id === detail.category);
   const liveModel = detailSection && detailSection.models.find(model => model.id === detail?.original.id);
   const detailModel = liveModel ?? detail?.original;
@@ -104,10 +82,6 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
     combinationEvidenceLinks(detailSection.id,shownId,MODEL_CATEGORIES):[],[modal,participantOnly,liveModel,detailSection,shownId]);
   const editingBrand = providerBrand(editingProvider.trim());
 
-  const filterKey = JSON.stringify([
-    view, category, category === UNIVERSITY_CATEGORY ? membership : "all", modelScope, browseMode,
-    browseMode === "publisher" ? publisher : "", browseMode === "date" ? dateKind : "all", sourceScope,
-  ]);
   const { resultsRef, rememberFilters, markSearchEdit, rememberDetail, restoreDetail, forgetDetail, returnModelId } =
     useModelLibraryPosition(modal, detailId, Boolean(editing), filterKey, searching);
   const scrollRoot = modal ? resultsRef : null;

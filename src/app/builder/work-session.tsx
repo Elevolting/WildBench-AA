@@ -41,7 +41,7 @@ function describe(error: unknown) {
 async function load(identity: LibraryIdentity, ranking?: string, explicit = false) {
   const found = await identify();
   if (identity.id !== found.id) throw new Error("服务指向另一工作库，已停止连接。请检查目录或返回浏览器模式后重新选择。");
-  const [{ SampleLibrary }, { currentExample: example }] = await Promise.all([import("./studio/sample-library"), import("./ranking-snapshot-data")]);
+  const [{ SampleLibrary }, { currentExample: example }] = await Promise.all([import("./studio/sample-library"), import("../../shared/catalog/ranking-snapshot-data")]);
   bindLibrary(found.id);
   try {
     const library = await SampleLibrary.join(example, ranking, found, explicit);

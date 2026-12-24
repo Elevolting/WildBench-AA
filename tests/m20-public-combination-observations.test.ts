@@ -1,11 +1,11 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {MODEL_CATEGORIES, RECORD_CATEGORIES} from "../src/app/builder/model-preset-catalog";
-import {canRank, participantCatalogKind, catalogSearchIndex, searchCatalog} from "../src/app/builder/_catalog/model-library-filter";
+import {MODEL_CATEGORIES, RECORD_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
+import {canRank, participantCatalogKind, catalogSearchIndex, searchCatalog} from "../src/shared/catalog/model-library-filter";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
-import {combinationObservationsForCard, PUBLIC_COMBINATION_CARDS} from "../src/app/builder/public-combination-observations";
-import {benchmarksForModel} from "../src/app/builder/model-benchmark-library";
-import {LEADERBOARD_PRESETS} from "../src/app/builder/leaderboard-presets";
+import {combinationObservationsForCard, PUBLIC_COMBINATION_CARDS} from "../src/shared/catalog/public-combination-observations";
+import {benchmarksForModel} from "../src/shared/catalog/model-benchmark-library";
+import {LEADERBOARD_PRESETS} from "../src/shared/catalog/leaderboard-presets";
 
 test("dated public combinations are searchable read-only records, not new runs or participant options",()=>{
   const records=RECORD_CATEGORIES.find(s=>s.id==="public-combination")!;

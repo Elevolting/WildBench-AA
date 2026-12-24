@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { readSubmissionReference, searchSubmissionReferences } from "../agent-benchmark-results";
+import { readSubmissionReference, searchSubmissionReferences } from "../../../shared/catalog/agent-benchmark-results";
 import type { SubmissionReference } from "../../../shared/participant-submission-scope";
 
 export function SubmissionFacts({record:r}:{record:SubmissionReference}) {

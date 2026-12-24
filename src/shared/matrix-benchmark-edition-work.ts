@@ -1,4 +1,3 @@
-import { readDocumentJson } from "./document-json";
 import { benchmarkEditionMatrixType, readBenchmarkEditionMatrixWork, writeBenchmarkEditionMatrixWork,
   type BenchmarkEditionMatrixWork } from "./charts/benchmark-edition-matrix-work";
 
@@ -10,12 +9,6 @@ const digest = /^[a-f0-9]{64}$/;
 export function isBenchmarkEditionMatrixWorkEnvelope(value: unknown): boolean {
   return value !== null && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "type") &&
     (value as { type: unknown }).type === benchmarkEditionMatrixType;
-}
-
-export function isBenchmarkEditionMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isBenchmarkEditionMatrixWorkEnvelope(readDocumentJson(text)); }
-  catch { return false; }
 }
 
 export function normalizeBenchmarkEditionMatrixWorkDocument(text: string): string {

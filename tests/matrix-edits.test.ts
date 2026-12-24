@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reconcileSensitivity, selectWaterfallRow } from "../src/app/builder/studio/_matrix/matrix-chart-selections";
+import { reconcileSensitivity, selectWaterfallRow } from "../src/shared/matrix-chart-selections";
 import { draftStorageKey, matrixDocumentOptions, matrixWorkId } from "../src/app/builder/studio/_matrix/matrix-directory";
 import { mergeMatrixRow, withoutMeasure, withoutRow } from "../src/app/builder/studio/_matrix/matrix-edits";
 import { matrixPublication, publishedMatrixMarkdown } from "../src/app/builder/studio/_matrix/matrix-publication";
 import { matrixPosterLayout } from "../src/app/builder/studio/_matrix/matrix-poster-layout";
-import { defaultMatrixPresentation, readMatrixPresentation, replacementPresentation } from "../src/app/builder/matrix-presentation";
+import { defaultMatrixPresentation, readMatrixPresentation, replacementPresentation } from "../src/shared/matrix-presentation";
 import {
   defaultMatrixAppearance, parseMatrixCellEdit, prepareMatrixWrite, readMatrixFile, serializeMatrixDraft, serializeMatrixFile, type MatrixDraft,
 } from "../src/app/builder/matrix-store";

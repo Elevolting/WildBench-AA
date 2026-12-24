@@ -1,9 +1,9 @@
 import lineageDetails from "./generated/model-lineage-details.json";
 import { resolveModelLineage } from "./model-base-publishers";
-import type { LineageIdentity, ModelLineageBase } from "./model-lineage-types";
+import type { LineageIdentity, ModelLineageBase } from "../../shared/catalog/model-lineage-types";
 
 export { visibleBasePublishers } from "./model-base-publishers";
-export type { ModelLineageBase } from "./model-lineage-types";
+export type { ModelLineageBase } from "../../shared/catalog/model-lineage-types";
 
 interface LineageDetails {
   intermediateSources: readonly { repo: string; revision?: string; url?: string }[];

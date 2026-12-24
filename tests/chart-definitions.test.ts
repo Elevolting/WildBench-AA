@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chartDefinitions, chartFamilies, selectableRowIndices, supportsModelSelection } from "../src/shared/charts/chart-definitions";
-import { chartKinds, readChartSpec, tracksEditedValues } from "../src/app/builder/chart-library/chart-spec";
+import { chartKinds, readChartSpec, tracksEditedValues } from "../src/shared/charts/chart-spec";
 import { chartExamples } from "../src/app/builder/chart-library/examples";
 
 test("each registered kind has one navigation entry and one built-in example", () => {

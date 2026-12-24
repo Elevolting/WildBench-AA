@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { defaultLeaderboardStore } from "../src/app/builder/leaderboard-store";
 import type { LeaderboardStorage } from "../src/app/builder/leaderboard-storage";
 import { applyStudioDraft, editRankingRow, editStudioRanking, type StudioRankingDraft } from "../src/app/builder/studio/_ranking/studio-ranking-session";

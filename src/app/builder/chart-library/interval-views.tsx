@@ -10,8 +10,8 @@ import { ChartReadout } from "../chart-tooltip";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { chartTheme } from "../chart-theme";
 import { ModelAxisTick, modelAxisLayout } from "../model-axis-tick";
-import { formatValue, type BoxChartSpec, type ChartMeasure, type IntervalChartSpec } from "./chart-spec";
-import { boxColumns } from "./box-columns";
+import { formatValue, type BoxChartSpec, type ChartMeasure, type IntervalChartSpec } from "../../../shared/charts/chart-spec";
+import { boxColumns } from "../../../shared/charts/box-columns";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./library.module.css";
 

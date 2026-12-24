@@ -1,4 +1,4 @@
-import { AA_ASTRA_OBSERVATION as snapshot, ASTRA_RELEASE_NOTES, type AstraCardReference } from "../astra-standard-observations";
+import { AA_ASTRA_OBSERVATION as snapshot, ASTRA_RELEASE_NOTES, type AstraCardReference } from "../../../shared/catalog/astra-standard-observations";
 
 export function AstraObservationPanel({ source, className }: { source: AstraCardReference; className?: string }) {
   const aaFamily = `https://artificialanalysis.ai/models/gpt-${source.generation.replace(".","-")}-astra`;

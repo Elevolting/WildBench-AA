@@ -1,7 +1,7 @@
 import { figureSurface, studioFigure, studioFigureDefaults, tint } from "../../figure-paint";
 import { scopedFigure, type FigureMode } from "../../figure-scope";
 import type { MatrixAppearance } from "../../../../shared/matrix-document";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 
 export const rankRoles = ["第 1 名", "第 2–3 名", "第 4 名起", "参评未测", "未参评"] as const;
 export const rankColors = ["#6d28d9", "#a78bfa", "#c4b5fd", "#64748b", "#e2e8f0"] as const;

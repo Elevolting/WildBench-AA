@@ -31,7 +31,7 @@ test("joined interval keeps same exact op after double loss; only verification m
   const { payload } = planEditableIntervalMatrixCopy(chart, undefined, (d, i) => d + "-joined-pending-" + i);
   const original = writeIntervalMatrixWorkDocument(payload);
   for (const work of [id, other]) store.save({ id: work, body: { id: work, kind: "matrix", document: original },
-    baseVersion: 0, operationId: "seed-" + work }, undefined, undefined, library);
+    baseVersion: 0, operationId: "seed-" + work }, { library });
   const actualFetch = globalThis.fetch, storage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const bookmarks = new Map<string, string>();
   Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {

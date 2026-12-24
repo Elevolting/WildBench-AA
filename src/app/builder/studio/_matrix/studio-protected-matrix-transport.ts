@@ -1,12 +1,12 @@
+import { singleWrite, type WorkAttempt } from "../../work-attempt";
 import { apiPrefix } from "../../../../shared/import-api";
 import { intervalMatrixWorkHeader } from "../../../../shared/matrix-interval-work";
 import { itemsRoute, type Item } from "../../../../shared/work-items";
 import { validId } from "../../../../shared/work-library";
-import { joinedDirectory } from "../../joined-item";
+import { readActiveHead } from "../../live-work-head";
 import { storageDigest } from "../../storage-receipts";
-import { joinedHeaders } from "../../work-session-headers";
+import { joinedHeaders, pinWorkDestination } from "../../work-session-headers";
 import { WorkConflict } from "../work-client";
-import { activeLinkedWork, linkedAttempt, type LinkedAttempt } from "./studio-linked-work";
 
 export class ProtectedMatrixWriteRefused extends WorkConflict {}
 export class ProtectedMatrixSaveUnconfirmed extends WorkConflict {}
@@ -14,7 +14,11 @@ export class ProtectedMatrixSaveUnconfirmed extends WorkConflict {}
 type Alive = () => boolean;
 type Receipt = { acceptedVersion: number; operationId: string };
 type Lane<T> = {
-  mode: string; idPrefix: string; creationPrefix: string; conflictCode: string; label: string;
+  mode: string; idPrefix?: string; creationPrefix: string; conflictCode: string; label: string;
+  conflictMessage: string;
+  Refused: typeof ProtectedMatrixWriteRefused;
+  Unconfirmed: typeof ProtectedMatrixSaveUnconfirmed;
+  editIdentity?: { prefix: string; fields: readonly string[] };
   read(wire: string): T;
   write(value: T): string;
   libraryOf(value: T): string;
@@ -24,10 +28,11 @@ type Lane<T> = {
 /** Shared exact-read/one-write protocol for independently scoped matrix formats.
  * Ordinary work-client merging and reads are never used for the protected body. */
 export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
-  function scope(library: string, id: string, current: Alive) {
+  function scope(library: string, id: string, current: Alive | undefined) {
+    const bound = pinWorkDestination(library);
     const check = () => {
-      if (!validId(library) || !validId(id) || !id.startsWith(lane.idPrefix) ||
-          joinedHeaders()["X-WildBench-Library"] !== library || !current()) {
+      if (!validId(library) || !validId(id) || (lane.idPrefix && !id.startsWith(lane.idPrefix)) ||
+          !bound() || (current && !current())) {
         throw new WorkConflict("工作库、" + lane.label + "作品或本次操作已变化，请重新核对。");
       }
     };
@@ -42,12 +47,12 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
     return value;
   }
 
-  async function prove(library: string, id: string, current: Alive,
-    accept: (item: Item) => boolean = () => true, receipt?: Receipt): Promise<Item> {
+  async function prove(library: string, id: string, current: Alive | undefined,
+    accept?: (item: Item) => boolean, receipt?: Receipt): Promise<Item> {
     const { check, headers, path } = scope(library, id, current);
-    const active = activeLinkedWork(await joinedDirectory(), id, "matrix");
+    const active = await readActiveHead({ library, id, kind: "matrix" });
     check();
-    if (!active) throw new WorkConflict("指定作品不在原库活动目录。");
+    if (!active) throw new WorkConflict(lane.label + "作品不在当前活动目录。");
     const response = await fetch(path, { headers, cache: "no-store", signal: AbortSignal.timeout(8000) });
     const item = await response.json() as Item;
     check();
@@ -56,7 +61,7 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
       throw new WorkConflict("未能核对指定保护作品、活动版本与完整正文。");
     }
     own(item.body.document, library);
-    if (!accept(item)) throw new WorkConflict("指定保护作品正文与本次操作不符。");
+    if (accept && !accept(item)) throw new WorkConflict("指定保护作品正文与本次操作不符。");
     if (receipt) {
       const { acceptedVersion, operationId } = receipt;
       if (!validId(operationId) || !Number.isSafeInteger(acceptedVersion) || acceptedVersion < 1 || acceptedVersion > item.version) {
@@ -70,19 +75,19 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
         throw new WorkConflict("原操作的回执与活动版本不符。");
       }
     }
-    const latest = activeLinkedWork(await joinedDirectory(), id, "matrix");
+    const latest = await readActiveHead({ library, id, kind: "matrix" });
     check();
     if (latest?.version !== item.version) throw new WorkConflict("作品活动版本已变化，请重新读回。");
     return item;
   }
 
-  function read(library: string, id: string, current: Alive = () => true) { return prove(library, id, current); }
+  function read(library: string, id: string, current?: Alive) { return prove(library, id, current); }
 
-  async function submit(library: string, item: Item, operationId: string, current: Alive): Promise<void> {
+  async function submit(library: string, item: Item, operationId: string, current: Alive | undefined): Promise<void> {
     const { id, version, body } = item, { check, headers, path } = scope(library, id, current);
     if (body.id !== id || body.kind !== "matrix" || !validId(operationId) || !Number.isSafeInteger(version) ||
         version < 0 || version >= Number.MAX_SAFE_INTEGER || operationId.startsWith(lane.creationPrefix) !== (version === 0)) {
-      throw new ProtectedMatrixWriteRefused("目标、原版本或操作标识无效，没有写入。");
+      throw new lane.Refused("目标、原版本或操作标识无效，没有写入。");
     }
     const document = lane.write(own(body.document, library));
     check();
@@ -94,13 +99,13 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
     const issue = await response.json().catch(() => null);
     check();
     if (issue?.error === lane.conflictCode) {
-      throw new ProtectedMatrixWriteRefused("原图、原始绑定或框选已变化，没有写入，请重新核对。");
+      throw new lane.Refused(lane.conflictMessage);
     }
     if (response.status === 403 || issue?.error === "LIBRARY_CHANGED") {
-      throw new ProtectedMatrixWriteRefused("工作库未加入或已切换，没有写入。");
+      throw new lane.Refused("工作库未加入或已切换，没有写入。");
     }
     if ([400, 413, 415, 422].includes(response.status)) {
-      throw new ProtectedMatrixWriteRefused(lane.label + "格式未通过核对，没有写入。");
+      throw new lane.Refused(lane.label + "格式未通过核对，没有写入。");
     }
     throw new Error("未收到可核对的保存回执。");
   }
@@ -113,18 +118,20 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
     return lane.write(next);
   }
 
-  async function editOperation(library: string, base: Item, nextWire: string, current: Alive = () => true) {
+  async function editOperation(library: string, base: Item, nextWire: string, current?: Alive) {
     const { check } = scope(library, base.id, current);
     const raw = checked(library, base, nextWire);
-    const digest = await storageDigest(JSON.stringify(["studio-protected-matrix-edit-v1", lane.mode, library, base.id, base.version, raw]));
+    // The original metric format predates the shared operation namespace. Keep its exact receipt identity.
+    const { prefix, fields } = lane.editIdentity ?? { prefix: "studio-matrix-edit-", fields: ["studio-protected-matrix-edit-v1", lane.mode] };
+    const digest = await storageDigest(JSON.stringify([...fields, library, base.id, base.version, raw]));
     check();
     if (!digest) throw new WorkConflict("无法核对本次编辑的稳定操作标识。");
-    return "studio-matrix-edit-" + digest;
+    return prefix + digest;
   }
 
-  function prepareSave(library: string, base: Item, nextWire: string, operationId: string, current: Alive = () => true): LinkedAttempt<Item> {
+  function prepareSave(library: string, base: Item, nextWire: string, operationId: string, current?: Alive): WorkAttempt<Item> {
     const { id, version, body } = base, { check } = scope(library, id, current);
-    if (!validId(operationId) || operationId.startsWith(lane.creationPrefix)) throw new WorkConflict("原值编辑操作标识无效。");
+    if (!validId(operationId) || operationId.startsWith(lane.creationPrefix)) throw new WorkConflict("作品编辑操作标识无效。");
     const previous = body.document, next = checked(library, base, nextWire), noop = next === previous;
     const expected = noop ? version : version + 1;
     const matches = (item: Item, v: number, raw: string) => item.version === v && item.body.document === raw;
@@ -134,18 +141,20 @@ export function createProtectedMatrixTransport<T>(lane: Lane<T>) {
           noop ? undefined : { acceptedVersion: expected, operationId });
       } catch (cause) {
         check();
-        throw new ProtectedMatrixSaveUnconfirmed("本次保存未能核实，保留输入；只核对原操作，不会再发送。", { cause });
+        throw new lane.Unconfirmed("本次保存未能核实，已保留输入。请只读核对原操作。", { cause });
       }
     }
-    return linkedAttempt(async () => {
+    return singleWrite(async () => {
+      check();
       const head = await read(library, id, current);
+      check();
       if (!matches(head, version, previous)) {
         if (!noop && matches(head, expected, next)) return verify();
         throw new WorkConflict("活动作品已变化，保留草稿，不覆盖。");
       }
       if (noop) return head;
       try { await submit(library, { id, version, body: { id, kind: "matrix", document: next } }, operationId, current); }
-      catch (problem) { check(); if (problem instanceof ProtectedMatrixWriteRefused) throw problem; }
+      catch (problem) { check(); if (problem instanceof lane.Refused) throw problem; }
       return verify();
     }, verify);
   }

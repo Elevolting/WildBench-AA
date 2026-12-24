@@ -1,7 +1,7 @@
 import { RANKING_MODEL_LIMIT, type RankedModel, type RankingDataset } from "../../../../shared/ranking";
 import { manualSource, retainMeasurement } from "../../../../shared/score-measurement";
 import { updateBoardDataset } from "../../leaderboard-store";
-import type { ModelPreset } from "../../model-preset-entries";
+import type { ModelPreset } from "../../../../shared/catalog/model-preset-entries";
 import { useModelLabelDrafts } from "../../_leaderboards/model-label-drafts";
 import { useSyncExternalStore } from "react";
 import { useNewRankingRows } from "../../new-ranking-row";

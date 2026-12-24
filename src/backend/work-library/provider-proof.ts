@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readAsset } from "../../shared/work-items";
 import { unpack } from "./images";
-import type { DatabaseSync, SaveRequest, Snapshot } from "./store";
+import { readTransaction, type DatabaseSync } from "./database";
+import type { SaveRequest, Snapshot } from "./revisions";
 
 const token = /^provider-(?:([0-9a-f]{64})-)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const fields = ["alias", "color", "logo"] as const;
@@ -51,14 +52,9 @@ export function providerWrite(db: DatabaseSync, request: SaveRequest, batch: str
   return prior ? project(request.id, prior.body)?.name === next.name : !request.baseVersion && !next.removed;
 }
 
-function read<T>(db: DatabaseSync, fn: () => T) {
-  db.exec("BEGIN");
-  try { return fn(); } finally { db.exec("COMMIT"); }
-}
-
 export function providerReceipt(db: DatabaseSync, id: string, operation: string, batch: string) {
   if (!matches(operation, batch)) return null;
-  return read(db, () => {
+  return readTransaction(db, () => {
     const row = db.prepare(`SELECT c.version, h.body, r.version AS accepted
       FROM work_catalog c JOIN revisions h ON h.id=c.id AND h.version=c.version
       LEFT JOIN revisions r ON r.id=c.id AND r.operation_id=?
@@ -83,7 +79,7 @@ export function providerProof(db: DatabaseSync, id: string, from: number, to: nu
       ![...fields, "create", "remove", "undo"].includes(field) ||
       (undo && (!operation || !matches(operation, batch))) ||
       (to > from && (field === "create" || field === "remove" || (undo && from === 1)))) return false;
-  return read(db, () => {
+  return readTransaction(db, () => {
     const start = undo && from < to ? from - 1 : from;
     const rows = db.prepare(`SELECT r.version,r.operation_id,
         CASE WHEN length(CAST(r.body AS BLOB))<=? THEN r.body END AS body

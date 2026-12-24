@@ -1,7 +1,7 @@
 import { entryHeader, entryModelHeader } from "../../shared/participant-table";
 import { matrixExchangeCell, matrixExchangeSource, type CsvMatrixContext } from "../../shared/participant-matrix-table";
 import { csvCell } from "../../shared/delimited-table";
-import type { MetricChartSpec } from "./chart-library/chart-spec";
+import type { MetricChartSpec } from "../../shared/charts/chart-spec";
 import type { WeightedRowResult } from "./weighted-ranking";
 import { csvFormats, csvRoles, participantMatrixHeader } from "../../shared/matrix-import";
 import { draftStorageKey } from "./studio/_matrix/matrix-directory";

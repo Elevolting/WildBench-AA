@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { formatExactValue } from "../../chart-library/chart-spec";
+import { formatExactValue } from "../../../../shared/charts/chart-spec";
 import motion from "../../motion.module.css";
 import { retainDialogEntrance } from "../../dialog-entry-motion";
 import type { WeightedRowResult } from "../../weighted-ranking";

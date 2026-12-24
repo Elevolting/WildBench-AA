@@ -9,7 +9,7 @@ import { libraryIdentity } from "../src/backend/work-library/identity";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 import { SampleLibrary } from "../src/app/builder/studio/sample-library";
 import { pendingImports, prepareImport, type RankingImport } from "../src/app/builder/studio/ranking-import";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 
 async function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "resume-"));

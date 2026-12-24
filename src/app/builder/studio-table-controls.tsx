@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import motion from "./motion.module.css";
 
 export function StudioRowVisibility({ testId, name, hidden, onToggle }: {
@@ -10,7 +11,7 @@ export function StudioRowVisibility({ testId, name, hidden, onToggle }: {
   onToggle: () => void;
 }) {
   const label = `${hidden ? "显示" : "隐藏"} ${name}`;
-  return <button type="button" className={`${styles.rowVisibility} ${motion.interactivePill}`} data-testid={testId}
+  return <button type="button" className={`${fieldStyles.rowVisibility} ${motion.interactivePill}`} data-testid={testId}
     aria-pressed={hidden} aria-label={label} title={label} onClick={onToggle}>
     {hidden ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
   </button>;
@@ -18,7 +19,7 @@ export function StudioRowVisibility({ testId, name, hidden, onToggle }: {
 
 export function StudioHiddenRows({ id, count, onShowAll }: { id: string; count: number; onShowAll: () => void }) {
   if (count === 0) return null;
-  return <span className={styles.hiddenRowsControl}>
+  return <span className={fieldStyles.hiddenRowsControl}>
     <span role="status">已隐藏 {count} 项</span>
     <span aria-hidden="true">·</span>
     <button type="button" id={id} className={styles.chipBtn} onClick={onShowAll}>全部显示</button>
@@ -35,7 +36,7 @@ export function StudioColumnHeader({ id, label, value, placeholder, maxLength, o
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? value;
-  return <span className={styles.columnHeader}>
+  return <span className={fieldStyles.columnHeader}>
     <input id={id} type="text" data-studio-column-header title="点击直接修改列名" aria-label={label}
       value={text} placeholder={placeholder} maxLength={maxLength}
       onChange={event => {

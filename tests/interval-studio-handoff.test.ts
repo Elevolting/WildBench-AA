@@ -22,7 +22,7 @@ test("only the explicit joined Studio startup uses private interval GET; ordinar
     rows:[{name:"同名",provider:"合成",low:-2,value:0,high:2,samples:0,rankRange:"2–4"}]};
   const raw=writeIntervalMatrixWorkDocument(planEditableIntervalMatrixCopy(source,undefined,(dim,i)=>dim+"-handoff-"+i).payload);
   const id="interval-handoff";
-  store.save({id,baseVersion:0,operationId:"interval-initial",body:{id,kind:"matrix",document:raw}},undefined,undefined,library);
+  store.save({id,baseVersion:0,operationId:"interval-initial",body:{id,kind:"matrix",document:raw}}, { library });
   const app=createServerApp({version:"test",buildId:"m17-interval-handoff"},null,store);
   bindLibrary(library);
   let writes=0, privateReads=0;

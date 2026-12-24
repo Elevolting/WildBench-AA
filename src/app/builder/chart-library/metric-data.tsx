@@ -1,8 +1,8 @@
 import { selectableRowIndices, supportsModelSelection } from "../../../shared/charts/chart-definitions";
 import { ChartDataTable, exact, measureHeading } from "../chart-data-table";
 import { matrixRowLabels } from "../matrix-row-labels";
-import { chartLabels, formatValue, type MetricChartSpec, type BenchmarkEditionsChartSpec } from "./chart-spec";
-import type { ChartAppearance } from "./chart-document";
+import { chartLabels, formatValue, type MetricChartSpec, type BenchmarkEditionsChartSpec } from "../../../shared/charts/chart-spec";
+import type { ChartAppearance } from "../../../shared/charts/chart-document";
 import type { ChartChoiceValues } from "./chart-preview";
 import { columnMeasureIndex } from "./metric-views";
 import { segmentShare, segmentTotal } from "./metric-grouped-bars";

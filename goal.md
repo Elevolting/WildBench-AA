@@ -1,10 +1,24 @@
-# WildBench-AA 本机重构与界面优化
+# WildBench-AA 2.0.0 重构与交付
 
-**本轮目标**　从本机补验和重构推进至 M24。在桌面和窄屏上编辑同一份榜单，保留跨库隔离、撤销和旧稿兼容。让助手能查证来源、预览修改，在人确认后按冻结版本制图和导出。
+**目标**　在桌面和窄屏上编辑同一份作品，保留跨库隔离、撤销和旧稿兼容。人工操作与 MCP 共用目录、数据校验、写入和出图规则。正式版面向 `main`，交付 Windows x64 便携包，现用安装、候选版和个人作品保持原状。
+
+## 2.0.0 实现与验证
+
+本轮基于已并入 `dev` 的 [M24 界面修订](https://github.com/Elevolting/WildBench-AA/commit/6875107c35724a55af4fa84b5ff977f563b7e3ce)。以下是开发树的验证范围。主线与远端状态分别以对应提交为准，包内 `release.json` 记录打包时的源码提交、版本和构建 ID。使用方法见[编辑与导出](README.md#编辑与导出)、[本机 MCP](docs/2.0.0-local-delivery.md#本机-mcp)和[连接与导出排障](docs/2.0.0-local-delivery.md#连接和导出排障)。
+
+| 范围 | 实现与核验 |
+|---|---|
+| 模块与目录 | [共享目录](src/shared/catalog)由界面和 MCP 直接引用。目录查询先筛选再投影，搜索索引按需建立。对照 4,149 张对象卡，检查来源、分组与同名档位。 |
+| 工作库与文件 | 分开连接管理、存储结构、[保存准备](src/backend/work-library/prepare-save.ts)、[追加修订](src/backend/work-library/append-revision.ts)和[错误映射](src/backend/work-library/http-errors.ts)。实测提交失败回滚。启动器、作品中心和 MCP 复用便携文档解析，拒绝损坏的 UTF-8、重复字段与身份不符的作品。 |
+| 编辑与恢复 | 作品中心、图表库、外框、单榜表格、矩阵和模型卡按职责拆分。切换库再返回时，原连接的编辑与导出失效。断网后核对简介、用途与双项待稿，分别只写一版。手改矩阵值和撤销时同步核对引用。 |
+| 界面与画布 | [工作台主题](src/app/workspace-theme.css)统一导航、工具、焦点和对话框。纸张保留独立配色。检查窄屏、旋转、平移、缩放、亮暗切换及延迟保存时的焦点。 |
+| 生成与导出 | [图纸绘制](src/app/builder/chart-library/chart-library-artwork.tsx)供预览和成品复用。[分页导出](src/app/builder/studio/paged-png.ts)固定作品与倍率，中途变化时停止下载。MCP 批次共用浏览器，逐图隔离。四张组合图在同一浏览器下与 390、1440 像素窗口的界面导出逐字节相同。 |
+
+验证使用独立工作库和合成样例。手机尺寸与触控为浏览器模拟。实体手机、读屏器实机和独立用户验收未覆盖。
 
 ## 本机候选进度
 
-2026 年 12 月 24 日，Windows x64 本机候选为 `2.0.0-rc.3`，M24 界面与工作库修订构建 `SPq_0GLQ3UavXhM5DAqn4`。保留重构前的候选 `lRt4gAGPiYF_N38-sFYBH` 作为对照。使用方法见[键盘编辑和数据表](README.md#本机候选版的编辑与导出)、[本机 MCP](docs/2.0.0-local-delivery.md#本机-mcp)和[连接与导出排障](docs/2.0.0-local-delivery.md#连接和导出排障)。
+以下记录保留 `2.0.0-rc.3` 阶段的验证范围。Windows x64 的 M24 界面与工作库修订构建为 `SPq_0GLQ3UavXhM5DAqn4`，重构前的候选 `lRt4gAGPiYF_N38-sFYBH` 用于对照。
 
 | 范围 | 已实现与本机验证 |
 |---|---|
@@ -14,7 +28,7 @@
 | M23 | v17 的旧确认遇到界面已保存的 v18 后被拒绝。重新确认写入 v19，断开连接后按回执重查没有重复写入。v20 撤销分数并保留成本，v21 恢复历史。 |
 | M24 | 从已确认的单榜 v21 和矩阵 v1 制作组合榜、对照矩阵、增益图和分布图。PNG、CSV、发布 JSON 和可编辑 JSON 已打开核对。已验证同名文件保护、取消、单项重试及批次去重。界面把图表改到 v2 后，原回执导出的 PNG 和可编辑 JSON 与首版逐字节相同。 |
 
-### 本机排障与重构
+### rc.3 本机排障与重构
 
 - 总览与 MCP 用同一组筛选和计价函数。搜索时隐藏私有端点，核对每任务耗时和预算时保留完整身份。独立端点没有记录时不再套用同名旧榜的耗时或成本。
 - Studio 先查目录，再创建或打开单榜。首导确认只写一次，未再请求不存在的详情。打开和导入共用活动版本复核，回收站提示优先于普通版本冲突。目录、作品元数据和 MCP 共用来源归属规则，双来源图仍核对两个库标识。
@@ -28,19 +42,17 @@
 
 - 有框图和普通图共用画布外的工具栏。预检与单柱编辑继承工作台样式。普通白底图在暗色工作台下打开预检，标题和按钮已可读，缩窗后可按 Esc 逐层返回。390 像素窗口内，表格名称输入框由 21 像素加宽至 194 像素。新建、改标题和改单柱样式后键盘焦点回到操作处。保存时移到其他控件的焦点得以保留。
 
-本轮完成 lint、类型检查和生产构建。共享写入层修正后的仓库测试共 1,538 项，通过 1,537 项，Windows 跳过一项真实只读目录权限检查。随后复测了提取回执函数、矩阵表头、预检窗口和编辑焦点等变化。Chrome 与 Firefox 桌面、窄屏回读 4 类成品，Computer Use 从普通入口核对单榜 v22、冻结 v21、矩阵、图表和无框图暗色预检。最终包 `SPq_0GLQ3UavXhM5DAqn4` 复用了相同服务端的冲突、撤销和批次记录，重新用真实协议导出 4 张 PNG 并逐张与界面核对。
+rc.3 阶段完成 lint、类型检查和生产构建。共享写入层修正后的仓库测试共 1,538 项，通过 1,537 项，Windows 跳过一项真实只读目录权限检查。随后复测了提取回执函数、矩阵表头、预检窗口和编辑焦点等变化。Chrome 与 Firefox 桌面、窄屏回读 4 类成品，Computer Use 从普通入口核对单榜 v22、冻结 v21、矩阵、图表和无框图暗色预检。候选包 `SPq_0GLQ3UavXhM5DAqn4` 复用了相同服务端的冲突、撤销和批次记录，重新用真实协议导出 4 张 PNG 并逐张与界面核对。
 
-手机触控和视口使用浏览器模拟。实体手机、读屏器实机和独立用户验收仍未完成。演示数据均为合成样例。
+从 M20 R44 经本地重构 `ce7c2de`、单榜键盘支持 `c63219d` 到 M24 修订 `6875107`，候选源码已合入并推至 `dev`。早期构建 ID 和测试计数只适用于各自的候选版本。
 
-交接时已确认推至 `dev` 的节点为 M20 R44。其后本地有重构 `ce7c2de` 与单榜键盘支持 `c63219d`。封装本机候选包时，M21–M24 在开发树完成增量验证，尚未合并、更新安装或推送。源码以正式仓库 `dev` 及其远端提交为准，安装版本以对应目录的 `release.json` 为准。保留原安装和个人作品，未发布正式版。
-
-## 开工与交接
+## 本机交接基线
 
 2026 年 12 月 24 日北京时间 04:00 从本机新对话开始。先读 [项目约定](AGENTS.md)、[设计交接](docs/design-handoff.md)、[本地运行](docs/2.0.0-local-delivery.md)、[知识库核验](docs/m20-source-audit.md) 和受影响的源码。原 Vic 已停工。历史文档中的云端安排、开发时长和旧版安装状态不作为本次启动条件。
 
 | 用途 | 版本与位置 | 已知状态 |
 |---|---|---|
-| 唯一开发树 | 当前目录，分支 `m20-local-rc3`，基于 [M20 R44](https://github.com/Elevolting/WildBench-AA/commit/a9834989067ab18885688ada1aad1409420e8e42) | M20 已补验，M24 本机候选已构建 |
+| 唯一开发树 | 任务分支 `m20-local-rc3`，基于 [M20 R44](https://github.com/Elevolting/WildBench-AA/commit/a9834989067ab18885688ada1aad1409420e8e42) | M20 已补验，M24 已归入 `dev` |
 | M18 对照 | 同级目录 `WildBench-AA-m18-check`，[R71b](https://github.com/Elevolting/WildBench-AA/commit/08e9e7f600600a1c2a7485da2920c0db64b8d921) | 原源码保持不变，单独验收 |
 | M19 对照 | 同级目录 `WildBench-AA-m19-check`，[R25c](https://github.com/Elevolting/WildBench-AA/commit/fab4e657c035e112026bc1054ed4efbb71cc0291) | 原源码保持不变，单独验收 |
 
@@ -76,9 +88,9 @@
 
 从图表库排名数值表开始。复现组用短标题和约 50 字符的中英混排标题，单位 ms，列内含 123456、74.375、0 和缺测。把整数位最长与小数位最长的值分在不同行。开关小数对齐，切换无格线、1 px 与 4 px 列线，分别自动适配和手动调整。记录草稿列宽、最终列宽、数值与边框间距、换行和导出尺寸。
 
-**待验证的差异。** [自动适配](src/app/builder/figure-frame-editor.tsx#L366) 取 Canvas 文字宽度、字距、左右内边距再加 1 px。[排名表](src/app/builder/chart-library/rank-view.tsx#L92) 同时取自定义宽度和估算下限，[数字绘制](src/app/builder/figure-frame-render.ts#L50) 还为小数尾部预留空间，[列线](src/app/builder/figure-frame-layout.module.css#L130) 可变。现有下限可能已覆盖偏差。先确认是哪一步发生变化，再决定是否改动。
+**列宽规则**　[自动适配](src/app/builder/frame-column-fields.tsx)按实际字体和字距测量，并计入左右内边距、边框和整列的最小宽度。小数对齐时取纸面上已预留尾数的宽度。[排名表](src/app/builder/chart-library/rank-view.tsx)把[数字绘制](src/app/builder/figure-frame-render.ts)的宽度下限和[列线](src/app/builder/figure-frame-layout.module.css)计入布局，避免反复适配时叠加边框。
 
-- 区分字形、内容区、边框盒、原始画布和最终像素。核对 [字体完成时机](https://developer.mozilla.org/en-US/docs/Web/API/FontFaceSet/ready)、[Canvas 文字测量](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/measureText) 和 [DOM 边框盒](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect)。复用 [预览观察器](src/app/builder/figure-frame-content.tsx#L91) 和 [PNG 稳定尺寸检查](src/app/builder/chart-library/png-capture-layout.ts#L19)，避免多次取整或随意加像素。
+- 区分字形、内容区、边框盒、原始画布和最终像素。核对 [字体完成时机](https://developer.mozilla.org/en-US/docs/Web/API/FontFaceSet/ready)、[Canvas 文字测量](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/measureText) 和 [DOM 边框盒](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect)。复用 [预览观察器](src/app/builder/figure-frame-content.tsx) 和 [PNG 稳定尺寸检查](src/app/builder/chart-library/png-capture-layout.ts)，避免多次取整或随意加像素。
 - 桌面 1440 宽检查 100% 和 125% 缩放，390 × 844 检查触控，320 CSS px 检查工具栏重排。每次只改变一个变量。冷字体、热字体各留关键样例。表格需要横向浏览时限制在表内，保住列名和操作入口。参考 [W3C 回流要求及表格例外](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)。
 - **通过条件**　自动适配连续点两次不再改变宽度。保存重开后列宽和小数对齐不漂移。相同纸张和输出倍率下，导出尺寸、内容及边界不随编辑窗口变化。没有文字压线、裁字、无关页面横滚或导出控件残影。超长标题按约定换行。
 
@@ -86,16 +98,16 @@
 
 | 审查点 | 第一项改动与验证 |
 |---|---|
-| [恢复判定](src/backend/work-library/store.ts#L104) 与 [路由反馈](src/backend/work-library/routes.ts#L115) | 先列出 10 种恢复判定用到的来源、库、版本证明及错误码。挑两种确实同义的分支试合并，保留错误优先级。双来源图和区间图的证明逻辑各自保留。覆盖同库、异库、无效文档、历史还原。解析失败不得放行写入 |
-| [目录会话](src/app/builder/studio/use-work-folders.ts#L47) | 把可直接计算的展示值与网络同步分开。保留提交后绑定的访问身份和过期回执检查。复测 A→B→A 旧按钮零写、新按钮仅写一次、迟到回执不改新库。检查缓存不可用和内容损坏能否区分。复跑 `node --test tests/m20-work-folder-lease-regression.test.mjs` |
-| [身份绑定](src/backend/work-library/evaluation-changes.ts#L160) 与 [批次撤销](src/backend/work-library/evaluation-ledger.ts#L118) | 旧批次撤销只让未冲突行 85 回到 82，后来登记的新组合保持 0。身份改去再改回仍要拒绝旧撤销。重复递交不增版本，丢回执先只读查证 |
-| [界面样式](src/app/builder/builder.module.css) | 以数值表、模型选择器和工作目录为首批。统一字重、行高、控件高度、间距和焦点边框。按功能迁出实际重复的规则。保留 AA 风格、双库联动、图表独立主题和减少动效。暗色工作台导出“AA 经典白”仍是白底 |
+| [矩阵恢复](src/backend/work-library/matrix-protection.ts)、[图表恢复](src/backend/work-library/chart-protection.ts)与[路由反馈](src/backend/work-library/http-errors.ts) | 共用来源、库、版本和错误码校验。保留双来源图与区间图各自的证明逻辑。覆盖同库、异库、无效文档和历史还原。解析失败时不得写入 |
+| [目录会话](src/app/builder/studio/use-work-folders.ts) | 把可直接计算的展示值与网络同步分开。保留提交后绑定的访问身份和过期回执检查。复测 A→B→A 旧按钮零写、新按钮仅写一次、迟到回执不改新库。检查缓存不可用和内容损坏能否区分。复跑 `node --test tests/m20-work-folder-lease-regression.test.mjs` |
+| [身份绑定](src/backend/work-library/evaluation-changes.ts) 与 [批次撤销](src/backend/work-library/evaluation-ledger.ts) | 旧批次撤销只让未冲突行 85 回到 82，后来登记的新组合保持 0。身份改去再改回仍要拒绝旧撤销。重复递交不增版本，丢回执先只读查证 |
+| [界面样式](src/app/workspace-theme.css) | 以数值表、模型选择器和工作目录为首批。统一字重、行高、控件高度、间距和焦点边框。按功能迁出实际重复的规则。保留 AA 风格、双库联动、图表独立主题和减少动效。暗色工作台导出“AA 经典白”仍是白底 |
 
 每次只改一条行为链。用相同输入回放，确认确实减少维护点，避免用统一大函数遮蔽差异。举例来说，新增一种恢复来源时，开发者应该能指出哪一处决定准入、哪一处只负责呈现错误，测试能在遗漏错误映射时失败。
 
 性能复测固定浏览器、库、筛选词和视口。清空模型搜索、切组和图表重排各先预热一次，再在改动前后各测五次从输入到第二个动画帧的耗时，保留原始值和中位数。另记录正确结果首次出现的时刻、焦点和选中档位，避免把提早显示空列表计为提速。若同条件结果变慢，结合浏览器性能记录区分脚本、布局和绘制后再改。
 
-### 4. 交付判断和 M21 入口
+### 4. 阶段验收依据
 
 - 每个实证问题留一组修前、修后材料，注明入口、原值、断言、文件名及尚未覆盖的情况。复用未改变的验证结果。执行本轮适用的类型、测试与 lint，比较新增诊断和历史遗留。生产交付按项目规则运行 `npm run lint`、`npm run build` 并检查构建产物。记录未通过的命令和影响。
 - 先完成表格闭环、恢复和撤销保护、真实入口补验与样式回归，再推进 M21。若有未解决的跨库写入、旧稿损坏或导出错误，优先修复。只读打开、导出和取消均不增加作品版本。

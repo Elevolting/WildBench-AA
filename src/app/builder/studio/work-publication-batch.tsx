@@ -1,3 +1,4 @@
+import { downloadBlob } from "../download-blob";
 import { useRef, useState } from "react";
 import { batchTemplates, enqueuePublication, exportPublicationBatch, runPublicationBatch,
   type BatchJob, type BatchTemplate } from "../../../shared/publication-batch";
@@ -66,15 +67,7 @@ export function WorkPublicationBatch({ library, works }: { library: string; work
       } else if (finished) {
         const { name, bytes } = await exportPublicationBatch(jobs);
         if (!active()) return;
-        const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = name;
-        document.body.append(link);
-        try { link.click(); } finally {
-          link.remove();
-          window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-        }
+        downloadBlob(new Blob([bytes], { type: "application/zip" }), name);
       }
     } catch {
       if (active()) {

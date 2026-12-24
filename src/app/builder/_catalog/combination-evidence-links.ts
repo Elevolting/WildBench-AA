@@ -1,6 +1,6 @@
-import type { ModelCategory } from "../catalog-entities";
-import type { ModelPreset } from "../model-preset-entries";
-import { combinationObservationsForCard, fixedCombinationObservation, PUBLIC_COMBINATION_CARDS } from "../public-combination-observations";
+import type { ModelCategory } from "../../../shared/catalog/catalog-entities";
+import type { ModelPreset } from "../../../shared/catalog/model-preset-entries";
+import { combinationObservationsForCard, fixedCombinationObservation, PUBLIC_COMBINATION_CARDS } from "../../../shared/catalog/public-combination-observations";
 
 export interface CombinationEvidenceLink {
   view:"objects"|"evaluations";

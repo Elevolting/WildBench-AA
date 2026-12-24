@@ -1,5 +1,5 @@
 import { paints, type FigureStyle } from "../../../shared/figure-style";
-import { seriesColor } from "./chart-spec";
+import { seriesColor } from "../../../shared/charts/chart-spec";
 
 const dashes = ["solid", "7 4", "2 3", "9 3 2 3"];
 const symbols = ["circle", "square", "diamond"] as const;

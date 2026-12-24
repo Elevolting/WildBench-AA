@@ -1,10 +1,12 @@
+import { fail, invalid } from "./errors";
 import {validId} from "../../shared/work-library";
 import {readCombinationPublishRequest} from "../../shared/combination-publication-route";
 import {rankingProtocol,matrixProtocol,type EditionProtocol} from "./combination-publication-protocol";
 import {checkedEditionRecord} from "./combination-publication-record";
-import {localPublicationFormat,publicationTransaction,upgradePublicationFormat} from "./native-publications";
-import {sourceVersion,nativeIssue as invalid,nativeDigest,nativeHash,nativeDate} from "./native-visible-row";
-import type {DatabaseSync,Snapshot} from "./store";
+import {localPublicationFormat,upgradePublicationFormat} from "./native-publications";
+import {sourceVersion,nativeDigest,nativeHash,nativeDate} from "./native-visible-row";
+import { writeTransaction, readSnapshot, type DatabaseSync } from "./database";
+import type { Snapshot } from "./revisions";
 
 type Unpack=(row:Record<string,unknown>)=>Snapshot;
 function active(db:DatabaseSync,id:string,kind:"ranking"|"matrix"){
@@ -33,7 +35,7 @@ function editionStore<T>(protocol:EditionProtocol<T>){
     return {...result,edition};
   }
   function index(db:DatabaseSync,id:string){
-    return publicationTransaction(db,false,()=>{
+    return readSnapshot(db, () => {
       const schema=localPublicationFormat(db);if(!active(db,id,kind))return null;
       const rows=schema<13?[]:db.prepare("SELECT version,digest,publishedAt FROM work_publications WHERE id=? AND "+where+" ORDER BY version").all(id);
       const publications=rows.map(({version,digest,publishedAt},i)=>{
@@ -44,37 +46,38 @@ function editionStore<T>(protocol:EditionProtocol<T>){
   }
   function preview(db:DatabaseSync,id:string,version:number,includePublicSources:boolean,unpack:Unpack){
     if(!sourceVersion(version)||typeof includePublicSources!=="boolean")return invalid();
-    return publicationTransaction(db,false,()=>{
+    return readSnapshot(db, () => {
       const schema=localPublicationFormat(db),row=active(db,id,kind);if(!row)return null;
-      const source=unpack(row);if(source.version!==version)return invalid("VERSION_CONFLICT");
+      const source=unpack(row);if(source.version!==version)return fail("VERSION_CONFLICT");
       const snapshot=protocol.project(source,includePublicSources);
       return {schema,id,version,digest:nativeDigest(protocol.canonical(snapshot)),includePublicSources,snapshot};
     });
   }
   function read(db:DatabaseSync,id:string,version:number,unpack:Unpack){
     if(!sourceVersion(version))return invalid();
-    return publicationTransaction(db,false,()=>{
+    return readSnapshot(db, () => {
       const schema=localPublicationFormat(db);if(schema<13||!active(db,id,kind))return null;
       const value=record(db,id,version,unpack);return value?{schema,...value}:null;
     });
   }
   function save(db:DatabaseSync,library:string,id:string,raw:unknown,unpack:Unpack,verifyDeep:()=>void){
     const req=readCombinationPublishRequest(raw);
-    if(req.library!==library||req.workId!==id)return invalid("VERSION_CONFLICT");
-    return publicationTransaction(db,true,()=>{
+    if(req.library!==library||req.workId!==id)return fail("VERSION_CONFLICT");
+    if (db.isTransaction) invalid();
+    return writeTransaction(db, () => {
       const before=localPublicationFormat(db),row=active(db,id,kind);if(!row)return null;
-      if(row.version!==req.baseVersion)return invalid("VERSION_CONFLICT");
+      if(row.version!==req.baseVersion)return fail("VERSION_CONFLICT");
       const old=before<6?null:db.prepare("SELECT id FROM work_publications WHERE id=? AND version=?").get(id,req.baseVersion);
       if(old){
         const prior=before>=13?record(db,id,req.baseVersion,unpack):null;
         if(!prior||prior.confirmation.library!==library||prior.digest!==req.expectedDigest||
-          prior.confirmation.expectedSchema!==req.expectedSchema||prior.confirmation.includePublicSources!==req.includePublicSources)return invalid("VERSION_CONFLICT");
+          prior.confirmation.expectedSchema!==req.expectedSchema||prior.confirmation.includePublicSources!==req.includePublicSources)return fail("VERSION_CONFLICT");
         return {schema:before,...prior};
       }
-      if(before!==req.expectedSchema)return invalid("VERSION_CONFLICT");
+      if(before!==req.expectedSchema)return fail("VERSION_CONFLICT");
       const snapshot=protocol.project(unpack(row),req.includePublicSources);
       const body=protocol.canonical(snapshot),digest=nativeDigest(body);
-      if(digest!==req.expectedDigest)return invalid("VERSION_CONFLICT");
+      if(digest!==req.expectedDigest)return fail("VERSION_CONFLICT");
       if(before<13){verifyDeep();upgradePublicationFormat(db,before,13);}
       db.prepare("INSERT INTO work_publications(id,version,digest,publishedAt,body) VALUES(?,?,?,?,?)")
         .run(id,req.baseVersion,digest,new Date().toISOString(),body);

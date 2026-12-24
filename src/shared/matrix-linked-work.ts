@@ -1,4 +1,6 @@
-import { readDocumentJson, sameDocumentValue } from "./document-json";
+import { digestBytes } from "./document-digest";
+import { exactUtf8 } from "./document-text";
+import { exactNumberJsonWriter, readDocumentJson, readUniqueDocumentJson, sameDocumentValue } from "./document-json";
 import { readMatrixFile, serializeMatrixFile } from "./matrix-document";
 import { requireIntervalProjection } from "./matrix-interval-transfer";
 import { validId } from "./work-library";
@@ -11,11 +13,6 @@ export const linkedGalleryOperationPrefix = "gallery-linked-";
 
 export function isLinkedMatrixWorkEnvelope(input: unknown): boolean {
   return !!input && typeof input === "object" && Object.hasOwn(input, "type") && "type" in input && input.type === workType;
-}
-
-export function isLinkedMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isLinkedMatrixWorkEnvelope(readDocumentJson(text)); } catch { return false; }
 }
 
 export class LinkedMatrixWorkConflict extends Error {}
@@ -48,30 +45,7 @@ function fields(input: unknown, required: readonly string[], label: string, opti
   return input as Record<string, unknown>;
 }
 
-function json(input: unknown, indent?: number): string {
-  return JSON.stringify(input, (_, value) => {
-    if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
-      throw new TypeError("档位作品不能无损保存非有限数字或负零。");
-    }
-    return value;
-  }, indent);
-}
-
-function readStrict(text: string) {
-  const input = readDocumentJson(text);
-  const levels: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const seen = levels.at(-1);
-      if (seen?.has(key)) throw new TypeError("私有档位作品含重复字段。");
-      seen?.add(key);
-    }
-  }
-  return input;
-}
+const json = exactNumberJsonWriter("档位作品不能无损保存非有限数字或负零。");
 
 function expectExact(left: unknown, right: unknown, label: string) {
   try { requireIntervalProjection(left, right, label); requireIntervalProjection(right, left, label); }
@@ -127,7 +101,7 @@ function readLinkage(input: unknown): LinkedMatrixCandidate["linkage"] {
 
 /** Independent opt-in format. Ordinary matrix readers reject the outer type. */
 export function readLinkedMatrixWorkDocument(text: string): LinkedMatrixWorkDocument {
-  const { type, version, source, draft: rawDraft, linkage } = fields(readStrict(text),
+  const { type, version, source, draft: rawDraft, linkage } = fields(readUniqueDocumentJson(text, "私有档位作品含重复字段。"),
     ["type", "version", "source", "draft", "linkage"], "私有档位作品");
   if (type !== workType || version !== 1 || !rawDraft || typeof rawDraft !== "object" || Array.isArray(rawDraft) ||
       !("type" in rawDraft) || rawDraft.type !== "wildbench-matrix" || !("version" in rawDraft) || rawDraft.version !== 1) {
@@ -154,19 +128,6 @@ export function projectPublicLinkedMatrixWork(document: LinkedMatrixWorkDocument
   return reconstructLinkedMatrixCandidate(readLinkedMatrixWorkDocument(writeLinkedMatrixWorkDocument(document)));
 }
 
-function digestBytes(text: string) {
-  const encoded = new TextEncoder().encode(text);
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(encoded) !== text) {
-    throw new TypeError("原图包含不能按 UTF-8 逐字保留的字符。");
-  }
-  return encoded;
-}
-
-async function digest(bytes: Uint8Array<ArrayBuffer>) {
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
-}
-
 function planSource(head: NativeLinkedSourceHead, selection: readonly number[]) {
   const { library: rawLibrary, id: rawId, version, raw } = head;
   const library = stable(rawLibrary), id = stable(rawId);
@@ -189,8 +150,8 @@ function buildLinkedCopy(raw: string, source: LinkedSourceProof, namespace: stri
 /** Deterministic initial copy; use only after explicitly choosing complete series. */
 export async function makeLinkedMatrixWorkDocument(head: NativeLinkedSourceHead, selection: readonly number[]): Promise<LinkedMatrixWorkDocument> {
   const initial = planSource(head, selection);
-  const source = { ...initial, rawSha256: await digest(digestBytes(head.raw)) };
-  return buildLinkedCopy(head.raw, source, await digest(digestBytes(linkedNamespace(source))));
+  const source = { ...initial, rawSha256: await digestBytes(exactUtf8(head.raw)) };
+  return buildLinkedCopy(head.raw, source, await digestBytes(exactUtf8(linkedNamespace(source))));
 }
 
 /** Only the initial selection needs a deterministic destination and operation.
@@ -209,9 +170,9 @@ export function linkedGalleryTokens(hash: string): { id: string; operationId: st
 export function verifyNewLinkedMatrixWorkSync(offered: LinkedMatrixWorkDocument, head: NativeLinkedSourceHead,
   hash: (bytes: Uint8Array) => string): void {
   const initial = planSource(head, offered.source.originalIndices);
-  const source = { ...initial, rawSha256: hash(digestBytes(head.raw)) };
+  const source = { ...initial, rawSha256: hash(exactUtf8(head.raw)) };
   if (!sameDocumentValue(source, offered.source)) throw new TypeError("档位来源库、作品、版本或原图字节已变化。");
-  const rebuilt = buildLinkedCopy(head.raw, source, hash(digestBytes(linkedNamespace(source))));
+  const rebuilt = buildLinkedCopy(head.raw, source, hash(exactUtf8(linkedNamespace(source))));
   if (writeLinkedMatrixWorkDocument(rebuilt) !== writeLinkedMatrixWorkDocument(offered)) {
     throw new TypeError("完整系列选择、初始坐标或稳定映射与原图不一致。");
   }

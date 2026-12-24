@@ -1,4 +1,5 @@
 // Pure authored-frame transformations. The inspector retains all owner, revision, focus, and validation guards.
+import { figureLayoutSnapshot, type FigureLayoutSlot } from "../../shared/figure-frame";
 import type { FigureFrame, FigureTypeRole, FigureTypeStyle, FigureRankColumn, FigureRowEmphasis, FigureTableDecoration } from "../../shared/figure-frame";
 
 export function updateFrameField<K extends keyof FigureFrame>(prior: FigureFrame, field: K, next: FigureFrame[K]): FigureFrame {
@@ -84,4 +85,33 @@ export function updateFrameDecoration(prior: FigureFrame, patch: Partial<FigureT
   if (Object.keys(tableDecoration).length) updated.tableDecoration = tableDecoration;
   else delete updated.tableDecoration;
   return updated;
+}
+
+export function newFrameLayout(initial: FigureFrame, slot: FigureLayoutSlot): FigureFrame {
+  const frame = figureLayoutSnapshot(initial);
+  frame.ratio = slot;
+  delete frame.tableOnly;
+  delete frame.trimExtraPaper;
+  delete frame.naturalPlotSize;
+  delete frame.aspectInkWidth;
+  delete frame.aspectPlotHeight;
+  return frame;
+}
+
+/** Personal templates never rebind the current work's stable row or column keys. */
+export function applyFramePreset(prior: FigureFrame, preset: FigureFrame, slot: FigureLayoutSlot | undefined): FigureFrame {
+  if (preset.tableOnly) {
+    const next = { ...prior };
+    if (preset.table) next.table = preset.table;
+    if (preset.tableType) next.tableType = { ...prior.tableType, ...preset.tableType };
+    if (preset.rankTint) next.rankTint = preset.rankTint;
+    if (preset.tableDecoration) next.tableDecoration = preset.tableDecoration;
+    return next;
+  }
+  const layout = slot ? newFrameLayout(preset, slot) : figureLayoutSnapshot(preset);
+  if (!layout.tableDecoration && prior.tableDecoration) layout.tableDecoration = prior.tableDecoration;
+  if (prior.rowEmphasis) layout.rowEmphasis = prior.rowEmphasis;
+  if (prior.rankColumns) layout.rankColumns = prior.rankColumns;
+  if (prior.rankOrder) layout.rankOrder = prior.rankOrder;
+  return layout;
 }

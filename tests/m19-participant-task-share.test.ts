@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type RankedModel, type RankingDataset, readDataset } from "../src/shared/ranking";
 import { readBenchmarkParticipant } from "../src/shared/benchmark-participant";
-import { taskReader, rankingFilter } from "../src/app/builder/_leaderboards/ranking-filters-data";
-import { aaTaskSnapshot } from "../src/app/builder/aa-task-snapshot";
+import { taskReader, rankingFilter } from "../src/shared/ranking-query";
+import { aaTaskSnapshot } from "../src/shared/catalog/aa-task-snapshot";
 import { builtinSnapshot, rankingPresets, snapshotId, rankingShareLink } from "../src/app/builder/_leaderboards/ranking-snapshot";
 import type { RankingPair } from "../src/app/builder/_leaderboards/ranking-pair";
 // This fixture is never a claim about a catalog run or measured score: only an in-memory alias collision.

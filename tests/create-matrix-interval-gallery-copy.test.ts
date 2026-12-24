@@ -35,7 +35,7 @@ test("real Studio reverse action saves selected exact v3 rows once, verifies a l
   const { payload } = planEditableIntervalMatrixCopy(native, undefined, (type, i) => type + "-stable-" + i);
   const raw = writeIntervalMatrixWorkDocument(payload);
   const sourceBody = { id: source.id, kind: "matrix", document: raw } as const;
-  store.save({ id: source.id, body: sourceBody, baseVersion: 0, operationId: "source-v1" }, undefined, undefined, library);
+  store.save({ id: source.id, body: sourceBody, baseVersion: 0, operationId: "source-v1" }, { library });
   const copy = readStudioIntervalMatrix(raw);
   const selection = (rows: string[]) => ({ rows, expected: createProtectedIntervalDocument(copy, source, rows) });
   const keep = () => true;
@@ -61,8 +61,7 @@ test("real Studio reverse action saves selected exact v3 rows once, verifies a l
         const document = writeIntervalMatrixWorkDocument({ ...payload, draft: { ...payload.draft,
           spec: { ...payload.draft.spec, title: "来源被另一会话先更新" },
         } });
-        store.save({ id: source.id, body: { ...sourceBody, document }, baseVersion: 1, operationId: "source-v2" },
-          undefined, undefined, library);
+        store.save({ id: source.id, body: { ...sourceBody, document }, baseVersion: 1, operationId: "source-v2" }, { library });
       }
       const response = await app.request(url, options);
       if (drop) {

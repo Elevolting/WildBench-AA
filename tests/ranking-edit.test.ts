@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { defaultLeaderboardStore, duplicateBoard } from "../src/app/builder/leaderboard-store";
 import { applyRankingEdit } from "../src/app/builder/ranking-edit";
 

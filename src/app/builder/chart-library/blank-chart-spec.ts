@@ -1,5 +1,5 @@
 import { newBenchmarkEditionDraft } from "../../../shared/charts/benchmark-edition-draft";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 
 // Keep the existing field insertion order: ordinary JSON drafts are user-visible.
 const numeric = { format:"number", scale:"linear", reversed:false, better:"higher" } as const;

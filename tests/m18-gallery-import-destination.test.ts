@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
-import {resolve} from "node:path";
 import {test} from "node:test";
-import {runInNewContext} from "node:vm";
-import ts from "typescript";
-import {bindLibrary,joinedHeaders,pinWorkDestination} from "../src/app/builder/work-session-headers";
+import { bindLibrary, joinedHeaders } from "../src/app/builder/work-session-headers";
+import { createGalleryReader } from "../src/app/builder/chart-library/gallery-file";
 import {joinedCharts} from "../src/app/builder/chart-library/joined-charts";
 import {histogramExample} from "../src/app/builder/chart-library/histogram-example";
 import {readChartDocument,serializeChartDocument,defaultChartAppearance} from "../src/shared/charts/chart-document";
@@ -13,44 +10,50 @@ import type {Item} from "../src/shared/work-items";
 
 const text=serializeChartDocument({spec:histogramExample.spec,appearance:defaultChartAppearance});
 const destination=()=>joinedHeaders()["X-WildBench-Library"];
-function loadFileHandler(scope:Record<string,unknown>){
-  const path=resolve("src/app/builder/chart-library/chart-library.tsx");
-  const tree=ts.createSourceFile(path,readFileSync(path,"utf8"),ts.ScriptTarget.ES2022,true,ts.ScriptKind.TSX);
-  let fn:ts.FunctionDeclaration|undefined;
-  function visit(n:ts.Node){if(ts.isFunctionDeclaration(n)&&n.name?.text==="loadFile"){assert.ok(!fn);fn=n;}ts.forEachChild(n,visit);}
-  visit(tree);assert.ok(fn);
-  const code=ts.transpileModule("("+fn.getText(tree)+")",{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
-  return runInNewContext(code,scope,{timeout:1000,contextCodeGeneration:{strings:false,wasm:false}}) as (e:{currentTarget:{value:string;files:File[]}})=>Promise<void>;
-}
-test("reading a portable chart file is tied to its original joined or browser-only destination",async t=>{
-  t.after(()=>bindLibrary());
-  async function read(initial:string|undefined, moves:(string|undefined)[],mode:"good"|"error"|"dirty"|"large"|"superseded"="good"){
+test("portable files follow the original library visit, supersession and dirty editor", async t => {
+  t.after(() => bindLibrary());
+  const file = new File([text], "合成输入.json");
+  for (const initial of ["A", undefined]) {
     bindLibrary(initial);
-    const f=new File([text],"合成输入.json"),errors:string[]=[],saved:(string|undefined)[]=[];
-    const raw=f.text.bind(f);let settle!:()=>void;const held=new Promise<void>(ok=>{settle=ok;});
-    let parsed=0,checks=0,ids=0,edits=0,urls=0,reads=0;const latestImport={current:0};
-    Object.defineProperty(f,"text",{value:async()=>{reads++;await held;if(mode==="error")throw Error("合成失败");return raw();}});
-    if(mode==="large")Object.defineProperty(f,"size",{value:2*1024*1024+1});
-    const input={value:"selected",files:[f]};
-    const intent=loadFileHandler({library:initial?{identity:{id:initial}}:undefined,pinWorkDestination,latestImport,
-      preventDraftReplacement:()=>++checks>1&&mode==="dirty",readChartDocument:(s:string)=>{parsed++;return readChartDocument(s);},
-      newChartId:()=>{ids++;return "only-new-id";},save:()=>saved.push(destination()),setEditor:()=>edits++,setError:(s:string)=>errors.push(s),
-      window:{location:{pathname:"/charts",search:""},history:{replaceState:()=>urls++}},
-    })({currentTarget:input});
-    for(const move of moves)bindLibrary(move);if(mode==="superseded")latestImport.current++;settle();await intent;
-    assert.equal(input.value,"");return {parsed,ids,edits,urls,reads,saved,errors};
-  }
-  for(const [start,moves] of [["A",["B"]],["A",["B","A"]],[undefined,["A",undefined]],["A",[undefined]],[undefined,["A"]]] as const){
-    for(const mode of ["good","error"] as const){
-      const a=await read(start,[...moves],mode);
-      assert.deepEqual(a,{parsed:0,ids:0,edits:0,urls:0,reads:1,saved:[],errors:[]});
+    const saved: string[] = [], errors: string[] = [];
+    const reader = createGalleryReader();
+    let dirty = false;
+    const read = (input: File) => reader.read(input, {
+      library: initial, blocked: () => dirty,
+      apply: card => {
+        assert.equal(destination(), initial);
+        assert.match(card.id, /^custom-/);
+        assert.equal(card.source, input.name);
+        assert.deepEqual(card.spec, readChartDocument(text).spec);
+        saved.push(card.id);
+      },
+      report: error => errors.push(error),
+    });
+    for (const input of [file, new File(["{"], "broken.json")]) {
+      const pending = read(input);
+      bindLibrary("other");
+      bindLibrary(initial);
+      await pending;
     }
+    const stale = read(file);
+    reader.cancel();
+    await stale;
+    const editing = read(file);
+    dirty = true;
+    await editing;
+    dirty = false;
+    assert.deepEqual([saved, errors], [[], []]);
+    await read(new File([new Uint8Array(2 * 1024 * 1024 + 1)], "large.json"));
+    await read(new File([new Uint8Array([0x80])], "invalid.json"));
+    await read(new File([text.replace('"title":', '"ti\\u0074le":"earlier","title":')], "duplicate.json"));
+    assert.equal(saved.length, 0);
+    assert.match(errors[0], /2 MiB/);
+    assert.match(errors[1], /invalid.json.*UTF-8/);
+    assert.match(errors[2], /duplicate.json.*重复/);
+    await read(file);
+    assert.equal(saved.length, 1);
+    assert.equal(errors.length, 3);
   }
-  for(const start of ["A",undefined])assert.deepEqual(await read(start,[]),{parsed:1,ids:1,edits:1,urls:1,reads:1,saved:[start],errors:[""]});
-  assert.equal((await read("A",[],"dirty")).saved.length,0);
-  assert.equal((await read("A",[],"superseded")).parsed,0);
-  const tooBig=await read("A",[],"large");assert.equal(tooBig.reads,0);assert.match(tooBig.errors[0],/2 MB/);
-  assert.match((await read("A",[],"error")).errors[0],/合成输入\.json/);
 });
 
 test("an ordinary chart save revokes unsent work on binding changes without redirecting or repeating a sent request",async t=>{

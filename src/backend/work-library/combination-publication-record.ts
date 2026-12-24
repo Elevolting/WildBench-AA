@@ -1,7 +1,9 @@
+import { invalid } from "./errors";
 import {rankingProtocol,matrixProtocol,type EditionProtocol} from "./combination-publication-protocol";
 import {validId} from "../../shared/work-library";
-import {nativeDate,nativeDigest,nativeHash,nativeIssue as invalid,sourceVersion} from "./native-visible-row";
-import type {DatabaseSync,Snapshot} from "./store";
+import {nativeDate,nativeDigest,nativeHash,sourceVersion} from "./native-visible-row";
+import type { DatabaseSync } from "./database";
+import type { Snapshot } from "./revisions";
 
 // The canonical public bytes stay in the original immutable table. The local confirmation
 // is distinct evidence: neither a self-consistent file nor a recomputed hash confers consent.

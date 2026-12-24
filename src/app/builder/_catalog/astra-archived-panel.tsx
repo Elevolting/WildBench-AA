@@ -1,5 +1,5 @@
-import { archivedAstraSelections } from "../astra-archived-selections";
-import { AA_ASTRA_OBSERVATION as snapshot, type AstraCardReference } from "../astra-standard-observations";
+import { archivedAstraSelections } from "../../../shared/catalog/astra-archived-selections";
+import { AA_ASTRA_OBSERVATION as snapshot, type AstraCardReference } from "../../../shared/catalog/astra-standard-observations";
 
 export function AstraArchivedPanel({source,className}:{source:AstraCardReference;className?:string}) {
   return <details className={className} aria-label="Astra 历史精选" id="studio-astra-archived-selections">

@@ -1,4 +1,3 @@
-import { readDocumentJson } from "./document-json";
 import { readPersonalityRawMatrixWork, writePersonalityRawMatrixWork,
   type PersonalityRawMatrixWork } from "./charts/personality-raw-matrix-work";
 
@@ -12,12 +11,6 @@ export class PersonalityMatrixSourceConflict extends Error {}
 export function isPersonalityMatrixEnvelope(input: unknown): boolean {
   return input !== null && typeof input === "object" && !Array.isArray(input) && Object.hasOwn(input, "type") &&
     (input as { type: unknown }).type === personalityMatrixEnvelopeType;
-}
-
-export function isPersonalityMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isPersonalityMatrixEnvelope(readDocumentJson(text)); }
-  catch { return false; }
 }
 
 export function normalizePersonalityMatrixWorkDocument(text: string): string {

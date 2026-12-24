@@ -1,10 +1,10 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {chartExamples} from "../src/app/builder/chart-library/examples";
-import {releasePresets} from "../src/app/builder/chart-library/release-presets";
-import {astraVersionExample} from "../src/app/builder/chart-library/astra-version-example";
+import {releasePresets} from "../src/shared/catalog/charts/release-presets";
+import {astraVersionExample} from "../src/shared/catalog/charts/astra-version-example";
 import {readChartSpec} from "../src/shared/charts/chart-spec";
-import {astraComparison} from "../src/app/builder/ranking-snapshot-data";
+import {astraComparison} from "../src/shared/catalog/ranking-snapshot-data";
 
 test("new gallery reference is independent by scope, preserves every actual old value and all six current omissions",()=>{
   const old=JSON.stringify(astraComparison);

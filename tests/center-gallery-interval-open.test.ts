@@ -34,12 +34,12 @@ test("ordinary protected refusal does not retry; explicit Work Center open prove
   if (spec.kind !== "interval") throw new TypeError("fixture");
   const { payload } = planEditableIntervalMatrixCopy(spec, undefined, (kind, i) => kind + "-q-" + i);
   store.save({ id: sourceId, baseVersion: 0, operationId: "seed-matrix", body: { id: sourceId, kind: "matrix",
-    document: writeIntervalMatrixWorkDocument(payload) } }, undefined, undefined, library);
+    document: writeIntervalMatrixWorkDocument(payload) } }, { library });
   const envelope = createProtectedIntervalDocument({ ...payload.draft, intervalTransfer: payload.intervalTransfer },
     { library, id: sourceId, version: 1 }, payload.draft.rowIds!);
   const document = serializeProtectedIntervalDocument(envelope);
   store.save({ id: chartId, baseVersion: 0, operationId: "seed-plot",
-    body: { id: chartId, kind: "chart", document } }, undefined, undefined, library);
+    body: { id: chartId, kind: "chart", document } }, { library });
   store.save({ id: legacyId, baseVersion: 0, operationId: "seed-ordinary", body: { id: legacyId, kind: "chart", document: ordinary } });
   const target = store.directory().find(item => item.id === chartId)!;
   const neighbor = store.directory().find(item => item.id === legacyId)!;
@@ -59,7 +59,7 @@ test("ordinary protected refusal does not retry; explicit Work Center open prove
       const edited = structuredClone(envelope);
       edited.document.spec.title = "刚更新";
       store.save({ id: chartId, baseVersion: 1, operationId: "advance-for-race",
-        body: { id: chartId, kind: "chart", document: serializeProtectedIntervalDocument(edited) } }, undefined, undefined, library);
+        body: { id: chartId, kind: "chart", document: serializeProtectedIntervalDocument(edited) } }, { library });
     }
     return response;
   };

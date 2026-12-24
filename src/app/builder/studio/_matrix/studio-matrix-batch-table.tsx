@@ -11,12 +11,14 @@ import type { MatrixSession } from "./studio-matrix-session";
 import { Trash2 } from "lucide-react";
 import { guardPointerContinuation, onBoardAction } from "../../board-action";
 import type { MatrixRowAction } from "./matrix-edits";
-import type { MetricRow } from "../../chart-library/chart-spec";
+import type { MetricRow } from "../../../../shared/charts/chart-spec";
 import { MatrixCellInput, MatrixColorInput, MatrixProviderInput, MatrixTextInput } from "./studio-matrix-inputs";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
 import { StudioCoveredColor, StudioRowColorHint, StudioColumnHeader, StudioRowVisibility } from "../../studio-table-controls";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 import motion from "../../motion.module.css";
+import dialogs from "../../editor-dialog.module.css";
 import rowUi from "./matrix-rect-paste-control.module.css";
 
 interface BatchActions {
@@ -349,10 +351,10 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
   }
   useUnsavedWarning(Boolean(menu) || running);
   return (
-    <div id="studio-matrix-batch-table" ref={table} tabIndex={-1} className={`${styles.editorTableWrap} ${motion.detailReveal}`}>
+    <div id="studio-matrix-batch-table" ref={table} tabIndex={-1} className={`${fieldStyles.editorTableWrap} ${motion.detailReveal}`}>
       {overrides.size > 0 && <StudioRowColorHint />}
       <small>数值格内 Enter 下移，Tab 横移，Alt + Enter 预览向下填充。未改值时可用方向键。</small>
-      <table className={styles.editorTable} aria-label="矩阵批量编辑">
+      <table className={fieldStyles.editorTable} aria-label="矩阵批量编辑">
         <thead>
           <tr>
             <th style={{ width: 32 }} scope="col">显示</th>
@@ -444,7 +446,7 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
           })}
         </tbody>
       </table>
-      <dialog id="studio-matrix-row-dialog" ref={dialog} className={`${rowUi.dialog} ${rowUi.unitDialog} ${rowUi.rectangleDialog} ${rowUi.rowActionDialog}`}
+      <dialog id="studio-matrix-row-dialog" ref={dialog} className={`${dialogs.panel} ${rowUi.dialog} ${rowUi.unitDialog} ${rowUi.rectangleDialog} ${rowUi.rowActionDialog}`}
         aria-labelledby="matrix-stable-row-action-title" onCancel={event => {
           event.preventDefault();
           if (runningRef.current) return;
@@ -470,7 +472,7 @@ export function MatrixBatchTable({ visuals, colorKey, actions, partial, failedCe
               </div>}
           </>}
         </div>
-        <footer className={rowUi.actions}>
+        <footer className={dialogs.actions}>
           {askDelete ? <>
             <button type="button" disabled={running} id="studio-matrix-row-cancel-delete" ref={cancelDelete} onClick={()=>setAskDelete(false)}>取消删除</button>
             <button type="button" className={rowUi.unitCommit} disabled={running||stale} id="studio-matrix-row-delete" onClick={()=>void invoke("delete")}>确认删除此行</button>

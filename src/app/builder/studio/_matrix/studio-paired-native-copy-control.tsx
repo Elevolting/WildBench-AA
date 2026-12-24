@@ -1,15 +1,17 @@
 "use client";
 
+import type { WorkAttempt } from "../../work-attempt";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { readProtectedPairedMatrix, type ProtectedPairedMatrix } from "../../../../shared/charts/paired-matrix-copy";
 import type { Item } from "../../../../shared/work-items";
-import { NativePairedRefused, type NativePairedAttempt, type NativePairedCopyInput, type NativePairedCopyResult } from "./studio-paired-native-actions";
+import { NativePairedRefused, type NativePairedCopyInput, type NativePairedCopyResult } from "./studio-paired-native-actions";
 import { pairedPanelLayout } from "./studio-paired-panel-model";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
 import styles from "../../builder.module.css";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "./matrix-rect-paste-control.module.css";
 
-type Attempt = NativePairedAttempt<NativePairedCopyResult> & { id: string };
+type Attempt = WorkAttempt<NativePairedCopyResult> & { id: string };
 type Capture = { library: string; item: Item; paired: ProtectedPairedMatrix };
 export type NativePairedCopyPrepare = (input: NativePairedCopyInput, current: () => boolean) => Promise<Attempt>;
 
@@ -127,7 +129,7 @@ export function StudioPairedNativeCopyControl({ library, base, disabled, matches
     <button type="button" id="studio-paired-copy-gallery" ref={trigger} className={styles.chipBtn} disabled={busy || (disabled && !pending)} onClick={open}>
       {pending ? "核对未确认的配对副本…" : "复制回图表库…"}
     </button>
-    <dialog ref={dialog} aria-labelledby={heading} className={`${ui.dialog} ${ui.rectangleDialog} ${ui.unitDialog}`}
+    <dialog ref={dialog} aria-labelledby={heading} className={`${dialogs.panel} ${ui.dialog} ${ui.rectangleDialog} ${ui.unitDialog}`}
       onCancel={event => { event.preventDefault(); close(); }}>
       <header><h2 id={heading}>复制回原生可编辑配对图</h2></header>
       <div className={ui.rectangleBody}>
@@ -156,7 +158,7 @@ export function StudioPairedNativeCopyControl({ library, base, disabled, matches
         {pending && <p role="status">创建尚未确认，可以只读核对同一操作，不会重发。</p>}
         {saved && <p role="status">已核实原生配对副本 · 当前 v{saved.headVersion}</p>}
       </div>
-      <footer className={ui.actions}>
+      <footer className={dialogs.actions}>
         <button type="button" disabled={busy} onClick={close}>{pending ? "暂不核对" : saved ? "关闭" : "取消复制"}</button>
         {!pending && !saved && <button type="button" className={ui.unitCommit} disabled={!capture || busy || stale || !count}
           onClick={() => void confirm(false)}>确认创建独立配对图</button>}

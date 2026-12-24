@@ -4,7 +4,7 @@ import { artworkFor, savedArtwork } from "../matrix-artwork";
 import { visibleBasePublishers } from "../model-base-publishers";
 import { modelBrand } from "../model-brand";
 import { modelColorOverride } from "../model-colors";
-import type { ModelIdentity } from "../model-preset-entries";
+import type { ModelIdentity } from "../../../shared/catalog/model-preset-entries";
 import { providerBrand } from "../model-ranking";
 
 // Provider summaries and the first visible base mark use publisher-level artwork.

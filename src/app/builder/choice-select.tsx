@@ -11,6 +11,7 @@ interface ChoiceProps {
   value: string;
   options: readonly Option[];
   prefix?: "Aa" | "PNG";
+  triggerLabel?: string;
   onChange: (next: string) => void;
 }
 
@@ -66,7 +67,7 @@ function position(panel: HTMLElement, anchor: HTMLElement): boolean {
   const y = viewTop + 8;
   const right = viewRight - 8;
   const bottom = viewBottom - 8;
-  const width = Math.min(rect.width, right - x);
+  const width = Math.min(Math.max(rect.width, 160), right - x);
   panel.style.width = width + "px";
   panel.style.left = Math.max(x, Math.min(right - width, rect.left)) + "px";
   const below = bottom - rect.bottom - 6;
@@ -80,7 +81,7 @@ function position(panel: HTMLElement, anchor: HTMLElement): boolean {
 
 // Keep DOM focus on the trigger. Browsing is not a change: applying the
 // previewed choice must be explicit, even when sorting writes to the library.
-export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label": label }: ChoiceProps) {
+export function ChoiceSelect({ id, options, value, prefix, triggerLabel, onChange, "aria-label": label }: ChoiceProps) {
   const trigger = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<{ value: string; original: string } | null>(null);
@@ -199,7 +200,7 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
   }
 
   return <div className={styles.wrap} data-export-exclude="true" data-prefix={prefix} data-control={id}>
-    <div ref={trigger} className={styles.control} id={id} role="combobox" tabIndex={0} aria-label={label}
+    <div ref={trigger} className={styles.control} id={id} role="combobox" tabIndex={0} aria-label={triggerLabel ? [label, selected?.label, triggerLabel].join(" · ") : label}
       aria-expanded={open} aria-controls={list} aria-activedescendant={open ? list + "-" + active : undefined}
       data-value={value} title={selected?.label}
       onClick={event => {
@@ -209,7 +210,7 @@ export function ChoiceSelect({ id, options, value, prefix, onChange, "aria-label
       }}
       onBlur={() => setCursor(null)} onKeyDown={navigate}>
       {prefix && <span aria-hidden="true" className={styles.prefix}>{prefix}</span>}
-      <span className={styles.label}>{selected?.label}</span>
+      <span className={styles.label}>{triggerLabel ?? selected?.label}</span>
       <ChevronDown aria-hidden="true" className={styles.chevron} size={14} />
     </div>
     <div ref={popup} popover="manual" id={list} role="listbox" aria-label={label} hidden={!open}

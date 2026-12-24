@@ -11,7 +11,7 @@ import { SampleLibrary } from "../src/app/builder/studio/sample-library";
 import { rankingCreatePending } from "../src/app/builder/studio/ranking-create";
 import { apiPrefix } from "../src/shared/import-api";
 import { workRoute } from "../src/shared/work-library";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 
 const unexpected = () => { throw new Error("Unexpected ordinary update"); };
 const duplicate = Object.assign(unexpected, { rankingCreate: { action: "duplicate" as const } });

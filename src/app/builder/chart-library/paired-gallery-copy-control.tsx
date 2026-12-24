@@ -6,6 +6,7 @@ import { validId } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import styles from "../builder.module.css";
+import dialogs from "../editor-dialog.module.css";
 import ui from "./library.module.css";
 import { isExactPairedGallerySource, pairedGalleryCopyPreview, pairedGalleryOriginalIndices,
   type PairedGalleryCopyPreview } from "./paired-gallery-copy-preview";
@@ -209,7 +210,7 @@ export function PairedGalleryCopyControl(props: Props) {
     <button type="button" id="library-editable-copy" ref={trigger} className={styles.iconBtn} disabled={disabled || (!available && !pendingHere)} onClick={open}>
       {pendingHere ? "核对待确认配对副本…" : "复制配对原值…"}
     </button>
-    <dialog ref={dialog} aria-labelledby={titleId} className={ui.editableCopyDialog} data-export-exclude="true"
+    <dialog ref={dialog} aria-labelledby={titleId} className={`${dialogs.panel} ${styles.formControls} ${ui.editableCopyDialog}`} data-export-exclude="true"
       onCancel={event => { event.preventDefault(); close(); }}>
       <h2 id={titleId}>复制完整配对原值</h2>
       {capture?.library === library && capture && <PairedGalleryCopyReview preview={capture.preview} version={capture.frozen.version}
@@ -218,7 +219,7 @@ export function PairedGalleryCopyControl(props: Props) {
       {issue && <p role="alert">{issue}</p>}
       {pendingHere && <p>本次提交尚未确认。暂时关闭后，可在此对同一操作只读核对。</p>}
       {receipt && <p role="status">已核对独立配对副本 v{receipt.version}。</p>}
-      <div className={ui.editableCopyActions}>
+      <div className={dialogs.actions}>
         <button type="button" className={styles.iconBtn} disabled={busy} onClick={close}>{pendingHere ? "暂不核对" : receipt ? "关闭" : "取消"}</button>
         {fresh && capture && !pendingHere && !receipt && <button type="button" className={styles.presetApplyBtn}
           disabled={busy || disabled || !!capture.preview.blocked || !checked.size} onClick={() => void run()}>创建独立配对副本</button>}

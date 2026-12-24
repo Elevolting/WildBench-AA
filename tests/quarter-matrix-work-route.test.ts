@@ -169,7 +169,7 @@ test("real quarter work routes pin same-library native UTC source, isolate summa
   await issue(await put(id, ordinary, 2, "quarter-generic-downgrade", joined), 403, "PRIVATE_QUARTER_WORK_REQUIRED");
   await issue(await put(id, ordinary, 2, "quarter-mode-downgrade"), 422, "INVALID");
   assert.throws(() => store?.save({ id, baseVersion: 2, operationId: "quarter-store-downgrade",
-    body: { id, kind: "matrix", document: ordinary } }, undefined, undefined, library), /不能移除/);
+    body: { id, kind: "matrix", document: ordinary } }, { library }), /不能移除/);
   assert.deepEqual(store.history(id).map(entry => entry.version), [2, 1]);
 
   await issue(await post(id, "/recover", { baseVersion: 2, targetVersion: 1, operationId: "quarter-undo" }, joined),

@@ -59,7 +59,7 @@ test("exact open: a successful recent does not authorize a recycled target or an
   const target = db.directory().find(row => row.id === a)!;
   await workClient.recent(target);
   db.trash(a, 1, true);
-  await assert.rejects(workClient.recent(target), /INVALID/);
+  await assert.rejects(workClient.recent(target), { code: "INVALID", reason: "WORK_TRASHED", message: /回收站/ });
   calls.length = 0;
   for (const id of [a, "unknown"]) assert.equal((await workClient.directory(id, "exact")).current, null);
   assert.ok(!calls.some(path => path.startsWith("GET " + list + "/")));

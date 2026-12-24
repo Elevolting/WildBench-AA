@@ -106,7 +106,7 @@ test("whole-library copy retains native interval bytes but cannot open, edit, re
   assert.deepEqual(await stale.json(), { error: "LIBRARY_CHANGED" });
   // A backend caller also cannot bypass the in-transaction scope by replaying
   // an operation the original library legitimately accepted.
-  assert.throws(() => restored!.save({ id: target, ...chartBody(wire, 0, "first-save") }, undefined, undefined, fresh),
+  assert.throws(() => restored!.save({ id: target, ...chartBody(wire, 0, "first-save") }, { library: fresh }),
     ProtectedIntervalRestoreRequired);
   assert.deepEqual(restored.history(target), before);
   assert.deepEqual(original.history(target), before);

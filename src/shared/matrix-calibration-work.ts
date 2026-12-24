@@ -1,7 +1,7 @@
-import { isCalibrationSnapshotEnvelope, readCalibrationSnapshot, serializeCalibrationSnapshot,
+import { exactUtf8 } from "./document-text";
+import { readCalibrationSnapshot, serializeCalibrationSnapshot,
   type CalibrationCopySource, type CalibrationSnapshot } from "./charts/calibration-snapshot";
 import { calibrationSourceBytes } from "./charts/calibration-snapshot-source";
-import { readDocumentJson } from "./document-json";
 
 export const calibrationMatrixWorkMode = "calibration-v1";
 export const calibrationGalleryWorkPrefix = "work-calibration-";
@@ -14,17 +14,11 @@ export interface CalibrationMatrixWorkDocument extends CalibrationSnapshot {
 
 /** Fingerprint bytes as saved, including a BOM, not a normalized chart or re-serialized projection. */
 export function calibrationSourceUtf8(raw: string): Uint8Array {
-  const bytes = new TextEncoder().encode(raw);
-  if (bytes.length > calibrationSourceBytes || new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== raw) {
+  const bytes = exactUtf8(raw);
+  if (bytes.length > calibrationSourceBytes) {
     throw new TypeError("原校准图不是可逐字核对的 UTF-8，或超过完整原图上限。");
   }
   return bytes;
-}
-
-export function isCalibrationMatrixWorkText(text: unknown): text is string {
-  if (typeof text !== "string") return false;
-  try { return isCalibrationSnapshotEnvelope(readDocumentJson(text)); }
-  catch { return false; }
 }
 
 export function readCalibrationMatrixWorkDocument(text: string): CalibrationMatrixWorkDocument {

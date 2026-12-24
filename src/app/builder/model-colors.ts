@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useProviderLibrary } from "./custom-logos";
 import { useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, type ModelColorOverrides } from "./_catalog/model-card-records";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { modelBrand } from "./model-brand";
 
 export { modelColorOverride };

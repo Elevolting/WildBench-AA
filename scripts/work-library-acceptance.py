@@ -74,7 +74,7 @@ def restore(directory):
 
 
 def fixture():
-    dataset = json.loads((ROOT / "src/app/builder/example.json").read_text(encoding="utf-8"))
+    dataset = json.loads((ROOT / "src/shared/catalog/example.json").read_text(encoding="utf-8"))
     for index, row in enumerate(dataset["models"]):
         row["rowId"] = f"qa-{index}"
     logo = (ROOT / "public/img/builder-providers/jd-official.png").read_bytes()

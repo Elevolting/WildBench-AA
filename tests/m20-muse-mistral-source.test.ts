@@ -1,10 +1,10 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {MODEL_CATEGORIES,RECORD_CATEGORIES} from "../src/app/builder/model-preset-catalog";
-import {PUBLIC_COMBINATION_CARDS,combinationObservationsForCard} from "../src/app/builder/public-combination-observations";
+import {MODEL_CATEGORIES,RECORD_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
+import {PUBLIC_COMBINATION_CARDS,combinationObservationsForCard} from "../src/shared/catalog/public-combination-observations";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
-import {benchmarksForModel} from "../src/app/builder/model-benchmark-library";
-import {LEADERBOARD_PRESETS} from "../src/app/builder/leaderboard-presets";
+import {benchmarksForModel} from "../src/shared/catalog/model-benchmark-library";
+import {LEADERBOARD_PRESETS} from "../src/shared/catalog/leaderboard-presets";
 test("Muse Full keeps subscription-only observed configuration and missing cost, Vibe/Flash use separate source scope",()=>{
   const language=MODEL_CATEGORIES.find(s=>s.id==="language")!;
   const tools=MODEL_CATEGORIES.find(s=>s.id==="harness")!;

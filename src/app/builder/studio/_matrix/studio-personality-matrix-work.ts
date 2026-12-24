@@ -1,3 +1,4 @@
+import { singleWrite, type WorkAttempt } from "../../work-attempt";
 import { assertPersonalityRawBindingsUnchanged, assertPersonalityRawUpdate, readPersonalityRawMatrixWork,
   writePersonalityRawMatrixWork } from "../../../../shared/charts/personality-raw-matrix-work";
 import { apiPrefix } from "../../../../shared/import-api";
@@ -8,10 +9,12 @@ import { itemsRoute, type Item } from "../../../../shared/work-items";
 import { joinedHeaders } from "../../work-session-headers";
 import { storageDigest } from "../../storage-receipts";
 import { WorkConflict } from "../work-client";
-import { linkedAttempt, type LinkedAttempt } from "./studio-linked-work";
 import { createProtectedMatrixTransport, ProtectedMatrixSaveUnconfirmed, ProtectedMatrixWriteRefused } from "./studio-protected-matrix-transport";
 
 const transport = createProtectedMatrixTransport({
+  Refused: ProtectedMatrixWriteRefused,
+  Unconfirmed: ProtectedMatrixSaveUnconfirmed,
+  conflictMessage: "原图、原始绑定或框选已变化，没有写入，请重新核对。",
   mode: personalityMatrixWorkMode, idPrefix: personalityGalleryWorkPrefix, creationPrefix: personalityGalleryOperationPrefix,
   conflictCode: "PERSONALITY_MATRIX_SOURCE_CONFLICT", label: "人格原值", read: readPersonalityRawMatrixWork,
   write: writePersonalityRawMatrixWork, libraryOf: work => work.source.library, assertEdit: assertPersonalityRawUpdate,
@@ -26,7 +29,7 @@ export const prepareStudioPersonalitySave = transport.prepareSave;
  * separate authentic historical revision path may do so. Repeated clicks or
  * lost acknowledgements use read + operation receipt, not another POST. */
 export async function prepareStudioPersonalityUndo(library: string, base: Item, historical: Item, current: () => boolean):
-  Promise<LinkedAttempt<Item>> {
+  Promise<WorkAttempt<Item>> {
   const id = base.id, baseVersion = base.version, prior = historical.version;
   if (base.body.id !== id || historical.id !== id || historical.body.id !== id ||
       base.body.kind !== "matrix" || historical.body.kind !== "matrix" ||
@@ -56,7 +59,7 @@ export async function prepareStudioPersonalityUndo(library: string, base: Item, 
       throw new ProtectedMatrixSaveUnconfirmed("历史恢复未能确认，只核对本次回执，不再发送恢复。",{cause});
     }
   }
-  return linkedAttempt(async () => {
+  return singleWrite(async () => {
     const head = await readStudioPersonalityItem(library,id,current);
     if (matches(head,nextVersion,expected)) return verify();
     if (!matches(head,baseVersion,before)) throw new WorkConflict("活动作品已变化，未恢复历史。");

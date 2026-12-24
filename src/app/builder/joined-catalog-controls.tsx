@@ -1,3 +1,4 @@
+import { DiscardDraft } from "./_catalog/discard-draft";
 import { useState } from "react";
 import { forgetProvider, readProviders } from "./provider-recovery";
 import { ActionBackups } from "./_catalog/action-backups";
@@ -89,18 +90,12 @@ function ProviderBackups({ library, batch }: { library: string; batch: string })
     <p>只供下载核对，不会自动重放。移除记录不是厂商备份。</p>
     {records.issue && <p role="alert">{records.issue}</p>}
     {records.list.map(file => <div key={file.entry.operationId} data-provider-field={file.entry.field}>
-      {file.entry.name} · {labels[file.entry.field]} · v{file.entry.baseVersion} · {file.entry.operationId.slice(-8)}{" "}
-      <button type="button" data-provider-download="" onClick={() =>
+      <span>{file.entry.name} · {labels[file.entry.field]} · v{file.entry.baseVersion} · {file.entry.operationId.slice(-8)}</span>
+      <button type="button" className={styles.iconBtn} data-provider-download="" onClick={() =>
         downloadJson(file.raw, "provider-" + file.entry.field + "-intent.json")}>下载厂商待稿</button>{" "}
-      <button type="button" onKeyDown={event => {
-        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
-      }} onClick={event => {
-        if (event.detail > 1 || !window.confirm("只清除这条本地厂商待稿，不修改工作库。确认清除？")) return;
-        try {
-          forgetProvider(file);
-          setRecords(readProviders(library, batch));
-        } catch (issue) { setRecords({ ...records, issue: String(issue) }); }
-      }}>清除此条待稿</button>
+      <DiscardDraft id={`joined-provider-discard-${file.entry.operationId}`} message="只清除这条本地厂商待稿，不修改工作库。确认清除？"
+        onDiscard={() => { forgetProvider(file); setRecords(readProviders(library, batch)); }}
+        onError={issue => setRecords({ ...records, issue })}>清除此条待稿</DiscardDraft>
     </div>)}
   </details>;
 }

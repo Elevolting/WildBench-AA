@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { verifyExportHead } from "../src/app/builder/studio/live-export-head";
+import { verifyExportHead } from "../src/app/builder/live-export-head";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 
 for (const kind of ["ranking", "matrix", "chart"] as const) {
@@ -20,6 +20,7 @@ for (const kind of ["ranking", "matrix", "chart"] as const) {
       assert.equal(options?.method ?? "GET", "GET");
       assert.equal(options?.cache, "no-store");
       assert.equal(new Headers(options?.headers).get("X-WildBench-Library"), scope.library);
+      assert.equal(new Headers(options?.headers).get("X-WildBench-Head-Id"), scope.id);
       return reply();
     };
     try {
@@ -30,14 +31,22 @@ for (const kind of ["ranking", "matrix", "chart"] as const) {
         await assert.rejects(verifyExportHead(scope), /工作库/);
       }
       reply = () => new Response(null, { status: 503 });
-      await assert.rejects(verifyExportHead(scope), /无法核实/);
+      await assert.rejects(verifyExportHead(scope), /无法核实.*HTTP 503/);
+      reply = () => Response.json({ items: [{ ...row, version: "41" }] });
+      await assert.rejects(verifyExportHead(scope), /工作库回复缺少/);
+      reply = () => {
+        bindLibrary("other");
+        bindLibrary(scope.library);
+        return Response.json({ items: [row] });
+      };
+      await assert.rejects(verifyExportHead(scope), /工作库或作品/);
       reply = () => {
         bindLibrary("other");
         return Response.json({ items: [row] });
       };
       await assert.rejects(verifyExportHead(scope), /工作库或作品/);
       await assert.rejects(verifyExportHead(scope), /工作库或作品/);
-      assert.equal(calls, 9);
+      assert.equal(calls, 11);
     } finally {
       bindLibrary();
       globalThis.fetch = original;

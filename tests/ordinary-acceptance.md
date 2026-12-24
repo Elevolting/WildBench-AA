@@ -1,8 +1,12 @@
 # 2.0.0 普通入口独立复建与验收
 
-只在隔离的 Linux 测试环境执行，不用日常浏览器、个人 SQLite 或 Windows 配置。所有作品和素材均为程序生成的合成样例或项目内置示例。下述脚本只为开发验收，不是发布命令。
+## 当前源码
 
-## 输入与运行
+在独立开发目录使用 Node 24 和 npm，按锁文件执行 `npm ci`、`npm run build`。准备 Python、Playwright、Pillow、Chromium 和 Firefox 后，按[定向复测](#已构建时定向复测)选择与改动相关的入口。需要指定浏览器时使用 `QA_CHROMIUM` 和 `PLAYWRIGHT_BROWSERS_PATH`。测试使用独立临时库和合成样例，普通模式须从浏览器主动加入。真实交付包另按[启动说明](../docs/2.0.0-local-delivery.md)核对入口和版本。
+
+## 历史累计补丁包的 Linux 复建
+
+以下步骤仅用于保留的 Linux 候选源码包。请在隔离环境中运行，避免使用日常浏览器配置和个人工作库。
 
 需要固定基线的本地 Git 对象（`79f8e676f1d12a1fa62de95cc6cb19f2106ee710`）、一份**最新累计源码 ZIP**、Linux Bash、GNU coreutils、git、tar、patch、unzip、Node.js 24、npm、Python（Playwright、Pillow）、Playwright Chromium 和 Firefox 及其系统依赖。应保留锁文件，npm 需要可用网络或校验过的缓存。先核对收到的 ZIP 外层 SHA-256，勿把多个累计补丁依次叠加。
 

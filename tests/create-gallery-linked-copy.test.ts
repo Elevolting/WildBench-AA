@@ -92,6 +92,14 @@ test("linked Gallery action and Studio transport use the real private route once
   await assert.rejects(cancelled.commit(), /已变化/);
   assert.equal(writes.length, 0);
 
+  const previousVisit = await prepareGalleryLinkedCopy(chosen, keep);
+  const readsBeforeSwitch = all.length;
+  bindLibrary("another-library");
+  bindLibrary(library);
+  await assert.rejects(previousVisit.commit(), /工作库已切换/);
+  assert.equal(all.length, readsBeforeSwitch);
+  assert.equal(writes.length, 0);
+
   const create = await prepareGalleryLinkedCopy(chosen, keep);
   assert.equal(create.id, cancelled.id);
   const userReadsBefore = all.length;

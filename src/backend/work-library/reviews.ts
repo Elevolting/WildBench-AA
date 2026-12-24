@@ -1,3 +1,4 @@
+import { fail, invalid } from "./errors";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { JsonValue } from "../../shared/document-json";
@@ -7,7 +8,8 @@ import { planReview, type ReviewState } from "../../shared/review-plan";
 import { object } from "../../shared/work-library";
 import { evaluationSchema } from "./evaluation-ledger";
 import * as publications from "./publications";
-import type { DatabaseSync, SaveRequest, Snapshot } from "./store";
+import { readTransaction, writeTransaction, type DatabaseSync } from "./database";
+import type { SaveRequest, Snapshot } from "./revisions";
 
 // Store notes privately alongside the new revision, never in a public
 // snapshot, score field, exported work body or source attribution.
@@ -32,10 +34,6 @@ type Target = Pick<ReviewState, "library" | "id" | "kind" | "version">;
 type Load = (row: Record<string, unknown>) => Snapshot;
 type Row = PublicationSnapshot["rows"][number];
 type Acceptance = { input: JsonValue; append: (request: SaveRequest) => void };
-
-function invalid(code: "INVALID" | "OPERATION_CONFLICT" | "VERSION_CONFLICT" = "INVALID"): never {
-  throw Object.assign(new Error(code), { code });
-}
 
 function identity(row: Row) {
   return [row.name, row.provider, row.modelVersion, row.endpoint, row.serviceTier, row.reasoningEffort];
@@ -81,11 +79,11 @@ function accept(db: DatabaseSync, state: ReviewState, head: Snapshot, { input, a
       !Number.isSafeInteger(input.baseVersion) || input.baseVersion < state.version) invalid();
   const review = readOfflineReview(input.review);
   const plan = planReview(state, review);
-  if (plan.some(note => note.status === "conflict")) invalid("OPERATION_CONFLICT");
+  if (plan.some(note => note.status === "conflict")) fail("OPERATION_CONFLICT");
   // Even if the reply was lost and another edit followed, all exact notes
   // already exist. Return their original revision numbers; do not append.
   if (plan.every(note => note.status === "accepted")) return;
-  if (input.baseVersion !== head.version) invalid("VERSION_CONFLICT");
+  if (input.baseVersion !== head.version) fail("VERSION_CONFLICT");
   if (plan.some(note => note.status !== "ready")) invalid();
 
   const format = Number(db.prepare("PRAGMA user_version").get()?.user_version);
@@ -108,24 +106,17 @@ function accept(db: DatabaseSync, state: ReviewState, head: Snapshot, { input, a
 // One read snapshot for preview; one write transaction for a confirmed
 // selection. Repeat all identity/visibility checks inside the write lock.
 export function review(db: DatabaseSync, load: Load, target: Target, command?: Acceptance) {
-  db.exec(command ? "BEGIN IMMEDIATE" : "BEGIN");
-  try {
+  const transaction = command ? writeTransaction : readTransaction;
+  return transaction(db, () => {
     const { id, version, kind } = target;
     const publication = publications.read(db, id, version, kind);
-    if (!publication) {
-      db.exec("ROLLBACK");
-      return null;
-    }
+    if (!publication) return null;
     const head = load(db.prepare("SELECT * FROM revisions WHERE id=? ORDER BY version DESC LIMIT 1").get(id) ?? invalid());
     const state: ReviewState = { ...target, digest: publication.digest, head: head.version,
       rows: compare(publication.snapshot, head), accepted: accepted(db, id, version) };
     if (command) accept(db, state, head, command);
-    db.exec("COMMIT");
     return state;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 // Deep validation checks that each receipt binds the exact original

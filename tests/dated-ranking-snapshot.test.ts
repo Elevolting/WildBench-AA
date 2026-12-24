@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import historical from "../src/app/builder/example.json";
-import selected from "../src/app/builder/aa-intelligence-2026-12-16.json";
-import astra from "../src/app/builder/aa-astra-2026-12-16.json";
+import historical from "../src/shared/catalog/example.json";
+import selected from "../src/shared/catalog/aa-intelligence-2026-12-16.json";
+import astra from "../src/shared/catalog/aa-astra-2026-12-16.json";
 import { builtinSnapshot, snapshotId, snapshotKeys } from "../src/app/builder/_leaderboards/ranking-snapshot";
-import { currentExample, astraComparison, CURRENT_EXAMPLE_SNAPSHOT, ASTRA_COMPARISON_SNAPSHOT, CURRENT_EXAMPLE_WORK, datedSubtitleWithoutPrintedSource } from "../src/app/builder/ranking-snapshot-data";
+import { currentExample, astraComparison, CURRENT_EXAMPLE_SNAPSHOT, ASTRA_COMPARISON_SNAPSHOT, CURRENT_EXAMPLE_WORK, datedSubtitleWithoutPrintedSource } from "../src/shared/catalog/ranking-snapshot-data";
 import { defaultLeaderboardStore } from "../src/app/builder/leaderboard-store";
 
 test("the undated share alias is immutably the November snapshot, not the current seed", () => {

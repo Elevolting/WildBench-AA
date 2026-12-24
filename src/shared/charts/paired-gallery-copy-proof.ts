@@ -1,10 +1,9 @@
+import { exactUtf8 } from "../document-text";
+import { resolvePairedPlan, type PairedPlan, type PairedCopySha256 } from "./paired-plan";
 import { validId } from "../work-library";
 import { planProtectedPairedMatrix, serializeProtectedPairedMatrix } from "./paired-matrix-copy";
 
 export const pairedGalleryOperationPrefix = "gallery-paired-v1-";
-
-/** Future transaction adapters pass their established synchronous SHA-256 over UTF-8. */
-export type PairedCopySha256 = (bytes: Uint8Array) => string;
 
 export interface PairedGallerySource {
   id: string;
@@ -33,19 +32,6 @@ function fields(value: unknown, keys: readonly string[]): Record<string, unknown
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== keys.length ||
       keys.some(key => !Object.hasOwn(value, key))) throw new TypeError("配对来源、框选或请求含有缺失或未知字段。");
   return value as Record<string, unknown>;
-}
-
-function digestText(text: string, hash: PairedCopySha256): string {
-  const bytes = new TextEncoder().encode(text);
-  // Keep BOM and every byte. An unpaired UTF-16 surrogate must not become U+FFFD.
-  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
-    throw new TypeError("原配对正文不能无损编码为 UTF-8。");
-  }
-  const digest = hash(bytes);
-  if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
-    throw new TypeError("缺少同步的配对正文 SHA-256。");
-  }
-  return digest;
 }
 
 function canonicalIndices(input: unknown): number[] {
@@ -81,33 +67,42 @@ function sourceDocument(library: string, source: GallerySnapshot): string {
   return source.body.document;
 }
 
-function build(library: string, source: GallerySnapshot, selection: PairedGallerySource, hash: PairedCopySha256): PairedGalleryCreation {
-  const raw = sourceDocument(library, source);
-  if (source.id !== selection.id || source.version !== selection.version ||
-      digestText(raw, hash) !== selection.sourceSha256) {
-    throw new TypeError("配对的原活动版本或 UTF-8 正文已变化，请重新框选。");
-  }
-
+function* build(library: string, raw: string, selection: PairedGallerySource): PairedPlan<PairedGalleryCreation> {
   const origin = [library, selection.id, selection.version, selection.sourceSha256,
     [selection.columns.left, selection.columns.right], selection.indices] as const;
-  const axes = digestText(JSON.stringify(["gallery-paired-axes-v1", ...origin]), hash);
+  const axes = yield exactUtf8(JSON.stringify(["gallery-paired-axes-v1", ...origin]));
   const draft = planProtectedPairedMatrix(raw, { library, id: selection.id, version: selection.version }, selection.indices,
     (dimension, index) => dimension + "-" + axes + "-" + (index + 1));
   const document = serializeProtectedPairedMatrix(draft);
-  const digest = digestText(JSON.stringify(["gallery-paired-create-v1", ...origin, document]), hash);
+  const digest = yield exactUtf8(JSON.stringify(["gallery-paired-create-v1", ...origin, document]));
   const id = "work-" + digest;
   if (id === selection.id) throw new TypeError("配对副本不能覆盖原图。");
   return { id, operationId: pairedGalleryOperationPrefix + digest, baseVersion: 0, body: { id, kind: "matrix", document } };
 }
 
-/** Preview/planning only; source must be an actual verified catalog/head, not posted JSON. */
-export function planPairedGalleryCreation(library: string, source: ActiveGallerySnapshot, axes: unknown,
-  selection: readonly number[], hash: PairedCopySha256) {
+export function* pairedGallerySteps(library: string, source: ActiveGallerySnapshot, axes: unknown,
+  selection: readonly number[]): PairedPlan<{ proof: PairedGallerySource; write: PairedGalleryCreation }> {
   if (source?.trashed !== false) throw new TypeError("只能从活动图库原图创建配对副本。");
   const raw = sourceDocument(library, source);
-  const proof = readPairedGallerySource({ id: source.id, version: source.version, sourceSha256: digestText(raw, hash),
-    columns: axes, indices: canonicalIndices(selection) });
-  return { proof, write: build(library, source, proof, hash) };
+  const { id, version } = source;
+  const indices = canonicalIndices(selection);
+  const sourceSha256 = yield exactUtf8(raw);
+  const proof = readPairedGallerySource({ id, version, sourceSha256, columns: axes, indices });
+  return { proof, write: yield* build(library, raw, proof) };
+}
+
+export function planPairedGalleryCreation(library: string, source: ActiveGallerySnapshot, axes: unknown,
+  selection: readonly number[], hash: PairedCopySha256) {
+  return resolvePairedPlan(pairedGallerySteps(library, source, axes, selection), hash);
+}
+
+function rebuild(library: string, source: GallerySnapshot, selection: PairedGallerySource, hash: PairedCopySha256) {
+  const raw = sourceDocument(library, source);
+  if (source.id !== selection.id || source.version !== selection.version ||
+      hash(exactUtf8(raw)) !== selection.sourceSha256) {
+    throw new TypeError("配对的原活动版本或 UTF-8 正文已变化，请重新框选。");
+  }
+  return resolvePairedPlan(build(library, raw, selection), hash);
 }
 
 function matchTarget(proposal: Record<string, unknown>, expected: PairedGalleryCreation) {
@@ -124,7 +119,7 @@ export function verifyPairedGalleryCreation(library: string, active: ActiveGalle
   if (active?.trashed !== false) throw new TypeError("配对原图已经不在活动目录。");
   const proposal = fields(proposed, ["id", "operationId", "baseVersion", "body"]);
   if (!Object.is(proposal.baseVersion, 0)) throw new TypeError("只能核对独立配对副本的初次创建。");
-  const expected = build(library, active, readPairedGallerySource(proof), hash);
+  const expected = rebuild(library, active, readPairedGallerySource(proof), hash);
   matchTarget(proposal, expected);
   return expected;
 }
@@ -138,5 +133,5 @@ export function verifyPairedGalleryInitialHistory(library: string, historicalSou
   targetV1: HistoricalCreation, hash: PairedCopySha256): void {
   const target = fields(targetV1, ["id", "version", "operationId", "body"]);
   if (target.version !== 1) throw new TypeError("只核对配对副本的历史 v1，不核对后来编辑稿。");
-  matchTarget(target, build(library, historicalSource, readPairedGallerySource(proof), hash));
+  matchTarget(target, rebuild(library, historicalSource, readPairedGallerySource(proof), hash));
 }

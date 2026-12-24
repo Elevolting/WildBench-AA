@@ -1,6 +1,6 @@
 import { useStylePreview } from "../../chart-library/chart-preview";
 import { figureSurface } from "../../figure-paint";
-import { selectWaterfallRow, type MatrixRowPair } from "./matrix-chart-selections";
+import { selectWaterfallRow, type MatrixRowPair } from "../../../../shared/matrix-chart-selections";
 import { MatrixImageNotice } from "./matrix-image-notice";
 import type { MatrixAppearance } from "../../matrix-store";
 import { MatrixDeltaBaselineView } from "../../studio-matrix-extra-views";

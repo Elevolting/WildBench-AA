@@ -1,5 +1,5 @@
 import { formatCost, formatSecondaryValue, type RankedModel, type RankingDataset } from "../model-ranking";
-import type { taskMeasures } from "../_leaderboards/ranking-filters-data";
+import type { taskMeasures } from "../../../shared/ranking-query";
 
 interface QuoteProps {
   model: RankedModel;

@@ -2,13 +2,13 @@ import type { RankingImport } from "../studio/ranking-import";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { publicationQuery } from "./ranking-publication-file";
 import type { RankingDataset, RankingFile, RankingProject } from "../../../shared/ranking";
-import type { LeaderboardPreset } from "../leaderboard-presets";
+import type { LeaderboardPreset } from "../../../shared/catalog/leaderboard-presets";
 import { createBlankDataset, type StoredLeaderboard } from "../leaderboard-store";
 import { updateLeaderboardStore } from "../leaderboard-storage";
 import { useJoinedLibrary } from "../work-session";
 import { changeRankingQuery } from "../ranking-browser-state";
 import { applyRankingEdit } from "../ranking-edit";
-import { newBoardQuery } from "../_leaderboards/ranking-filters-data";
+import { newBoardQuery } from "../../../shared/ranking-query";
 import { draftCopy, selectedBoard, useBoardCommands, useRankingBoards, type StoreUpdate } from "../_leaderboards/use-ranking-boards";
 
 export function useOverviewBoards(example: RankingDataset) {

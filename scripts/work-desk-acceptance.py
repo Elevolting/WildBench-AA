@@ -3,7 +3,7 @@ Usage: python scripts/work-desk-acceptance.py NEW_EVIDENCE_DIR [PREVIOUS_STANDAL
 Optional older build must be a trusted WildBench-AA SQLite sample build with server.js.
 Never reads a user's library. Only temporary directories are passed to the application.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib, json, os, re, runpy, shutil, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -19,7 +19,7 @@ report = {"node": subprocess.check_output(["node", "-v"], text=True).strip(), "r
           "platform": sys.platform, "desktop_association": "not tested; explicit --copy CLI", "page_errors": []}
 
 def schema(folder):
-    with sqlite3.connect((folder/"workspace.sqlite").as_uri() + "?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect((folder/"workspace.sqlite").as_uri() + "?mode=ro", uri=True)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         return conn.execute("PRAGMA user_version").fetchone()[0]
 
@@ -34,7 +34,7 @@ def start(code, folder, mode, copy=None):
     if copy: args += ["--copy", str(copy)]
     env = {**os.environ, "PORT": "0", "WILDBENCH_SAMPLE_DIR": str(folder), "WILDBENCH_PROFILE":"preview"}
     begin = time.monotonic()
-    proc = subprocess.Popen(args, cwd=code, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(args, cwd=code, env=env, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = []
     try:
         for line in proc.stdout:
@@ -116,7 +116,7 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
     app, lib, file = root/"本机 程序", root/"样例 作品库", root/"离线 作品.json"
     report["browser"] = browser.version
     shutil.copytree(previous or release, app)
-    first_manifest = manifest(app)
+    first_manifest = manifest(app) if previous else None
     with start(app, lib, "previous" if previous else "new") as (url, entry):
         source = qa["fixture"]()
         source["dataset"]["title"] = "样例 中文路径"
@@ -127,11 +127,19 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
     shutil.copytree(lib, root/"关闭后原库留存")
     app.rename(root/"旧程序保留")
     shutil.copytree(release, app)
-    current = manifest(app)
-    changed = [name for name in current if first_manifest.get(name) != current[name]]
-    report["replacement"] = {"previous_supplied":bool(previous), "new_program_bytes":sum(x[0] for x in current.values()),
-                             "new_or_changed_bytes":sum(current[x][0] for x in changed), "new_or_changed_files":len(changed),
-                             "removed_paths":len(first_manifest.keys() - current.keys()), "unit":"logical file bytes, not update transfer"}
+    if first_manifest is not None:
+        current = manifest(app)
+        changed = [name for name in current if first_manifest.get(name) != current[name]]
+        report["replacement"] = {"previous_supplied": True, "new_program_bytes": sum(x[0] for x in current.values()),
+                                 "new_or_changed_bytes": sum(current[x][0] for x in changed), "new_or_changed_files": len(changed),
+                                 "removed_paths": len(first_manifest.keys() - current.keys()), "unit": "logical file bytes, not update transfer"}
+    rejected = root/"未创建的库"
+    broken = root/"字段重名.json"
+    broken.write_text('{"version": 2,' + file.read_text(encoding="utf-8")[1:], encoding="utf-8")
+    result = subprocess.run(["node", "desk.cjs", "new", str(rejected), "--copy", str(broken)],
+                            cwd=app, capture_output=True, encoding="utf-8", timeout=10)
+    assert result.returncode and "重复字段" in result.stderr and not rejected.exists(), result.stderr
+    report["invalid_copy_before_creation"] = True
     with start(app, lib, "existing", file) as (url, address):
         assert qa["api"](url) == old
         key = parse_qs(urlsplit(address).query)["open"][0]
@@ -144,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
         p.screenshot(path=evidence/"desk-copy.png")
         p.context.close()
     report["schema_after"] = schema(lib)
-    assert report["schema_after"] == 4
+    assert report["schema_after"] == 5, report["schema_after"]
     with start(app, lib, "existing") as (url, address):
         assert qa["api"](url,key) == edited and qa["api"](url)==old
         assert not urlsplit(address).query
@@ -180,9 +188,9 @@ with tempfile.TemporaryDirectory(prefix="wild-desk-") as tmp, sync_playwright() 
             report["runs"][-1]["originalSHA256"]=hashlib.sha256(original).hexdigest()
             p.screenshot(path=evidence/("desk-copy-"+kind+".png"))
             p.context.close()
-    for mode, bad, marker in (("new",lib,"Existing library"),("existing",root/"无此库","MISSING_LIBRARY"),
+    for mode, bad, marker in (("new",lib,"已有启动地址记录"),("existing",root/"无此库","MISSING_LIBRARY"),
                               ("new",app/"禁止库","outside the installation")):
-        result = subprocess.run(["node","desk.cjs",mode,str(bad)], cwd=app, capture_output=True, text=True,timeout=10)
+        result = subprocess.run(["node","desk.cjs",mode,str(bad)], cwd=app, capture_output=True, encoding="utf-8", timeout=10)
         assert result.returncode and marker in result.stderr, result.stderr
     assert not (app/"禁止库").exists() and not (root/"无此库").exists()
     assert not report["page_errors"] and not report["blocked_external"]

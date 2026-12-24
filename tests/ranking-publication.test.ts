@@ -3,16 +3,16 @@ import { rankingToMarkdown } from "../src/app/builder/markdown-export";
 import { retainMeasurement } from "../src/shared/score-measurement";
 import type { BenchmarkParticipant } from "../src/shared/benchmark-participant";
 import assert from "node:assert/strict";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { readLeaderboardBackup, serializeLeaderboardBackup, serializeRankingProject, type RankingDataset } from "../src/shared/ranking";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
 import { rankingChartData } from "../src/app/builder/_leaderboards/ranking-chart-data";
 import { publicationQuery, rankingPublicationFile, publicCombinationRankingFile } from "../src/app/builder/_overview/ranking-publication-file";
 import { changeRankingPair, chooseRankingSide, readRankingPair } from "../src/app/builder/_leaderboards/ranking-pair";
 import { overviewChartOptions, overviewData, publicationDataset } from "../src/app/builder/_overview/ranking-overview-data";
 import { rankingShareLink } from "../src/app/builder/_leaderboards/ranking-snapshot";
 import { meanScore, metricDirectionCaption, publicationOrderCaption, selectRankingPublication } from "../src/app/builder/ranking-publication";
-import { rankingFilter, taskMeasures } from "../src/app/builder/_leaderboards/ranking-filters-data";
+import { rankingFilter, taskMeasures } from "../src/shared/ranking-query";
 
 function rowsOf(dataset: RankingDataset) {
   return dataset.models.map((model, sourceIndex) => ({

@@ -4,6 +4,7 @@ import type { JsonObject, JsonValue } from "./document-json";
 
 export const workRoute = "/work-library";
 export const sampleHeaders = { "X-WildBench-Sample": "1" };
+export const workHeadHeader = "X-WildBench-Head-Id";
 export interface WorkBoard extends RankingProject { id: string; updatedAt: string }
 export interface WorkSnapshot { id: string; version: number; body: WorkBoard }
 

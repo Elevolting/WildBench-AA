@@ -1,4 +1,4 @@
-import { authoredCanvasRect } from "../figure-canvas-viewport";
+import { authoredCanvasRect } from "../canvas-geometry";
 import { awaitPngResource, type pngCaptureSteps } from "./png-capture-step";
 import { pngRasterPlacement, pngRasterLimit, type PngAspect } from "./png-aspect";
 

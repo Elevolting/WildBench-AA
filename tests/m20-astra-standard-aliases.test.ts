@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { catalogSearchIndex, searchCatalog } from "../src/app/builder/_catalog/model-library-filter";
+import { MODEL_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { catalogSearchIndex, searchCatalog } from "../src/shared/catalog/model-library-filter";
 import { astraConfigurationGroups, formatModelLabel, isAstra63Family, modelReasoningOptions, splitModelLabel,
-  standardAstraGeneration } from "../src/app/builder/model-label";
-import { historicalExample, currentExample, astraComparison } from "../src/app/builder/ranking-snapshot-data";
+  standardAstraGeneration } from "../src/shared/catalog/model-label";
+import { historicalExample, currentExample, astraComparison } from "../src/shared/catalog/ranking-snapshot-data";
 import { builtinSnapshot } from "../src/app/builder/_leaderboards/ranking-snapshot";
 import { readDataset } from "../src/shared/ranking";
 

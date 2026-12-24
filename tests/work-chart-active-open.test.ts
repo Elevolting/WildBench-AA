@@ -74,6 +74,8 @@ test("chart open: recycling between reads never adopts the old or the archived b
   assert.deepEqual(shown, [b]);
   const restored = await open(a, list(42), Response.json(detail(a, 42)), list(42));
   assert.deepEqual(restored.base, detail(a, 42));
+  assert.deepEqual(original.rows.map(row => row.id), [b, a]);
+  assert.deepEqual(restored.rows.map(row => row.id), [b, a]);
   assert.deepEqual(shown, [b, a]);
 });
 
@@ -98,13 +100,13 @@ test("chart open: version, duplicate, kind and identity mismatches and unavailab
   assert.deepEqual(shown, [b]);
 });
 
-test("chart open: switching library during the detail read stops before requesting a new directory", async t => {
+for (const moves of [["other"], ["other", library]]) test("chart detail stops on " + moves.join(" -> "), async t => {
   const { store, shown, original } = await fixture(t);
   const calls: string[] = [];
   globalThis.fetch = async url => {
     calls.push(String(url));
     if (String(url) === directory) return list(40);
-    bindLibrary("other");
+    for (const next of moves) bindLibrary(next);
     return Response.json(detail(a, 40));
   };
   store.refresh(a);

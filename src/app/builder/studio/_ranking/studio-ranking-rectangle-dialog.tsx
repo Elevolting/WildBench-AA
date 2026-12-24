@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { RankingDataset } from "../../../../shared/ranking";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
+import dialogs from "../../editor-dialog.module.css";
 import ui from "../_matrix/matrix-rect-paste-control.module.css";
 import { previewRankingRectangle, validateRankingRectangleCell, type RankingRectangle } from "./studio-ranking-rectangle";
 
@@ -56,7 +57,7 @@ export function StudioRankingRectangleDialog({ dataset, origin, initialText, wor
     } finally { writing.current = false;setBusy(false); }
   }
   const firstIssue = step?.cells.findIndex(cell => Boolean(cell.issue)) ?? -1;
-  return <dialog ref={root} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="studio-ranking-rectangle-heading"
+  return <dialog ref={root} id="studio-ranking-rectangle-dialog" className={`${dialogs.panel} ${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog}`} aria-labelledby="studio-ranking-rectangle-heading"
     onCancel={event => { event.preventDefault(); if (!writing.current) close(); }}>
     <header><h2 id="studio-ranking-rectangle-heading">从当前格粘贴矩形</h2></header>
     <div className={ui.rectangleBody}>
@@ -64,9 +65,9 @@ export function StudioRankingRectangleDialog({ dataset, origin, initialText, wor
     <p>起点：{starting?.name ?? "原模型已移除"} · {starting?.provider} · {origin.field === "score" ? "分数" : dataset.costLabel || "副轴"}</p>
     <p>只覆盖当前行后的分数和副轴。空副轴是缺测，空分数报错。确认前不改榜单。</p>
     <details open={!step}><summary>原始 Excel 内容</summary>
-    <label>Excel 矩形内容<textarea value={raw} rows={3} spellCheck={false} disabled={busy}
+    <label>Excel 矩形内容<textarea id="studio-ranking-rectangle-input" value={raw} rows={3} spellCheck={false} disabled={busy}
       onChange={event => { setRaw(event.target.value);setStep(undefined);setError(""); }}/></label>
-    <button type="button" disabled={busy || !raw} onClick={() => parse(raw)}>预览覆盖范围</button></details>
+    <button type="button" id="studio-ranking-rectangle-preview" disabled={busy || !raw} onClick={() => parse(raw)}>预览覆盖范围</button></details>
     {step && <section aria-label="矩形覆盖预览">
       <p role="status">{step.cells.length} 格 · {step.cells.filter(cell => cell.hidden).length} 格属于隐藏行 · {problems} 格待修</p>
       {step.shapeIssues.map((issue,i) => <p key={i} role="alert">{issue}</p>)}
@@ -89,9 +90,9 @@ export function StudioRankingRectangleDialog({ dataset, origin, initialText, wor
     </section>}
     {error && <p role="alert">{error}</p>}
     </div>
-    <footer className={ui.actions}>
-    <button type="button" disabled={busy} onClick={close}>取消矩形粘贴</button>
-    <button type="button" className={ui.unitCommit} disabled={busy || !step || Boolean(problems || step.shapeIssues.length)} onClick={() => void commit()}>
+    <footer className={dialogs.actions}>
+    <button type="button" id="studio-ranking-rectangle-cancel" disabled={busy} onClick={close}>取消矩形粘贴</button>
+    <button type="button" id="studio-ranking-rectangle-apply" className={ui.unitCommit} disabled={busy || !step || Boolean(problems || step.shapeIssues.length)} onClick={() => void commit()}>
       确认覆盖矩形
     </button>
     </footer>

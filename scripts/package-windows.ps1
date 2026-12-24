@@ -75,6 +75,7 @@ $requiredEntries = @(
     'mcp.cjs'
     '.next/BUILD_ID'
     'api/backend/server.js'
+    'api/shared/work-items.js'
     'api/cli/mcp.js'
     'api/backend/mcp/stdio.js'
     'node_modules/@modelcontextprotocol/server/package.json'
@@ -103,6 +104,7 @@ $extraFiles = [ordered] @{
     'runtime/node.exe' = $node.FullName
     'runtime/LICENSE' = $nodeLicense.FullName
     '启动野榜.cmd' = (Get-RequiredFile (Join-Path $PSScriptRoot '启动野榜.cmd')).FullName
+    '使用说明.md' = (Get-RequiredFile (Join-Path $root 'docs/2.0.0-local-delivery.md')).FullName
 }
 $releaseJson = [ordered] @{
     version = $version

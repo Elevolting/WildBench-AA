@@ -1,5 +1,6 @@
 "use client";
 
+import type { WorkAttempt } from "../../work-attempt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "../../../../shared/work-items";
 import { restoreRawMetricMatrixWork } from "../../../../shared/charts/raw-metric-matrix-work";
@@ -13,11 +14,11 @@ import { prepareRawMetricEditorInputs, readRawMetricEditorModel, type RawMetricC
 import { acceptRawMetricRevision, rawMetricDownload, rawMetricStudioSession, verifyRawMetricExportHead, type RawMetricStudioSession }
   from "./studio-raw-metric-session";
 import { prepareStudioRawMetricSave, rawMetricEditOperation, RawMetricSaveUnconfirmed, readStudioRawMetricItem } from "./studio-raw-metric-work";
-import type { LinkedAttempt } from "./studio-linked-work";
 import { StudioRawMetricFigure } from "./studio-raw-metric-figure";
 import paint from "./studio-timeline-protected-panel.module.css";
 import narrow from "./studio-raw-metric-protected-panel.module.css";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 function printed(n: number | null) { return n === null ? "—（缺测）" : String(n); }
@@ -56,10 +57,10 @@ function RawMetricCellEditor({ wire, busy, onDirty, onSave, onClose }: {
     void onSave(result.wire);
   }
 
-  return <section className={styles.editorSection} aria-label="编辑原始实测量" data-export-exclude="true">
+  return <section className={fieldStyles.editorSection} aria-label="编辑原始实测量" data-export-exclude="true">
     <h2>编辑原值</h2>
     <p>填写原登记单位中的数字，或明确选择缺测；不能编辑派生秩、样本计数结果或组成占比。</p>
-    <label className={styles.field}>定位原记录（同名不合并）
+    <label className={fieldStyles.field}>定位原记录（同名不合并）
       <select value={pick} disabled={busy} onChange={event => setPick(Number(event.currentTarget.value))}>
         {model.rows.map(r => <option key={r.id} value={r.sourceOrdinal}>第 {r.sourceOrdinal} 条 · {r.name} · {r.provider} · {r.group}</option>)}
       </select>
@@ -72,14 +73,14 @@ function RawMetricCellEditor({ wire, busy, onDirty, onSave, onClose }: {
           { kind: "number" as const, text: String(baseline) });
         return <div key={id} className={paint.record}>
           <p>{axis.label} · {axis.unit ?? "单位未登记"} · 原值 {printed(baseline)}</p>
-          <label className={styles.field}>第 {row.sourceOrdinal} 条 · {axis.label}状态
+          <label className={fieldStyles.field}>第 {row.sourceOrdinal} 条 · {axis.label}状态
             <select value={input.kind} aria-label={"第 " + row.sourceOrdinal + " 条 · " + axis.label + "状态"}
               onChange={event => change(id, baseline, event.currentTarget.value === "missing" ? { kind: "missing" } :
                 { kind: "number", text: baseline === null ? "" : String(baseline) })}>
               <option value="number">数值</option><option value="missing">缺测</option>
             </select>
           </label>
-          {input.kind === "number" && <label className={styles.field}>第 {row.sourceOrdinal} 条 · {axis.label}原值
+          {input.kind === "number" && <label className={fieldStyles.field}>第 {row.sourceOrdinal} 条 · {axis.label}原值
             <input type="text" inputMode="decimal" aria-label={"第 " + row.sourceOrdinal + " 条 · " + axis.label + "原值"}
               value={input.text} onChange={event => change(id, baseline, { kind: "number", text: event.currentTarget.value })} />
           </label>}
@@ -94,7 +95,7 @@ function RawMetricCellEditor({ wire, busy, onDirty, onSave, onClose }: {
   </section>;
 }
 
-type Pending = { attempt: LinkedAttempt<Item>; base: RawMetricStudioSession; wire: string; mode: "edit" | "undo" };
+type Pending = { attempt: WorkAttempt<Item>; base: RawMetricStudioSession; wire: string; mode: "edit" | "undo" };
 
 export interface StudioRawMetricProtectedPanelProps { library: string; id: string }
 

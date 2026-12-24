@@ -35,8 +35,7 @@ test("native protected interval chart exposes only intended summary, receipt and
   if (source.kind !== "interval") throw new TypeError("fixture");
   const { payload } = planEditableIntervalMatrixCopy(source, undefined, (axis, i) => "private-" + axis + "-" + i);
   const matrix = writeIntervalMatrixWorkDocument(payload);
-  store.save({ id: sourceId, body: { id: sourceId, kind: "matrix", document: matrix }, baseVersion: 0, operationId: "seed" },
-    undefined, undefined, library);
+  store.save({ id: sourceId, body: { id: sourceId, kind: "matrix", document: matrix }, baseVersion: 0, operationId: "seed" }, { library });
   const selected = payload.draft.rowIds!;
   const protectedChart = createProtectedIntervalDocument({ ...payload.draft, intervalTransfer: payload.intervalTransfer },
     { library, id: sourceId, version: 1 }, selected);

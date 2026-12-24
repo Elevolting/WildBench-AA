@@ -1,4 +1,4 @@
-import { authoredCanvasRect } from "./figure-canvas-viewport";
+import { authoredCanvasRect } from "./canvas-geometry";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { figureAspectInkRange, figureAspectPlotHeightRange, type FigureFrame } from "../../shared/figure-frame";
 import { parsePngAspect, pngCanvasPlacement } from "./chart-library/png-aspect";

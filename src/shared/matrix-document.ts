@@ -5,7 +5,7 @@ import { readMatrixUnitLabels } from "./matrix-column-unit";
 import { readMatrixCellDisplay, type CellDisplay } from "./matrix-cell-appearance";
 import { readPublicMeasurements, type PublicMeasurement } from "./matrix-public-sources";
 import { readMatrixIntervalTransfer, requireIntervalProjection, type MatrixIntervalTransfer } from "./matrix-interval-transfer";
-import { readDocumentJson, sameDocumentValue } from "./document-json";
+import { assertUniqueJsonFields, readDocumentJson, readUniqueDocumentJson, sameDocumentValue } from "./document-json";
 import { readBoxMatrixTransfer, type BoxMatrixTransfer } from "./charts/box-matrix-transfer";
 import { readModelArtwork as readMatrixArtwork, type ModelArtwork as MatrixArtwork } from "./model-artwork";
 import { defaultMatrixPresentation, readMatrixPresentation, type MatrixPresentation } from "./matrix-presentation";
@@ -330,7 +330,7 @@ export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: Metri
   }
   readMatrixFileHeader(stored);
   if ("privateHandoff" in stored || stored.version===privateDerivedHandoffWorkVersion) {
-    rejectProtectedMatrixDuplicateFields(text,"私有交接矩阵");
+    assertUniqueJsonFields(text, "私有交接矩阵含有重复字段。");
     const allowed=new Set(["type","version","privateHandoff","fixedSideOrigin","gainOrigin","rowIds","columnIds","presetId","spec","weights","sortByWeighted","completeOnly","appearance","presentation","artwork"]);
     if(stored.version!==privateDerivedHandoffWorkVersion || !("privateHandoff" in stored) ||
       ("fixedSideOrigin" in stored)===("gainOrigin" in stored) || Object.keys(stored).some(k=>!allowed.has(k))) throw new TypeError("私有交接正文不能夹带其他来源或未知字段。");
@@ -343,14 +343,14 @@ export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: Metri
   if(("fixedSideOrigin" in stored)!==("version" in stored&&stored.version===5))throw new TypeError("固定侧来源须使用明确的 v5 矩阵。");
   if(("gainOrigin" in stored)!==("version" in stored&&stored.version===6))throw new TypeError("独立增益来源须用明确的 v6 矩阵。");
   if("version" in stored&&stored.version===6){
-    rejectProtectedMatrixDuplicateFields(text,"实测增益矩阵");
+    assertUniqueJsonFields(text, "实测增益矩阵含有重复字段。");
     if(!("spec" in stored)||typeof stored.presetId!=="string"||!("gainOrigin" in stored)||"publicMeasurements" in stored||"boxTransfer" in stored)throw new TypeError("增益作品不能混入其他来源协议。");
     const draft=readMatrixDraftFields({...stored,spec:stored.spec,presetId:stored.presetId},1);
     if(draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("增益副本需要普通矩阵和稳定行列。");
     return {...draft,gainOrigin:readGainOrigin(stored.gainOrigin)};
   }
   if("version" in stored&&stored.version===5){
-    rejectProtectedMatrixDuplicateFields(text,"固定侧矩阵");
+    assertUniqueJsonFields(text, "固定侧矩阵含有重复字段。");
     if(!("spec" in stored)||typeof stored.presetId!=="string"||!("fixedSideOrigin" in stored)||"publicMeasurements" in stored||"boxTransfer" in stored)throw new TypeError("固定侧矩阵不接受其他来源协议。");
     const draft=readMatrixDraftFields({...stored,spec:stored.spec,presetId:stored.presetId},1);
     if(draft.spec.kind!=="matrix"||!draft.rowIds||!draft.columnIds)throw new TypeError("固定侧副本需保持普通矩阵和稳定行列标识。");
@@ -360,7 +360,7 @@ export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: Metri
     throw new TypeError("箱线来源与矩阵作品版本不符，原作品未更改。");
   }
   if ("version" in stored && stored.version === boxDraftVersion && "boxTransfer" in stored) {
-    rejectProtectedMatrixDuplicateFields(text, "箱线矩阵");
+    assertUniqueJsonFields(text, "箱线矩阵含有重复字段。");
     const { version: _version, type: _type, boxTransfer, ...fields } = stored;
     void _version;
     void _type;
@@ -369,6 +369,7 @@ export function decodeMatrixDraft(text: string, migrateLegacyDraft: (spec: Metri
     }
     return protectedBoxDraft({ ...fields, spec: fields.spec, presetId: fields.presetId }, boxTransfer);
   }
+  assertUniqueJsonFields(text, "矩阵文件含有重复字段，请核对原件。");
   if ("version" in stored || "type" in stored) return readVersionedMatrixDraft(stored);
   return migrateLegacyDraft(readDraftSpec({ ...stored, kind: "matrix" }));
 }
@@ -449,23 +450,8 @@ function protectInterval(fields: object & { spec: unknown; presetId: string }, i
   return { draft, intervalTransfer };
 }
 
-function rejectProtectedMatrixDuplicateFields(text: string, label = "区间草案"): void {
-  const levels: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const fields = levels.at(-1);
-      if (fields?.has(key)) throw new TypeError(label + "含有重复字段。");
-      fields?.add(key);
-    }
-  }
-}
-
 export function readIntervalMatrixCodec(text: string): IntervalMatrixCodec {
-  const stored = readDocumentJson(text);
-  rejectProtectedMatrixDuplicateFields(text);
+  const stored = readUniqueDocumentJson(text, "区间草案含有重复字段。");
   if (!stored || typeof stored !== "object" || Array.isArray(stored) ||
       stored.version !== 3 || !Object.hasOwn(stored, "intervalTransfer")) {
     throw new TypeError("需要完整的区间矩阵 v3 草案。");

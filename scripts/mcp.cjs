@@ -24,7 +24,7 @@ launch().catch(error => {
   const missing = error?.code === "ERR_MODULE_NOT_FOUND" || error?.code === "MODULE_NOT_FOUND";
   console.error(JSON.stringify({ event: "mcp.start", node: process.versions.node,
     code: missing ? "PACKAGE_INCOMPLETE" : "PACKAGE_LOAD",
-    message: missing ? "程序缺少文件或运行依赖。请完整解压试用包并保留原库。" :
+    message: missing ? "程序缺少文件或运行依赖。请完整解压程序包并保留原库。" :
       "无法载入 MCP 程序。请使用包内 Node 24，检查程序目录里的 package.json。" }));
   process.exitCode = 1;
 });

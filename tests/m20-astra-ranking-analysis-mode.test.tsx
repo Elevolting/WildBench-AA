@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import ReactDOM from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readDataset, type RankingDataset } from "../src/shared/ranking";
-import { currentExample } from "../src/app/builder/ranking-snapshot-data";
+import { currentExample } from "../src/shared/catalog/ranking-snapshot-data";
 import { ModelAnalysisCard } from "../src/app/builder/_overview/model-analysis-card";
 
 test("single OpenAI Astra 6.3 persistent is a run mode; the existing fixed pair and raw labels do not change", t => {

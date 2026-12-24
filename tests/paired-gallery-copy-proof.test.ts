@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { planPairedGalleryCreation, readPairedGallerySource, verifyPairedGalleryCreation,
+import { preparePairedPlan } from "../src/shared/charts/paired-plan";
+import { pairedGallerySteps, planPairedGalleryCreation, readPairedGallerySource, verifyPairedGalleryCreation,
   verifyPairedGalleryInitialHistory } from "../src/shared/charts/paired-gallery-copy-proof";
 import { readProtectedPairedMatrix, serializeProtectedPairedMatrix } from "../src/shared/charts/paired-matrix-copy";
 import { serializeMatrixFile } from "../src/shared/matrix-document";
@@ -23,6 +24,25 @@ const source = {
   body: { id: "raw-gallery-pair", kind: "chart", document: "\uFEFF" + JSON.stringify(raw, null, 2) + "\n" },
 };
 const draft = (indices: number[]) => planPairedGalleryCreation(library, source, columns, indices, hash);
+
+test("browser and transaction produce identical bound pair copies with one digest per input", async () => {
+  const seen = new Set<string>();
+  const planned = planPairedGalleryCreation(library, source, columns, [1, 0], bytes => {
+    const value = hash(bytes);
+    assert.ok(!seen.has(value));
+    seen.add(value);
+    return value;
+  });
+  assert.equal(seen.size, 3);
+  const prepared = await preparePairedPlan(pairedGallerySteps(library, source, columns, [1, 0]), () => {});
+  assert.deepEqual(prepared, planned);
+  let current = true;
+  const interrupted = preparePairedPlan(pairedGallerySteps(library, source, columns, [1, 0]), () => {
+    if (!current) throw new Error("selection changed");
+  });
+  current = false;
+  await assert.rejects(interrupted, /selection changed/);
+});
 
 test("initial paired selection binds exact UTF-8, original stable sides and indices; affirmative retries resolve identical IDs", () => {
   const { proof, write } = draft([1, 0]);

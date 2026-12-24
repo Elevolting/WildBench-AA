@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createServerApp } from "../src/backend/server";
+import { libraryIdentity } from "../src/backend/work-library/identity";
+import { temporaryWorkStores } from "./temporary-work-stores";
+import { centerTemplate } from "../src/app/builder/studio/center-entry-inputs";
 import { apiPrefix } from "../src/shared/import-api";
 import { legacyFixtures } from "../src/shared/work-fixtures";
 import { itemsRoute, type Item } from "../src/shared/work-items";
@@ -14,7 +18,7 @@ import { readCenterVersion, requestOrdinaryCenter, writeCenterDocument, exportCe
 function target(id: string, kind: WorkSummary["kind"], version: number): WorkSummary {
   return {id,kind,version,title:"合成",updatedAt:"2026-12-12T00:00:00.000Z",count:1,trashed:false,lastOpened:null};
 }
-test("old ranking and chart use the bound library and exact id, body id, kind and head; ordinary rename keeps CAS",async t=>{
+test("old ranking and chart use the bound library and exact id, body id, kind and head",async t=>{
   const previousFetch=globalThis.fetch, previousLibrary=joinedHeaders()["X-WildBench-Library"];
   t.after(()=>{globalThis.fetch=previousFetch; bindLibrary(previousLibrary);});
   const library="center-actions-synthetic";bindLibrary(library);
@@ -29,22 +33,67 @@ test("old ranking and chart use the bound library and exact id, body id, kind an
     calls.push({path:String(input),method:init?.method??"GET",body:typeof init?.body==="string"?init.body:undefined});
     return Response.json(reply);
   };
-  assert.deepEqual(await readCenterVersion(target(ranking.id,"ranking",3)),ranking);
+  const original = await readCenterVersion(target(ranking.id,"ranking",3));
+  assert.deepEqual(original,ranking);
   reply=chart;
   const checked=await readCenterVersion(target(chart.id,"chart",5)); assert.deepEqual(checked,chart);
-  reply={saved:true};
-  assert.deepEqual(await writeCenterDocument(checked,"独立标题"),{saved:true});
-  assert.deepEqual(calls.map(c=>[c.path,c.method]),[[apiPrefix+workRoute+"/"+board.id,"GET"],[apiPrefix+itemsRoute+"/"+chart.id,"GET"],[apiPrefix+itemsRoute+"/"+chart.id,"PUT"]]);
-  const put=JSON.parse(calls[2].body!); assert.equal(put.baseVersion,5); assert.equal(put.body.id,chart.id);
-  assert.match(put.operationId,/^[0-9a-f-]{36}$/); assert.equal(JSON.parse(put.body.document).title,"独立标题");
-  assert.deepEqual(JSON.parse(put.body.document).rows,JSON.parse(chart.body.document).rows);
+  assert.deepEqual(calls.map(c=>[c.path,c.method]),[[apiPrefix+workRoute+"/"+board.id,"GET"],[apiPrefix+itemsRoute+"/"+chart.id,"GET"]]);
   for (const inconsistent of [{...chart,id:"other"}, {...chart,body:{...chart.body,id:"other"}},
     {...chart,body:{...chart.body,kind:"matrix"}},{...chart,version:6}]) {
     reply=inconsistent; await assert.rejects(()=>readCenterVersion(target(chart.id,"chart",5)),
       (e:unknown)=>e instanceof WorkConflict && e.message==="原作品已经变化，请刷新后再操作。");
   }
-  assert.deepEqual(calls.slice(3).map(c=>c.method),["GET","GET","GET","GET"]);
+  assert.deepEqual(calls.slice(2).map(c=>c.method),["GET","GET","GET","GET"]);
+  reply = chart;
+  const late = readCenterVersion(target(chart.id, "chart", 5));
+  bindLibrary("different-library");
+  bindLibrary(library);
+  await assert.rejects(late, WorkConflict);
 });
+
+test("a rejected rename leaves the original object and winning SQLite revision intact", async t => {
+  const { dir, open } = temporaryWorkStores(t, "wa-center-rename-");
+  const db = open(dir);
+  const app = createServerApp({ version: "test", buildId: "center-rename" }, null, db);
+  const previous = globalThis.fetch, before = joinedHeaders()["X-WildBench-Library"];
+  t.after(() => { globalThis.fetch = previous; bindLibrary(before); });
+  const library = libraryIdentity(db).id;
+  bindLibrary(library);
+  globalThis.fetch = async (path, init) => {
+    assert.equal(new Headers(init?.headers).get("X-WildBench-Library"), library);
+    if (init?.method === "PUT") {
+      const input = JSON.parse(String(init.body));
+      assert.match(input.operationId, /^[0-9a-f-]{36}$/);
+      assert.equal(input.body.id, String(path).split("/").at(-1));
+    }
+    return app.request("http://localhost" + path, init);
+  };
+  for (const kind of ["ranking", "chart", "matrix", "asset"] as const) {
+    const first = await writeCenterDocument(centerTemplate(kind), "原始名称");
+    const source = await readCenterVersion(target(first.id, kind, 1));
+    const original = structuredClone(source);
+    const winning = await writeCenterDocument(source, "新标题");
+    assert.deepEqual(source, original);
+    await assert.rejects(writeCenterDocument(source, "旧窗口的标题"), WorkConflict);
+    assert.deepEqual(source, original);
+    assert.equal(db.history(first.id).length, 2);
+    assert.deepEqual(await readCenterVersion(target(first.id, kind, 2)), winning);
+    const body = winning.body;
+    if ("dataset" in body) {
+      assert.equal(body.dataset.title, "新标题");
+      assert.ok("dataset" in original.body);
+      assert.deepEqual(body.dataset.models, original.body.dataset.models);
+    } else {
+      const doc = JSON.parse(body.document);
+      assert.equal(kind === "matrix" ? doc.spec.title : kind === "asset" ? doc.alias : doc.title, "新标题");
+      if (kind === "chart") {
+        assert.ok("document" in original.body);
+        assert.deepEqual(doc.rows, JSON.parse(original.body.document).rows);
+      }
+    }
+  }
+});
+
 test("ordinary private policy preserves each existing refusal without a download or additional request",async t=>{
   const old=globalThis.fetch;
   const matrix:Item={id:"mine",version:2,body:{id:"mine",kind:"matrix",document:JSON.stringify({version:3})}};

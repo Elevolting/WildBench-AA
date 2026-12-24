@@ -3,7 +3,7 @@ import { nativeAxisSummary, nativeExactValue as exact, nativeQuantity } from "..
 import { nativeAxisCaption } from "../../../shared/figure-frame";
 import { paintValue, type FigureStyle } from "../../../shared/figure-style";
 import { bubbleProjection, bubbleZeroAreaNotice } from "../../../shared/charts/area-bubble";
-import { type AreaBubbleChartSpec } from "./chart-spec";
+import { type AreaBubbleChartSpec } from "../../../shared/charts/chart-spec";
 import s from "./area-bubble.module.css";
 
 const keys=["X","Y","面积"] as const;

@@ -1,3 +1,5 @@
+import { encodeDraft } from "../../../shared/draft-integrity";
+import { readDrafts, storeNewDraft } from "../local-drafts";
 import { validId } from "../../../shared/work-library";
 import type { CardPair, ModelOperation } from "../joined-model-description";
 
@@ -34,9 +36,7 @@ function encode(entry: Entry) {
     throw new Error("双项待稿有字段超过 4096 个字符，未写入工作库。关闭前请下载。");
   }
   // Detect accidental corruption only. The exact live receipt is authoritative.
-  let hash = 2166136261;
-  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  const raw = JSON.stringify([hash >>> 0, json]);
+  const raw = encodeDraft(json);
   if (raw.length > 65536) throw new Error(offline);
   return raw;
 }
@@ -47,9 +47,7 @@ export function stagePair(library: string, cardHash: string, baseVersion: number
   let raw: string;
   try { raw = encode(entry); } catch (issue) { return { entry, issue: String(issue) }; }
   try {
-    if (localStorage.getItem(key(entry)) !== null) throw new Error(offline);
-    localStorage.setItem(key(entry), raw);
-    if (localStorage.getItem(key(entry)) !== raw) throw new Error(offline);
+    storeNewDraft(key(entry), raw, offline);
     return { entry, raw };
   } catch { return { entry, issue: offline }; }
 }
@@ -66,21 +64,13 @@ export function forgetPair(file: PairFile) {
   localStorage.removeItem(key(file.entry));
 }
 export function readPairs(library: string, cardHash?: string) {
-  const files: PairFile[] = [];
-  let issue = "";
-  const scope = prefix(library) + (cardHash ? cardHash + "." : "");
-  if (validId(library)) try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const name = localStorage.key(i);
-      if (!name?.startsWith(scope)) continue;
-      try {
-        const raw = localStorage.getItem(name);
-        if (!raw || raw.length > 65536) throw new Error(invalid);
-        const entry = JSON.parse(JSON.parse(raw)[1]) as Entry;
-        if (key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
-        files.push({ entry, raw });
-      } catch { issue = invalid; }
-    }
-  } catch { issue = offline; }
-  return { files, issue };
+  if (!validId(library)) return { files: [] as PairFile[], issue: "" };
+  return readDrafts<PairFile>([{
+    prefix: prefix(library) + (cardHash ? cardHash + "." : ""), limit: 65536,
+    decode(text, name, raw) {
+      const entry = JSON.parse(text) as Entry;
+      if (key(entry) !== name || encode(entry) !== raw) throw new Error(invalid);
+      return { entry, raw };
+    },
+  }], invalid, offline);
 }

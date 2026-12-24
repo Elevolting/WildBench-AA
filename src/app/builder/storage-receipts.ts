@@ -1,3 +1,5 @@
+import { textDigest } from "../../shared/document-digest";
+
 const databaseName = "wildbench-storage-revisions";
 const storeName = "receipts";
 
@@ -17,11 +19,6 @@ function receiptError(operation: string, cause: DOMException | null): Error {
 
 export async function storageDigest(raw: string | null): Promise<string | null> {
   return raw === null ? null : textDigest(raw);
-}
-
-export async function textDigest(raw: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function openReceipts(): Promise<IDBDatabase> {

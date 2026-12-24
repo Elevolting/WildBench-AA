@@ -2,8 +2,8 @@ import { ChartDataDisclosure, ChartDataTable, exact, measureHeading } from "../c
 import { bubbleProjection } from "../../../shared/charts/area-bubble";
 import { histogramCounts } from "../../../shared/charts/histogram";
 import { aggregateNativeQuarterSeries } from "../../../shared/charts/quarter-aggregation";
-import { chartLabels, formatExactValue, type ChartSpec, type XYChartSpec } from "./chart-spec";
-import type { ChartAppearance } from "./chart-document";
+import { chartLabels, formatExactValue, type ChartSpec, type XYChartSpec } from "../../../shared/charts/chart-spec";
+import type { ChartAppearance } from "../../../shared/charts/chart-document";
 import type { ChartChoiceValues } from "./chart-preview";
 import { nondominated, xyGroups, xyWindow } from "./xy-view";
 import { MetricData } from "./metric-data";

@@ -147,8 +147,7 @@ export function registerEdits(server: McpServer, session: Session, offer: Offer)
   function saveField(source: Pin, action: "edit" | "undo", plan: ReturnType<typeof fieldChange>) {
     const { id, version: baseVersion, library } = source;
     return offer({ action, source, summary: plan.summary, effect: plan.effect,
-      write: (store, operationId) => store.save({ id, baseVersion, operationId, body: plan.body },
-        undefined, undefined, library).snapshot });
+      write: (store, operationId) => store.save({ id, baseVersion, operationId, body: plan.body }, { library }).snapshot });
   }
   server.registerTool("preview_edit", {
     description: "按确切版本和行列 ID 预览一个单榜 score、cost 或普通矩阵指标值的修改。新预览替代同作品的旧编辑预览。",

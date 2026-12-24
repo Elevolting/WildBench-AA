@@ -1,6 +1,6 @@
 import { readChartDocument } from "../../../shared/charts/chart-document";
 import { editableRelationshipRoster, planEditableRelationshipMatrixCopy } from "../../../shared/charts/relationship-matrix-copy";
-import { readDocumentJson } from "../../../shared/document-json";
+import { assertUniqueJsonFields, readDocumentJson } from "../../../shared/document-json";
 import { apiPrefix } from "../../../shared/import-api";
 import { serializeMatrixFile } from "../../../shared/matrix-document";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
@@ -28,19 +28,7 @@ function sameWireFields(raw: unknown, normalized: unknown): boolean {
 export function readRelationshipEditableCopySource(text: string) {
   const raw = readDocumentJson(text);
   if (!object(raw)) throw new TypeError("原图数据格式无效。");
-  const levels: Set<string>[] = [];
-  // Syntax is already parsed. Decode object keys, including escape-equivalent
-  // spellings, while leaving quotes and braces within strings uninterpreted.
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") levels.push(new Set());
-    else if (match[0] === "}") levels.pop();
-    else if (match[1]) {
-      const key: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const level = levels.at(-1);
-      if (level?.has(key)) throw new TypeError("原图含重复字段，未创建副本。");
-      level?.add(key);
-    }
-  }
+  assertUniqueJsonFields(text, "原图含重复字段，未创建副本。");
   const { spec, appearance } = readChartDocument(text);
   if (spec.kind !== "scatter" && spec.kind !== "frontier") throw new TypeError("此入口只复制原始关系散点或帕累托记录。");
   const { libraryAppearance, ...data } = raw;

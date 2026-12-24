@@ -1,7 +1,7 @@
 import { nativeAxisSummary, nativeExactValue } from "../../../shared/charts/native-unit-display";
 import { paintValue, type FigureStyle } from "../../../shared/figure-style";
 import { histogramCounts, histogramDensityCaption, histogramRectangles } from "../../../shared/charts/histogram";
-import { type HistogramChartSpec } from "./chart-spec";
+import { type HistogramChartSpec } from "../../../shared/charts/chart-spec";
 import { markEdge } from "./metric-paint";
 import styles from "./histogram.module.css";
 

@@ -1,7 +1,7 @@
 import { MatrixCellInput } from "./studio-matrix-inputs";
 import type { MatrixDraft } from "../../matrix-store";
 import paint from "./studio-interval-matrix.module.css";
-import { formatExactValue, type MetricChartSpec } from "../../chart-library/chart-spec";
+import { formatExactValue, type MetricChartSpec } from "../../../../shared/charts/chart-spec";
 
 /** Authored source semantics belong to the artwork, not the author description
  * or a synthetic model row. The editable table stays a table of raw values. */

@@ -1,9 +1,10 @@
+import { downloadBlob } from "../download-blob";
 import type { DeliveredCopy } from "../previous-png-copy";
 import { hasSettledQuarterInk } from "./quarter-axis-proof";
 import { nextFrame, stableCardSize, hasNativeData, confirmedOversize } from "./png-capture-layout";
 import { pngCaptureSteps, verifiedPngBytes, type PngCaptureGuard } from "./png-capture-step";
 import { decodePngImage, embedChartFonts, inlineImages } from "./png-capture-assets";
-import { authoredCanvasRect } from "../figure-canvas-viewport";
+import { authoredCanvasRect } from "../canvas-geometry";
 import { toSvg } from "html-to-image";
 import { pngFrame, pngFramePixels } from "./png-frame";
 import { getPngAspectSetting, parsePngAspect, pngRasterPlacement, pngRasterLimit, PngRasterLimitError, type PngAspect } from "./png-aspect";
@@ -11,6 +12,9 @@ import { getPngAspectSetting, parsePngAspect, pngRasterPlacement, pngRasterLimit
 type PngQuality = 2 | 3 | 4;
 export type PngPaper = "authored" | "transparent";
 export type PinnedPngSettings = Readonly<{ratio:PngQuality;aspect:Readonly<PngAspect>|null}>;
+
+export type ChartPngProjection = (settings: PinnedPngSettings, paper: PngPaper, signal: AbortSignal) => Promise<Blob>;
+type ChartPngGuard = PngCaptureGuard & { projection?: ChartPngProjection };
 
 export const pngQualityPreference = "wildbench.png-quality.v1";
 
@@ -20,7 +24,7 @@ export function parsePngQuality(value: string | null): PngQuality {
   return 3;
 }
 
-function selectedPngQuality(): PngQuality {
+export function selectedPngQuality(): PngQuality {
   return parsePngQuality(document.documentElement.dataset.pngQuality ?? null);
 }
 
@@ -166,6 +170,13 @@ function requireFinalCard(card: HTMLElement): void {
   }
 }
 
+// A responsive SVG can mount after its paper has reached the final width.
+// A zero score still has a mark. Missing observations were removed by the plot.
+function columnsReady(card: HTMLElement) {
+  return Array.from(card.querySelectorAll<HTMLElement>("[data-expected-columns]")).every(plot =>
+    plot.querySelectorAll("[data-model-column]").length === Number(plot.dataset.expectedColumns));
+}
+
 // Only an explicitly marked Studio wrapper may delay a capture. Other
 // exports still clone synchronously and do not wait for decorative motion.
 function pendingPreviewWidth(card: HTMLElement): ((signal: AbortSignal) => Promise<void>) | undefined {
@@ -256,6 +267,14 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string | undef
   requireFinalCard(card);
   const pendingWidth = pendingPreviewWidth(card);
   if (pendingWidth) await step("预览布局", 45_000, pendingWidth);
+  if (!columnsReady(card)) {
+    await step("柱图绘制", 5000, async signal => {
+      while (!columnsReady(card)) {
+        await nextFrame(signal);
+        requireFinalCard(card);
+      }
+    }, "柱图尚未画完，已停止导出。请保持页面可见并核对图表后重试。");
+  }
   // A fitted quarter must be checked at the actual capture width, after any preview transition.
   if(card.dataset?.chartKind==="quarter" && !hasSettledQuarterInk(card))throw new Error("季度图刻度尚未完成排版。请使图表保持可见，待刻度稳定后再导出或复制。");
   // Freeze the settled card before embedding resources or waiting on the clone.
@@ -367,10 +386,10 @@ export function publicationPngBlob(card: HTMLElement) {
   return renderCardBlob(card, "#ffffff", 2, null);
 }
 
-/** Export a chart card after expanding scroll regions and embedding its images. */
 /** Export-only projection of a chart card, without changing the live card. */
-export function renderPagedChartPng(card: HTMLElement, backgroundColor: string | undefined, prepare: (clone: HTMLElement) => void) {
-  return renderCardBlob(card, backgroundColor, selectedPngQuality(), null, prepare);
+export function renderPagedChartPng(card: HTMLElement, backgroundColor: string | undefined, quality: PngQuality,
+    prepare: (clone: HTMLElement) => void) {
+  return renderCardBlob(card, backgroundColor, quality, null, prepare);
 }
 
 /** A batch owns these two values from the explicit freeze action. Read the
@@ -381,7 +400,13 @@ export function capturePngSettings():PinnedPngSettings {
 }
 
 /** Shares the real renderer. Its existing authored-frame priority is unchanged. */
-export function previewPinnedChartPng(card:HTMLElement,backgroundColor:string|undefined,paper:PngPaper,settings:PinnedPngSettings,signal?:AbortSignal) {
+export function previewPinnedChartPng(card: HTMLElement, backgroundColor: string | undefined, paper: PngPaper,
+    settings: PinnedPngSettings, signal?: AbortSignal, projection?: ChartPngProjection): Promise<Blob> {
+  if (projection) {
+    requireFinalCard(card);
+    if (!signal) throw new Error("图表纸面缺少取消信号。");
+    return projection(settings, paper, signal);
+  }
   return renderCardBlob(card,backgroundColor,settings.ratio,settings.aspect,undefined,paper,signal);
 }
 
@@ -396,16 +421,14 @@ export async function exportChartPng(
   backgroundColor?: string,
   verify?: (signal?: AbortSignal) => Promise<void>,
   paper: PngPaper = "authored",
-  guard?: PngCaptureGuard,
+  guard?: ChartPngGuard,
 ): Promise<void> {
   try {
-    const blob = await verifiedPngBytes(signal => previewChartPng(card, backgroundColor, paper, signal), verify, guard);
+    const settings = capturePngSettings();
+    const blob = await verifiedPngBytes(signal =>
+      previewPinnedChartPng(card, backgroundColor, paper, settings, signal, guard?.projection), verify, guard);
     guard?.signal.throwIfAborted();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName.toLowerCase().endsWith(".png") ? fileName : `${fileName}.png`;
-    try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    downloadBlob(blob, fileName.toLowerCase().endsWith(".png") ? fileName : `${fileName}.png`);
   } catch (error) {
     throw new Error(`图表 PNG 导出失败：${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
@@ -416,7 +439,7 @@ export async function copyChartPng(
   card: HTMLElement,
   backgroundColor?: string,
   verify?: (signal?: AbortSignal) => Promise<void>,
-  guard?: PngCaptureGuard,
+  guard?: ChartPngGuard,
   observed?: (outcome:DeliveredCopy)=>void,
 ): Promise<void> {
   if (typeof navigator === "undefined" || !navigator.clipboard || typeof ClipboardItem === "undefined") {
@@ -432,7 +455,10 @@ export async function copyChartPng(
     // Keep write in the original activation. Denial aborts the pending render;
     // an OS receipt after verified bytes are supplied cannot be retracted.
     requireFinalCard(card);
-    const blob = verifiedPngBytes(signal => previewChartPng(card, backgroundColor, "authored", signal), verify, {signal:attempt.signal,before:guard?.before});
+    const settings = capturePngSettings();
+    const blob = verifiedPngBytes(signal =>
+      previewPinnedChartPng(card, backgroundColor, "authored", settings, signal, guard?.projection), verify,
+      { signal: attempt.signal, before: guard?.before });
     void blob.catch(() => {}); // write or ClipboardItem construction can throw synchronously.
     const write = navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(
       () => {receipt.state="accepted";return true as const;},

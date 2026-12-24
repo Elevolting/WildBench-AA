@@ -1,5 +1,5 @@
 import { participantCaption, participantLabelScope } from "../../shared/participant-display";
-import type { MetricRow } from "./chart-library/chart-spec";
+import type { MetricRow } from "../../shared/charts/chart-spec";
 
 export function matrixRowLabels(rows: readonly MetricRow[]): string[] {
   const names=participantLabelScope(rows).map(row=>{

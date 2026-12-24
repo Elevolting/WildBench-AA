@@ -5,11 +5,11 @@ import { BulletThumbnail } from "./bullet-view";
 import { HistogramThumbnail } from "./histogram-view";
 import motion from "../motion.module.css";
 import { projectMenuLabels } from "../project-menu-labels";
-import type { ChartExample } from "./chart-examples";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
 import type { LibraryCard } from "./chart-library-session";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 import { chartExamples } from "./examples";
-import { releasePresets } from "./release-presets";
+import { releasePresets } from "../../../shared/catalog/charts/release-presets";
 import styles from "./library.module.css";
 
 const collections = chartFamilies.map((family) => ({

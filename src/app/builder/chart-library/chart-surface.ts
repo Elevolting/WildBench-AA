@@ -2,8 +2,8 @@ import { paints, paintValue, resolveFigure, type FigureStyle } from "../../../sh
 import { activeFigurePaper } from "../../../shared/figure-frame";
 import type { NativeObservationKind } from "../../../shared/charts/native-observation-order";
 import type { NativeHistogramSvgStyle } from "../../../shared/charts/histogram-native-svg";
-import type { ChartAppearance } from "./chart-document";
-import type { ChartSpec } from "./chart-spec";
+import type { ChartAppearance } from "../../../shared/charts/chart-document";
+import type { ChartSpec } from "../../../shared/charts/chart-spec";
 import { figureDark, figureInk } from "../figure-paint";
 import { scopedFigure } from "../figure-scope";
 import { markContrast } from "./chart-bar-fill";

@@ -33,7 +33,7 @@ test("joined protected thumbnail is a public visual excerpt, never an import or 
     body: { id: sourceId, kind: "matrix", document: sourceText } });
   const envelope = createProtectedBoxDocument(source, { library, id: sourceId, version: 1 }, source.rowIds);
   store.save({ id, baseVersion: 0, operationId: "seed-target",
-    body: { id, kind: "chart", document: serializeProtectedBoxDocument(envelope) } }, undefined, undefined, library);
+    body: { id, kind: "chart", document: serializeProtectedBoxDocument(envelope) } }, { library });
   const before = store.get(id)!;
 
   const app = createServerApp({ version: "test", buildId: "m17-protected-thumbnail" }, null, store);

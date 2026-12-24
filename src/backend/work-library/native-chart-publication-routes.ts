@@ -1,3 +1,4 @@
+import { knownFailure } from "./http-errors";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { validId } from "../../shared/work-library";
@@ -6,14 +7,13 @@ import { sourceVersion, readNativeChartPublishRequest } from "../../shared/nativ
 import type { WorkStore } from "./store";
 import { protect } from "./routes";
 
-function failure(c:Context, issue:unknown) {
-  const code=issue instanceof Error && "code" in issue ? issue.code : undefined;
-  if(code==="NOT_FOUND")return c.json({error:"NOT_FOUND"},404);
-  if(code==="OPERATION_CONFLICT"||code==="VERSION_CONFLICT"||code==="SCHEMA_CONFLICT"||code==="DIGEST_MISMATCH")return c.json({error:code},409);
-  if(code==="CONFIRM_UPGRADE")return c.json({error:code},409);
-  if(issue instanceof SyntaxError)return c.json({error:"MALFORMED_JSON"},400);
-  if(code==="INVALID"||issue instanceof TypeError||issue instanceof RangeError)return c.json({error:"INVALID"},422);
-  return c.json({error:"NATIVE_PUBLICATION_UNAVAILABLE"},500);
+function failure(c: Context, issue: unknown) {
+  const code = issue instanceof Error && "code" in issue ? issue.code : null;
+  if (code === "NOT_FOUND") return c.json({ error: code }, 404);
+  if (code === "SCHEMA_CONFLICT" || code === "DIGEST_MISMATCH" || code === "CONFIRM_UPGRADE") {
+    return c.json({ error: code }, 409);
+  }
+  return knownFailure(c, issue) ?? c.json({ error: "NATIVE_PUBLICATION_UNAVAILABLE" }, 500);
 }
 /** Ordinary, local joined library only. No migration or publication mutation on any GET. */
 export function nativeChartPublicationRoutes(store:WorkStore,library:string) {

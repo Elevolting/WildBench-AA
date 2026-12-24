@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadBlob } from "../download-blob";
 import { useLayoutEffect, useRef, useState } from "react";
 import { localChartBatchChoices, enqueueLocalCharts, runLocalChartBatch, archiveLocalChartBatch, localRasterRecovery, mayRetryLocalChart, localChartBatchKindNames, type LocalChartBatchJob } from "../../../shared/local-chart-batch";
 import type { WorkSummary } from "../../../shared/work-library";
@@ -7,14 +8,15 @@ import { joinedHeaders, watchJoinedRead } from "../work-session-headers";
 import { capturePngSettings, type PinnedPngSettings } from "../chart-library/export-chart-png";
 import { renderLocalChartBatchPng } from "./local-chart-batch-render";
 import ui from "./work-history-panel.module.css";
-import workspace from "../builder.module.css";
-import { BatchWindowChanged, captureLocalBatchPaper, localBatchFontName, sameBatchWindow, watchBatchWindow, type LocalBatchPaper } from "./local-chart-batch-paper";
+import { captureWorkspacePaper } from "../chart-library/chart-png-render";
+import { BatchWindowChanged, localBatchFontName, sameBatchWindow, watchBatchWindow } from "./local-chart-batch-paper";
+import type { ChartPaperSettings } from "../chart-library/chart-paper";
 
 const statusLabel:Record<string,string>={queued:"待导出",running:"导出中",success:"成功",failed:"失败",cancelled:"已取消"};
 export function WorkLocalChartBatch({library,works}:{library:string;works:WorkSummary[]}) {
   const modal=useRef<HTMLDialogElement>(null),button=useRef<HTMLButtonElement>(null),token=useRef<symbol|null>(null),operation=useRef<AbortController|null>(null);
   const [picked,setPicked]=useState<WorkSummary[]>([]),[jobs,setJobs]=useState<LocalChartBatchJob[]>([]);
-  const [pngSettings,setPngSettings]=useState<(PinnedPngSettings & {readonly paper:LocalBatchPaper})|null>(null);
+  const [pngSettings,setPngSettings]=useState<(PinnedPngSettings & {readonly paper:ChartPaperSettings})|null>(null);
   const [busy,setBusy]=useState<""|"render"|"zip">(""),[stopping,setStopping]=useState(false),[issue,setIssue]=useState("");
   const {eligible,unlisted}=localChartBatchChoices(works,jobs.length?[]:picked);
   const success=jobs.filter(j=>Boolean(j.result)).length;
@@ -35,8 +37,7 @@ export function WorkLocalChartBatch({library,works}:{library:string;works:WorkSu
         if(!matches.length)throw new Error("当前目录未列出部分勾选。请先在作品中心刷新目录，或移除这些勾选后再固定；不会改选同名作品。");
         if(matches.length!==1 || matches[0].version!==p.version || matches[0].title!==p.title) throw new Error("勾选后目录已变；请取消该项并重新勾选，不会代选新版本。");
       }
-      const scopes=Array.from(document.getElementsByClassName(workspace.workspace)).filter((el):el is HTMLElement=>el instanceof HTMLElement&&el.tagName==="MAIN");
-      const next=enqueueLocalCharts(picked),settings=Object.freeze({...capturePngSettings(),paper:captureLocalBatchPaper(scopes,window)});
+      const next=enqueueLocalCharts(picked),settings=Object.freeze({...capturePngSettings(),paper:captureWorkspacePaper()});
       setPngSettings(settings);setJobs(next);setIssue("");
     }catch(e){setIssue(e instanceof Error?e.message:"未能固定这批图表。");}
   }
@@ -51,14 +52,12 @@ export function WorkLocalChartBatch({library,works}:{library:string;works:WorkSu
     try{
       if(command==="render"){
         viewGuard=watchBatchWindow(pngSettings.paper,window,controller);
-        await runLocalChartBatch(jobs,{active,signal:controller.signal,render:(work,signal)=>renderLocalChartBatchPng(library,work,active,pngSettings,signal),onlyOrdinal:ordinal,
+        await runLocalChartBatch(jobs,{active,signal:controller.signal,render:work=>renderLocalChartBatchPng(library,work,active,pngSettings,controller.signal),onlyOrdinal:ordinal,
           update:next=>{if(token.current===current && joined())setJobs(next);}});
       }else{
         if(!success||unfinished)throw new Error("先等待或取消待处理项，再下载已成功结果。");
         const {name,bytes}=await archiveLocalChartBatch(jobs);if(!active())return;
-        const url=URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer],{type:"application/zip"}));
-        const link=document.createElement("a");link.href=url;link.download=name;document.body.appendChild(link);
-        try{link.click();}finally{link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),2000);}
+        downloadBlob(new Blob([new Uint8Array(bytes).buffer],{type:"application/zip"}), name);
       }
     }catch(e){if(active())setIssue(e instanceof Error?e.message:"本次操作未完成。");}
     finally{

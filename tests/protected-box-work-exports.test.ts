@@ -141,8 +141,8 @@ test("explicit full library backup restores the exact private chart bytes, histo
     changed.document.spec.rows.reverse();
     changed.document.spec.rows[0].value.median = 5;
     bytes2 = serializeProtectedBoxDocument(changed);
-    store.save({ id, baseVersion: 0, operationId: "synthetic-private-1", body: item(bytes1).body }, undefined, undefined, originalLibrary);
-    store.save({ id, baseVersion: 1, operationId: "synthetic-private-2", body: item(bytes2).body }, undefined, undefined, originalLibrary);
+    store.save({ id, baseVersion: 0, operationId: "synthetic-private-1", body: item(bytes1).body }, { library: originalLibrary });
+    store.save({ id, baseVersion: 1, operationId: "synthetic-private-2", body: item(bytes2).body }, { library: originalLibrary });
     backup = store.backup(join(base, "backup"));
   } finally { store.close(); }
   const restorePath = join(base, "restored");

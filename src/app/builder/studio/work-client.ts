@@ -4,17 +4,21 @@ import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-docu
 import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { stagePayload, type Transfer } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
-import { validId, workRoute, type WorkSummary } from "../../../shared/work-library";
+import { validId, workRoute, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { itemsRoute, migrationRoute, normalizeDocument, type Batch, type Item, type LegacyEntry, type LegacyPlan } from "../../../shared/work-items";
 
 import {WorkConflict} from "./work-conflict";
 export {WorkConflict} from "./work-conflict";
 export class ItemListUnavailable extends Error {}
+export class WorkTrashed extends WorkConflict {
+  readonly code = "INVALID";
+  readonly reason = "WORK_TRASHED";
+}
 
 /** Only a joined, ordinary GET of this exact saved item can issue this challenge.
  * Keep the legacy error text for existing callers; don't infer a challenge from text. */
 export class ProtectedChartDetailRequired extends Error {
-  constructor(readonly library:string,readonly itemId:string,code:string) { super("请求未完成："+code); }
+  constructor(readonly library: string, readonly itemId: string, readonly code: string) { super("请求未完成：" + code); }
 }
 
 export async function request<T>(path: string, data?: unknown, method = "POST", transfer?: Transfer,
@@ -48,6 +52,9 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
       throw new Error("未收到工作库回执，请先核对已保存版本。", { cause: error });
     }
     readSignal?.throwIfAborted();
+    if (response.status === 422 && json?.error === "INVALID" && json.reason === "WORK_TRASHED") {
+      throw new WorkTrashed("作品已移入回收站。请刷新目录，或从回收站还原后再打开。");
+    }
     if (response.status === 409) throw new WorkConflict("工作库已变化，未覆盖其他修改。");
     if (!write && path === itemsRoute && response.status === 503) {
       throw new ItemListUnavailable("请求未完成：" + (json.error ?? response.status));
@@ -78,24 +85,17 @@ type ImportSource = { source: string; entries: LegacyEntry[] };
 export const workClient = {
   read: (id: string, signal?: AbortSignal) => request<Item>(itemsRoute + "/" + id, undefined, "GET", undefined, undefined, signal),
   async directory(id?: string, mode?: "exact" | "list" | "studio-exact") {
-    const library = mode ? joinedHeaders()["X-WildBench-Library"] : undefined;
-    function verifyLibrary() {
-      if (joinedHeaders()["X-WildBench-Library"] !== library) {
-        throw new WorkConflict("工作库已切换，请重新选择作品。");
-      }
-    }
+    const library = joinedHeaders()["X-WildBench-Library"];
+    const verifyLibrary = pinWorkVisit(library);
     const [works, history, singles] = await Promise.all([
       request<{ items: WorkSummary[] }>(itemsRoute), request<{ batches: Batch[] }>(migrationRoute),
       request<{ items: WorkSummary[] }>(workRoute),
     ]);
-    if (mode === "list") {
-      verifyLibrary();
-      return { items: works.items, rankings: singles.items, current: null, batches: history.batches };
-    }
+    verifyLibrary();
+    const result = { items: works.items, rankings: singles.items, current: null, batches: history.batches };
+    if (mode === "list") return result;
     if (mode === "exact" || mode === "studio-exact") {
-      verifyLibrary();
       if (!validId(id)) throw new WorkConflict("作品标识无效，请重新选择。");
-      const result = { items: works.items, rankings: singles.items, current: null, batches: history.batches };
       const target = activeTarget(works.items, id);
       if (!target) return result;
 
@@ -125,7 +125,8 @@ export const workClient = {
     const items = works.items;
     const target = items.find(it => it.id === id && !it.trashed) ?? items.find(it => !it.trashed);
     const current = target ? await request<Item>(itemsRoute + "/" + target.id) : null;
-    return { items, rankings: singles.items, current, batches: history.batches };
+    verifyLibrary();
+    return { ...result, current };
   },
   preview: (input: ImportSource, transfer?: Transfer) => request<LegacyPlan>(migrationRoute + "/preview", input, "POST", transfer),
   async commit(input: ImportSource, planId: string) {
@@ -138,7 +139,7 @@ export const workClient = {
   raw: (id: string) => request<{ records: LegacyEntry[] }>(migrationRoute + "/" + id + "/raw"),
   history: (item: WorkSummary) => request<{ versions: { version: number; bytes: number }[] }>(route(item) + "/history"),
   recent: (item: WorkSummary) => request(route(item) + "/recent", {}),
-  recover: (item: WorkSummary, targetVersion: number) => request(route(item) + "/recover",
+  recover: (item: WorkSummary, targetVersion: number) => request<{ snapshot: Item | WorkSnapshot }>(route(item) + "/recover",
     { baseVersion: item.version, targetVersion, operationId: crypto.randomUUID() }),
   trash: (item: WorkSummary) => request(route(item) + "/trash", { baseVersion: item.version, trashed: !item.trashed }),
   async matrixReceipt(head: Item, token: string): Promise<{ version: number; acceptedVersion: number | null }> {

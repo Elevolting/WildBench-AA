@@ -8,7 +8,7 @@ import { heatCell, markEdge, markRing, providerPalette } from "./metric-paint";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import { modelBrand } from "../model-brand";
 import { providerMonogram } from "../model-ranking";
-import { formatValue, isScoreMeasure, type MetricChartSpec, type MetricRow } from "./chart-spec";
+import { formatValue, isScoreMeasure, type MetricChartSpec, type MetricRow } from "../../../shared/charts/chart-spec";
 import styles from "./personality.module.css";
 
 interface ZPool {

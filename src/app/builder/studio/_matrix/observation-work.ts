@@ -6,7 +6,7 @@ import { intervalMatrixWorkHeader } from "../../../../shared/matrix-interval-wor
 import { itemsRoute, type Item } from "../../../../shared/work-items";
 import { object, validId } from "../../../../shared/work-library";
 import { joinedHeaders, pinWorkDestination } from "../../work-session-headers";
-import { verifyExportHead } from "../live-export-head";
+import { verifyExportHead } from "../../live-export-head";
 import { WorkConflict } from "../work-conflict";
 
 export type Observation = CalibrationSnapshot | QuarterSnapshot;

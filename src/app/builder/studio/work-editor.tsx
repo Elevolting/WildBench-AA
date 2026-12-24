@@ -1,33 +1,23 @@
+import { downloadBlob } from "../download-blob";
 import { useMemo, useRef, useState } from "react";
 import { useEditRevision } from "../use-edit-revision";
 import { commitEdit, dismissEdit, pendingEdit } from "./asset-edit";
 import { WorkConflict } from "./work-client";
-import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
 import { readAsset, type Item } from "../../../shared/work-items";
 import { readDocumentJson } from "../../../shared/document-json";
 import { validId } from "../../../shared/work-library";
 import { joinedHeaders, matrixHandoffKey } from "../work-session-headers";
-import { readChartDocument, serializeChartDocument, type ChartDocument } from "../chart-library/chart-document";
+import { readChartDocument, serializeChartDocument } from "../../../shared/charts/chart-document";
 import { isProtectedChartWorkText, readChartWorkDocument } from "../../../shared/charts/chart-work-document";
-import { chartDefinitions } from "../../../shared/charts/chart-definitions";
-import { exportChartPng } from "../chart-library/export-chart-png";
-import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
-import { figureTableTitleProps } from "../figure-frame-render";
+import { canvasRememberKey } from "../saved-work-view";
 import { framedNativeWorkCanvas, workCanvasPhase, workNativeCanvasOwner } from "./work-native-chart-canvas-owner";
-import type { ViewOwner } from "../saved-work-view";
-import { activeFigurePaper } from "../../../shared/figure-frame";
-import { FrameTable } from "../chart-library/chart-preview";
-import { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "../chart-library/chart-library-artwork";
-import { chartBackground } from "../chart-library/chart-surface";
-import { paints } from "../../../shared/figure-style";
-import { figureCardStyle } from "../figure-paint";
 import { exportMatrixCsv, readMatrixFile, serializeMatrixFile, type MatrixDraft } from "../matrix-store";
-import { defaultMatrixPresentation } from "../matrix-presentation";
+import { defaultMatrixPresentation } from "../../../shared/matrix-presentation";
 import { matrixPublication } from "./_matrix/matrix-publication";
 import { downloadJson } from "../download-json";
-import builder from "../builder.module.css";
-import chart from "../chart-library/library.module.css";
 import styles from "./work-hub.module.css";
+import { MatrixFields } from "./work-matrix-fields";
+import { ChartFields, useWorkChartPng } from "./work-chart-fields";
 
 function openItem({ body }: Item) {
   switch (body.kind) {
@@ -55,167 +45,10 @@ function serialize(draft: Draft) {
   return JSON.stringify(draft.data);
 }
 
-function publish(draft: MatrixDraft, filename = "weighted-publication.csv") {
+function publish(draft: MatrixDraft, filename: string) {
   const { previewSpec, publishedRows, visibleIndices } = matrixPublication(draft, defaultMatrixPresentation("weighted-bar"));
   const csv = exportMatrixCsv(previewSpec, draft.weights, publishedRows,{draft,visibleIndices});
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  link.download = publishedRows.some(r=>r.row.participant) ? "参评配置-本地交换.csv" : filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-function MatrixFields({ data, update, invalid, mark }: {
-  data: MatrixDraft; update: (draft: MatrixDraft) => void;
-  invalid: string[]; mark: (id: string, bad: boolean) => void;
-}) {
-  const { rows, measures } = data.spec;
-  const nameCounts = new Map<string, number>();
-  for (const { name } of rows) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
-  function rowLabel(row: typeof rows[number], index: number) {
-    if ((nameCounts.get(row.name) ?? 0) < 2) return row.name;
-    return [row.name, row.provider, data.rowIds?.[index] ?? "本稿第 " + (index + 1) + " 行"].filter(Boolean).join(" · ");
-  }
-  const [weightText, setWeightText] = useState<Record<string, string>>({});
-  const weightErrors = invalid.filter(id => id.startsWith("work-weight-")).length;
-  const cellErrors = invalid.filter(id => id.startsWith("work-cell-")).length;
-  const result = matrixPublication(data, defaultMatrixPresentation("weighted-bar"));
-  function changeRow(index: number, change: Partial<typeof rows[number]>) {
-    const publicMeasurements = change.values && data.publicMeasurements?.map(c => {
-      if (c.rowId !== data.rowIds?.[index]) return c;
-      const j = data.columnIds?.indexOf(c.columnId) ?? -1;
-      return j >= 0 && change.values?.[j] !== rows[index].values[j] ? { ...c, handEdited: true } : c;
-    });
-    update({ ...data, ...(publicMeasurements && { publicMeasurements }),
-      spec: { ...data.spec, rows: rows.map((row, i) => i === index ? { ...row, ...change } : row) } });
-  }
-  return <>
-    <div className={styles.inline}>
-      <label><input type="checkbox" checked={Boolean(data.completeOnly)}
-        onChange={e => update({ ...data, completeOnly: e.target.checked })} /> 仅完整记录计分</label>
-      <span>原件 {rows.length} 行 · 发布 {result.publishedRows.length} 行</span>
-    </div>
-    <div className={styles.scroll}>
-      <table>
-        <thead><tr><th>模型</th><th>隐藏</th>{measures.map((m, i) => <th key={i}>{m.label}</th>)}</tr></thead>
-        <tbody>
-          <tr><th colSpan={2}>权重</th>{measures.map((m, i) => {
-            const id = `work-weight-${i}`;
-            const bad = invalid.includes(id);
-            return <td key={i}>
-              <input id={id} type="number" aria-label={m.label + " 权重"} min={0} max={100} step="any" required
-                aria-invalid={bad || undefined} aria-describedby={bad ? "work-number-error" : undefined}
-                value={bad ? weightText[id] : data.weights[i]} onInput={event => {
-                  const field = event.currentTarget;
-                  const value = field.valueAsNumber;
-                  // Unlike a missing measurement, a blank weight cannot stand for zero.
-                  if (!field.validity.valid || !Number.isFinite(value) || value < 0 || value > 100) {
-                    const text = field.value;
-                    setWeightText(previous => ({ ...previous, [id]: text }));
-                    return mark(id, true);
-                  }
-                  if (bad) mark(id, false);
-                  update({ ...data, weights: data.weights.map((n, j) => i === j ? value : n) });
-                }} />
-            </td>;
-          })}</tr>
-          {rows.map((row, i) => <tr key={data.rowIds?.[i] ?? i} data-work-row-id={data.rowIds?.[i]}>
-            <th scope="row">{rowLabel(row, i)}</th><td><input type="checkbox" aria-label={"隐藏 " + rowLabel(row, i)} checked={Boolean(row.hidden)}
-              onChange={e => changeRow(i, { hidden: e.target.checked })} /></td>
-            {row.values.map((value, j) => {
-              const id = `work-cell-${i}-${j}`;
-              const bad = invalid.includes(id);
-              return <td key={j}><input id={id} disabled={invalid.includes(sourceApply)} type="number" step="any" aria-label={rowLabel(row, i) + " " + measures[j].label}
-                aria-invalid={bad || undefined} aria-describedby={bad ? "work-number-error" : undefined}
-                value={bad ? "" : value ?? ""} placeholder="缺测"
-                onInput={event => {
-                  // An incomplete number and an intentional deletion both expose "".
-                  // Listen for input, not change/blur: React can coalesce equal empty values.
-                  const field = event.currentTarget;
-                  if (field.validity.badInput) return mark(id, true);
-                  if (bad && field.value === "" && document.activeElement !== field) return;
-                  if (bad) mark(id, false);
-                  const next = field.value === "" ? null : field.valueAsNumber;
-                  changeRow(i, { values: row.values.map((v, k) => k === j ? next : v) });
-                }} /></td>;
-            })}
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    {(cellErrors > 0 || weightErrors > 0) && <p id="work-number-error" role="alert">
-      {weightErrors > 0 && <>有 {weightErrors} 个权重无效，请输入 0–100 的数字。若不计分，请明确输入 0。</>}
-      {cellErrors > 0 && <>有 {cellErrors} 个数值未输入完整，请补全数字或删除全部内容表示缺测。</>}
-      尚未写入。排名暂用上次有效值。
-    </p>}
-    <p>综合排名：{result.publishedRows.map(r => r.row.name + " · " + r.weightedScore?.toFixed(3) +
-      "（" + r.measured + "/" + r.possible + "）").join("、") || "暂无可参与计分的记录"}</p>
-    <PublicSourceEditor data={data} update={update} mark={mark} />
-  </>;
-}
-
-function ChartFields({ data, update, remember, owner, ownerPending }: { data: ChartDocument; update: (draft: ChartDocument) => void; remember?: string; owner?:ViewOwner; ownerPending:boolean }) {
-  const { appearance, spec } = data;
-  const definition = chartDefinitions[spec.kind];
-  const documentFrame = appearance.figureStyle?.frame;
-  const frame = activeFigurePaper(documentFrame);
-  const titleType = figureTableTitleProps(spec.kind === "matrix" ? documentFrame?.tableType : undefined);
-  const drawing = chartDrawing(spec, appearance);
-  const { projected, whole, customSkin, customMarks, position, dark, customPalette, theme, mode, byMeasure } = drawing;
-  // Keep dormant settings in the document. The legacy provider palette
-  // and column labels must not accept edits a styled chart cannot draw.
-  const fixedPalette = !!appearance.figureStyle && !customMarks && (!definition.palette || byMeasure);
-  const fixedPosition = !!appearance.figureStyle && mode !== "bars";
-  const customPosition = mode === "bars" && paints(whole, "labelPosition");
-  function style(patch: Partial<ChartDocument["appearance"]>) {
-    update({ ...data, appearance: { ...appearance, ...patch } });
-  }
-  const view = <ChartView spec={spec} library={{ settings: { ...appearance, figureStyle: projected }, update: style }}
-    paletteMode={appearance.paletteMode} labelPosition={position} dark={dark}
-    onSelect={selection => {
-      if ("measures" in spec) update({ ...data, spec: { ...spec, selection } });
-    }} onWeightsChange={weights => {
-      if (spec.kind === "personality-ranking") update({ ...data, spec: { ...spec, weights } });
-    }} selectionVisible />;
-  return <>
-    <p>{definition.family} · {definition.label}</p>
-    <div className={styles.inline}>
-      <label>系列配色<select value={customMarks ? "custom" : fixedPalette ? "fixed" : appearance.paletteMode}
-        disabled={customMarks || fixedPalette}
-        onChange={e => style({ paletteMode: e.target.value as typeof appearance.paletteMode })}>
-        {fixedPalette && <option value="fixed">{byMeasure ? "按基准" : "图型默认"}</option>}
-        {customMarks && <option value="custom">{customPalette}</option>}
-        <option value="provider">按厂商</option><option value="distinct">分色</option>
-      </select></label>
-      <label>数值位置<select value={fixedPosition ? "fixed" : customPosition ? position : appearance.labelPosition}
-        disabled={customPosition || fixedPosition}
-        onChange={e => style({ labelPosition: e.target.value as typeof appearance.labelPosition })}>
-        {fixedPosition && <option value="fixed">不适用</option>}
-        <option value="auto">自动</option><option value="top">顶部</option><option value="inside">内部</option>
-      </select></label>
-    </div>
-    <label>图卡主题 <select id="work-theme" value={customSkin ? "custom" : appearance.theme} disabled={customSkin}
-      onChange={e => style({ theme: e.target.value as typeof appearance.theme })}>
-      {customSkin && <option value="custom">自定背景</option>}
-      <option value="aa">AA 经典白</option><option value="dark">深色</option>
-      <option value="warm">暖色</option><option value="academic">学术</option>
-    </select></label>
-    {documentFrame && <p>要调整外框，请在图表库打开本图的「外框与画布」。</p>}
-    {(customMarks || customPosition || (customSkin && (!frame || frame.background === "auto"))) &&
-      <p>已锁定自定样式覆盖的选项。要修改或复位，请在图表库打开本图的「图表样式」。</p>}
-    {frame ? <FigureCanvasViewport key={remember} rememberKey={remember} savedOwner={owner} ownerPending={ownerPending} label="图表画布">
-      <ChartPaper spec={spec} drawing={drawing} frame={frame} place="studio">{view}</ChartPaper>
-    </FigureCanvasViewport> : <div id="work-chart" className={styles.chart + " " + builder.aaCard + " " + chart.card} data-theme={theme}
-      data-figure-style={whole?.version} data-figure-channels={whole?.applied?.join(" ")} style={figureCardStyle(whole)}>
-      <h3 {...titleType} style={{ ...(whole && {
-        ...(paints(whole, "font") && { fontFamily: "var(--heading-face)" }),
-        ...(paints(whole, "fontSize") && { fontSize: "calc(var(--figure-size) + 8px)" }),
-        ...(paints(whole, "fontWeight") && { fontWeight: whole.fontWeight }),
-      }), ...titleType.style }}>{paints(whole, "accent") && <span aria-hidden="true" className={chart.titleMarker} />}{spec.title}</h3>
-      <FrameTable.Provider value={documentFrame}>{whole ? <div className={chart.cardBody} style={{ padding: 0 }}>{view}</div> : view}</FrameTable.Provider>
-      {spec.kind === "matrix" && <ChartSourceNote spec={spec} />}
-    </div>}
-  </>;
+  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), publishedRows.some(r=>r.row.participant) ? "参评配置-本地交换.csv" : filename);
 }
 
 type WorkEditorProps = {
@@ -289,6 +122,7 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
   const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const { isCurrent, advance } = useEditRevision();
+  const png = useWorkChartPng(figureLibrary, item, isCurrent);
   const [undo, setUndo] = useState<Draft[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [reset, setReset] = useState(0);
@@ -379,7 +213,7 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
         onChange={e => rename(e.target.value)} />
     </label>
     {draft.kind === "matrix" && <MatrixFields key={reset} data={draft.data} invalid={invalid} mark={mark} update={data => update({ kind: "matrix", data })} />}
-    {draft.kind === "chart" && <ChartFields data={draft.data} owner={canvasOwner} ownerPending={canvasPending} remember={canvasRememberKey("work-chart", figureLibrary, item.id)} update={data => update({ kind: "chart", data })} />}
+    {draft.kind === "chart" && <ChartFields card={png.card} data={draft.data} owner={canvasOwner} ownerPending={canvasPending} remember={canvasRememberKey("work-chart", figureLibrary, item.id)} update={data => update({ kind: "chart", data })} />}
     {draft.kind === "asset" && <div className={styles.inline}>
       {draft.data.modelLibrary && <button type="button" onClick={() =>
         downloadJson(draft.data.modelLibrary!, "custom-models.json")}>下载自建卡、模型配色与说明</button>}
@@ -443,14 +277,10 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
       {!dirty && <>
         <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>
         <button type="button" id="work-document" onClick={() => downloadJson(item.body.document, draft.kind + ".json")}>导出完整作品</button>
-        {draft.kind === "chart" && <button type="button" id="work-png" onClick={() => run(async () => {
-          await exportChartPng(document.getElementById("work-chart")!, "chart-v" + item.version + ".png",
-            chartBackground(draft.data.appearance));
-          return "已导出已保存图表 v" + item.version + "。";
-        })}>导出 PNG</button>}
+        {draft.kind === "chart" && <button type="button" id="work-png" onClick={() => run(() => png.download(draft.data))}>导出 PNG</button>}
         {draft.kind === "matrix" && (draft.data.fixedSideOrigin || draft.data.gainOrigin || draft.data.spec.rows.some(row=>row.participant) && !entryCsv ? <small>当前组合来源或参评声明请导出完整作品 JSON；普通 CSV 无法无损保留。</small> : <button type="button" id="work-publish" onClick={() => {
-          if (!entryCsv) { publish(draft.data); return; }
-          void run(async () => { publish(draft.data); return "已发起参评 CSV 下载（含配置和行标识）。"; });
+          if (!entryCsv) { publish(draft.data, "weighted-publication.csv"); return; }
+          void run(async () => { publish(draft.data, "weighted-publication.csv"); return "已发起参评 CSV 下载（含配置和行标识）。"; });
         }}>{entryCsv?"下载参评 CSV（含配置和行标识）":"发布综合排名 CSV"}</button>)}
       </>}
     </div>

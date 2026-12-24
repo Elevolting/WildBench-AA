@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { aaTaskSnapshot } from "./aa-task-snapshot";
+import { aaTaskSnapshot } from "../../shared/catalog/aa-task-snapshot";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { chartSurfaceTokens } from "./chart-theme";
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";

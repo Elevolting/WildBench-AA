@@ -1,4 +1,4 @@
-import { textDigest } from "../storage-receipts";
+import { textDigest } from "../../../shared/document-digest";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";

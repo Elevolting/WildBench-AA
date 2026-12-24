@@ -1,4 +1,5 @@
-import { readDocumentJson, sameDocumentValue } from "../document-json";
+import { exactUtf8 } from "../document-text";
+import { readUniqueDocumentJson, sameDocumentValue } from "../document-json";
 import { readChartDocument } from "./chart-document";
 import type { ChartInfo, PlotPoint, XYChartSpec } from "./chart-spec";
 import { quarterLabelUtc, quarterStartUtc, type QuarterMethod } from "./quarter-aggregation";
@@ -28,24 +29,12 @@ export function quarterRecord(raw: unknown, required: readonly string[], label: 
 
 export function quarterJson(text: string, limit: number, label: string) {
   if (new TextEncoder().encode(text).length > limit) throw new RangeError(label + "超出可完整保存的大小，不截取原始观测。");
-  const value = readDocumentJson(text);
-  const objects: Set<string>[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (match[0] === "{") objects.push(new Set());
-    else if (match[0] === "}") objects.pop();
-    else if (match[1]) {
-      const field: string = JSON.parse(match[0].slice(0, -match[1].length));
-      const active = objects.at(-1);
-      if (active?.has(field)) throw new TypeError(label + "包含重复字段。");
-      active?.add(field);
-    }
-  }
-  return value;
+  return readUniqueDocumentJson(text, label + "包含重复字段。");
 }
 
 export function quarterSourceUtf8(text: string): Uint8Array {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length > quarterSourceByteLimit || new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== text) {
+  const bytes = exactUtf8(text);
+  if (bytes.length > quarterSourceByteLimit) {
     throw new TypeError("原季度图不是可逐字核对的 UTF-8，或超过完整原图上限。");
   }
   return bytes;

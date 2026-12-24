@@ -3,7 +3,7 @@ import type { FigureStyle } from "../../../shared/figure-style";
 import { markEdge } from "./metric-paint";
 import { useEffect, useRef, useState } from "react";
 
-import { formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "./chart-spec";
+import { formatValue, type MetricChartSpec, type MetricRow, type ValueFormat } from "../../../shared/charts/chart-spec";
 import { ModelAttributionMark } from "../model-attribution-mark";
 import styles from "./ternary.module.css";
 

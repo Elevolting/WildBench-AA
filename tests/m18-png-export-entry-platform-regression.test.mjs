@@ -53,12 +53,22 @@ function platform(mode,opts={}){
  const step=loadUnit("png-capture-step.ts"),aspect=loadUnit("png-aspect.ts",{"../../../shared/png-raster-limit":rasterLimit});
  const assets=loadUnit("png-capture-assets.ts",{"./png-capture-step":step});
  const viewport={authoredCanvasRect:el=>opts.rect?.(el,t)??({width:23,height:11})};
- const layout=loadUnit("png-capture-layout.ts",{"../figure-canvas-viewport":viewport,"./png-capture-step":step,"./png-aspect":aspect});
+ const layout=loadUnit("png-capture-layout.ts",{"../canvas-geometry":viewport,"./png-capture-step":step,"./png-aspect":aspect});
  // This adapter never mounts a quarter. Any accidental use of its real-DOM proof
  // must fail loudly rather than making an unverified quarter appear settled.
- const api=loadUnit("export-chart-png.ts",{"./quarter-axis-proof":{hasSettledQuarterInk(){throw Error("quarter ink is not modeled in this adapter")}},"./png-capture-layout":layout,"./png-capture-step":step,"./png-capture-assets":assets,"html-to-image":{toSvg:async(_node,options)=>{assert.ok(options.fetchRequestInit.signal instanceof AbortSignal);t.svg++;return "data:image/svg+xml,synthetic"}},
- "../figure-canvas-viewport":viewport,"./png-frame":mode==="pinned-settings"||opts.native?loadUnit("png-frame.ts",{"../../../shared/figure-frame":{frameLimits:{borderWidth:[0,16],radius:[0,80]}},"./png-aspect":aspect}):{pngFrame:()=>undefined},"./png-aspect":aspect});
- function actualHead(){return loadUnit("../studio/live-export-head.ts",{"../../../shared/import-api":{apiPrefix:"/api/v1"},"../../../shared/work-items":{itemsRoute:"/work-items"},"../../../shared/work-library":{validId:x=>x==="synthetic"||x==="card1",workRoute:"/works"},"../work-session-headers":{joinedHeaders:()=>({"X-WildBench-Library":"synthetic"})}}).verifyExportHead}
+ const api=loadUnit("export-chart-png.ts",{"../download-blob":loadUnit("../download-blob.ts"),"./quarter-axis-proof":{hasSettledQuarterInk(){throw Error("quarter ink is not modeled in this adapter")}},"./png-capture-layout":layout,"./png-capture-step":step,"./png-capture-assets":assets,"html-to-image":{toSvg:async(_node,options)=>{assert.ok(options.fetchRequestInit.signal instanceof AbortSignal);t.svg++;return "data:image/svg+xml,synthetic"}},
+ "../canvas-geometry":viewport,"./png-frame":mode==="pinned-settings"||opts.native?loadUnit("png-frame.ts",{"../../../shared/figure-frame":{frameLimits:{borderWidth:[0,16],radius:[0,80]}},"./png-aspect":aspect}):{pngFrame:()=>undefined},"./png-aspect":aspect});
+ function actualHead(){
+  const library=loadUnit("../../../shared/work-library.ts",{"./ranking":{}});
+  const binding=loadUnit("../work-session-headers.ts",{"../../shared/work-library":library,"./studio/work-conflict":loadUnit("../studio/work-conflict.ts")});
+  binding.bindLibrary("synthetic");
+  const head=loadUnit("../live-work-head.ts",{
+   "../../shared/import-api":{apiPrefix:"/api/v1"},"../../shared/work-items":{itemsRoute:"/work-items"},
+   "../../shared/work-library":library,"./work-attempt":loadUnit("../work-attempt.ts"),"./work-session-headers":binding,
+   "./studio/work-conflict":loadUnit("../studio/work-conflict.ts"),
+  });
+  return loadUnit("../live-export-head.ts",{"./live-work-head":head}).verifyExportHead;
+ }
  return {t,api,card,fire,sent,actualHead,useUnit:loadUnit,setPreferences:(q,a)=>{doc.documentElement.dataset.pngQuality=q;doc.documentElement.dataset.pngAspect=a;},async clean(){await tick();assert.deepEqual(bodyEl.children,[card]);assert.ok(t.stage.every(n=>n.parentElement===null));assert.ok(t.canvases.every(c=>c.width===0&&c.height===0))}};
 }
 test("timeout at actual image-body, decode, and encoder entry cleans up and late completion cannot download",async()=>{
@@ -189,14 +199,14 @@ test("an actual positive clipboard acknowledgment is not unknown just because th
 test("gallery copy follows the actual library binding even when A → B → A precedes React cleanup; never reissue the clipboard request",async()=>{
  for(const phase of ["same","early","pending","accepted","refused"]){
   const v=platform("clipboard"),A="synthetic-A",B="synthetic-B",id="source-A",held=pending(),errors=[];
-  const binding=v.useUnit("../work-session-headers.ts",{"../../shared/work-library":{sampleHeaders:{}}});
+  const binding=v.useUnit("../work-session-headers.ts",{"../../shared/work-library":{sampleHeaders:{}},"./studio/work-conflict":v.useUnit("../studio/work-conflict.ts")});
   const previous=v.useUnit("../previous-png-copy.ts"),store=previous.previousCopyNotices();
   const values=[];let finished=false,heads=0,readAborted=false;
-  const deps={react:{useMemo:fn=>fn(),useRef:value=>({current:value}),useLayoutEffect:fn=>{fn();},
+  const deps={"../download-blob":v.useUnit("../download-blob.ts"),react:{useMemo:fn=>fn(),useRef:value=>({current:value}),useLayoutEffect:fn=>{fn();},
    useState:initial=>{const i=values.length;values.push(initial);return [initial,val=>{values[i]=val;if(i===0&&val===null)finished=true;}];}},
    "../work-session-headers":binding,"../previous-png-copy":previous,"../previous-png-copy-notice":{usePreviousCopyStore:()=>store},
    "./export-chart-png":v.api,"./export-activation":v.useUnit("export-activation.ts"),"./joined-charts":{isFigureDraft:()=>false},
-   "./chart-surface":{chartBackground:()=>"#fff"},"../studio/live-export-head":{verifyExportHead:async(head,signal)=>{
+   "./chart-surface":{chartBackground:()=>"#fff"},"../live-export-head":{verifyExportHead:async(head,signal)=>{
      assert.equal(head.id,id);assert.equal(head.version,7);assert.ok(signal instanceof AbortSignal);heads++;
      if(phase==="early"&&heads===1)await new Promise((ok,no)=>{const stop=()=>{readAborted=true;no(signal.reason);};
        signal.addEventListener("abort",stop,{once:true});held.promise.then(()=>{signal.removeEventListener("abort",stop);ok();});});

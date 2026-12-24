@@ -1,4 +1,5 @@
 "use client";
+import { readDocumentFile } from "../../../shared/document-text";
 import {useCallback,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from "react";
 import {derivedHandoffByteLimit} from "../../../shared/private-derived-handoff";
 import type {WorkSummary} from "../../../shared/work-library";
@@ -67,7 +68,7 @@ export function PrivateDerivedHandoffControls({library,target,locked,selected,cr
     if(!file)return;clear();const s=scope.session();
     await scope.task(s.n,async()=>{s.api.guard();
       if(file.size<1||file.size>derivedHandoffByteLimit)throw new Error("请选择不超过 8 MiB 的非空专用交接包。");
-      const text=await file.text();s.api.guard();const next=await s.api.inspect(text);next.guard();
+      const text=await readDocumentFile(file);s.api.guard();const next=await s.api.inspect(text);next.guard();
       setPending(next.pending());setPlan(next);
     });
   }

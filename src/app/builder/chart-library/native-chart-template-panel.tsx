@@ -1,5 +1,6 @@
 "use client";
 
+import { readDocumentFile } from "../../../shared/document-text";
 import { useEditRevision } from "../use-edit-revision";
 import { nativeAxisSummary } from "../../../shared/charts/native-unit-display";
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
@@ -65,7 +66,7 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
     const currentRead = advance();
     setCandidate("reading");setName("");setMessage("");
     try{check();if(f.size>maxNativeTemplateBytes)throw new RangeError("图型模板 JSON 上限为 32 KiB。");
-      const raw=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());
+      const raw=await readDocumentFile(f);
       if(!mounted.current||!currentRead())return;
       check();setCandidate(readNativeTemplateText(raw));setName("");setMessage("导入预览。未保存模板，未写作品。");
     }catch(issue){if(mounted.current&&currentRead()){setCandidate(undefined);error(issue);}}

@@ -150,7 +150,7 @@ test("production native paired reverse checks the actual active matrix before fi
       403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
     await expect(await request(pathname, "PUT", { ...update, baseVersion: 3 }, "native", newScope, foreignApp),
       403, "PRIVATE_PAIRED_CHART_RESTORE_REQUIRED");
-    assert.throws(() => foreign.save({ id: initial.id, ...update, baseVersion: 3 }, undefined, undefined, newScope), ProtectedPairedChartRestoreRequired);
+    assert.throws(() => foreign.save({ id: initial.id, ...update, baseVersion: 3 }, { library: newScope }), ProtectedPairedChartRestoreRequired);
   } finally { foreign.close(); }
 
   store.close();

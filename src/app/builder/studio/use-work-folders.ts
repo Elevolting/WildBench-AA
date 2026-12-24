@@ -59,7 +59,7 @@ function matchIntent(next:FolderIndex,intent:Pending) {
   return !!a&&a.kind===r.kind&&a.baseVersion===r.baseVersion&&a.assignmentVersion===r.expectedAssignmentVersion+1&&a.folderId===r.folderId;
 }
 export function useWorkFolders(library:string,works:WorkSummary[]){
-  const [record,setRecord]=useState<{capture:Captured;index:FolderIndex}>();
+  const [record,setRecord]=useState<{capture:Captured;index?:FolderIndex}>();
   const [active,setActive]=useState<number>();
   const [feedback,setFeedback]=useState<{epoch:number;message:string}>();
   const [receipt,setReceipt]=useState<{epoch:number;cache:Cache}>();
@@ -96,7 +96,7 @@ export function useWorkFolders(library:string,works:WorkSummary[]){
       setReceipt({epoch:visit,cache:pendingRead(capture.library)});
     },error=>{
       if(abort.signal.aborted||!current(capture))return;
-      setRecord(undefined);
+      setRecord({capture});
       setFeedback({epoch:visit,message:error instanceof Error?error.message:"目录未核对。"});
     });
     return ()=>abort.abort();
@@ -170,5 +170,6 @@ export function useWorkFolders(library:string,works:WorkSummary[]){
     if(epoch!==undefined)setReceipt({epoch,cache:next});
     setReason(next.warning?"未能清除浏览器中的待核记录。":"已放弃本地核对记录，未修改工作库。请先只读核对。");
   }
-  return {index,busy,epoch,reason:[reason,cache?.warning].filter(Boolean).join(" "),pending,verify,create,move,abandon};
+  const loading = epoch !== undefined && record?.capture !== capture;
+  return {index,busy,loading,epoch,reason:[reason,cache?.warning].filter(Boolean).join(" "),pending,verify,create,move,abandon};
 }

@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { currentExample, CURRENT_EXAMPLE_SNAPSHOT } from "../src/app/builder/ranking-snapshot-data";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
-import { archivedFallbackQueryNotice, archivedFallbackRecordNotice, catalogSearchIndex, searchCatalog, participantCatalogKind } from "../src/app/builder/_catalog/model-library-filter";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { currentExample, CURRENT_EXAMPLE_SNAPSHOT } from "../src/shared/catalog/ranking-snapshot-data";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
+import { archivedFallbackQueryNotice, archivedFallbackRecordNotice, catalogSearchIndex, searchCatalog, participantCatalogKind } from "../src/shared/catalog/model-library-filter";
 import { ModelLibraryDetails } from "../src/app/builder/_catalog/model-library-details";
 import type { CatalogEditGuard } from "../src/app/builder/_catalog/catalog-edit-guard";
-import type { ModelPreset } from "../src/app/builder/model-preset-entries";
+import type { ModelPreset } from "../src/shared/catalog/model-preset-entries";
 
 const bases=["Claude Fable 5.2","Claude Opus 5.5","Claude Sonnet 5.5"];
 const terms=(x:string)=>x.toLowerCase().split(/\s+/);

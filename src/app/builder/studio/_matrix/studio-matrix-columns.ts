@@ -1,5 +1,5 @@
-import type { ChartMeasure } from "../../chart-library/chart-spec";
-import { isMatrixEvaluationMeasure, reconcileSensitivity } from "./matrix-chart-selections";
+import type { ChartMeasure } from "../../../../shared/charts/chart-spec";
+import { isMatrixEvaluationMeasure, reconcileSensitivity } from "../../../../shared/matrix-chart-selections";
 import { validateMatrixColumnNames } from "../../../../shared/matrix-import";
 import { withoutMeasure } from "./matrix-edits";
 import { defaultMeasureWeights } from "../../weighted-ranking";

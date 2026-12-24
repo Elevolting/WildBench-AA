@@ -1,3 +1,4 @@
+import { singleWrite } from "../work-attempt";
 import {benchmarkParticipantKey} from "../../../shared/benchmark-participant";
 import {fixedCopyIntent,fixedCopyTokens,projectFixedCopy} from "../../../shared/participant-fixed-copy";
 import {fixedMatrixSource,fixedRankingSource} from "../../../shared/participant-fixed-source";
@@ -10,7 +11,6 @@ import {workRoute,type WorkSnapshot,type WorkSummary} from "../../../shared/work
 import {storageDigest} from "../storage-receipts";
 import {joinedHeaders,pinWorkDestination} from "../work-session-headers";
 import {request,workClient} from "./work-client";
-import {linkedAttempt} from "./_matrix/studio-linked-work";
 import type {FixedTarget} from "./fixed-side-source-target";
 
 export class FixedCreateUnconfirmed extends Error {}
@@ -73,7 +73,7 @@ export function preparePinnedAnalysisCreate(plan:{p:FixedPin;id:string;operation
     checkView();const end=await io.list("matrix");checkView();if(!active(end,id,"matrix",1))throw uncertain();
     io.clear(marker,operationId);return {id,version:1 as const};
   }
-  return {id,operationId,...linkedAttempt(()=>io.lock(marker,async()=>{
+  return {id,operationId,...singleWrite(()=>io.lock(marker,async()=>{
     check();const prior=io.pending(marker),works=await io.list("matrix");check();
     if(prior!==null||works.some(r=>r.id===id))return verify();
     if(!active(await io.list(p.kind),p.id,p.kind,p.version))throw new Error("来源已变动或回收；未创建。");check();

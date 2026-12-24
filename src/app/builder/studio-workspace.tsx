@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LayoutGrid, Palette } from "lucide-react";
 import { presetPresentation } from "./studio/_ranking/ranking-appearance";
 import { useRankingAppearance } from "./studio/_ranking/use-ranking-appearance";
@@ -10,8 +10,8 @@ import { RankingFileInput } from "./_leaderboards/ranking-file-input";
 import { StudioRankingToolbar } from "./studio/_ranking/studio-ranking-toolbar";
 import { RankingRemovalNotice } from "./_leaderboards/ranking-board-controls";
 import { LeaderboardRecovery } from "./_leaderboards/leaderboard-recovery";
-import { datedIntelligencePreset, type LeaderboardPreset } from "./leaderboard-presets";
-import { HISTORICAL_EXAMPLE_WORK } from "./ranking-snapshot-data";
+import { datedIntelligencePreset, type LeaderboardPreset } from "../../shared/catalog/leaderboard-presets";
+import { HISTORICAL_EXAMPLE_WORK } from "../../shared/catalog/ranking-snapshot-data";
 import { createBlankDataset } from "./leaderboard-store";
 import { useStudioRankingEditor } from "./studio/_ranking/studio-ranking-editor";
 import { useStudioRankingRows } from "./studio/_ranking/studio-ranking-rows";
@@ -32,8 +32,10 @@ import { useStudioDrawer } from "./use-studio-drawer";
 import { hasUnsavedChanges } from "./use-unsaved-warning";
 import { WorkspaceHeader, WorkspaceMain } from "./workspace-header";
 import { RankingNumberInput } from "./studio-number-drafts";
-import { MIN_SPLIT_WIDTH, useStudioSplitWidth } from "./use-studio-split";
+import { StudioPanes } from "./studio-panes";
+import { useStudioSplitWidth } from "./use-studio-split";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import dialogs from "./editor-dialog.module.css";
 import motion from "./motion.module.css";
 import { useStudioPublication } from "./studio/_ranking/use-studio-publication";
@@ -120,7 +122,11 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
   function openSubtitleEditor() {
     drawer.expand();
     setInspectorTab("data");
-    requestAnimationFrame(() => document.getElementById("studio-subtitle-primary-preset")?.focus());
+    requestAnimationFrame(() => {
+      const metadata = document.getElementById("studio-metadata");
+      if (metadata instanceof HTMLDetailsElement) metadata.open = true;
+      document.getElementById("studio-subtitle-primary-preset")?.focus();
+    });
   }
 
   function addModelRow() {
@@ -280,13 +286,9 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
           }}
           onReveal={revealData} error={error} modelColorsError={modelColorsError} notice={notice} notifyBoard={notifyBoard} />
 
-        <div
-          inert={changingView} aria-busy={changingView}
-          className={`${styles.studioGrid} ${motion.panelSwitch} ${editorCollapsed ? styles.studioGridCollapsed : ""}`}
-          style={!editorCollapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
-        >
-          {!editorCollapsed && (
-          <div id="studio-ranking-editor" className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
+        <StudioPanes separatorId="studio-split-resizer" split={split} collapsed={editorCollapsed}
+          inert={changingView} busy={changingView} inspector={
+          <div id="studio-ranking-editor" data-studio-editor="" className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
             <h2 className="sr-only">单榜编辑</h2>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换" onKeyDown={navigateChartTabs}>
               <button type="button" role="tab" id="inspector-tab-data" tabIndex={inspectorTab === "data" ? 0 : -1} className={motion.interactivePill} aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
@@ -318,31 +320,11 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
                 openProviders={legacy ? undefined : () => setProviderLibOpen(true)} />
             )}
           </div>
-          )}
-
-          {!editorCollapsed && (
-            <div
-              id="studio-split-resizer"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="拖动调整左右分区宽度（双击恢复默认）"
-              aria-valuenow={split.width}
-              aria-valuemin={MIN_SPLIT_WIDTH}
-              aria-valuemax={split.maximum}
-              ref={split.separatorRef}
-              tabIndex={0}
-              className={styles.studioResizer}
-              data-dragging={split.isDragging}
-              title="左右拖动调节编辑区宽度，双击恢复默认"
-              onPointerDown={split.handlePointerDown}
-              onDoubleClick={split.handleDoubleClick}
-              onKeyDown={split.handleKeyDown}
-            />
-          )}
+          }>
           <StudioRankingPreview editor={editor} appearance={appearance} publication={publication}
             movePreviewRows={rows.movePreviewRows} previewCardRef={previewCardRef}
             openSubtitleEditor={openSubtitleEditor} addModelRow={addModelRow} openPaste={openPaste} />
-        </div>
+        </StudioPanes>
         </>
         )}
       </div>
@@ -362,27 +344,27 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
           onClose={() => setCapsule(null)}>
           {error && <p className={styles.error} role="alert">{error}</p>}
           {capsuleRow && capsuleRowId && (
-            <div key={capsuleRowId} className={`${styles.metaGrid} ${motion.detailReveal}`}>
-              <div className={styles.field}>
+            <div key={capsuleRowId} className={`${fieldStyles.metaGrid} ${motion.detailReveal}`}>
+              <div className={fieldStyles.field}>
                 <span>名称 / 思考档位</span>
                 <ModelLabelEditor customEfforts={customEfforts} field={rows.labels.field(capsuleRowId, capsuleRow.name)} rowNumber={capsuleIndex + 1}
                   nameTestId="studio-ranking-capsule-name" effortTestId="studio-ranking-capsule-effort"
                   onCommit={name => updateRow(capsuleRowId, { name })} />
               </div>
-              <div className={styles.field}>
+              <div className={fieldStyles.field}>
                 <label htmlFor="studio-ranking-capsule-provider">厂商</label>
                 <StudioRowProvider id="studio-ranking-capsule-provider" field={rows.labels.field(capsuleRowId, capsuleRow.provider)}
                   onCommit={provider => updateRow(capsuleRowId, { provider })} />
               </div>
-              <label className={styles.field}>分数
+              <label className={fieldStyles.field}>分数
                 <RankingNumberInput {...numberInputProps} row={capsuleRow} field="score" inputId="studio-ranking-capsule-score" ariaLabel="分数" />
               </label>
-              <label className={styles.field}>{publication.costLabel}
+              <label className={fieldStyles.field}>{publication.costLabel}
                 <RankingNumberInput {...numberInputProps} row={capsuleRow} field="cost" inputId="studio-ranking-capsule-cost" ariaLabel={publication.costLabel} />
               </label>
-              <div className={styles.field}>
+              <div className={fieldStyles.field}>
                 <label htmlFor="studio-ranking-capsule-color">行色</label>
-                <div className={styles.toolRow}>
+                <div className={fieldStyles.toolRow}>
                   <input id="studio-ranking-capsule-color" type="color" value={capsuleOverride || coloredRows[capsuleIndex].color}
                     disabled={Boolean(capsuleOverride)} aria-describedby={capsuleOverride ? "studio-capsule-color-note" : undefined}
                     onChange={event => updateRow(capsuleRowId, { customColor: event.currentTarget.value })} />

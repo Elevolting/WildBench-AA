@@ -2,8 +2,8 @@ import { galleryOpenIntent, setGalleryIntervalLink } from "./chart-open-link";
 import { joinedCharts } from "./joined-charts";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { readDocumentJson } from "../../../shared/document-json";
-import { defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartDocument } from "./chart-document";
-import type { ChartExample } from "./chart-examples";
+import { defaultChartAppearance, readChartDocument, serializeChartDocument, type ChartDocument } from "../../../shared/charts/chart-document";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
 import type { ProtectedBoxDocument } from "../../../shared/charts/protected-box-document";
 import type { ProtectedIntervalDocument } from "../../../shared/charts/protected-interval-document";
 

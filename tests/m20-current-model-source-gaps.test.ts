@@ -1,9 +1,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {MODEL_CATEGORIES,RECORD_CATEGORIES} from "../src/app/builder/model-preset-catalog";
+import {MODEL_CATEGORIES,RECORD_CATEGORIES} from "../src/shared/catalog/model-preset-catalog";
 import {selectedParticipantMember} from "../src/app/builder/_catalog/participant-member";
-import {currentExample,historicalExample} from "../src/app/builder/ranking-snapshot-data";
-import {benchmarksForModel} from "../src/app/builder/model-benchmark-library";
+import {currentExample,historicalExample} from "../src/shared/catalog/ranking-snapshot-data";
+import {benchmarksForModel} from "../src/shared/catalog/model-benchmark-library";
 test("two original vendor model updates are distinct identities, with launch channel and no synthetic scores",()=>{
   const language=MODEL_CATEGORIES.find(c=>c.id==="language")!.models;
   const helium=language.find(c=>c.id==="Google:Gemini Helium")!,kimi=language.find(c=>c.id==="Kimi:Kimi K3.2 Flash")!;

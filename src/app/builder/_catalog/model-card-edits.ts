@@ -1,5 +1,5 @@
 import type { ModelDescriptionOverride } from "./model-card-records";
-import type { ModelCardDetails } from "../model-preset-entries";
+import type { ModelCardDetails } from "../../../shared/catalog/model-preset-entries";
 import { StorageRevisionConflict } from "../storage-revision";
 
 export function mergeCardField(label: string, base: string | undefined, draft: string | undefined, stored: string | undefined): string | undefined {

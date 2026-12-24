@@ -1,3 +1,4 @@
+import { readDocumentFile } from "../../../shared/document-text";
 import { useRef, useState } from "react";
 import { apiPrefix } from "../../../shared/import-api";
 import type { PublicationRecord } from "../../../shared/matrix-publication-snapshot";
@@ -81,7 +82,7 @@ export function PublicationReview({ record, active, lock }: Props) {
       let review: OfflineReview | undefined;
       if (input) {
         if (input.size > 512 * 1024) throw new RangeError("批注文件不能超过 512 KiB。");
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(await input.arrayBuffer());
+        const text = await readDocumentFile(input);
         review = readOfflineReview(JSON.parse(text));
         if (review.snapshotSha256 !== digest || review.version !== version) {
           throw new Error("批注的快照摘要或发布版本与当前选择不符，未导入。");
