@@ -205,7 +205,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   return <div ref={editor} className={styles.jsonEditorPanel} data-export-exclude="true"
     onChange={() => setInputInvalid(Boolean(editor.current?.querySelector("input:invalid, textarea:invalid")))}>
     <div className={styles.groupPicker} role="group" aria-label="编辑模式">
-      <button id="library-mode-visual" type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>可视化排榜与坐标轴配置</button>
+      <button id="library-mode-visual" type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>数据与坐标轴</button>
       <button id="library-mode-json" type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
     </div>
     {error && <p className={builderStyles.error} role="alert">{error}</p>}

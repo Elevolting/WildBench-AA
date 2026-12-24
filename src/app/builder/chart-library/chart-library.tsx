@@ -44,7 +44,8 @@ import { ChartVisualEditor } from "./chart-visual-editor";
 import { NativeChartTemplatePanel } from "./native-chart-template-panel";
 import { NativeChartPublicationPanel } from "./native-chart-publication-panel";
 import { isNativeObservationSpec } from "../../../shared/charts/native-observation-order";
-import { joinedHeaders, pinWorkDestination } from "../work-session-headers";
+import { pinWorkDestination } from "../work-session-headers";
+import { useGalleryEditFocus } from "./use-gallery-edit-focus";
 import type {ChartDocument} from "../../../shared/charts/chart-document";
 import { ProtectedBoxEditor } from "./protected-box-editor";
 import { ProtectedIntervalEditor } from "./protected-interval-editor";
@@ -75,8 +76,8 @@ import { GalleryData } from "./chart-data";
 import { chartCaption, changesLine, chartDrawing, ChartPaper, ChartView } from "./chart-library-artwork";
 export { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "./chart-library-artwork";
 
-type TemplateOwner={library:string;id:string;version:number};
-type BlankChartDraft={spec:ChartSpec;template?:{appearance:ChartAppearance;owner:TemplateOwner}};
+type GalleryOwner={library:string;id:string;version:number};
+type BlankChartDraft={spec:ChartSpec;template?:{appearance:ChartAppearance;owner:GalleryOwner}};
 const allBuiltInCharts: ChartExample[] = [...chartExamples, ...releasePresets];
 
 // A matching data-frame-role by itself does not make a legend movable.
@@ -103,6 +104,7 @@ export function ChartLibrary() {
   const joined = !!library;
   const { current, cards, save, select, issues, unsaved, shared } = useChartLibrarySession(allBuiltInCharts, joined);
   const work = shared?.read();
+  const returnFocus = useGalleryEditFocus(current.id, shared);
   const pendingEdit = !!work?.edits?.files.length;
   const retryCopy = work?.copying ?? work?.copies?.files.find(item => item.source === current.id);
   const canRestoreTemplate = Boolean(retryCopy?.templateStyle && !work?.templateDraft);
@@ -132,7 +134,7 @@ export function ChartLibrary() {
     updateBlankDraft(next);
   }, []);
   const [intervalChoice, setIntervalChoice] = useState<{ id: string; version: number }>();
-  const [titleEdit, setTitleEdit] = useState<{ id: string; version: number; library: string; value: string }>();
+  const [titleEdit, setTitleEdit] = useState<GalleryOwner & { value: string }>();
   const editingTitle = useRef(false);
   const titleTrigger = useRef<HTMLButtonElement>(null);
   const imageWait = busy ? (work?.status === "saving" ? "保存中…" : "读取中…") : undefined;
@@ -296,9 +298,9 @@ export function ChartLibrary() {
     setError("");
   }
 
-  function templateOwnerCurrent(owner:TemplateOwner) {
+  function canEditHead(owner:GalleryOwner) {
     const latest=shared?.read();
-    return joinedHeaders()["X-WildBench-Library"]===owner.library && shared?.viewLibrary()===owner.library &&
+    return library?.identity.id === owner.library && shared?.viewLibrary() === owner.library &&
       current.id===owner.id && latest?.base?.id===owner.id && latest.base.version===owner.version &&
       latest.status==="saved" && !latest.dirty && !latest.copying && !latest.review && !latest.templateDraft &&
       !latest.edits?.files.length && !pendingSaves().length && !current.protectedInterval && !current.protectedBox;
@@ -307,7 +309,7 @@ export function ChartLibrary() {
   function applyEditedSpec(nextSpec: ChartSpec) {
     // A borrowed structure can only create a new work in the original joined context.
     // Never quietly save it after A/B, library, head or pending-save changes.
-    if(blankDraft?.template && !templateOwnerCurrent(blankDraft.template.owner)) {
+    if(blankDraft?.template && !canEditHead(blankDraft.template.owner)) {
       setError("来源库、作品或版本已变化。模板新稿未保存，请先保留输入并重新核对。");return;
     }
     const seed = blankDraft ? blankDraft.template?.appearance ?? defaultChartAppearance : undefined;
@@ -325,6 +327,7 @@ export function ChartLibrary() {
     if (shared) {
       if (!shared.applyVisual(draft)) return;
     } else save(draft);
+    returnFocus(draft.id, () => editorToggle.current);
     if(!blankDraft) rememberPanel("closed");
     reportDraftChange(false);
     setBlankDraft(undefined);
@@ -365,7 +368,6 @@ export function ChartLibrary() {
   const frame = figureStyle?.frame;
   const [columnEdit, setColumnEdit] = useState<GalleryColumnDraft>();
   const [columnError, setColumnError] = useState("");
-  const columnTrigger = useRef<Element | null>(null);
   const activePaper = activeFigurePaper(frame);
   const separateCumulativeTools = separatesCumulativeControls(spec, activePaper);
   const customThemeHint = frame && frame.background !== "auto" ? "已指定画布底色，恢复自动底色后可修改图卡皮肤。" : customMarks || customSkin ? "已使用自定样式，可在图表样式中恢复默认。" : undefined;
@@ -414,31 +416,21 @@ export function ChartLibrary() {
     setTitleEdit({id:work.base.id,version:work.base.version,library:library.identity.id,value:current.spec.title});
     setError("");
   }
-  function closeTitle(returnFocus: boolean) {
-    editingTitle.current=false;
+  function closeTitle() {
+    editingTitle.current = false;
     setTitleEdit(undefined);
-    if (returnFocus && titleEdit && shared) {
-      const owner=titleEdit;
-      requestAnimationFrame(()=>{
-        const now=shared.read().base, trigger=titleTrigger.current;
-        if (shared.viewLibrary()===owner.library && now?.id===owner.id && now.version===owner.version &&
-            !editingTitle.current && trigger?.isConnected && !trigger.disabled) trigger.focus({preventScroll:true});
-      });
-    }
+    if (titleEdit && titleEdit.library === library?.identity.id && titleEdit.version === work?.base?.version)
+      returnFocus(titleEdit.id, () => titleTrigger.current);
   }
   function keepTitle(){
     if (!titleEdit || !shared || !editingTitle.current) return;
     const text=titleEdit.value.trim();
     if (!text || text.length>100) return;
-    const actual=shared.read();
-    if (library?.identity.id!==titleEdit.library || current.id!==titleEdit.id || actual.base?.id!==titleEdit.id ||
-        actual.base.version!==titleEdit.version || actual.dirty || actual.status!=="saved" ||
-        actual.edits?.files.length || pendingSaves().length) {
+    if (!canEditHead(titleEdit)) {
       setError("图表版本已变化。标题未保存，请取消后重新打开。");
       return;
     }
-    if (text===current.spec.title) { closeTitle(true); return; }
-    if (shared.applyVisual({...current,spec:{...current.spec,title:text}})) closeTitle(false);
+    if (text === current.spec.title || shared.applyVisual({ ...current, spec: { ...current.spec, title: text } })) closeTitle();
   }
   const matchesTitleOwner=Boolean(titleEdit && library && titleEdit.library===library.identity.id && titleEdit.id===current.id);
   // Only a confirmed different chart gets a discard control. Never show its predecessor's text there.
@@ -446,9 +438,9 @@ export function ChartLibrary() {
   const inlineTitle = work?.base?.id===current.id && library ? {
     available: canEditTitle, value:matchesTitleOwner ? titleEdit?.value : undefined,
     start:startTitle, change:(text:string)=>setTitleEdit(edit=>edit?{...edit,value:text}:edit),
-    save:keepTitle, cancel:()=>{ closeTitle(true);setError(""); },
+    save:keepTitle, cancel:()=>{ closeTitle();setError(""); },
   } : undefined;
-  function startColumn(target: string, trigger: Element, paint: string, metric: string) {
+  function startColumn(target: string, _trigger: Element, paint: string, metric: string) {
     if (!canEditColumn || columnEdit || spec.kind !== "column" || !library || !work?.base) return;
     const index = spec.rows.findIndex((row, i) => galleryColumnEditorKey(row, i) === target);
     const axis = spec.measures.findIndex(m => m.label === metric);
@@ -457,27 +449,21 @@ export function ChartLibrary() {
     const value = row.values[axis];
     if (value === null) return;
     const mark = current.appearance.columnMarks?.find(item => item.id === row.galleryRowId);
-    columnTrigger.current = trigger;
     setColumnError("");
-    setColumnEdit({ library: library.identity.id, work: current.id, version: work.base.version, target,
+    setColumnEdit({ library: library.identity.id, id: current.id, version: work.base.version, target,
       name: row.name, provider: row.provider, sourcePosition: index + 1, metric,
       value: String(value) + (spec.measures[axis].unit ? " " + spec.measures[axis].unit : ""),
       defaultColor: /^#[a-f0-9]{6}$/i.test(paint) ? paint : "#694795", color: mark?.color, label: mark?.label });
   }
-  function closeColumn() {
+  function closeColumn(target: string) {
     setColumnEdit(undefined);
     setColumnError("");
-    const trigger = columnTrigger.current;
-    columnTrigger.current = null;
-    requestAnimationFrame(() => {
-      if (trigger instanceof SVGElement || trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
-    });
+    if (columnEdit && columnEdit.library === library?.identity.id && columnEdit.version === work?.base?.version)
+      returnFocus(columnEdit.id, () => card.current?.querySelector<SVGElement>(`[data-gallery-column-edit="${CSS.escape(target)}"]`) ?? null);
   }
   function keepColumn(options: { label?: string; color?: string }) {
     if (!columnEdit || !shared || current.spec.kind !== "column") return;
-    const actual = shared.read();
-    if (library?.identity.id !== columnEdit.library || current.id !== columnEdit.work || actual.base?.id !== columnEdit.work ||
-        actual.base.version !== columnEdit.version || actual.dirty || actual.status !== "saved" || actual.edits?.files.length || pendingSaves().length) {
+    if (!canEditHead(columnEdit)) {
       setColumnError("图表版本已变化，未保存。请取消后重新选柱子。");
       return;
     }
@@ -491,7 +477,8 @@ export function ChartLibrary() {
         latestImport.current++;
         shared.save({ ...current, spec: next.spec, appearance });
       }
-      closeColumn();
+      const index = columnEdit.sourcePosition - 1;
+      closeColumn(next ? galleryColumnEditorKey(next.spec.rows[index], index) : columnEdit.target);
     } catch (error) { setColumnError(error instanceof Error ? error.message : "未能保存柱子外观。"); }
   }
   const labelledPoints = pointLabelSource(spec);
@@ -522,8 +509,8 @@ export function ChartLibrary() {
       !!(choices.values.measureHighlight || choices.values.modelHighlight || choices.values.categoryHighlight)) &&
       <ChartChoiceNotice className={styles.inlineNote} disabled={locked || pendingEdit} />}
   </>;
-  const cardControls = <>
-    <div className={styles.cardHeadTools} data-export-exclude="true">
+  const cardControls = (
+    <>
       <FigureStyleEditor workKey={current.id} workTitle={spec.title} libraryId={library?.identity.id} value={figureStyle}
         revision={work?.base?.version} confirmedUndo={work?.confirmedUndo}
         mode={mode} series={series} defaults={defaults}
@@ -580,16 +567,16 @@ export function ChartLibrary() {
           }}>用此图型新建空白图</button>
         {viewOwner?.confirmed && <NativeChartTemplatePanel key={viewKey+":"+viewOwner.confirmed.version}
           library={viewOwner.confirmed.library} document={current} disabled={genericBlocked || Boolean(editor)}
-          currentLibrary={()=>viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed) ? viewOwner.confirmed.library : undefined}
+          currentLibrary={()=>viewOwner.confirmed && canEditHead(viewOwner.confirmed) ? viewOwner.confirmed.library : undefined}
           begin={(blank:ChartDocument)=>{
             const owner=viewOwner.confirmed;
-            if(!owner || !templateOwnerCurrent(owner) || preventDraftReplacement())return;
+            if(!owner || !canEditHead(owner) || preventDraftReplacement())return;
             setBlankDraft({spec:blank.spec,template:{appearance:blank.appearance,owner:{...owner}}});
             setEditor("open");setError("");
           }} />}
         {viewOwner?.confirmed && <NativeChartPublicationPanel key={"native-publication-"+viewKey+":"+viewOwner.confirmed.version}
           owner={viewOwner.confirmed} disabled={genericBlocked||Boolean(editor)} canPublish={isNativeObservationSpec(spec)}
-          alive={()=>Boolean(viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed))} />}
+          alive={()=>Boolean(viewOwner.confirmed && canEditHead(viewOwner.confirmed))} />}
         <select inert={locked}
           id="library-theme-select" title={customThemeHint} disabled={Boolean(blankDraft) || protectedCard || customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
           aria-label="图卡皮肤"
@@ -640,11 +627,10 @@ export function ChartLibrary() {
           <ImageDown size={14} /> {pendingAction === "pdf" ? "准备中…" : "打印 / 另存 PDF"}
         </button>}
       </CompactTools>
-    </div>
-    {protectedCard && <small className={styles.inlineNote} data-export-exclude="true">普通 JSON 仅含图表数据；保留来源关联请使用整库备份。</small>}
-    {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
-      data-export-exclude="true" role="alert">{cardImageError}</div>}
-  </>;
+      {protectedCard && <small className={styles.inlineNote}>普通 JSON 仅含图表数据；保留来源关联请使用整库备份。</small>}
+      {cardImageError && <div id="library-card-image-error" className={styles.cardImageError} role="alert">{cardImageError}</div>}
+    </>
+  );
   return (
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
       <span className="sr-only" role="status" id="library-download-status">{deliveryStatus}</span>
@@ -743,7 +729,7 @@ export function ChartLibrary() {
             }}>{work.templateDraft ? "核对并重试模板新图" : retryCopy ? "核对并重试副本" : "另存为副本"}</button>
           {displacedTitle && <div role="group" aria-label="标题草稿来源已切换">
             <span>旧标题未保存，未应用到当前作品。</span>
-            <button type="button" onClick={()=>{ if (editingTitle.current && displacedTitle && shared.read()===work) closeTitle(false); }}>放弃旧标题草稿</button>
+            <button type="button" onClick={()=>{ if (editingTitle.current && displacedTitle && shared.read()===work) closeTitle(); }}>放弃旧标题草稿</button>
           </div>}
           <span id="joined-chart-status" role="status" data-id={work.base?.id ?? work.copying?.id ?? ""} data-version={work.base?.version ?? 0} data-state={work.status} {...feedback.attributes}>
             {feedback.caption}
@@ -814,17 +800,17 @@ export function ChartLibrary() {
                 latestImport.current++;
                 if (!shared.setFigure(current, next)) throw new Error("未能应用外框，请先核对当前作品。");
               }} />
-            {activePaper && cardControls}
+            {cardControls}
             {builtInGuide && <small className={styles.inlineNote} data-export-exclude="true">{builtInGuide}</small>}
           </div>
-          {activePaper && editing}
+          {editing}
           {activePaper && spec.kind !== "cumulative" &&
             <div ref={setGalleryRangeControls} data-export-exclude="true" role="group"
               aria-label="图表编辑" className={styles.paperTools} inert={locked || pendingEdit} />}
           <GalleryCanvas framed={Boolean(activePaper)} library={library?.identity.id} work={current.id} savedOwner={viewOwner} ownerPending={ownerPending}>
             <ChartPaper spec={spec} drawing={drawing} frame={frame} place="gallery" cardRef={card} builtInId={builtInId}
               rangeControlHost={activePaper ? galleryRangeControls : undefined}
-              locked={locked} pending={pendingEdit || Boolean(titleEdit)} origin={current.id} controls={cardControls} editing={editing} inlineTitle={inlineTitle} inlineTitleTrigger={titleTrigger}>
+              locked={locked} pending={pendingEdit || Boolean(titleEdit)} origin={current.id} inlineTitle={inlineTitle} inlineTitleTrigger={titleTrigger}>
               <ChartView library={{ settings: { ...current.appearance, figureStyle: projected }, update: updateAppearance }}
                 protectedIntervalView={Boolean(current.protectedInterval)} selectionVisible={!blankDraft && !editorOpen && !editorDirty} paletteMode={paletteMode} labelPosition={position}
                 dark={dark} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} onGalleryColumnActivate={canEditColumn ? startColumn : undefined} />
@@ -838,7 +824,7 @@ export function ChartLibrary() {
           </ChartChoices.Provider>
         </div>
       </div>
-      {columnEdit && <GalleryColumnEditor draft={columnEdit} error={columnError} onClose={closeColumn} onApply={keepColumn} />}
+      {columnEdit && <GalleryColumnEditor draft={columnEdit} error={columnError} onClose={() => closeColumn(columnEdit.target)} onApply={keepColumn} />}
       {providerLibOpen && <ProviderLibraryModal onClose={() => setProviderLibOpen(false)} />}
     </WorkspaceMain>
   );

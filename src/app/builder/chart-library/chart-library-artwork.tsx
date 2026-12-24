@@ -136,9 +136,6 @@ export function ChartSourceNote({ spec, gallery = false, inert = false }: { spec
   </Foot>;
 }
 
-/** One authored gallery sheet in the library, its inspector and Studio. The
- * editor chrome stays outside framed art. Legacy unframed cards keep their
- * in-card controls. The caller supplies a read-only projection, never a save. */
 interface InlineChartTitle {
   value?: string;
   start: () => void;
@@ -148,7 +145,8 @@ interface InlineChartTitle {
   available: boolean;
 }
 
-export function ChartPaper({ spec, drawing, frame: documentFrame, place, children, cardRef, locked, pending, origin, controls, editing, referenceWidth, builtInId, rangeControlHost, plotResizePreview, inlineTitle, inlineTitleTrigger }: {
+/** The gallery, inspector and Studio share the paper. Workspace tools live outside its theme. */
+export function ChartPaper({ spec, drawing, frame: documentFrame, place, children, cardRef, locked, pending, origin, referenceWidth, builtInId, rangeControlHost, plotResizePreview, inlineTitle, inlineTitleTrigger }: {
   spec: ChartSpec;
   drawing: ReturnType<typeof chartDrawing>;
   frame: NonNullable<ChartAppearance["figureStyle"]>["frame"];
@@ -158,8 +156,6 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
   locked?: boolean;
   pending?: boolean;
   origin?: string;
-  controls?: ReactNode;
-  editing?: ReactNode;
   referenceWidth?: number;
   rangeControlHost?: HTMLDivElement | null;
   /** Only the figure dialog can add a local, non-exporting plot control. */
@@ -221,9 +217,7 @@ export function ChartPaper({ spec, drawing, frame: documentFrame, place, childre
         {useCaption && <p data-frame-role="subtitle">{customMarks || (spec.kind === "linked" && changesLine(projected))
           ? chartCaption(spec, builtInId) : spec.description}</p>}
       </div>
-      {!frame && controls}
     </Head>}
-    {!frame && editing}
     {frame?.source === "top" && source}
     <div className={`${styles.cardBody}${gallery ? " " + motion.panelSwitch : ""}${frame ? " " + paper.body : ""}`}
       key={origin} id={gallery ? "library-chart-body" : undefined} inert={locked || pending}>

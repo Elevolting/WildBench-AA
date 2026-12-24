@@ -25,7 +25,7 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--soft-line);
 }
-.navigation button {
+:is(.navigation, .groupPicker) button {
   border: 1px solid transparent;
   border-radius: 8px;
   min-height: 34px;
@@ -38,8 +38,8 @@
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
-.navigation button:hover { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
-.navigation button:active { transform: scale(0.98); }
+:is(.navigation, .groupPicker) button:hover { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
+:is(.navigation, .groupPicker) button:active { transform: scale(0.98); }
 .groupPicker button { border-color: var(--line); background: var(--surface); }
 .groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; opacity: 0.72; }
 .groupPicker button[aria-pressed="true"],
@@ -101,20 +101,6 @@
 .titleMarker { display: inline-block; vertical-align: middle; margin-inline-end: 8px; }
 .cardHead h2 > span, .card .titleMarker { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.cardHeadTools {
-  --tool-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-}
-.cardHeadTools > button[aria-expanded="true"] {
-  background: var(--accent-tint);
-  color: var(--selected-ink);
-  border-color: var(--accent);
-}
 .cardImageError {
   box-sizing: border-box;
   flex: 0 0 100%;
@@ -132,18 +118,21 @@
 .card :global(.recharts-tooltip-wrapper) [data-testid="builder-chart-tooltip"] { background: var(--surface); color: var(--ink); }
 .rowDelete { white-space: nowrap; }
 .jsonEditorPanel th[data-break-before-heading] { white-space: nowrap; }
+.jsonEditorPanel td:has(> input[type="text"], > select) { min-width: 7rem; }
+.jsonEditorPanel td:first-child:has(> input) { min-width: 13rem; }
 .jsonEditorPanel table :is(input[type="text"], select) { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .jsonEditorPanel :is(section, fieldset, label) { min-width: 0; }
 .jsonEditorPanel {
+  --tool-height: 36px;
   grid-template-columns: minmax(0, 1fr);
-  margin: 0 20px 14px;
-  padding: 14px;
+  padding: clamp(10px, 2vw, 16px);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--control);
+  border-radius: 12px;
+  background: var(--surface-subtle);
   display: grid;
-  gap: 10px;
+  gap: 14px;
 }
+.jsonEditorPanel .groupPicker button { min-height: var(--tool-height); text-align: center; }
 .jsonEditorPanel textarea {
   width: 100%;
   min-height: 220px;
@@ -326,15 +315,16 @@
 @media (min-width: 681px) and (max-width: 985px) and (orientation: landscape) {
   .workspace:has(
     .cardImageError,
-    .cardHeadTools :is([id="library-copy-png"], [id="library-card-png"]):is(:focus, [aria-busy="true"])
+    .frameTools :is([id="library-copy-png"], [id="library-card-png"]):is(:focus, [aria-busy="true"])
   ) > header { position: static; }
 }
 
 @media (max-width: 690px) {
   .navigation { gap: 8px; padding: 10px; }
   .releasePicker { padding-bottom: 8px; }
-  .navigation button { min-height: 44px; padding-inline: 7px; }
-  .groupPicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :is(.navigation, .groupPicker) button { min-height: 44px; padding-inline: 7px; }
+  .navigation .groupPicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jsonEditorPanel .groupPicker button { flex: 1; }
   .groupPicker button { text-align: center; font-size: 12px; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cardHead { padding-inline: 15px; }
@@ -350,27 +340,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .navigation button { transition: none; }
+  :is(.navigation, .groupPicker) button { transition: none; }
 }
 
-:global(html[data-ui-theme="dark"]) .navigation button:hover {
+:global(html[data-ui-theme="dark"]) :is(.frameTools, .jsonEditorPanel) { color-scheme: dark; }
+:global(html[data-ui-theme="dark"]) :is(.navigation, .groupPicker) button:hover {
   background: var(--control-hover);
 }
 
-:global(html[data-ui-theme="dark"]) .navigation :is(button[aria-pressed="true"], button[aria-current="true"]) {
+:global(html[data-ui-theme="dark"]) :is(.navigation, .groupPicker) :is(button[aria-pressed="true"], button[aria-current="true"]) {
   background: var(--selected-fill);
   border-color: var(--action-edge);
-}
-
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"],
-:global(html[data-ui-theme="dark"]) .card [data-export-exclude="true"] .jsonEditorPanel {
-  --surface: var(--ui-surface);
-  --control: var(--ui-control);
-  --control-hover: var(--ui-control-hover);
-  --ink: var(--ui-ink);
-  --line: var(--ui-line);
-  color: var(--ink);
-  color-scheme: dark;
 }
 
 .shareDetail { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -464,14 +444,23 @@
   gap: 6px;
   min-width: 0;
 }
-.frameTools .cardHeadTools { display: contents; }
 .frameTools > :is(button, select) { max-width: 100%; }
+.frameTools > button[aria-expanded="true"] {
+  background: var(--accent-tint);
+  color: var(--selected-ink);
+  border-color: var(--accent);
+}
 
 @media (max-width: 760px) {
-  .cardHeadTools, .frameTools { --tool-height: 44px; }
+  .frameTools, .jsonEditorPanel { --tool-height: 44px; }
+  .jsonEditorPanel :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, button, label:has(input[type="file"])) {
+    min-height: var(--tool-height);
+  }
+  .jsonEditorPanel [data-compact] > button { min-width: var(--tool-height); }
+  .jsonEditorPanel td [data-compact] > input[type="text"] { min-height: var(--tool-height); }
   .joined > label { flex-basis: 100%; }
   .joined > label select { flex: 1; width: 0; max-width: none; }
-  .joined > button, .frameTools > button, .cardHeadTools > button {
+  .joined > button, .frameTools > button {
     flex: 1 1 auto;
     gap: 4px;
     padding-inline: 7px;
@@ -484,8 +473,8 @@
   .editSuffix { display: none; }
 }
 @media (max-width: 359px) {
-  .frameTools, .cardHeadTools, .groupPicker { gap: 4px; }
-  .frameTools > button, .cardHeadTools > button { padding-inline: 5px; }
+  .frameTools, .groupPicker { gap: 4px; }
+  .frameTools > button { padding-inline: 5px; }
   .groupPicker button { padding-inline: 2px; }
   .groupPicker button span { display: none; }
 }
@@ -611,10 +600,10 @@
 .paperTools:empty { display: none; }
 .paperTools > *, .paperTools .selectionPanel { min-width: 0; max-width: 100%; }
 .paperTools > :has(.modelSelection[open], .inlineTitleForm) { flex-basis: 100%; }
-.paperTools .modelSelection, .paperTools .inlineNote { margin: 0; padding: 0; }
+:is(.paperTools, .jsonEditorPanel) .modelSelection, .paperTools .inlineNote { margin: 0; padding: 0; }
 .paperTools .inlineNote { color: var(--muted); font: inherit; }
 .paperTools label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.paperTools select, .paperTools input:not([type="checkbox"]), .paperTools .modelSelection summary {
+.paperTools select, .paperTools input:not([type="checkbox"]), :is(.paperTools, .jsonEditorPanel) .modelSelection summary {
   min-height: var(--tool-height);
   max-width: 100%;
   min-width: 0;
@@ -626,8 +615,8 @@
   background: var(--action-fill);
   box-shadow: none;
 }
-.paperTools .modelSelection summary:hover { background: var(--action-hover); }
-.paperTools .selectionPanel :is(label, button) { min-height: var(--tool-height); overflow-wrap: anywhere; }
+:is(.paperTools, .jsonEditorPanel) .modelSelection summary:hover { background: var(--action-hover); }
+:is(.paperTools, .jsonEditorPanel) .selectionPanel :is(label, button) { min-height: var(--tool-height); overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .paperTools { --tool-height: 44px; gap: 6px; }
@@ -651,18 +640,11 @@
 .inlineTitleHint { flex: 1 1 100%; color: var(--muted); }
 .authoredTitleBreaks { min-inline-size: 0; font: inherit; white-space: pre-line; overflow-wrap: anywhere; }
 
-.columnEditor {
-  width: min(420px, calc(100% - 24px)); box-sizing: border-box;
-  padding: 16px; border: 1px solid var(--control-border, #858394); border-radius: 14px;
-  background: var(--control-surface, Canvas); color: CanvasText; margin: auto;
-}
-.columnEditor::backdrop { background: #14111c7a; }
-.columnEditor form { display: grid; gap: 9px; }
-.columnEditor :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
-.columnEditor label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 42px; }
-.columnEditor label input:not([type]) { min-width: 0; min-height: 34px; flex: 1; }
-.columnEditorActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.columnEditorActions button { min-height: 44px; padding: 4px 10px; }
+.columnEditor[open] { width: min(420px, calc(100vw - 28px)); --tool-height: 44px; }
+.columnEditor form { display: grid; gap: 10px; }
+.columnEditor form label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.columnEditor form button { min-height: var(--tool-height); }
+.columnEditor input[type="color"]:enabled { cursor: pointer; }
 
 .observationPagination {
   margin-block: 8px;

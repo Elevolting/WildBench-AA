@@ -53,6 +53,30 @@ def contact_sheet(q,rows):
         index.save(q.out/f"index-{1+start//9}.png")
 
 
+def check_unframed_tools(page):
+    opener=page.locator("#library-preflight")
+    theme=page.locator("#workspace-theme-toggle")
+    original=page.locator("html").get_attribute("data-ui-theme")
+    for _ in range(2):
+        theme.click()
+        opener.press("Enter")
+        expect(page.locator("#library-preflight-image")).to_be_visible()
+        panel=page.locator("#library-preflight-dialog")
+        assert panel.evaluate("""node=>{
+            const ui=getComputedStyle(node.closest("main")), style=getComputedStyle(node)
+            return !node.closest("[data-theme]") && style.color===ui.color &&
+                style.getPropertyValue("--surface-subtle")===ui.getPropertyValue("--surface-subtle")
+        }""")
+        page.locator("#library-preflight-close").press("Escape")
+        expect(opener).to_be_focused()
+    expect(page.locator("html")).to_have_attribute("data-ui-theme",original)
+    page.locator("#library-toggle-editor").click()
+    expect(page.locator("#library-edit-title")).to_be_visible()
+    assert page.locator("#chart-editor-name-0").evaluate("input=>input.clientWidth>=144")
+    page.locator("#library-visual-cancel").click()
+    expect(page.locator("#library-toggle-editor")).to_be_focused()
+
+
 def exercise(q,url,chrome,firefox):
     kinds=definitions(q.ROOT)
     a=q.page_for(chrome,url,"charts","chromium-visuals")
@@ -101,6 +125,9 @@ def exercise(q,url,chrome,firefox):
                 q.step("canonicalized-default",kind=kind,field="seriesRole",value="metric")
             assert {k:v for k,v in doc.items() if k!="libraryAppearance"}=={k:v for k,v in template.items() if k!="libraryAppearance"},kind
             saved[kind]=doc
+            if kind=="column":
+                check_unframed_tools(a)
+                expect(status).to_have_attribute("data-version","1")
             capture=screen(q,a,kind)
             png=(i==0)
             if png:q.png(a,"#library-png",f"published-{kind}")
