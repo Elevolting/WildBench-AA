@@ -1,8 +1,10 @@
+import { textDigest } from "../storage-receipts";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { workClient, WorkConflict } from "./work-client";
+import { withWorkIntent, type IntentOperation } from "./work-intent";
 
 interface Origin {
   action: "create" | "copy" | "import";
@@ -58,35 +60,15 @@ export function pendingMatrix(library: string): { intent?: MatrixIntent; issue: 
 
 type Check = () => void;
 async function locked<T>(library: string, prior: MatrixIntent | undefined, verify: Check,
-    run: (check: Check, replace: (next?: MatrixIntent) => void) => Promise<T>) {
-  if (!validId(library) || (prior && prior.library !== library)) throw new WorkConflict(changed);
-  if (!navigator.locks) throw new WorkConflict("浏览器无法协调多标签页创建矩阵，请保留原内容。");
-  const key = matrixIntentKey(library);
-  return navigator.locks.request(key, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(library)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    function replace(next?: MatrixIntent) {
-      check();
-      try {
-        if (next) localStorage.setItem(key, JSON.stringify(next));
-        else localStorage.removeItem(key);
-        if (JSON.stringify(read(library)) !== JSON.stringify(next)) throw new Error();
-      } catch { throw new WorkConflict(storage); }
-      expected = next;
-    }
-    check();
-    return run(check, replace);
-  });
+    run: IntentOperation<MatrixIntent, T>) {
+  return withWorkIntent({
+    library, key: matrixIntentKey(library), prior, read: () => read(library), verify, changed, storage,
+    unsupported: "浏览器无法协调多标签页创建矩阵，请保留原内容。",
+  }, run);
 }
 
-async function digest({ library, kind, action, source, version, id, operationId }: MatrixIntent, body: Item["body"]) {
-  const data = JSON.stringify([library, kind, action, source, version, id, operationId, body]);
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+function digest({ library, kind, action, source, version, id, operationId }: MatrixIntent, body: Item["body"]) {
+  return textDigest(JSON.stringify([library, kind, action, source, version, id, operationId, body]));
 }
 
 async function lookup(path: string, check: Check, operation?: string) {
@@ -135,7 +117,7 @@ async function inspect(intent: MatrixIntent, check: Check) {
 // self-contained; only a copy requires an active, same-version local source.
 export function commitMatrix(library: string, prior: MatrixIntent | undefined, input: MatrixInput | undefined,
     verify: Check, apply: (saved: Item, check: Check) => Promise<void>) {
-  return locked(library, prior, verify, async (check, replace) => {
+  return locked(library, prior, verify, async (check, stage) => {
     if (!prior && !input) throw new WorkConflict(changed);
     if (input && (!validOrigin(input) || input.body.kind !== "matrix" ||
         (input.action !== "create" && input.body.id !== input.source))) throw new WorkConflict(changed);
@@ -164,7 +146,7 @@ export function commitMatrix(library: string, prior: MatrixIntent | undefined, i
           throw new WorkConflict("原矩阵已变化或不可用，请刷新工作库后核对。");
         }
       }
-      if (!prior) replace(intent);
+      if (!prior) stage(intent);
       check();
       const item: Item = { id, version: 0, body: input.body };
       try { await workClient.save(item, input.body.document, { operationId, verify: check }); }
@@ -179,11 +161,10 @@ export function commitMatrix(library: string, prior: MatrixIntent | undefined, i
     // Even after a valid 200, directory adoption can fail or arrive late.
     // Keep the marker until the caller has rechecked the exact live target.
     await apply(saved, check);
-    replace();
     return saved;
   });
 }
 
 export function dismissMatrix(library: string, prior: MatrixIntent, verify: Check) {
-  return locked(library, prior, verify, async (_, replace) => { replace(); });
+  return locked(library, prior, verify, async () => {});
 }

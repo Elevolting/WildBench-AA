@@ -9,17 +9,21 @@ import { object, type WorkSummary } from "../../../shared/work-library";
 import { legacyFixtures } from "../../../shared/work-fixtures";
 import type { Item, LegacyEntry, LegacyPlan } from "../../../shared/work-items";
 import { catalogState, refreshCatalog } from "../joined-catalog";
-import { joinedHeaders, matrixHandoffKey, pinWorkCenterView } from "../work-session-headers";
+import { joinedHeaders, matrixHandoffKey, pinWorkCenterView, pinWorkVisit } from "../work-session-headers";
 import {centerPrivateMatrixNotice} from "./center-private-matrix-policy";
 import { centerIntervalNotice, isCenterIntervalDenied, ordinaryCenterItem, verifyCenterStudioMatrix } from "./center-studio-open";
-import { CenterTimelineRequired, isCenterTimelineDenied, verifyCenterTimeline } from "./center-timeline-open";
-import { CenterProtectedMatrixRequired, privateOpenChallenge } from "./center-private-open-challenge";
-import { verifyCenterLinked, verifyCenterCalibration,verifyCenterPaired,verifyCenterQuarter,verifyCenterRawMetric,verifyCenterBenchmarkEdition,verifyCenterPersonality } from "./center-studio-private-open";
-import { CenterGalleryIntervalRequired, isCenterGalleryIntervalDenied, verifyCenterGalleryInterval,verifyCenterGalleryLinked,CenterGalleryLinkedRequired,isCenterGalleryLinkedDenied,verifyCenterGalleryPaired,CenterGalleryPairedRequired,isCenterGalleryPairedDenied } from "./center-gallery-interval-open";
+import {
+  centerPrivateActions, matrixOpenRequirement, matchesPrivateOpenChallenge, privateOpenChallenge,
+  type CenterPrivateOpenChallenge,
+} from "./center-private-open-challenge";
+import {
+  CenterGalleryIntervalRequired, CenterGalleryLinkedRequired, CenterGalleryPairedRequired,
+  isCenterGalleryIntervalDenied, isCenterGalleryLinkedDenied, isCenterGalleryPairedDenied,
+} from "./center-gallery-interval-open";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { downloadJson } from "../download-json";
 import { ItemListUnavailable, workClient, WorkConflict } from "./work-client";
-import { prepareCopyVersion, verifyCopyDirectory, verifyCopyLibrary } from "./work-draft-copy";
+import { prepareCopyVersion, verifyCopyDirectory } from "./work-draft-copy";
 import { PackPanel } from "./pack-panel";
 import { WorkCenter } from "./work-center";
 import { pendingChartCreate } from "./center-chart-copy";
@@ -50,7 +54,8 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const canvasOrigin = useRef(library.identity.id).current;
-  const [canvasBinding]=useState(()=>pinWorkCenterView(library.identity.id));
+  const [canvasBinding] = useState(() => pinWorkCenterView(library.identity.id));
+  const [checkVisit] = useState(() => pinWorkVisit(library.identity.id || undefined));
   const [location, setLocation] = useState("");
   const [rankings, setRankings] = useState(initial.rankings);
   const abort = useRef<AbortController | null>(null);
@@ -107,8 +112,12 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     if (busy) return;
     setBusy(true);
     setFeedback("");
-    try { setFeedback(await action()); }
-    catch (error) {
+    try {
+      checkVisit();
+      const result = await action();
+      checkVisit();
+      setFeedback(result);
+    } catch (error) {
       if (abort.current?.signal.aborted) {
         setFeedback("已暂停。使用相同来源与原件重新预览即可续传。");
         return;
@@ -240,7 +249,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
   }
   async function acceptMatrix(saved: Item, check: () => void) {
     const libraryId = library.identity.id;
-    verifyCopyLibrary(libraryId);
+    checkVisit();
     const result = await workClient.directory(saved.id, "exact");
     check();
     verifyCopyDirectory(libraryId, saved, result);
@@ -257,7 +266,8 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     const libraryId = library.identity.id;
     const dialog = modal.current;
     const href = window.location.href;
-    const stillSelected = () => Boolean(dialog?.open && modal.current === dialog && window.location.href === href && selected());
+    const stillSelected = () => Boolean(dialog?.open && modal.current === dialog && window.location.href === href &&
+      canvasBinding() && selected());
     const verified = await verifyCenterStudioMatrix(libraryId, target, stillSelected);
     if (!stillSelected() || joinedHeaders()["X-WildBench-Library"] !== verified.library) {
       throw new WorkConflict("工作库或选择已变化，未打开 Studio。");
@@ -277,35 +287,27 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     return "正在原工作库打开所选 Studio 矩阵。";
   }
 
-  async function openStudioTimeline(target:WorkSummary,selected:()=>boolean,mode:"timeline"|"linked"|"calibration"|"paired"|"quarter"|"raw-metric"|"benchmark-editions"|"personality"="timeline"){
-    if(busy||dirty||pendingCopy)throw new WorkConflict("请先处理当前作品。");
-    const dialog=modal.current,href=window.location.href,libraryId=library.identity.id;
-    const current=()=>Boolean(dialog?.open&&modal.current===dialog&&window.location.href===href&&selected());
-    const verify={timeline:verifyCenterTimeline,linked:verifyCenterLinked,calibration:verifyCenterCalibration,paired:verifyCenterPaired,quarter:verifyCenterQuarter,"raw-metric":verifyCenterRawMetric,"benchmark-editions":verifyCenterBenchmarkEdition,personality:verifyCenterPersonality}[mode];
-    const verified=await verify(libraryId,target,current);
-    if(!current()||joinedHeaders()["X-WildBench-Library"]!==verified.library)throw new WorkConflict("工作库或选择已变化。");
-    try {
-      window.location.assign(verified.href);
-    } catch { throw new WorkConflict("未能打开专用原值表，请留在原库重新选择。"); }
-    return "正在原工作库打开所选专用原值表。";
-  }
-
-  async function openGalleryInterval(target: WorkSummary, selected: () => boolean,mode:"interval"|"linked"|"paired"="interval") {
+  async function openProtected(challenge: CenterPrivateOpenChallenge, target: WorkSummary, selected: () => boolean) {
     if (busy || dirty || pendingCopy) throw new WorkConflict("请先处理当前作品。");
     const libraryId = library.identity.id;
     const dialog = modal.current;
     const href = window.location.href;
-    const stillSelected = () => Boolean(dialog?.open && modal.current === dialog &&
-      window.location.href === href && selected());
-    const verified = await ({interval:verifyCenterGalleryInterval,linked:verifyCenterGalleryLinked,paired:verifyCenterGalleryPaired}[mode])(libraryId, target, stillSelected);
-    if (!stillSelected() || joinedHeaders()["X-WildBench-Library"] !== verified.library) {
-      throw new WorkConflict("工作库或选择已变化，未打开受保护图表。");
+    const current = () => Boolean(dialog?.open && modal.current === dialog && window.location.href === href &&
+      canvasBinding() && selected());
+    if (!current() || !matchesPrivateOpenChallenge(challenge, target, libraryId, false, challenge.kind)) {
+      throw new WorkConflict("工作库或选择已变化，请重新选择作品。");
+    }
+    const verified = await centerPrivateActions[challenge.kind].verify(libraryId, target, current);
+    if (!current() || verified.library !== libraryId || verified.id !== target.id || verified.version !== target.version) {
+      throw new WorkConflict("工作库或作品版本已变化，未打开受保护作品。");
     }
     try {
-      // Hand off only the exact identity, not the source mapping or any draft.
+      // Only the verified identity goes into the destination URL.
       window.location.assign(verified.href);
-    } catch { throw new WorkConflict("未能在此标签页打开受保护图表，请留在原库重新选择。"); }
-    return "正在原工作库打开所选受保护图表。";
+    } catch (cause) {
+      throw new WorkConflict("未能打开受保护作品，请留在原工作库重新选择。", { cause });
+    }
+    return target.kind === "chart" ? "正在原工作库打开所选受保护图表。" : "正在原工作库打开所选专用原值表。";
   }
 
   async function openItem(target: WorkSummary, failed?: () => void, purpose?: "phone-share") {
@@ -317,9 +319,7 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
       if (purpose === "phone-share" && (!openingDialog?.open || modal.current !== openingDialog)) {
         throw new WorkConflict("作品中心已关闭，请重新选择要分享的榜单。");
       }
-      if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library.identity.id) {
-        throw new WorkConflict("工作库已切换，请回到原库。");
-      }
+      checkVisit();
     };
     if (target.kind !== "ranking") {
       setActive(null);
@@ -418,14 +418,14 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
       if (isCenterGalleryIntervalDenied(error)) throw new CenterGalleryIntervalRequired();
       if (isCenterGalleryLinkedDenied(error)) throw new CenterGalleryLinkedRequired();
       if (isCenterGalleryPairedDenied(error)) throw new CenterGalleryPairedRequired();
-      if (isCenterTimelineDenied(error)) throw new CenterTimelineRequired();
-      const challenge=privateOpenChallenge(error,target,library.identity.id);
-      if(challenge?.kind==="linked"||challenge?.kind==="calibration"||challenge?.kind==="paired"||challenge?.kind==="quarter"||challenge?.kind==="raw-metric"||challenge?.kind==="benchmark-editions"||challenge?.kind==="personality")throw new CenterProtectedMatrixRequired(challenge.kind);
+      const challenge = privateOpenChallenge(error, target, library.identity.id);
+      const required = challenge && matrixOpenRequirement(challenge);
+      if (required) throw required;
       throw new WorkConflict(`未打开「${title}」：未能核实作品，请刷新后重选。${error instanceof Error ? error.message : String(error)}`);
     }
   }
   function acceptCenterChart(saved: Item, rows: WorkSummary[]) {
-    verifyCopyLibrary(library.identity.id);
+    checkVisit();
     setItems(rows);
     setActive(saved);
     setUnresolved("");
@@ -433,10 +433,9 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
   // A newly created asset is not a request to open the first catalog row.
   // Verify the exact active target before changing either editor or selection.
   async function acceptAsset(saved: Item) {
-    const libraryId = library.identity.id;
-    verifyCopyLibrary(libraryId);
+    checkVisit();
     const result = await workClient.directory(saved.id, "exact");
-    verifyCopyLibrary(libraryId);
+    checkVisit();
     if (result.current?.version !== saved.version || result.current.body.kind !== "asset" ||
         result.current.body.document !== saved.body.document || !modal.current?.isConnected) {
       throw new WorkConflict("素材已变化或不在活动目录中。请回原工作库核对。");
@@ -456,12 +455,13 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     setCopy({ id, status: "blocked" });
     let result: Awaited<ReturnType<typeof workClient.directory>>;
     try {
-      verifyCopyLibrary(library.identity.id);
+      checkVisit();
       result = await workClient.directory(id, library.identity.id ? "exact" : undefined);
+      checkVisit();
       verifyCopyDirectory(library.identity.id, saved, result);
     } catch (error) {
       if (allowOffline && error instanceof ItemListUnavailable) {
-        verifyCopyLibrary(library.identity.id);
+        checkVisit();
         setCopy({ id, status: "offline" });
         return `已另存副本 ${id}，目录暂不可用。当前编辑的是副本，请稍后刷新。`;
       }
@@ -515,18 +515,17 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
     else setFeedback("关闭前请先保存或放弃本次输入。");
   }
   return createPortal(
-    <dialog className={styles.dialog} ref={modal} aria-labelledby="work-heading"
+    <dialog id="work-hub" className={styles.dialog} ref={modal} aria-labelledby="work-heading"
       onKeyDownCapture={e => {
-        if ((e.repeat || e.nativeEvent.isComposing) && e.key === "Enter" && e.target instanceof HTMLButtonElement) {
+        if ((e.repeat || e.nativeEvent.isComposing || e.keyCode === 229) && e.key === "Enter" && e.target instanceof HTMLButtonElement) {
           e.preventDefault(); e.stopPropagation();
         }
       }}
       onCancel={e => { e.preventDefault(); dismiss(); }}>
       <header>
-        <h2 id="work-heading">{library.identity.id ? library.identity.name + " · 作品中心" : "本机样例工作库"}</h2>
+        <h2 id="work-heading">{library.identity.id ? <><span className={styles.libraryName}>{library.identity.name} · </span>作品中心</> : "本机样例工作库"}</h2>
         <button type="button" onClick={() => run(async () => {
           if (active && copy?.id === active.id) return refreshCopy(active, copy.status !== "blocked");
-          if (pendingCopy) verifyCopyLibrary(library.identity.id);
           await refresh();
           if (pendingCopy) setCopy(undefined);
           return "已刷新工作库。";
@@ -544,7 +543,9 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
             acceptMatrix={acceptMatrix} acceptRankings={setRankings}
             library={library.identity.id} initialId={copy?.id ?? (library.identity.id ? undefined : initial.current?.id)}
             list={directory} busy={busy} dirty={editorDirty} metadataLocked={metadataLocked}
-            changeMetadata={setMetadataLocked} run={run} refresh={refresh} refreshPrivateHandoff={refreshPrivateHandoff} afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} openStudioMatrix={openStudioMatrix} openGalleryInterval={openGalleryInterval} openGalleryLinked={(row,selected)=>openGalleryInterval(row,selected,"linked")} openGalleryPaired={(row,selected)=>openGalleryInterval(row,selected,"paired")} openStudioTimeline={openStudioTimeline} openStudioLinked={(target,selected)=>openStudioTimeline(target,selected,"linked")} openStudioCalibration={(target,selected)=>openStudioTimeline(target,selected,"calibration")} openStudioPaired={(target,selected)=>openStudioTimeline(target,selected,"paired")} openStudioQuarter={(target,selected)=>openStudioTimeline(target,selected,"quarter")} openStudioRawMetric={(target,selected)=>openStudioTimeline(target,selected,"raw-metric")} openStudioBenchmarkEdition={(target,selected)=>openStudioTimeline(target,selected,"benchmark-editions")} openStudioPersonality={(target,selected)=>openStudioTimeline(target,selected,"personality")} acceptAsset={acceptAsset} />}
+            changeMetadata={setMetadataLocked} run={run} refresh={refresh} refreshPrivateHandoff={refreshPrivateHandoff}
+            afterRecovery={afterRecovery} afterBatch={afterBatch} openItem={openItem} openStudioMatrix={openStudioMatrix}
+            openProtected={openProtected} acceptAsset={acceptAsset} />}
           <h3>矩阵、图表与素材</h3>
           {active ? <>
             <select id="work-items" aria-label="工作库作品" disabled={busy || dirty || pendingCopy} value={active.id}
@@ -613,12 +614,12 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
               new Blob(input.entries.map(entry => entry.raw)).size} B</span>
             <p>请先在旧窗口保存或下载内存中的输入。预览只暂存分块，确认时重新核对文件。</p>
             <div className={styles.inline}>
-              <label className={styles.upload}>选择迁移包<input type="file" hidden id="legacy-file" accept=".json" onChange={e => {
+              <label className={styles.upload}>选择迁移包<input className="sr-only" type="file" id="legacy-file" accept=".json" onChange={e => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (file) void run(() => read(file));
               }} /></label>
-              <button type="button" onClick={() => {
+              <button type="button" id="legacy-use-example" onClick={() => {
                 setInput({ name: "内置混合样例", entries: legacyFixtures() }); setSource("Chromium-A"); setLocation(""); setPreview(null); setFeedback("");
               }}>使用内置样例</button>
             </div>
@@ -626,13 +627,19 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
               <button type="button" id="legacy-preview" disabled={!source.trim() || !input.entries.length} onClick={() => run(async () => {
                 setPreview(null);
                 abort.current = new AbortController();
-                const plan = await workClient.preview(await sourceData(), { signal: abort.current.signal, report });
+                const input = await sourceData();
+                checkVisit();
+                const plan = await workClient.preview(input, { signal: abort.current.signal, report });
                 abort.current.signal.throwIfAborted();
+                checkVisit();
                 setPreview(plan);
                 return "预览完成，未写入工作库。";
               })}>预览</button>
               <button type="button" id="legacy-commit" disabled={!canCommit} onClick={() => run(async () => {
-                const result = await workClient.commit(await sourceData(), preview!.planId);
+                const input = await sourceData();
+                checkVisit();
+                const result = await workClient.commit(input, preview!.planId);
+                checkVisit();
                 setBatchId(result.batchId);
                 await refresh();
                 return result.rolledBack ? "此批已回退，请重新预览。" : library.identity.id ? "迁入成功。单榜、矩阵和图表按作品选择；模型卡库刷新后可在来源列表选择对应迁移批次。" : "已迁入样例。单榜可在工作台左上角切换。";
@@ -671,9 +678,9 @@ export function WorkHub({ library, close, parent, initial, explicit }: {
           <PackPanel disabled={dirty || busy || pendingCopy} onImport={createFromPack} />
         </div>
       </div>
-      <footer id="work-feedback" role="status">{busy ? progress ?
+      <footer><div id="work-feedback" role="status">{busy ? progress ?
         <span>{progress} <button type="button" id="legacy-pause" onClick={() => abort.current?.abort()}>暂停</button></span>
-        : "处理中…" : metadataLocked ? "请先保存或取消收藏与标签编辑。" : feedback || (dirty ? "本次输入尚未保存。" : library.identity.id ? "当前工作库：" + library.identity.name : "仅用于隔离样例。")}</footer>
+        : "处理中…" : metadataLocked ? "请先保存或取消收藏与标签编辑。" : feedback || (dirty ? "本次输入尚未保存。" : library.identity.id ? "当前工作库：" + library.identity.name : "仅用于隔离样例。")}</div></footer>
     </dialog>, parent,
   );
 }

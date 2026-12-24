@@ -148,7 +148,7 @@ export function useStudioPublication(editor: StudioRankingEditor, appearance: Ra
     studioPreview, previewTab, strip, scoreSuffix, preserveOrder, sortDirection, watermarkOptions, modelColorsError, customEfforts,
     providerColors: rankingProviderColors(artwork, customColors),
     visibleHighlights, coloredRows, visibleRows, displayModels, paintSelection, hiddenCount, blank, comparison, multi, source, costPlot, budget,
-    chartCount: publicationSourceRows.length,
+    chartRows: publicationSourceRows, chartCount: publicationSourceRows.length,
     figureTargets: new Set(publicationSourceRows.flatMap(row => row.rowId ? [row.rowId] : [])),
     arrowEndpoints, arrowEndpointsVisible, costed, canExportImage, costLabel, subtitle, subtitleWithPrintedSource, labelMode, themeBg, activeRefLine,
     formatStudioScore, formatStudioScoreDifference,

@@ -1,19 +1,45 @@
-.dialog {width:min(94vw,68rem); max-width:94vw; max-height:90dvh; margin:auto; padding:clamp(.8rem,2vw,1.6rem); border:1px solid #9299a5; border-radius:12px; background:Canvas; color:CanvasText; overflow:auto; overscroll-behavior:contain;}
-.dialog::backdrop {background:rgb(12 18 35 / 58%);}
-.dialog h2,.dialog h3 {margin:.3rem 0;}
-.dialog p, .dialog li {margin:.4rem 0; line-height:1.5; overflow-wrap:anywhere;}
-.actions {display:flex; flex-wrap:wrap; gap:.5rem; margin:.7rem 0;}
-.top {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.25rem .5rem;}
-.top h2 {min-width:0;overflow-wrap:anywhere;}
-@media (max-width:420px) {.top h2 {font-size:1.16rem;line-height:1.25;}}
-.actions button, .top button {min-height:44px; border:1px solid currentColor; border-radius:7px; padding:.4rem .75rem; color:inherit; background:transparent; white-space:normal;}
-/* This dialog is portaled to body and uses system Canvas colors. Keep the state visible without relying on color alone. */
-.actions button:disabled {color:GrayText; border-style:dashed; cursor:not-allowed;}
-.stage {display:block; max-width:100%; height:min(48dvh,31rem); min-height:8rem; overflow:auto; border:1px solid #9299a5; background:#d5d9df; overscroll-behavior:contain;}
-.stage[data-transparent="true"] {background-color:#fff; background-image:conic-gradient(#cbd1d9 25%, transparent 0 50%, #cbd1d9 0 75%, transparent 0); background-size:18px 18px;}
-.stage[data-transparent="true"][data-backdrop="light"] {background:#fff;}
-.stage[data-transparent="true"][data-backdrop="dark"] {background:#1e1e1e;}
-.stage img {display:block;object-fit:contain;}
-.fit {width:100%;height:100%;max-width:100%;max-height:100%;}
-.actual {max-width:none!important;max-height:none!important;}
-.metrics {font-variant-numeric:tabular-nums;}
+.dialog[open] {
+  width: min(1080px, calc(100vw - 28px));
+  max-height: 92dvh;
+  --tool-height: 44px;
+}
+
+.dialog > header { flex-wrap: wrap; }
+.metrics, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.metrics { font-variant-numeric: tabular-nums; color: var(--muted); column-gap: 14px; }
+.metrics strong { font-size: 16px; color: var(--ink); }
+
+.actions button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-plum);
+  font-weight: 650;
+}
+.actions button[aria-pressed="true"]::before { content: "✓"; }
+.actions button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.dialog > .note { color: var(--muted); font-size: 12px; }
+
+.stage {
+  height: clamp(8rem, 53dvh, 33rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--control);
+}
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Reference backgrounds must remain independent of the application theme. */
+.stage[data-transparent="true"] {
+  background: #fff conic-gradient(#cbd1d9 25%, transparent 0 50%, #cbd1d9 0 75%, transparent 0) 0 0 / 18px 18px;
+}
+.stage[data-transparent="true"][data-backdrop="light"] { background: #fff; }
+.stage[data-transparent="true"][data-backdrop="dark"] { background: #1e1e1e; }
+.stage img { display: block; object-fit: contain; }
+.fit { width: 100%; height: 100%; }
+.actual { max-width: none; max-height: none; }
+
+@media (max-width: 760px) {
+  .stage { height: clamp(8rem, 42dvh, 28rem); }
+  .actions button { flex: 1 1 auto; padding-inline: 6px; }
+}

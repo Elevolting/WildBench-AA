@@ -1,9 +1,19 @@
-.mode {
+.board, .mode, .presets, .publish, .images {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
+
+.board > select, .presets > select {
+  flex: 1 1 175px;
+  max-width: 260px;
+}
+
+.board, .presets, .publish { flex: 1 1 auto; }
+.mobileLabel { display: none; }
 
 .status {
   display: inline-flex;
@@ -57,128 +67,46 @@
   grid-area: 1 / 1;
 }
 
-/* Keep each group intact while there is room, then wrap before controls overlap. */
-.bar[data-format],
-.bar[data-format] > :is(:first-child, :last-child) {
-  flex-wrap: wrap;
-}
-
-.bar[data-format] > :is(:first-child, :last-child) {
-  flex: 0 0 auto;
-  max-width: 100%;
-}
-
-@media (min-width: 1281px) and (max-width: 1500px) {
-  .bar[data-format] :is(button, select) {
-    padding-inline: 8px;
-  }
-
-  .bar[data-format="matrix"] > :last-child button svg {
-    display: none;
-  }
-
-  .bar[data-format] :global(#studio-matrix-document) {
-    flex: 1 1 170px;
-  }
+@media (max-width: 985px) and (max-height: 480px) {
+  .board, .presets { flex-basis: auto; }
+  .board > button svg, .presets > button svg { display: none; }
 }
 
 @media (max-width: 760px) {
-  .bar[data-format] {
-    gap: 6px;
-    margin-bottom: 8px;
-  }
-
-  .bar[data-format] > :first-child {
-    display: grid;
-    width: 100%;
-    gap: 6px 4px;
-    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
-  }
-
-  .bar[data-format="matrix"] > :first-child {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+  .board, .mode, .presets, .publish {
+    flex-basis: 100%;
+    gap: 5px;
   }
 
   .mode {
-    grid-column: 1 / -1;
+    justify-content: space-between;
+    column-gap: 4px;
   }
 
-  .status {
-    margin-left: auto;
-    justify-content: flex-end;
+  .mode [role="tablist"] button {
+    min-height: 44px;
+    padding-inline: clamp(4px, 2vw, 10px);
   }
 
-  .bar[data-format] > :first-child select {
-    min-width: 0;
-    width: 100%;
+  .status { margin-left: auto; min-width: 0; }
+  .mobileLabel { display: inline; }
+  .secondary, .board > button svg, .presets > button svg { display: none; }
+  .board > select, .presets > select {
+    flex: 1 1 84px;
     max-width: none;
-    padding-left: 9px;
+    width: 0;
   }
 
-  .bar[data-format] :global(#studio-matrix-document) {
-    grid-column: 1 / -1;
-  }
-
-  .bar[data-format] :is(button, select) {
-    min-height: 36px;
-    height: auto;
-  }
-
-  .bar[data-format] > :first-child > button {
-    padding-inline: 6px;
-  }
-
-  .bar[data-format] > :last-child {
-    display: grid;
-    width: 100%;
-    gap: 5px 4px;
-    grid-template-columns: auto auto auto auto minmax(max-content, 1fr);
-  }
-
-  .bar[data-format="matrix"] > :last-child {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .bar[data-format="matrix"] > :last-child > :is(
-    :global(#studio-matrix-export-project),
-    :global(#studio-matrix-import-project),
-    :global(#studio-interval-import),
-    :global(#studio-interval-export-json),
-    :global(#studio-matrix-copy-gallery),
-    :global(#studio-native-table-new-chart)
-  ) {
-    grid-column: span 2;
-  }
-
-  .bar[data-format="matrix"] > :last-child > small {
-    grid-column: 1 / -1;
-    overflow-wrap: anywhere;
-  }
-
-  .bar[data-format="matrix"] > :is(:first-child, :last-child) > :is(button, select),
-  .bar[data-format="matrix"] .mode button {
+  .board > button, .mode > button, .presets > button, .publish > button, .images > button {
     min-width: 44px;
     min-height: 44px;
-  }
-
-  .bar[data-format="matrix"] > :last-child > button {
-    padding-block: 4px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.25;
-  }
-
-  .bar[data-format] > :last-child button {
     padding-inline: 7px;
+    gap: 4px;
     font-size: 12px;
-    justify-content: center;
   }
 
-  .bar[data-format] .secondary,
-  .bar[data-format="ranking"] > :first-child > button svg,
-  .bar[data-format] > :last-child button:not(:last-child) svg {
-    display: none;
-  }
+  .board > small { flex-basis: 100%; }
+  .images, .publish > button, .images > button { flex: 1 1 auto; }
 
   .charts[role="tablist"] {
     min-width: 0;
@@ -193,78 +121,20 @@
 
   .charts[role="tablist"] > button {
     flex: 0 0 auto;
-    min-height: 36px;
+    min-height: 44px;
     white-space: nowrap;
   }
 }
 
+@media (max-width: 440px) {
+  .board[data-ranking="browser"] > select { flex-basis: 100%; }
+  .board[data-ranking="browser"] > button { flex-grow: 1; }
+}
+
 @media (max-width: 380px) {
-  .mode [role="tablist"] button {
-    padding-inline: 4px;
-  }
-
-  .status {
-    min-width: 0;
-    font-size: 11px;
-  }
-
-  .bar[data-format] > :last-child button {
-    padding-inline: 4px;
-  }
-
-  .bar[data-format] > :last-child button svg {
-    display: none;
-  }
-}
-
-@media (max-width: 760px) {
-  .bar[data-format="matrix"] > :first-child:has(> :global(#studio-matrix-refresh)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .bar[data-format="matrix"] > :first-child:has(> :global(#studio-matrix-refresh)) :global(#studio-matrix-preset-select) {
-    grid-column: 1 / -1;
-  }
-}
-
-.rankingExportData > small {
-  order: 1;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.rankingExport, .rankingExportImages, .rankingExportData {
-  display: flex;
-  min-width: 0;
-  max-width: 100%;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-@media (max-width: 760px) {
-  .bar[data-format="ranking"] > .rankingExport {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    gap: 5px;
-  }
-
-  .rankingExportImages, .rankingExportData { gap: 5px 4px; }
-  .rankingExportData > small {
-    grid-column: 1 / -1;
-    overflow-wrap: anywhere;
-  }
-
-  .rankingExportData {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .rankingExport :is(button, a) {
-    min-width: 0;
-    white-space: normal;
-  }
+  .board[data-ranking="library"] > select { flex-basis: 100%; }
+  .board[data-ranking="library"] > button { flex-grow: 1; }
+  .status { font-size: 11px; }
+  .publish > button svg, .images > button svg { display: none; }
+  .mode [role="tablist"] button { padding-inline: 4px; }
 }

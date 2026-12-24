@@ -38,6 +38,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
   const [pending, setPending] = useState<{ view: typeof view; action: "download" | "transparent" | "svg" | "pdf" | "copy" | "document" } | null>(null);
   const [copied, setCopied] = useState<typeof view | null>(null);
   const [cardError, setCardError] = useState<{ view: typeof view; message: string } | null>(null);
+  const [delivery, setDelivery] = useState<{ view: typeof view; text: string } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const theme = current.appearance.theme;
   const styleDraft = isFigureDraft(work);
@@ -108,6 +109,7 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
     setPending({ view, action: typeof action === "function" ? "document" : action });
     setCopied(null);
     setCardError(null);
+    setDelivery(null);
     window.clearTimeout(timer.current);
     onError("");
     try {
@@ -146,6 +148,10 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
         if (!sameCopyOwner()) return;
         setCopied(view);
         timer.current = window.setTimeout(() => setCopied(null), 2200);
+      }
+      if (active.current === attempt && read?.() === work && (!owner || owner.current())) {
+        const text = action === "pdf" ? "打印页面已准备好。" : action === "copy" ? "已复制图片。" : "已发起文件下载。";
+        setDelivery({ view, text });
       }
     } catch (error) {
       if (popup && vector?.owns()) popup.close();
@@ -204,6 +210,8 @@ export function useChartImage(current: LibraryCard, onError: (message: string) =
 
   const pendingAction = pending && pending.view === view ? pending.action : null;
   return { card, styleDraft, allowExportActivation, exportSavedJson, exporting: pendingAction !== null, pendingAction,
+    deliveryStatus: pendingAction ? (pendingAction === "copy" ? "正在复制图片…" : "正在准备导出…")
+      : delivery?.view === view ? delivery.text : "",
     cardImageError: cardError?.view === view ? cardError.message : "", copiedPng: copied === view,
     savePng, saveCardPng, saveTransparentPng, saveNativeSvg, saveNativePdf, handleCopyPng };
 }

@@ -1,6 +1,6 @@
 import { figureHeaderUnit } from "../../../shared/figure-frame";
 import { useStylePreview } from "./chart-preview";
-import { CumulativePaperTool } from "./cumulative-paper-controls";
+import { PaperTool } from "./paper-controls";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { markEdge, markRing } from "./metric-paint";
 import { formatExactValue, formatValue, type MetricChartSpec, type MetricRow } from "./chart-spec";
@@ -104,11 +104,11 @@ export function CumulativeView({ spec, style }: { spec: MetricChartSpec; style?:
       {last !== first && <span>{boundLabel(axis.reversed ? first : last)}</span>}
     </div>
     <p className={styles.axisTitle}>{axis.label}{figureHeaderUnit(axis.label, axis.unit) ? "（" + axis.unit + "）" : ""} · {axis.better === "lower" ? "越低越好" : "越高越好"} · {axis.reversed ? "反向轴" : "正向轴"}</p>
-    <CumulativePaperTool name="thresholds" className={styles.panel}><details className={styles.values} data-export-exclude="true">
+    <PaperTool name="thresholds" className={styles.panel}><details className={styles.values} data-export-exclude="true">
       <summary id={sample ? undefined : "library-cumulative-values"}>查看 {steps.length} 个阈值</summary>
       <table><thead><tr><th>阈值</th><th>累计项数</th><th>占比</th></tr></thead>
         <tbody>{steps.map(step => <tr key={step.value}><td>{formatExactValue(step.value, axis.format)}</td><td>{step.count}</td><td>{formatValue(100 * step.count / values.length, "percent")}</td></tr>)}</tbody>
       </table>
-    </details></CumulativePaperTool>
+    </details></PaperTool>
   </div>;
 }

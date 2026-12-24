@@ -7,6 +7,7 @@ import { createServerApp } from "../src/backend/server";
 import { libraryIdentity } from "../src/backend/work-library/identity";
 import { WorkStore } from "../src/backend/work-library/store";
 import { confirmRankingCreate, dismissRankingCreate, rankingCreatePending, verifyRankingCreate } from "../src/app/builder/studio/ranking-create";
+import { request } from "../src/app/builder/studio/work-client";
 import { bindLibrary } from "../src/app/builder/work-session-headers";
 import { apiPrefix } from "../src/shared/import-api";
 import { workRoute, type WorkBoard } from "../src/shared/work-library";
@@ -69,6 +70,39 @@ function fixture(t: TestContext) {
   }
   return { db, library, issued, fault, pending, issue, values };
 }
+
+test("a visit ending before the creation lock is granted cannot write or discard a pending copy", async t => {
+  const { library, fault, issue, issued, pending } = fixture(t);
+  const first = issue("center-copy");
+  bindLibrary("different");
+  bindLibrary(library);
+  await assert.rejects(first, /工作库/);
+  assert.deepEqual([issued.length, pending().length], [0, 0]);
+
+  fault.list = true;
+  await assert.rejects(issue("center-copy"));
+  const [marker] = pending();
+  const discard = dismissRankingCreate(marker);
+  bindLibrary();
+  bindLibrary(library);
+  await assert.rejects(discard, /工作库/);
+  assert.deepEqual(pending(), [marker]);
+  fault.list = false;
+  assert.equal((await verifyRankingCreate(marker)).id, marker.id);
+  assert.equal(issued.length, 1);
+});
+
+test("staging yields before a guarded PUT and rejoining the library cannot revive that write", async t => {
+  const { library, issued, db } = fixture(t);
+  const body = { ...db.get("A")!.body, id: "after-stage" };
+  const write = request(workRoute + "/" + body.id, { body, baseVersion: 0, operationId: "test-stage" }, "PUT",
+    undefined, () => assert.fail("No receipt check before sending"));
+  bindLibrary();
+  bindLibrary(library);
+  await assert.rejects(write, /工作库已切换/);
+  assert.equal(issued.length, 0);
+  assert.equal(db.get(body.id), null);
+});
 
 test("center ranking: directory fails after creation; inspect exact operation only, reject a stale marker", async t => {
   const { db, issued, fault, issue, pending, values } = fixture(t);

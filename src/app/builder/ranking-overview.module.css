@@ -56,6 +56,7 @@
 .toggle { display: none; }
 
 .settings {
+  --tool-height: 36px;
   margin-bottom: 16px;
   padding: 14px 16px;
   background: var(--surface-subtle);
@@ -85,13 +86,17 @@
 }
 
 .publish input { accent-color: var(--accent); }
-.publish button, .settings select, .filters button {
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  border-radius: 9px;
-  background: var(--surface);
+.settings > p, .publish > span {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
+.settings > p { margin-bottom: 8px; }
+
+.settings :is(.search, .limit) input:focus-visible { outline: none; }
 
 .filters {
   align-items: end;
@@ -109,7 +114,7 @@
   gap: 8px;
   min-width: 0;
   padding: 0 12px;
-  height: 36px;
+  min-height: var(--tool-height);
   color: var(--muted);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -136,7 +141,7 @@
   gap: 6px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  height: 36px;
+  min-height: var(--tool-height);
   padding-inline: 10px;
   background: var(--surface);
   color: var(--ink-secondary);
@@ -179,15 +184,17 @@
   .toggle span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
   .toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
   .settings[data-expanded="false"] { display: none; }
-  .settings { padding: 10px; }
+  .settings { --tool-height: 44px; padding: 10px; }
   .publish, .filters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
   .publish label { margin: 0; font-size: 12px; }
+  .publish button { padding-inline: 6px; }
+  .filters :is(button, select) { height: auto; }
   .publish label:last-of-type { grid-column: 1 / -1; }
-  .publish [role="status"], .search { grid-column: 1 / -1; }
+  .search { grid-column: 1 / -1; }
   .settings select { width: 100%; padding-inline: 6px; }
   .limit {
     display: grid;
@@ -197,7 +204,7 @@
     white-space: normal;
     font-size: 11px;
   }
-  .limit input { width: 100%; }
+  .limit input { width: 100%; min-height: 26px; }
   .filters button:last-child:nth-child(even) { grid-column: 1 / -1; }
 }
 

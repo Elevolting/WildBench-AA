@@ -11,16 +11,12 @@ import { joinedDirectory } from "../../joined-item";
 import { storageDigest } from "../../storage-receipts";
 import { joinedHeaders } from "../../work-session-headers";
 import { WorkConflict, workClient } from "../work-client";
+import { creationReceipt } from "../work-intent";
 
 export type MatrixGalleryOrigin = { id: string; library: string; version: number };
 
-export async function chartReceipt(id: string, operationId: string) {
-  const response = await fetch(apiPrefix + itemsRoute + "/" + id + "/receipt", {
-    headers: { ...joinedHeaders(), "X-WildBench-Receipt-Kind": "chart", "X-WildBench-Operation": operationId },
-    cache: "no-store", signal: AbortSignal.timeout(8000),
-  });
-  const receipt = await response.json();
-  return response.ok && receipt.version === 1 && receipt.acceptedVersion === 1;
+export function chartReceipt(id: string, operationId: string) {
+  return creationReceipt(id, operationId, "chart");
 }
 const api = {
   library: () => joinedHeaders()["X-WildBench-Library"],

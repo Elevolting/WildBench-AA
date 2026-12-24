@@ -9,6 +9,7 @@ import styles from "../builder.module.css";
 import dialog from "../editor-dialog.module.css";
 
 import { useJoinedLibrary } from "../work-session";
+import { pinWorkVisit } from "../work-session-headers";
 import { pendingImports, prepareImport, watchImports, type PendingImport, type RankingImport } from "../studio/ranking-import";
 
 interface RankingFileInputProps {
@@ -104,19 +105,21 @@ export function RankingFileInput({ buttonId, inputId, boardId, className, disabl
   }, [library]);
   const sequence = useRef(0);
   const [reading, setReading] = useState(false);
-  const [selection, setSelection] = useState<{ archive: LeaderboardArchive; workspace: HTMLElement } | null>(null);
-  useLayoutEffect(() => () => { sequence.current++; }, [boardId]);
+  const [selection, setSelection] = useState<{ archive: LeaderboardArchive; workspace: HTMLElement; check: () => void } | null>(null);
+  useLayoutEffect(() => () => { sequence.current++; }, [boardId, library]);
 
   async function read(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
     const workspace = event.currentTarget.closest("main");
+    const check = pinWorkVisit(library);
     const request = ++sequence.current;
     onError("");
     setReading(true);
     try {
       const bytes = await file.arrayBuffer();
+      check();
       let text: string;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
       catch { throw new Error("文件不是有效的 UTF-8，未写入任何作品。请保留原文件，另存为 UTF-8 副本后再导入。"); }
@@ -124,12 +127,14 @@ export function RankingFileInput({ buttonId, inputId, boardId, className, disabl
       const document = readRankingFile(text);
       if ("boards" in document) {
         if (!workspace) throw new Error("未找到当前工作区，无法选择要恢复的榜单。");
-        setSelection({ archive: document, workspace });
+        setSelection({ archive: document, workspace, check });
         return;
       }
       const project = await prepareRankingImport(document);
+      check();
       if (sequence.current !== request) return;
       const candidate = library ? await prepareImport(library, bytes, project) : undefined;
+      check();
       if (sequence.current !== request || candidate?.intent.chunks.length) return;
       await onImport(project, candidate);
     } catch (issue) {
@@ -162,7 +167,10 @@ export function RankingFileInput({ buttonId, inputId, boardId, className, disabl
         </span>)}
     </span>}
     {selection && <ArchivePicker {...selection} saveError={saveError} onCancel={() => setSelection(null)}
-      onOpen={async project => { if (await onImport(project)) setSelection(null); }} />}
+      onOpen={async project => {
+        selection.check();
+        if (await onImport(project)) setSelection(null);
+      }} />}
     <input id={inputId} ref={fileRef} type="file" accept=".json,application/json" onChange={read} hidden />
   </>;
 }

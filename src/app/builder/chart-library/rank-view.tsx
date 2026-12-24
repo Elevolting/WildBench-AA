@@ -1,6 +1,6 @@
 import { FigureColumnGroups, FigureGroupedColumns } from "../figure-column-groups";
 import { FrameTable, FrameTableFitPreview, FrameTableFreezePreview, FrameTableResizePreview, FigureColumnGrip, useChartChoice, useStylePreview } from "./chart-preview";
-import { figureDecimalTail, figureColumnVisualOrder, figureHeaderUnit, figureEmphasisForRows, galleryFigureTableRowKey, figureRankColumnKey, figureRankColumnOptions, figureVisibleColumnIndices, type FigureRankColumn, type FigureRankTint, type FigureRowEmphasis, type FigureTable, type FigureTableDecoration, type FigureTypeScale } from "../../../shared/figure-frame";
+import { figureDecimalTail, figureHeaderUnit, figureEmphasisForRows, galleryFigureTableRowKey, figureRankColumnKey, type FigureRankColumn, type FigureRankTint, type FigureRowEmphasis, type FigureTable, type FigureTableDecoration, type FigureTypeScale } from "../../../shared/figure-frame";
 import type { FigureStyle } from "../../../shared/figure-style";
 import { figureDecimalLabel, figureNumberAlign, figureNumericMinWidth, figureRowEmphasisData, figureTableDecorationData, figureTableDecorationStyle, figureTypeStyle } from "../figure-frame-render";
 import { figureInk } from "../figure-paint";
@@ -18,43 +18,7 @@ import { modelSeriesStyle } from "./series-identity";
 import { usePlotWidth } from "./use-plot-width";
 import styles from "./library.module.css";
 import paper from "../figure-frame-layout.module.css";
-
-interface Rank {
-  rank: number;
-  offset: number;
-  tied: number;
-}
-
-function ranksFor(spec: MetricChartSpec): Map<number, Rank>[] {
-  return spec.measures.map((measure, column) => {
-    const scored = spec.rows.flatMap((row, index) => {
-      const value = row.values[column];
-      return value === null ? [] : [{ index, value }];
-    }).sort((a, b) => (measure.better === "higher" ? b.value - a.value : a.value - b.value));
-    const ranks = new Map<number, Rank>();
-    let start = 0;
-    while (start < scored.length) {
-      let end = start + 1;
-      while (end < scored.length && scored[end].value === scored[start].value) end += 1;
-      const count = end - start;
-      for (let index = start; index < end; index += 1) {
-        ranks.set(scored[index].index, {
-          rank: start + 1,
-          offset: count === 1 ? 0 : (index - start) / (count - 1) - 0.5,
-          tied: count,
-        });
-      }
-      start = end;
-    }
-    return ranks;
-  });
-}
-
-function orderedBy(ranks: Map<number, Rank>, count: number): number[] {
-  return Array.from({ length: count }, (_, i) => i).sort((a, b) =>
-    (ranks.get(a)?.rank ?? Infinity) - (ranks.get(b)?.rank ?? Infinity),
-  );
-}
+import { orderedBy, rankColumns, ranksFor, rankViewMode, type Rank } from "./rank-data";
 
 // Percent inputs are already in percentage points; rounding must not multiply them.
 const displayPrecision = Array.from({ length: 9 }, (_, digits) => new Intl.NumberFormat("en-US", {
@@ -84,11 +48,7 @@ function RankTable({ spec, ranks, rowColors, figureStyle, density, formats, tint
   // padding, border spacing (including both edges), and the two outer margins.
   const pad = density?.paddingX ?? 8;
   const cellGap = density?.gap ?? 3;
-  const keys = spec.measures.map(figureRankColumnKey);
-  const options = figureRankColumnOptions(keys, formats);
-  const included = new Set(figureVisibleColumnIndices(options));
-  const visible = figureColumnVisualOrder(keys, columnOrder).filter(index => included.has(index));
-  const effectiveOrder = visible.includes(order) ? order : visible[0] ?? 0;
+  const { keys, options, visible, effectiveOrder } = rankColumns(spec, formats, columnOrder, order);
   const tailWidths = new Map(visible.flatMap(index => {
     const prefs = options[index], measure = spec.measures[index];
     if (prefs?.align !== "decimal" || prefs.content === "rank" || measure.format === "date") return [];
@@ -311,9 +271,10 @@ export function RankView({ spec, rowColors, figureStyle }: { figureStyle?: Figur
   const paper = useContext(FrameTable);
   const fits = useContext(FrameTableFitPreview);
   const density = paper?.table;
-  const [view, setMode] = useChartChoice("mode", density || paper?.tableType || paper?.rankColumns?.length || paper?.rankOrder || paper?.rankTint || paper?.tableDecoration || paper?.rowEmphasis ? "table" : "lines");
+  const initialMode = rankViewMode(paper);
+  const [view, setMode] = useChartChoice("mode", initialMode);
   const sample = useStylePreview();
-  const mode = sample && (fits || density || paper?.tableType || paper?.rankColumns?.length || paper?.rankOrder || paper?.rankTint || paper?.tableDecoration || paper?.rowEmphasis) ? "table" : view;
+  const mode = sample && (fits || initialMode === "table") ? "table" : view;
   const ranks = ranksFor(spec);
   return (
     <>

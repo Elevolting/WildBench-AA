@@ -4,7 +4,6 @@ import { RECORD_CATEGORIES } from "../model-preset-catalog";
 import { browseDate, publisherName, type BrowseMode, type DateKind } from "../catalog-browse-groups";
 import type { ModelCategory } from "../catalog-entities";
 import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
-import type { CustomProviderEntry } from "../custom-logos";
 import { modelDescription, modelIdentityKey, type ModelDescriptionOverride, type ModelDescriptionOverrides } from "./model-card-records";
 import { benchmarksForModel, usageStatisticsForModel } from "../model-benchmark-library";
 import type { ModelPreset } from "../model-preset-entries";
@@ -91,7 +90,7 @@ export function filterCatalog(categories: readonly ModelCategory[], selection: C
 export function catalogSearchIndex(
   sections: readonly ModelCategory[],
   descriptions: ModelDescriptionOverrides,
-  providers: Readonly<Record<string, Pick<CustomProviderEntry, "alias">>>,
+  providers: Readonly<Record<string, { alias?: string }>>,
 ): ReadonlyMap<ModelPreset, string> {
   const aliases = new Map<string, string>();
   for (const [name, entry] of Object.entries(providers)) {

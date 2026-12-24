@@ -74,7 +74,7 @@
   border-inline-start: 3px solid var(--accent, Highlight);
   border-radius: .4rem;
 }
-.unitDialog .unitCommit:enabled { background: var(--accent, Highlight); color: var(--accent-ink, HighlightText); }
+.unitDialog .unitCommit:enabled { background: var(--accent, Highlight); color: var(--ui-on-accent, white); }
 
 .dialog.rectangleDialog[open] {
   display: grid;
@@ -110,6 +110,28 @@
   align-items: start;
   gap: 4px;
   min-inline-size: 111px;
+}
+.entrantJump {
+  position: fixed;
+  inset-block-start: 10px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--ui-on-accent, white);
+  font: var(--editor-label);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.entrantJump:not(:focus) {
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 .entrantNavigation {
   display: grid;

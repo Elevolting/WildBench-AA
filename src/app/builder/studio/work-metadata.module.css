@@ -31,4 +31,6 @@
 }
 .form small { color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions button:first-child:enabled { color: #fff; background: #6d28d9; }
+.actions button:first-child:enabled { color: var(--ui-on-accent, #fff); background: var(--accent); }
+.thumbnail { width: min(240px, 100%); margin-inline: auto; }
+.thumbnailTitle { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }

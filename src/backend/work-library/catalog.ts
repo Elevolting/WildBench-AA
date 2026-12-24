@@ -1,14 +1,16 @@
-import { isProtectedChartWorkEnvelope, readChartWorkDocument } from "../../shared/charts/chart-work-document";
+import { isProtectedChartWorkEnvelope, protectedLinkedChartEnvelope, protectedLinkedChartWorkPrefix, readChartWorkDocument } from "../../shared/charts/chart-work-document";
 import { isTimelineSnapshotEnvelope, readTimelineSnapshotCodec } from "../../shared/matrix-timeline-snapshot";
 import { isLinkedMatrixWorkEnvelope, readLinkedMatrixWorkDocument } from "../../shared/matrix-linked-work";
-import { isCalibrationSnapshotEnvelope } from "../../shared/charts/calibration-snapshot";
-import { readCalibrationMatrixWorkDocument } from "../../shared/matrix-calibration-work";
+import { calibrationSnapshotType, isCalibrationSnapshotEnvelope } from "../../shared/charts/calibration-snapshot";
+import { calibrationGalleryWorkPrefix, readCalibrationMatrixWorkDocument } from "../../shared/matrix-calibration-work";
 import { isPairedMatrixWorkEnvelope } from "../../shared/matrix-paired-work";
-import { isQuarterMatrixWorkEnvelope, readQuarterMatrixWorkDocument } from "../../shared/matrix-quarter-work";
-import { isPersonalityMatrixEnvelope } from "../../shared/matrix-personality-work";
+import { isQuarterMatrixWorkEnvelope, quarterGalleryWorkPrefix, readQuarterMatrixWorkDocument } from "../../shared/matrix-quarter-work";
+import { quarterSnapshotType } from "../../shared/charts/quarter-snapshot";
+import { isPersonalityMatrixEnvelope, personalityGalleryWorkPrefix, personalityMatrixEnvelopeType } from "../../shared/matrix-personality-work";
 import { readPersonalityRawMatrixWork } from "../../shared/charts/personality-raw-matrix-work";
-import { isBenchmarkEditionMatrixWorkEnvelope } from "../../shared/matrix-benchmark-edition-work";
-import { readBenchmarkEditionMatrixWork } from "../../shared/charts/benchmark-edition-matrix-work";
+import { benchmarkEditionGalleryWorkPrefix, isBenchmarkEditionMatrixWorkEnvelope } from "../../shared/matrix-benchmark-edition-work";
+import { benchmarkEditionMatrixType, readBenchmarkEditionMatrixWork } from "../../shared/charts/benchmark-edition-matrix-work";
+import { rawMetricMatrixEnvelopeType, rawMetricMatrixWorkPrefix } from "../../shared/matrix-raw-metric-work";
 import { isRawMetricMatrixWorkEnvelope, readRawMetricMatrixWorkDocument } from "../../shared/charts/raw-metric-matrix-work";
 import { readProtectedPairedMatrix } from "../../shared/charts/paired-matrix-copy";
 import { protectedPairedChartEnvelope, protectedPairedChartWorkPrefix } from "../../shared/charts/protected-paired-document";
@@ -122,16 +124,40 @@ export function indexSnapshot(db: DatabaseSync, item: Snapshot, now = new Date()
     updatedAt=excluded.updatedAt,count=excluded.count`).run(item.id, title, kind, item.version, updated, count);
 }
 
-/** Directory/metadata should never hydrate a protected chart's proof. */
-export function canListProtectedPairedChart(db: DatabaseSync, id: string, library: unknown): boolean {
-  if (!id.startsWith(protectedPairedChartWorkPrefix)) return true;
+const matrixSources = [
+  { prefix: calibrationGalleryWorkPrefix, type: calibrationSnapshotType, scope: "$.origin.source.library" },
+  { prefix: quarterGalleryWorkPrefix, type: quarterSnapshotType, scope: "$.origin.source.library" },
+  { prefix: rawMetricMatrixWorkPrefix, type: rawMetricMatrixEnvelopeType, scope: "$.source.library" },
+  { prefix: personalityGalleryWorkPrefix, type: personalityMatrixEnvelopeType, scope: "$.source.library" },
+  { prefix: benchmarkEditionGalleryWorkPrefix, type: benchmarkEditionMatrixType, scope: "$.source.library" },
+] as const;
+
+const chartSources = [
+  { prefix: protectedLinkedChartWorkPrefix, type: protectedLinkedChartEnvelope,
+    source: "$.privateOrigin.source.library", original: "$.privateOrigin.nativeSource.library" },
+  { prefix: protectedPairedChartWorkPrefix, type: protectedPairedChartEnvelope,
+    source: "$.privateOrigin.matrix.library", original: "$.privateOrigin.originalGallery.library" },
+] as const;
+
+/** Read only the recorded scopes of reserved targets. Never hydrate or expose private observations. */
+export function canListSourceCopy(db: DatabaseSync, id: string, library: string | undefined) {
+  const matrix = matrixSources.find(item => id.startsWith(item.prefix));
+  if (matrix) {
+    const row = db.prepare(
+      "SELECT json_extract(d,'$.type') AS type,json_extract(d,?) AS scope FROM " +
+      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
+      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
+    ).get(matrix.scope, id);
+    return row?.type !== matrix.type || (validId(library) && row.scope === library);
+  }
+  const chart = chartSources.find(item => id.startsWith(item.prefix));
+  if (!chart) return true;
   const row = db.prepare(
-    "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.privateOrigin.matrix.library') AS scope," +
-    "json_extract(d,'$.privateOrigin.originalGallery.library') AS originalScope FROM " +
+    "SELECT json_extract(d,'$.type') AS type,json_extract(d,?) AS scope,json_extract(d,?) AS originalScope FROM " +
     "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
     "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='chart')"
-  ).get(id);
-  return row?.type !== protectedPairedChartEnvelope || (validId(library) && row.scope === library && row.originalScope === library);
+  ).get(chart.source, chart.original, id);
+  return row?.type !== chart.type || (validId(library) && row.scope === library && row.originalScope === library);
 }
 
 export function directory(db: DatabaseSync): Summary[] {

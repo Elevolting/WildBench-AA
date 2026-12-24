@@ -97,6 +97,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLElement>(null);
+  const locateRequest = useRef<string | null>(null);
   const composing = useRef<EventTarget | null>(null);
   const imeEscape = useRef(false);
   const [query, setQuery] = useState("");
@@ -166,7 +167,23 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
     `${model.name} ${model.provider} ${model.keywords ?? ""}`.toLowerCase().includes(token)));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(requestedPage, pages - 1);
-  const selected = models.find(model => model.key === selectedKey);
+  const selectedIndex = models.findIndex(model => model.key === selectedKey);
+  const selected = models[selectedIndex];
+  const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const offPage = selected && !visible.some(item => item.model.key === selected.key);
+
+  function locateSelected() {
+    locateRequest.current = selected.key;
+    setQuery("");
+    setPage(Math.floor(selectedIndex / pageSize));
+  }
+
+  function focusLocated(node: HTMLButtonElement | null) {
+    if (node && locateRequest.current === selectedKey && selectedKey !== null) {
+      locateRequest.current = null;
+      node.focus();
+    }
+  }
 
   return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
     aria-labelledby={`${idPrefix}-title`}
@@ -223,9 +240,10 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
           </nav>}
         </div>
         {filtered.length > 0 ? <ul className={styles.capsules}>
-          {filtered.slice(page * pageSize, (page + 1) * pageSize).map(({ model, nameKey, identityKey, ordinal }) => (
+          {visible.map(({ model, nameKey, identityKey, ordinal }) => (
             <li key={model.key}>
               <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={`${styles.capsule} ${motion.interactiveCard}`}
+                ref={model.key === selectedKey ? focusLocated : undefined}
                 aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
                 <MatrixArtworkContext.Provider value={artwork}>
                   <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
@@ -237,6 +255,9 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
         </ul> : <p className={styles.empty} role="status">{models.length ? "没有匹配的模型。" : "当前没有可编辑的模型。"}</p>}
       </section>
       <section ref={formRef} inert={closeDisabled} aria-busy={closeDisabled} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
+        {offPage && <button id={idPrefix + "-locate"} type="button" className={styles.locate} onClick={locateSelected}>
+          正在编辑的模型不在本页，定位到该模型
+        </button>}
         <h3 id={`${idPrefix}-form-title`}>{selected?.name ?? "模型设置"}</h3>
         {selected?.provider && <p className={styles.caption}>{selected.provider}</p>}
         {selected?.participantCaption && <p className={styles.caption}>{selected.participantCaption}</p>}

@@ -1,36 +1,75 @@
 import { validId, type WorkSummary } from "../../../shared/work-library";
-import { isCenterGalleryIntervalDenied,isCenterGalleryLinkedDenied,isCenterGalleryPairedDenied } from "./center-gallery-interval-open";
-import { isCenterTimelineDenied } from "./center-timeline-open";
+import {
+  isCenterGalleryIntervalDenied, isCenterGalleryLinkedDenied, isCenterGalleryPairedDenied,
+  verifyCenterGalleryInterval, verifyCenterGalleryLinked, verifyCenterGalleryPaired,
+} from "./center-gallery-interval-open";
+import {
+  verifyCenterLinked, verifyCenterCalibration, verifyCenterPaired, verifyCenterQuarter, verifyCenterRawMetric,
+  verifyCenterBenchmarkEdition, verifyCenterPersonality, type PrivateMatrixOpenMode,
+} from "./center-studio-private-open";
+import { CenterTimelineRequired, isCenterTimelineDenied, verifyCenterTimeline } from "./center-timeline-open";
 import { WorkConflict } from "./work-client";
+import { privateMatrixSelectionMode, StudioPrivateMatrixSelection } from "./_matrix/studio-interval-work";
+
+const matrixActions = {
+  "personality": { id: "center-open-studio-personality", label: "在 Studio 打开人格原值", subject: "人格原值",
+    verify: verifyCenterPersonality },
+  "benchmark-editions": { id: "center-open-studio-benchmark-editions", label: "在 Studio 打开版本并排原值", subject: "版本并排原值",
+    verify: verifyCenterBenchmarkEdition },
+  "raw-metric": { id: "center-open-studio-raw-metric", label: "在 Studio 打开原始指标表", subject: "的原始指标表",
+    verify: verifyCenterRawMetric },
+  "quarter": { id: "center-open-studio-quarter", label: "在 Studio 打开季度原始观测", subject: "季度原始观测",
+    verify: verifyCenterQuarter },
+  "paired": { id: "center-open-studio-paired", label: "在 Studio 打开配对原值表", subject: "配对原值",
+    verify: verifyCenterPaired },
+  "calibration": { id: "center-open-studio-calibration", label: "在 Studio 打开校准原始观测", subject: "校准观测",
+    verify: verifyCenterCalibration },
+  "linked": { id: "center-open-studio-linked", label: "在 Studio 打开档位连线原值表", subject: "档位连线",
+    verify: verifyCenterLinked },
+} as const;
+
+export const centerPrivateActions = {
+  "interval-chart": { id: "center-open-protected-interval", label: "在图表库打开受保护区间图",
+    verify: verifyCenterGalleryInterval },
+  "paired-chart": { id: "center-open-protected-paired", label: "在图表库打开受保护配对图",
+    verify: verifyCenterGalleryPaired },
+  "linked-chart": { id: "center-open-protected-linked", label: "在图表库打开受保护档位连线",
+    verify: verifyCenterGalleryLinked },
+  "timeline": { id: "center-open-studio-timeline", label: "在 Studio 打开时序原值表",
+    verify: verifyCenterTimeline },
+  ...matrixActions,
+} as const;
 
 export type CenterPrivateOpenChallenge = {
-  kind: "interval-chart" | "linked-chart" | "paired-chart" | "timeline" | "linked" | "calibration" | "paired" | "quarter" | "raw-metric" | "benchmark-editions" | "personality";
+  kind: keyof typeof centerPrivateActions;
   library: string;
   id: string;
   version: number;
 };
 
 export class CenterProtectedMatrixRequired extends WorkConflict {
-  constructor(readonly mode:"linked"|"calibration"|"paired"|"quarter"|"raw-metric"|"benchmark-editions"|"personality"){
-    super(mode==="linked"?"这是受保护档位连线。请明确选择「在 Studio 打开档位连线原值表」。":
-      mode==="calibration"?"这是受保护校准观测。请明确选择「在 Studio 打开校准原始观测」。":
-      mode==="paired"?"这是受保护配对原值。请明确选择「在 Studio 打开配对原值表」。":
-      mode==="quarter"?"这是受保护季度原始观测。请明确选择「在 Studio 打开季度原始观测」。":
-      mode==="raw-metric"?"这是受保护的原始指标表。请明确选择「在 Studio 打开原始指标表」。":
-      mode==="benchmark-editions"?"这是受保护版本并排原值。请明确选择「在 Studio 打开版本并排原值」。":
-      "这是受保护人格原值。请明确选择「在 Studio 打开人格原值」。");
+  constructor(readonly mode: PrivateMatrixOpenMode) {
+    const action = matrixActions[mode];
+    super(`这是受保护${action.subject}。请明确选择「${action.label}」。`);
   }
 }
-function privateMatrixDenial(issue:unknown):"linked"|"calibration"|"paired"|"quarter"|"raw-metric"|"benchmark-editions"|"personality"|undefined {
-  if(issue instanceof CenterProtectedMatrixRequired)return issue.mode;
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_LINKED_WORK_REQUIRED")return "linked";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_CALIBRATION_WORK_REQUIRED")return "calibration";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_PAIRED_WORK_REQUIRED")return "paired";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_QUARTER_WORK_REQUIRED")return "quarter";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_RAW_METRIC_WORK_REQUIRED")return "raw-metric";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED")return "benchmark-editions";
-  if(issue instanceof Error&&issue.message==="请求未完成：PRIVATE_PERSONALITY_WORK_REQUIRED")return "personality";
-  return undefined;
+
+export function matrixOpenRequirement(challenge: CenterPrivateOpenChallenge) {
+  const { kind } = challenge;
+  if (kind === "timeline") return new CenterTimelineRequired();
+  if (kind === "interval-chart" || kind === "linked-chart" || kind === "paired-chart") return undefined;
+  return new CenterProtectedMatrixRequired(kind);
+}
+
+function privateMatrixDenial(issue: unknown, id: string) {
+  if (issue instanceof CenterProtectedMatrixRequired) return issue.mode;
+  if (isCenterTimelineDenied(issue)) return "timeline";
+  const prefix = "请求未完成：";
+  if (issue instanceof StudioPrivateMatrixSelection && issue.id !== id) return undefined;
+  const code = issue instanceof StudioPrivateMatrixSelection ? issue.code :
+    issue instanceof Error && issue.message.startsWith(prefix) ? issue.message.slice(prefix.length) : undefined;
+  const mode = code ? privateMatrixSelectionMode(code) : undefined;
+  return mode === "interval" ? undefined : mode;
 }
 
 /** Passive selection is never a challenge. Only an actual ordinary-read
@@ -41,8 +80,7 @@ export function privateOpenChallenge(issue: unknown, target: WorkSummary, librar
   const kind = target.kind === "chart" && isCenterGalleryIntervalDenied(issue) ? "interval-chart" :
     target.kind === "chart" && isCenterGalleryLinkedDenied(issue) ? "linked-chart" :
     target.kind === "chart" && isCenterGalleryPairedDenied(issue) ? "paired-chart" :
-    target.kind === "matrix" && isCenterTimelineDenied(issue) ? "timeline" :
-    target.kind === "matrix" ? privateMatrixDenial(issue) : undefined;
+    target.kind === "matrix" ? privateMatrixDenial(issue, target.id) : undefined;
   return kind ? { kind, library, id: target.id, version: target.version } : undefined;
 }
 export function matchesPrivateOpenChallenge(challenge: CenterPrivateOpenChallenge | undefined, target: WorkSummary | undefined,

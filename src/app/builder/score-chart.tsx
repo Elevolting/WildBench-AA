@@ -14,6 +14,7 @@ import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "./model-a
 import { chartLabelsForObservations, type ChartLabel } from "./_leaderboards/ranking-chart-labels";
 import { formatModelLabel, splitModelLabel } from "./model-label";
 import { competitionRanks, providerMonogram, signedScoreAxis, type RankedModel, type SortDirection } from "./model-ranking";
+import { participantNameFor } from "../../shared/participant-display";
 import { useRankingDrag } from "./ranking-reorder";
 import { visibleBasePublishers } from "./model-attribution-mark";
 import { svgAttributionWidth, SvgModelAttribution } from "./svg-model-attribution";
@@ -120,6 +121,7 @@ export function ScoreChart({
       (Math.hypot(start.x - event.clientX, start.y - event.clientY) >= 5 ||
        event.currentTarget.closest("[data-author-canvas-pinching], [data-panning]"))) start.moved = true;
   }
+  const markName = participantNameFor(models);
   function markProps(model: ColumnModel, painted: string) {
     const grip = drag.handleProps(model.rowId);
     const id = model.galleryTargetKey ?? model.rowId;
@@ -128,7 +130,7 @@ export function ScoreChart({
       ...grip,
       role: "button" as const,
       tabIndex: 0,
-      "aria-label": model.galleryEditLabel ?? `编辑柱子：${model.name}`,
+      "aria-label": model.galleryEditLabel ?? `编辑柱子：${markName(model)} · ${formatLabel(model.score)}${model.scoreNote ?? ""}`,
       "aria-haspopup": "dialog" as const,
       "data-studio-column-edit": model.galleryEditLabel ? undefined : id,
       "data-gallery-column-edit": model.galleryEditLabel ? id : undefined,
@@ -240,7 +242,7 @@ export function ScoreChart({
     } as CSSProperties;
     return <>
       <ChartSubBar styleOptions={styleOptions} legend={legend} />
-      <div id={plotId} className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
+      <div id={plotId} role="group" className={styles.hbarList} aria-label={`${metric} 横向条形图`} data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
         data-ranking-drag-axis="y" data-wide-value={wide || undefined} style={listStyle}>
         {refPercent !== null && refLine && (
           <div className={styles.hbarRefBadge} style={{ color: mutedColor }}>
@@ -265,7 +267,7 @@ export function ScoreChart({
             <div key={model.rowId ?? `${model.name}-${index}`} data-generation-row={model.rowId}
               {...rowProps} {...markProps(model, baseColor)} className={styles.hbarRow}
               style={{ ...rowProps.style, opacity: rowProps["data-ranking-dragging"] ? undefined : dimmed ? 0.45 : 1 }}>
-              <span className={styles.hbarRank} style={{ color: mutedColor }} data-testid="score-horizontal-rank" aria-label={`第 ${ranks.get(model.score)} 名`}>
+              <span className={styles.hbarRank} style={{ color: mutedColor }} data-testid="score-horizontal-rank">
                 {String(ranks.get(model.score)).padStart(2, "0")}
               </span>
               <span className={styles.hbarLogo} title={brand.sourceOnly ? "Hugging Face 来源标" : undefined}>
@@ -342,7 +344,7 @@ export function ScoreChart({
         id={plotId}
         data-ranking-drag-zone={Boolean(onMoveModel) || undefined}
         data-ranking-drag-axis="x"
-        className={styles.scorePlot}
+        role="group" className={styles.scorePlot}
         // An authored height must grow the chart, not just the surrounding paper.
         style={{ minWidth: minPlotWidth, height: `max(${naturalPlotHeight}px, var(--frame-plot-height, 0px))` }}
         aria-label={`${metric} 模型排名柱状图`}

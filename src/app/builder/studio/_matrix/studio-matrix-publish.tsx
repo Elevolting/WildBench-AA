@@ -1,7 +1,7 @@
 import { entryFileNote } from "../../../../shared/participant-table";
 import { pagedMatrixPng } from "./matrix-paged-png";
 import { paintValue } from "../../../../shared/figure-style";
-import { type MouseEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ImageDown } from "lucide-react";
 import { copyChartPng, exportChartPng } from "../../chart-library/export-chart-png";
 import { collectMatrixArtwork, readMatrixArtwork } from "../../matrix-artwork";
@@ -15,14 +15,16 @@ import { downloadJson } from "../../download-json";
 import { copyExportText, verifyExportHead, type ExportHead } from "../live-export-head";
 import { visibleBasePublishers } from "../../model-attribution-mark";
 import { modelColorOverride, type ModelColorsSnapshot } from "../../model-colors";
-import { StudioCopyButton } from "../../studio-copy-button";
+import { downloadButton, DownloadStatus, StudioCopyButton } from "../../studio-copy-button";
 import { HandoffMarkdownPicker } from "./handoff-markdown-picker";
 import { handoffMarkdownTarget } from "./handoff-markdown-target";
 import type { MatrixSession } from "./studio-matrix-session";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
+import { CompactTools } from "../../compact-tools";
 import styles from "../../builder.module.css";
 
 interface PublishProps {
+  children: ReactNode;
   visuals: MatrixVisuals;
   imageUnavailable: boolean;
   previewRef: RefObject<HTMLElement | null>;
@@ -39,13 +41,13 @@ interface PublishProps {
 
 type PublishSnapshot = Pick<PublishProps, "visuals" | "imageUnavailable" | "blocked" | "creating" | "issue">;
 
-interface CopyFeedback {
-  kind: "markdown" | "png";
+interface PublishFeedback {
+  kind: "markdown" | "png" | "download";
   snapshot: PublishSnapshot;
 }
 
 export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, colors, issue, onError, creating, blocked,
-  source, current: selected, createCopy, handoffSession }: PublishProps) {
+  source, current: selected, createCopy, handoffSession, children }: PublishProps) {
   // Use the same validated snapshot as the rendered chart, including edits waiting for a storage lock.
   const { draft, presentation, publication, chartIssue } = visuals;
   const { theme, viewMode } = presentation;
@@ -64,7 +66,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   const canCopyMarkdown = markdownScope ? !privateInterval && !blocked && !issue && !markdownScope.issue : canPublish;
   const canPublishImage = !imageUnavailable && (privateInterval
     ? canExportInterval && draft.spec.rows.some(row => !row.hidden) : canPublish && !chartIssue);
-  const [copied, setCopied] = useState<CopyFeedback | null>(null);
+  const [feedback, setFeedback] = useState<PublishFeedback | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const exporting = pending !== null;
   const busy = useRef(false);
@@ -72,8 +74,7 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     [visuals, imageUnavailable, blocked, creating, issue]);
   const current = useRef<PublishSnapshot | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const copiedMarkdown = copied?.snapshot === snapshot && copied.kind === "markdown";
-  const copiedPng = copied?.snapshot === snapshot && copied.kind === "png";
+  const delivered = feedback?.snapshot === snapshot ? feedback.kind : undefined;
 
   useLayoutEffect(() => {
     current.current = snapshot;
@@ -109,10 +110,10 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     downloadJson(prepareStudioIntervalMatrix(draft).raw, "wildbench-interval-matrix-v3.json");
   }
 
-  function showCopied(kind: CopyFeedback["kind"]) {
+  function showFeedback(kind: PublishFeedback["kind"]) {
     if (current.current !== snapshot) return;
-    setCopied({ kind, snapshot });
-    timer.current = window.setTimeout(() => setCopied(null), 2200);
+    setFeedback({ kind, snapshot });
+    timer.current = window.setTimeout(() => setFeedback(null), 2200);
   }
 
   async function publish(event: MouseEvent<HTMLButtonElement>, action: () => void | Promise<void>) {
@@ -124,11 +125,12 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
     if (event.detail > 1 || busy.current || !allowed) return;
     busy.current = true;
     window.clearTimeout(timer.current);
-    setCopied(null);
+    setFeedback(null);
     setPending(event.currentTarget.id);
     onError("");
     try {
       await action();
+      if (action !== copyMarkdown && action !== handleCopyPng) showFeedback("download");
     } catch (error) {
       if (current.current === snapshot) onError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -144,12 +146,12 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
 
   async function copyMarkdown() {
     await copyExportText(publishedMatrixMarkdown(draft, presentation), verify);
-    showCopied("markdown");
+    showFeedback("markdown");
   }
 
   async function handleCopyPng() {
     await copyChartPng(imageTarget(), themeBg, verify);
-    showCopied("png");
+    showFeedback("png");
   }
 
   function savePng() {
@@ -175,38 +177,42 @@ export function StudioMatrixPublish({ visuals, imageUnavailable, previewRef, col
   }
 
   return <>
-    <MatrixFileControls blocked={blocked || exporting || privateInterval || Boolean(draft.privateHandoff)} creating={creating} onExport={event => void publish(event, exportProject)}
-      createCopy={createCopy} onError={onError} />
-    {draft.privateHandoff&&<small>私有交接档案在作品中心保存与重开；为避免泄露完整原来源，不使用普通矩阵 JSON 导出。可导出当前图像。</small>}
-    {source && <StudioIntervalFileRestore key={source.library} library={source.library}
-      blocked={Boolean(blocked || exporting || creating)} createCopy={createCopy} onError={onError} />}
-    {(draft.spec.kind === "baseline" || draft.spec.kind === "cumulative") && <small>CSV 仅含原始数值；完整原图型定义及参考线请使用可编辑 JSON。</small>}
-    {privateInterval && <>
-      <button type="button" id="studio-interval-export-json" className={styles.iconBtn} disabled={!canExportInterval || exporting}
-        onClick={event => void publish(event, exportIntervalProject)}><Download size={14} /> 区间原值 v3 JSON</button>
-      <small>区间恢复用专用 JSON；普通 CSV / Markdown 不包含原名次，不在此导出。</small>
-    </>}
-    <button type="button" id="studio-matrix-export-csv" className={styles.iconBtn} disabled={!canPublish || exporting || privateDerived || combinationWithoutVisible} onClick={event => void publish(event, handleExportCsv)}>
-      <Download size={14} /> {publication.publishedRows.some(r=>r.row.participant)?"参评 CSV":"CSV"}
-    </button>
-    {draft.privateHandoff ? <small>普通 CSV 不包含已交接的档案；此处不提供 CSV 或完整 JSON。</small> : privateDerived ? <small>固定侧／增益图来源须使用完整可编辑 JSON；普通 CSV 不保留冻结测量和声明。</small> : combinationWithoutVisible ? <small>可见名单没有组合项；普通 CSV 不保留本稿参评声明，请导出完整可编辑 JSON。</small> : publication.publishedRows.some(r=>r.row.participant) && <small>{entryFileNote}</small>}
-    {draft.privateHandoff && handoffSession && source && <HandoffMarkdownPicker
-      key={JSON.stringify([source.library,source.id,handoffSession.sessionKey])} begin={()=>handoffMarkdownTarget(handoffSession)}
-      canOpen={()=>!busy.current && current.current === snapshot && selected(source)} disabled={Boolean(blocked || creating || issue || exporting || handoffSession.saveStatus.state !== "saved")}
-      onLock={changeScopeLock} />}
-    <StudioCopyButton id="studio-matrix-copy-md" label="Markdown" copied={copiedMarkdown}
-      title={scopeOpen ? "请先保存或取消待确认的分享范围。" : markdownScope?.issue ?? markdownScope?.label ?? `复制发布名单的 ${publication.publishedRows.length} 行`} disabled={scopeOpen || !canCopyMarkdown || exporting}
-      onClick={event => void publish(event, copyMarkdown)} />
-    <StudioCopyButton id="studio-matrix-copy-png" label="复制图片" copied={copiedPng}
+    <DownloadStatus id="studio-matrix-download-status" pending={pending} done={delivered === "download"} />
+    <StudioCopyButton id="studio-matrix-copy-png" label="复制图片" copied={delivered === "png"} busy={pending === "studio-matrix-copy-png"}
       title="复制当前矩阵图卡" disabled={!canPublishImage || exporting}
       onClick={event => void publish(event, handleCopyPng)} />
-    <button type="button" id="studio-matrix-export-png" className={styles.presetApplyBtn} onClick={event => void publish(event, savePng)} disabled={!canPublishImage || exporting}>
+    <button type="button" {...downloadButton("studio-matrix-export-png", pending, !canPublishImage)} className={styles.presetApplyBtn} onClick={event => void publish(event, savePng)}>
       <ImageDown size={14} /> {pending === "studio-matrix-export-png" ? "导出中…" : "导出 PNG"}
     </button>
-    {!privateInterval && viewMode === "table" && publication.visibleIndices.length > 12 && <button type="button" id="studio-matrix-export-pages"
+    {!privateInterval && viewMode === "table" && publication.visibleIndices.length > 12 && <button type="button" {...downloadButton("studio-matrix-export-pages", pending, !canPublishImage)}
       className={styles.iconBtn} title="每 12 行分一张 PNG，保留表头和当前排序"
-      onClick={event => void publish(event, savePagedPng)} disabled={!canPublishImage || exporting}>
+     onClick={event => void publish(event, savePagedPng)}>
       <ImageDown size={14} /> {pending === "studio-matrix-export-pages" ? "分页中…" : "分页 PNG"}
     </button>}
+    <CompactTools id="studio-matrix-files" label="导入与分享">
+      <MatrixFileControls exportPending={pending} blocked={blocked || privateInterval || Boolean(draft.privateHandoff)} creating={creating} onExport={event => void publish(event, exportProject)}
+        createCopy={createCopy} onError={onError} />
+      {draft.privateHandoff&&<small>私有交接档案在作品中心保存与重开；为避免泄露完整原来源，不使用普通矩阵 JSON 导出。可导出当前图像。</small>}
+      {source && <StudioIntervalFileRestore key={source.library} library={source.library}
+        blocked={Boolean(blocked || exporting || creating)} createCopy={createCopy} onError={onError} />}
+      {(draft.spec.kind === "baseline" || draft.spec.kind === "cumulative") && <small>CSV 仅含原始数值；完整原图型定义及参考线请使用可编辑 JSON。</small>}
+      {privateInterval && <>
+        <button type="button" {...downloadButton("studio-interval-export-json", pending, !canExportInterval)} className={styles.iconBtn}
+         onClick={event => void publish(event, exportIntervalProject)}><Download size={14} /> 区间原值 v3 JSON</button>
+        <small>区间恢复用专用 JSON；普通 CSV / Markdown 不包含原名次，不在此导出。</small>
+      </>}
+      <button type="button" {...downloadButton("studio-matrix-export-csv", pending, !canPublish || privateDerived || combinationWithoutVisible)} className={styles.iconBtn} onClick={event => void publish(event, handleExportCsv)}>
+        <Download size={14} /> {publication.publishedRows.some(r=>r.row.participant)?"参评 CSV":"CSV"}
+      </button>
+      {draft.privateHandoff ? <small>普通 CSV 不包含已交接的档案；此处不提供 CSV 或完整 JSON。</small> : privateDerived ? <small>固定侧／增益图来源须使用完整可编辑 JSON；普通 CSV 不保留冻结测量和声明。</small> : combinationWithoutVisible ? <small>可见名单没有组合项；普通 CSV 不保留本稿参评声明，请导出完整可编辑 JSON。</small> : publication.publishedRows.some(r=>r.row.participant) && <small>{entryFileNote}</small>}
+      {draft.privateHandoff && handoffSession && source && <HandoffMarkdownPicker
+        key={JSON.stringify([source.library,source.id,handoffSession.sessionKey])} begin={()=>handoffMarkdownTarget(handoffSession)}
+        canOpen={()=>!busy.current && current.current === snapshot && selected(source)} disabled={Boolean(blocked || creating || issue || exporting || handoffSession.saveStatus.state !== "saved")}
+        onLock={changeScopeLock} />}
+      <StudioCopyButton id="studio-matrix-copy-md" label="Markdown" copied={delivered === "markdown"} busy={pending === "studio-matrix-copy-md"}
+        title={scopeOpen ? "请先保存或取消待确认的分享范围。" : markdownScope?.issue ?? markdownScope?.label ?? `复制发布名单的 ${publication.publishedRows.length} 行`} disabled={scopeOpen || !canCopyMarkdown || exporting}
+        onClick={event => void publish(event, copyMarkdown)} />
+      {children}
+    </CompactTools>
   </>;
 }

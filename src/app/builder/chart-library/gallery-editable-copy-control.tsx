@@ -13,10 +13,10 @@ import { RawMetricMatrixCopyControl } from "./raw-metric-matrix-copy-control";
 import { PairedGalleryCopyControl } from "./paired-gallery-copy-control";
 import { prepareGalleryPairedCopy } from "./create-paired-editable-copy";
 
-/** Select the existing control without interposing a component or invoking copy.
+/** Route to the existing confirmation control without invoking copy.
  * The gallery owns its live base/dirty/permission checks; each control retains
  * its own confirmation, state, and preparation protocol. */
-export function galleryEditableCopyControl(kind: ChartSpec["kind"], props: GroupedGalleryProps) {
+export function GalleryEditableCopyControl({ kind, ...props }: GroupedGalleryProps & { kind: ChartSpec["kind"] }) {
   switch (kind) {
     case "calibration": return <CalibrationGalleryCopyControl {...props} />;
     case "quarter": return <QuarterGalleryCopyControl {...props} />;

@@ -6,6 +6,7 @@ import { itemsRoute, type Item } from "../../../../shared/work-items";
 import { validId } from "../../../../shared/work-library";
 import { joinedHeaders } from "../../work-session-headers";
 import { WorkConflict } from "../work-conflict";
+import type { PrivateMatrixOpenMode } from "../center-studio-private-open";
 
 export function studioIntervalPayload(draft: MatrixDraft): IntervalMatrixCodec {
   const { intervalTransfer, ...plain } = draft;
@@ -29,11 +30,17 @@ export function assertStudioIntervalUpdate(before: MatrixDraft, after: MatrixDra
 }
 
 const changed = "工作库、区间矩阵或版本已变化；请重新打开并核对，未覆盖。";
-const privateSelectionErrors = new Set([
-  "PRIVATE_INTERVAL_WORK_REQUIRED", "PRIVATE_TIMELINE_WORK_REQUIRED", "PRIVATE_LINKED_WORK_REQUIRED",
-  "PRIVATE_CALIBRATION_WORK_REQUIRED", "PRIVATE_PAIRED_WORK_REQUIRED", "PRIVATE_QUARTER_WORK_REQUIRED",
-  "PRIVATE_RAW_METRIC_WORK_REQUIRED", "PRIVATE_PERSONALITY_WORK_REQUIRED", "PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED",
+const privateSelectionModes = new Map<string, PrivateMatrixOpenMode | "interval" | "timeline">([
+  ["PRIVATE_INTERVAL_WORK_REQUIRED", "interval"], ["PRIVATE_TIMELINE_WORK_REQUIRED", "timeline"],
+  ["PRIVATE_LINKED_WORK_REQUIRED", "linked"], ["PRIVATE_CALIBRATION_WORK_REQUIRED", "calibration"],
+  ["PRIVATE_PAIRED_WORK_REQUIRED", "paired"], ["PRIVATE_QUARTER_WORK_REQUIRED", "quarter"],
+  ["PRIVATE_RAW_METRIC_WORK_REQUIRED", "raw-metric"], ["PRIVATE_PERSONALITY_WORK_REQUIRED", "personality"],
+  ["PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED", "benchmark-editions"],
 ]);
+
+export function privateMatrixSelectionMode(code: string) {
+  return privateSelectionModes.get(code);
+}
 
 export class StudioPrivateMatrixSelection extends WorkConflict {
   constructor(readonly id: string, readonly code?: string, listing?: { id: string; title: string; version: number }) {
@@ -74,7 +81,7 @@ export async function readStudioMatrixItem(library: string, id: string, stillCur
       throw new Error("无法读取工作库中的矩阵。", { cause: issue });
     }
     check();
-    if (response.status === 403 && typeof item?.error === "string" && privateSelectionErrors.has(item.error)) {
+    if (response.status === 403 && typeof item?.error === "string" && privateMatrixSelectionMode(item.error)) {
       throw new StudioPrivateMatrixSelection(id, item.error);
     }
     if (!response.ok || item?.id !== id || item.body?.id !== id || item.body.kind !== "matrix" ||

@@ -40,7 +40,7 @@ function describeEdit({ field, original, target }: ChartEdit["entry"]) {
 
 /** Only the Gallery's existing browser-local recovery records. No new state,
  * record lookup or write. The session rechecks the exact record before acting. */
-export function galleryRecoveryRecords({ shared, work, cards, blocked, titleOpen, activeEditor,
+export function GalleryRecoveryRecords({ shared, work, cards, blocked, titleOpen, activeEditor,
   pendingInput, beginCopyRead, closeEditor, setError }: Options) {
   const moved = () => shared?.read() !== work || pendingInput();
   const staleButton = (button: HTMLButtonElement) => activeEditor() || !button.isConnected || button.disabled || moved();

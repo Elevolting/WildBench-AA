@@ -356,8 +356,9 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
         disabled={customPending || Boolean(custom.error)} onClick={() => editing ? leave(() => setEditing(null)) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>}
     </div>
     <div className={styles.catalogBody} inert={!interactive} data-has-section-rail={!editing && sections.length > 0 ? "" : undefined}>
+    {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}
     <div ref={resultsRef} className={styles.results} id={`${prefix}-results`}>
-      <p className={styles.inventory} id={`${prefix}-counts`}>{category === UNIVERSITY_CATEGORY ? universityCount(resultCount) : `${view === "objects" ? "当前对象" : "当前记录"} ${resultCount} 项`}
+      <p className={styles.inventory} id={`${prefix}-counts`} role="status">{category === UNIVERSITY_CATEGORY ? universityCount(resultCount) : `${view === "objects" ? "当前对象" : "当前记录"} ${resultCount} 项`}
         {view === "evaluations" && ` · 历史模型快照 ${historicalCount} 个仓库`}</p>
       {!editing && identityNotice && <p className={styles.notice} id={`${prefix}-identity-search`} role="status">{identityNotice}</p>}
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
@@ -404,7 +405,8 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
           </p>}
           {blocks.map(({ id, label, pages }) => <section key={id}
             aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
-            <h3 id={modelLibrarySectionId(id)}>{label}</h3>
+            {modal ? <h3 tabIndex={-1} id={modelLibrarySectionId(id)}>{label}</h3>
+              : <h2 tabIndex={-1} id={modelLibrarySectionId(id)}>{label}</h2>}
             {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
               groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
               descriptions={custom.descriptions} onSelect={onSelect} participantOnly={participantOnly} onDetail={showDetail}
@@ -413,7 +415,6 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=fal
         </div>
       </div>}
     </div>
-    {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}
     </div>
     {confirmation}
   </>;

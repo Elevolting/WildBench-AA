@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createApi } from "../src/backend/api";
+import { createServerApp } from "../src/backend/server";
 import { libraryIdentity } from "../src/backend/work-library/identity";
 import { restore, WorkStore } from "../src/backend/work-library/store";
 import { createCalibrationSnapshot, readCalibrationSnapshot, serializeCalibrationSnapshot } from "../src/shared/charts/calibration-snapshot";
@@ -13,6 +14,9 @@ import { calibrationGalleryTargetInput, calibrationGalleryTokens, calibrationMat
   readCalibrationMatrixWorkDocument } from "../src/shared/matrix-calibration-work";
 import { itemsRoute, normalizeDocument, readPortable, type Item } from "../src/shared/work-items";
 import { sampleHeaders } from "../src/shared/work-library";
+import { connect } from "./mcp-client";
+import { bindLibrary } from "../src/app/builder/work-session-headers";
+import { readThumbnail, RestrictedThumbnail } from "../src/app/builder/studio/work-thumbnail-data";
 
 const sourceId = "native-utf8-calibration";
 const build = { version: "test", buildId: "calibration-matrix-work-core" };
@@ -104,6 +108,12 @@ test("real calibration matrix route pins active UTF-8 source, freezes origin, an
     assert.ok(!JSON.stringify(visible).includes(blocked));
   }
   await expectIssue(await get(id, joined), 403, "PRIVATE_CALIBRATION_WORK_REQUIRED");
+  bindLibrary(library);
+  try {
+    const server = createServerApp(build, null, store);
+    await assert.rejects(readThumbnail({ id, library, kind: "matrix", version: 1 }, new AbortController().signal,
+      async (input, init) => server.request(String(input), init)), RestrictedThumbnail);
+  } finally { bindLibrary(); }
   await expectIssue(await get(id, joined, "/history"), 403, "PRIVATE_CALIBRATION_WORK_REQUIRED");
   const receiptHeaders = { ...dedicated, "X-WildBench-Operation": claims.operationId };
   await expectIssue(await get(id, { ...joined, "X-WildBench-Operation": claims.operationId }, "/receipt"),
@@ -169,6 +179,17 @@ test("real calibration matrix route pins active UTF-8 source, freezes origin, an
       403, "PRIVATE_CALIBRATION_RESTORE_REQUIRED");
     const others = await (await copyApi.request(url(""), { headers: switched })).json() as { items: { id: string }[] };
     assert.equal(others.items.some(row => row.id === id), false);
+    await expectIssue(await copyApi.request(url(id, "/metadata"), { headers: switched }), 404, "NOT_FOUND");
+    await expectIssue(await copyApi.request(url(id, "/metadata"), { method: "POST",
+      headers: { ...switched, "Content-Type": "application/json" }, body: "{}" }), 404, "NOT_FOUND");
+    const { client, call, denied } = await connect(coldCopy, [], "modern", null);
+    try {
+      const visible = await call("list_works", { library: otherLibrary });
+      assert.ok(JSON.stringify(visible.items).includes(sourceId));
+      assert.ok(!JSON.stringify(visible.items).includes(id));
+      await denied("list_versions", { library: otherLibrary, id }, "WORK_NOT_FOUND");
+      await denied("query_matrix", { library: otherLibrary, id, version: 3 }, "WORK_NOT_FOUND");
+    } finally { await client.close(); }
     assert.throws(() => coldCopy.trash(id, 3, true, otherLibrary));
     assert.throws(() => coldCopy.recover(id, 3, 1, "foreign-recover", otherLibrary));
     assert.deepEqual(coldCopy.history(id).map(row => row.version), [3, 2, 1]);

@@ -1,9 +1,9 @@
 import { type ReactNode, type RefObject, useState, useSyncExternalStore } from "react";
-import { Copy, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Copy, RotateCcw, Trash2 } from "lucide-react";
+import { StudioHistoryButtons, StudioModeControls } from "../../studio-toolbar";
 import { onBoardAction } from "../../board-action";
 import { saveFeedback } from "../../save-feedback";
 import { RankingBoardOptions } from "../../_leaderboards/ranking-board-controls";
-import { HISTORICAL_EXAMPLE_WORK } from "../../ranking-snapshot-data";
 import { hasNewRowInput } from "../../new-ranking-row";
 import type { useRankingPasteDraft } from "../../ranking-paste";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
@@ -76,25 +76,16 @@ interface Props {
   previewCardRef: RefObject<HTMLElement | null>;
   modeSwitch: ReactNode;
   boardBusy: boolean;
-  sample?: boolean;
+  joined: boolean;
 }
 
 export function StudioRankingToolbar({
-  editor, appearance, publication, rows, paste, drawer, previewCardRef, modeSwitch, boardBusy, sample,
+  editor, appearance, publication, rows, paste, drawer, previewCardRef, modeSwitch, boardBusy, joined,
 }: Props) {
   const { store, activeBoard, activeSave, undo } = editor;
-  const directory = store.directory;
-  function shortWorkId(id: string) {
-    let length = 6;
-    while (length < id.length && directory?.some(
-      work => work.id !== id && work.id.slice(-length) === id.slice(-length),
-    )) length++;
-    return id.slice(-length);
-  }
   const { newRows, invalidRow } = rows;
   const { displayModels, comparison, themeBg, previewTab, canExportImage } = publication;
   const theme = appearance.presentation.theme;
-  const editorCollapsed = drawer.collapsed;
   const changingView = editor.changingBoard || undo.applying;
   const failed = appearance.failed || activeSave?.status === "failed";
   const state: SaveState = failed ? "failed" : editor.logoWrites.pending || appearance.saving || activeSave || changingView ? "saving" : "saved";
@@ -103,57 +94,33 @@ export function StudioRankingToolbar({
   const exportBlocked = editor.logoWrites.pending || failed || appearance.invalidNumber || invalidRow || paste.pending || changingView;
 
   return (
-    <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && (undo.verify || appearance.figures.items.length || editor.recoveries?.found.length) ? "draft" : state}>
-      <div className={styles.boardSwitcherRow}>
-        <div className={toolbar.mode}>
-          <button
-            type="button"
-            id="studio-toggle-drawer"
-            title={editorCollapsed ? "展开编辑区" : "收起编辑区"}
-            aria-expanded={!editorCollapsed}
-            className={styles.iconBtn}
-            onClick={() => drawer.toggle(previewCardRef)}
-          >
-            {editorCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-            <span className={styles.mobileDrawerLabel}>{editorCollapsed ? "编辑" : "预览"}</span>
-          </button>
-          {modeSwitch}
+    <div className={styles.studioTopBar} data-format="ranking" data-testid="studio-ranking-toolbar" data-save-state={state === "saved" && (undo.verify || appearance.figures.items.length || editor.recoveries?.found.length) ? "draft" : state}>
+      <div className={toolbar.board} data-ranking={joined ? "library" : "browser"}>
+        <StudioModeControls id="studio-toggle-drawer" collapsed={drawer.collapsed}
+          toggle={() => drawer.toggle(previewCardRef)} modeSwitch={modeSwitch}>
           <SaveIndicator rows={rows} board={activeBoard.id} state={state} hasInput={hasInput}
             conflict={undo.conflict} changing={editor.changingBoard}
             verify={Boolean(undo.verify || appearance.figures.items.length || editor.recoveries?.found.length ||
               (activeSave?.status === "failed" && activeSave.draft.recovery))}
             stored={Boolean(activeBoard.updatedAt)} readOnly={Boolean(store.recovery || store.readError)} />
-        </div>
+        </StudioModeControls>
         <select
           id="studio-board-select"
-          aria-label="选择正在编辑的榜单"
+          aria-label="选择正在编辑的榜单" title={activeBoard.dataset.title}
           className={styles.boardSelect}
           value={activeBoard.id}
-          disabled={changingView || (sample && (boardBusy || invalidRow))}
+          disabled={changingView || (joined && (boardBusy || invalidRow))}
           onChange={(event) => {
             const boardId = event.target.value;
             void editor.switchRanking(boardId);
           }}
         >
-          {directory ? directory.map(item =>
-            <option key={item.id} value={item.id}>
-              {item.id === HISTORICAL_EXAMPLE_WORK ? "历史" : shortWorkId(item.id)} · {item.title}
-            </option>)
-            : <RankingBoardOptions boards={store.boards} />}
+          <RankingBoardOptions boards={store.boards} directory={store.directory} />
         </select>
-        <button
-          type="button"
-          id="studio-undo"
-          className={styles.chipBtn}
-          disabled={!undo.count || boardBusy || undo.redoVerify}
-          onClick={undo.undo}
-          title="撤销上一步数据修改"
-        >
-          <Undo2 size={13} /> 撤销{undo.count > 0 && <span className={toolbar.secondary}>({undo.count})</span>}
-        </button>
-        <button type="button" id="studio-redo" className={styles.chipBtn}
-          disabled={!undo.redoCount || boardBusy || undo.conflict} onClick={undo.redo}
-          title="重做刚撤销的数据修改"><Redo2 size={13} /> {undo.redoVerify ? "核对重做" : "重做"}</button>
+        <StudioHistoryButtons prefix="studio" count={undo.count} verify={undo.redoVerify}
+          canUndo={Boolean(undo.count && !boardBusy && !undo.redoVerify)}
+          canRedo={Boolean(undo.redoCount && !boardBusy && !undo.conflict)}
+          undo={undo.undo} redo={undo.redo} />
         {undo.redoNotice && <small role="status">{undo.redoNotice}</small>}
         {undo.newer && <small role="status">已核实撤销，当前榜单还有更新，已保留最新版本。</small>}
         <button
@@ -167,7 +134,7 @@ export function StudioRankingToolbar({
           <RotateCcw size={13} /> <span><span className={toolbar.secondary}>一键</span>还原</span>
         </button>
         <DuplicateButton busy={boardBusy} blocked={exportBlocked} duplicate={editor.duplicateRanking} />
-        {sample ? null : store.boards.length > 1 ? (
+        {joined ? null : store.boards.length > 1 ? (
           <button
             type="button"
             id="studio-delete-board"

@@ -1,21 +1,27 @@
-import { useRef, useState, type MouseEventHandler } from "react";
+import { downloadButton } from "./studio-copy-button";
+import { useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { Download, Upload } from "lucide-react";
 import { readMatrixDocument } from "./studio/_matrix/matrix-documents";
 import type { MatrixDraft } from "./matrix-store";
 import styles from "./builder.module.css";
 
-export function MatrixFileControls({ blocked, creating, onExport, createCopy, onError }: {
+export function MatrixFileControls({ blocked, exportPending, creating, onExport, createCopy, onError }: {
   creating: boolean;
-  blocked?: boolean;
+  blocked: boolean;
+  exportPending: string | null;
   onExport: MouseEventHandler<HTMLButtonElement>;
   createCopy: (draft: MatrixDraft) => Promise<boolean>;
   onError: (message: string) => void;
 }) {
+  const opener = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<MatrixDraft | null>(null);
   const [copyError, setCopyError] = useState("");
   const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => {
+    if (pending && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [pending]);
   async function openFile(file: File) {
     setBusy(true);
     try {
@@ -25,7 +31,6 @@ export function MatrixFileControls({ blocked, creating, onExport, createCopy, on
       setPending(draft);
       setCopyError("");
       onError("");
-      dialog.current?.showModal();
     } catch (error) {
       if (dialog.current?.isConnected) onError(`无法导入「${file.name}」。${error instanceof Error ? error.message : String(error)}`);
     } finally { setBusy(false); }
@@ -41,9 +46,9 @@ export function MatrixFileControls({ blocked, creating, onExport, createCopy, on
     } finally { setBusy(false); }
   }
   return <>
-    <button id="studio-matrix-export-project" disabled={blocked} type="button" className={styles.iconBtn}
+    <button {...downloadButton("studio-matrix-export-project", exportPending, blocked)} type="button" className={styles.iconBtn}
       onClick={onExport}><Download size={14} /> 导出可编辑矩阵</button>
-    <button id="studio-matrix-import-project" type="button" className={styles.iconBtn} disabled={busy || creating}
+    <button id="studio-matrix-import-project" ref={opener} aria-haspopup="dialog" aria-expanded={Boolean(pending)} type="button" className={styles.iconBtn} disabled={busy || creating}
       onClick={() => fileRef.current?.click()}><Upload size={14} /> 导入矩阵</button>
     <input id="studio-matrix-project-file" ref={fileRef} hidden type="file" accept=".json,application/json" onChange={event => {
       const file = event.currentTarget.files?.[0];
@@ -51,7 +56,13 @@ export function MatrixFileControls({ blocked, creating, onExport, createCopy, on
       if (file) void openFile(file);
     }} />
     <dialog id="studio-matrix-import-preview" ref={dialog} aria-labelledby="studio-matrix-import-title"
-      className={styles.presetDialog} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => setPending(null)}>
+      className={styles.presetDialog} onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => {
+        setPending(null);
+        const button = opener.current;
+        requestAnimationFrame(() => {
+          if (button?.isConnected && !button.disabled && document.activeElement === document.body) button.focus();
+        });
+      }}>
       {pending && <div className={styles.editorSection}>
         <h2 id="studio-matrix-import-title">{pending.spec.title}</h2>
         <p>{pending.spec.rows.length} 行模型 · {pending.spec.measures.length} 列指标

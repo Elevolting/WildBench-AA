@@ -94,24 +94,30 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-block: 0 6px;
-  font-size: .75rem;
+  gap: 3px;
+  margin-block-end: 6px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .canvasTools > button {
-  min-block-size: 32px;
-  border: 1px solid currentColor;
+  min-height: 32px;
+  border: 1px solid transparent;
   border-radius: 7px;
   padding: 2px 8px;
-  font: inherit;
-  color: inherit;
-  background: transparent;
+  color: var(--ink-secondary);
+  font-weight: 500;
+  cursor: pointer;
 }
+.canvasTools > button:hover { background: var(--action-hover); }
 .canvasTools > button[aria-pressed="true"] {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  font-weight: 700;
+  color: var(--selected-ink);
+  background: var(--accent-tint);
+  font-weight: 600;
 }
-.canvasTools > output { min-inline-size: 4ch; font-variant-numeric: tabular-nums; }
+.canvasTools > output { margin-left: 5px; min-inline-size: 4ch; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .canvasTools > button { min-height: 44px; padding-inline: 6px; }
+}
 .authorScroll { overflow: auto; max-block-size: max(180px, 65vh); scrollbar-width: thin; scrollbar-gutter: stable; touch-action: pan-x pan-y; scroll-margin-block: 72px 12px; }
 .authorScroll[data-panning="ready"] { cursor: grab; }
 .authorScroll[data-panning="active"] { cursor: grabbing; user-select: none; }

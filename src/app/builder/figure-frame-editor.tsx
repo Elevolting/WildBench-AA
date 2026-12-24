@@ -7,6 +7,7 @@ import { FrameTableAppearanceFields, tableFields, type TableNumberField } from "
 import { ChoiceSelect } from "./choice-select";
 import { FrameTableFitPreview, FrameTableFreezePreview, FrameTableResizePreview } from "./chart-library/chart-preview";
 import { readFrameShelf, updateFrameShelf, type FrameShelf } from "./figure-frame-presets";
+import controls from "./builder.module.css";
 import styles from "./figure-frame-editor.module.css";
 import motion from "./motion.module.css";
 import { guardPointerContinuation } from "./board-action";
@@ -518,7 +519,7 @@ function FrameInspector({ libraryId, revision, value, disabled, nativeMatrixTabl
 
   const options = [...framePresets, ...(shelf?.items ?? [])].map(item => ({ value: item.id, label: item.name + (item.frame.tableOnly ? "（仅表格）" : "") }));
   return <>
-    <button ref={trigger} type="button" className={`${styles.trigger} ${motion.interactivePill}`}
+    <button ref={trigger} type="button" className={`${controls.iconBtn} ${motion.interactivePill}`}
       onClick={open} aria-disabled={disabled || undefined} aria-haspopup="dialog" aria-controls={id}>
       <Frame size={16} aria-hidden="true" /> {initialMatrixFocus?.kind==="column"?"设置所选列排版":initialMatrixFocus?.kind==="table"?"设置整表密度":initialMatrixFocus?.kind==="canvas"?"设置画布比例与留白":"外框与画布"}
     </button>

@@ -9,6 +9,7 @@ import type { RankingRelativeRow } from "./studio-ranking-relative-row";
 
 type Props = {
   row: RankedModel;
+  identity: string;
   title: string;
   work: { id: string; version: number };
   position: { index: number; count: number };
@@ -16,7 +17,7 @@ type Props = {
   commit: (step: RankingRelativeRow) => Promise<void>;
 };
 
-export function StudioRankingRowActions({ row, title, work, position, close, commit }: Props) {
+export function StudioRankingRowActions({ row, identity, title, work, position, close, commit }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const submitted = useRef<RankingRelativeRow | undefined>(undefined), running = useRef(false);
   const [kind, setKind] = useState<"copy" | "before" | "after" | "hide" | "up" | "down" | "delete">();
@@ -51,12 +52,12 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
       setIssue(error instanceof Error ? error.message : String(error));
     } finally { running.current=false;setBusy(false); }
   }
-  return <dialog ref={ref} className={`${ui.dialog} ${ui.unitDialog}`} aria-labelledby="studio-ranking-row-command"
+  return <dialog id="studio-ranking-row-dialog" ref={ref} className={`${ui.dialog} ${ui.unitDialog}`} aria-labelledby="studio-ranking-row-command"
     onCancel={event=>{event.preventDefault();if (!running.current) close();}}>
     <h2 id="studio-ranking-row-command">单榜行操作</h2>
     <p>目标作品：<strong>{title}</strong> · {work.id.slice(-8)} · v{work.version}</p>
-    <p>定位行：{row.name} · {row.provider} · {row.rowId?.slice(-8)}{row.hidden ? " · 隐藏" : ""}</p>
-    <label>操作<select value={kind ?? ""} disabled={busy || submittedState}
+    <p>定位行：{identity} · {row.provider} · {row.rowId?.slice(-8)}{row.hidden ? " · 隐藏" : ""}</p>
+    <label>操作<select id="studio-ranking-row-kind" value={kind ?? ""} disabled={busy || submittedState}
       onChange={event=>setKind(event.target.value as typeof kind)}>
       <option value="">请选择</option>
       <option value="copy">复制整行到下方</option>
@@ -72,18 +73,18 @@ export function StudioRankingRowActions({ row, title, work, position, close, com
     {kind === "hide" && <p>只改变显示，不删除此行或其测量。</p>}
     {kind === "delete" && <p>只删除上面明确选中的行，可以撤销。榜单和其它行不删除。</p>}
     {insertion && <>
-      <label>模型名称<input disabled={busy || submittedState} maxLength={120} value={values.name}
+      <label>模型名称<input id="studio-ranking-row-name" disabled={busy || submittedState} maxLength={120} value={values.name}
         onChange={event=>setValues({...values,name:event.target.value})}/></label>
-      <label>厂商<input disabled={busy || submittedState} maxLength={60} value={values.provider}
+      <label>厂商<input id="studio-ranking-row-provider" disabled={busy || submittedState} maxLength={60} value={values.provider}
         onChange={event=>setValues({...values,provider:event.target.value})}/></label>
-      <label>分数<input disabled={busy || submittedState} inputMode="decimal" value={values.score}
+      <label>分数<input id="studio-ranking-row-score" disabled={busy || submittedState} inputMode="decimal" value={values.score}
         onChange={event=>setValues({...values,score:event.target.value})}/></label>
       <p>上／下方指批表顺序，出图仍按原设定排名；新建行的副轴默认缺测。</p>
     </>}
     {(issue || scoreError) && <p role="alert">{issue || scoreError}</p>}
     <div className={ui.actions}>
-      <button type="button" disabled={busy} onClick={close}>取消行操作</button>
-      <button type="button" className={ui.unitCommit} disabled={busy || invalid} onClick={()=>void apply()}>
+      <button type="button" id="studio-ranking-row-cancel" disabled={busy} onClick={close}>取消行操作</button>
+      <button type="button" id="studio-ranking-row-apply" className={ui.unitCommit} disabled={busy || invalid} onClick={()=>void apply()}>
         {submittedState ? "核对本次行操作" : kind === "delete" ? "确认删除此行" : "确认行操作"}
       </button>
     </div>

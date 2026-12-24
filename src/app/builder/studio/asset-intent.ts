@@ -1,8 +1,9 @@
-import { apiPrefix } from "../../../shared/import-api";
+import { textDigest } from "../storage-receipts";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { request, workClient, WorkConflict } from "./work-client";
+import { inspectCreatedItem, withWorkIntent, type IntentOperation } from "./work-intent";
 
 // One unresolved independent asset creation per joined library. The browser
 // records identity and a digest, never a file name, alias, colour or image.
@@ -42,10 +43,8 @@ export function pendingAsset(library: string): { intent?: AssetIntent; issue: st
   catch { return { issue: storage }; }
 }
 
-async function digest({ library, action, source, version, id, operationId }: AssetIntent, body: Item["body"]) {
-  const bytes = new TextEncoder().encode(JSON.stringify([library, action, source, version, id, operationId, body]));
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+function digest({ library, action, source, version, id, operationId }: AssetIntent, body: Item["body"]) {
+  return textDigest(JSON.stringify([library, action, source, version, id, operationId, body]));
 }
 
 async function rows(id: string, check: () => void) {
@@ -59,30 +58,12 @@ async function rows(id: string, check: () => void) {
 // operation and active head together, and never treat a missing receipt as a
 // missing work. An explicit retry can reuse the same UUID only after absence.
 async function inspect(intent: AssetIntent, check: () => void) {
-  const url = apiPrefix + itemsRoute + "/" + intent.id;
   try {
-    check();
-    const response = await fetch(url, { headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const item = await response.json();
-    check();
-    if (response.status === 404 && item?.error === "NOT_FOUND") {
+    const item = await inspectCreatedItem(intent, "asset", body => digest(intent, body), check, mismatch);
+    if (!item) {
       if ((await rows(intent.id, check)).length) throw new WorkConflict(mismatch);
-      return null;
     }
-    if (!response.ok) throw new Error();
-    if (item?.id !== intent.id || item.version !== 1 || item.body?.id !== intent.id || item.body.kind !== "asset" ||
-        typeof item.body.document !== "string" || await digest(intent, item.body) !== intent.digest) {
-      throw new WorkConflict(mismatch);
-    }
-    check();
-    const receipt = await fetch(url + "/receipt", {
-      headers: { ...joinedHeaders(), "X-WildBench-Receipt-Kind": "studio-asset", "X-WildBench-Operation": intent.operationId },
-      cache: "no-store", signal: AbortSignal.timeout(8000),
-    });
-    const result = await receipt.json();
-    check();
-    if (!receipt.ok || result?.version !== 1 || result.acceptedVersion !== 1) throw new WorkConflict(mismatch);
-    return item as Item;
+    return item;
   } catch (error) {
     if (error instanceof WorkConflict) throw error;
     throw new Error("未核实素材入库结果，请保留原件并稍后核对。", { cause: error });
@@ -90,31 +71,11 @@ async function inspect(intent: AssetIntent, check: () => void) {
 }
 
 function withIntent<T>(library: string, prior: AssetIntent | undefined, verify: () => void,
-    execute: (check: () => void, stage: (intent: AssetIntent) => void) => Promise<T>) {
-  if (!validId(library) || (prior && prior.library !== library)) throw new WorkConflict(changed);
-  if (!navigator.locks) throw new WorkConflict("浏览器无法协调多标签页素材操作，请保留原件。");
-  const name = key(library);
-  return navigator.locks.request(name, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(library)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    check();
-    const result = await execute(check, intent => {
-      check();
-      try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
-      expected = intent;
-      check();
-    });
-    check();
-    try {
-      localStorage.removeItem(name);
-      if (localStorage.getItem(name) !== null) throw new Error();
-    } catch { throw new WorkConflict(storage); }
-    return result;
-  });
+    run: IntentOperation<AssetIntent, T>) {
+  return withWorkIntent({
+    library, key: key(library), prior, read: () => read(library), verify, changed, storage,
+    unsupported: "浏览器无法协调多标签页素材操作，请保留原件。",
+  }, run);
 }
 
 // No input means read-only reconciliation, including cold starts. Hold the

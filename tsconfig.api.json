@@ -13,6 +13,6 @@
     "incremental": false,
     "plugins": []
   },
-  "include": ["src/backend/**/*.ts"],
+  "include": ["src/backend/**/*.ts", "src/cli/**/*.ts"],
   "exclude": ["node_modules", "build", "out"]
 }

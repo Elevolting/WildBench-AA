@@ -10,6 +10,7 @@ import {
   previewMatrixScheme, readMatrixScheme, serializeMatrixScheme, type MatrixScheme,
 } from "./matrix-scheme";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
+import controls from "../../builder.module.css";
 import styles from "./matrix-scheme-panel.module.css";
 
 interface Props {
@@ -94,7 +95,7 @@ export function MatrixSchemePanel({ visuals, source, blocked, current }: Props) 
   }
 
   return <>
-    <button type="button" id="studio-scheme-open" className={styles.trigger} data-export-exclude="true"
+    <button type="button" id="studio-scheme-open" className={controls.iconBtn} data-export-exclude="true"
       disabled={blocked} aria-haspopup="dialog" ref={trigger} onPointerDown={protect} onMouseDown={protect}
       title={blocked ? "请先保存原矩阵并核对待稿" : "试算并另建矩阵，不改原稿"} onKeyDown={guard} onClick={open}>评分方案</button>
     {notice && <small role="status">{notice}</small>}

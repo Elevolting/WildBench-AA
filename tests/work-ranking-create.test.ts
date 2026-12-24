@@ -133,6 +133,28 @@ test("ranking create: a regenerated pack snapshot cannot manufacture another v1 
   assert.equal(db.directory().length, 3);
 });
 
+test("a queued duplicate does not start in the next visit to the same library", async t => {
+  const { library, writes, pending, db, open } = await setup(t);
+  const queued = library.update(example, duplicate);
+  bindLibrary();
+  bindLibrary(library.identity.id);
+  await assert.rejects(queued, /工作库/);
+  assert.deepEqual([writes.length, pending().length, db.directory().length], [0, 0, 2]);
+  await (await open("A")).update(example, duplicate);
+  assert.equal(writes.length, 1);
+});
+
+test("a file selected during a previous visit cannot import after rejoining", async t => {
+  const { library, writes, db } = await setup(t);
+  const text = JSON.stringify({ id: "C", version: 1, body: { ...library.snapshot().body, id: "C" } });
+  const reading = library.importSnapshotFile(new File([text], "C.json"), () => true);
+  bindLibrary("another");
+  bindLibrary(library.identity.id);
+  await assert.rejects(reading, /切换/);
+  assert.equal(db.get("C"), null);
+  assert.equal(writes.length, 0);
+});
+
 test("ranking snapshot: later selection owns the editor after an acknowledged PUT and a delayed file read", async t => {
   const { library, writes, state, db } = await setup(t);
   const text = JSON.stringify({ id: "C", version: 1, body: { ...library.snapshot().body, id: "C" } });

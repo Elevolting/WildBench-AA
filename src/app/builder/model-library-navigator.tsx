@@ -126,6 +126,7 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
   }
 
   function step(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
     const offset = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!offset && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
@@ -135,12 +136,17 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
     jumpTo(target.id);
   }
 
+  const tabStop = sections.some(section => section.id === active) ? active : sections[0]?.id;
   return <nav ref={rail} id="studio-model-library-section-nav" aria-label="模型库分类导航" className={styles.sectionRail}
     onPointerDown={startScrub}>
     {sections.map(({ id, label }, index) => <button key={id} id={`studio-model-library-jump-${id}`} type="button"
-      aria-label={label} aria-controls={modelLibrarySectionId(id)} aria-current={active === id ? "location" : undefined}
+      tabIndex={id === tabStop ? 0 : -1} aria-label={label} aria-controls={modelLibrarySectionId(id)} aria-current={active === id ? "location" : undefined}
       data-section-jump={id} data-scrubbing={scrubbing === id ? "" : undefined}
-      onKeyDown={event => step(event, index)} onClick={event => { if (event.detail === 0) jumpTo(id); }}>
+      onKeyDown={event => step(event, index)} onClick={event => {
+        if (event.detail !== 0) return;
+        jumpTo(id);
+        document.getElementById(modelLibrarySectionId(id))?.focus({ preventScroll: true });
+      }}>
       <span className={styles.railTick} aria-hidden="true" />
       <span className={styles.railLabel} aria-hidden="true">{label}</span>
     </button>)}

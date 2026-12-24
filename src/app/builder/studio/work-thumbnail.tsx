@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { joinedHeaders } from "../work-session-headers";
-import { readThumbnail, type ThumbnailData, type ThumbnailTarget } from "./work-thumbnail-data";
+import { useEffect, useRef, useState } from "react";
+import { pinWorkDestination } from "../work-session-headers";
+import { readThumbnail, RestrictedThumbnail, type ThumbnailData, type ThumbnailTarget } from "./work-thumbnail-data";
+import styles from "./work-metadata.module.css";
 
 function shorten(value: string, max: number) {
   const chars = Array.from(value);
@@ -38,28 +39,39 @@ function DataPreview({ data }: { data: ThumbnailData }) {
 }
 
 function ThumbnailView({ library, kind, id, version }: ThumbnailTarget) {
+  const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<ThumbnailData | "loading" | "error">("loading");
+  const [result, setResult] = useState<ThumbnailData | "loading" | "error" | RestrictedThumbnail>("loading");
   useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const current = pinWorkDestination(library);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
-    let active = true;
-    readThumbnail({ library, kind, id, version }, controller.signal).then(data => {
-      if (active) setResult(!controller.signal.aborted && joinedHeaders()["X-WildBench-Library"] === library ? data : "error");
-    }).catch(() => { if (active) setResult("error"); }).finally(() => window.clearTimeout(timer));
+    // Directory selection alone should not load an offscreen document.
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting) || controller.signal.aborted) return;
+      observer.disconnect();
+      if (!current()) return setResult("error");
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+      readThumbnail({ library, kind, id, version }, signal).then(data => {
+        if (!controller.signal.aborted) setResult(current() ? data : "error");
+      }, error => {
+        if (!controller.signal.aborted) setResult(current() && error instanceof RestrictedThumbnail ? error : "error");
+      });
+    });
+    observer.observe(element);
     return () => {
-      active = false;
-      window.clearTimeout(timer);
+      observer.disconnect();
       controller.abort();
     };
   }, [library, kind, id, version, attempt]);
 
-  const status = typeof result === "string" ? result : "ready";
-  return <div id="center-thumbnail" data-library={library} data-kind={kind} data-id={id} data-version={version}
-    data-status={status} style={{ width: 240, minWidth: 0, maxWidth: "100%", marginInline: "auto" }}>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
+  const status = result instanceof RestrictedThumbnail ? "protected" : typeof result === "string" ? result : "ready";
+  return <div ref={host} id="center-thumbnail" data-library={library} data-kind={kind} data-id={id} data-version={version}
+    data-status={status} className={styles.thumbnail}>
+    <div className={styles.thumbnailTitle}>
       <small>数据缩略图 · v{version}</small>
-      <button id="center-thumbnail-regenerate" type="button" aria-disabled={status === "loading"}
+      {status !== "protected" && <button id="center-thumbnail-regenerate" type="button" aria-disabled={status === "loading"}
         onKeyDown={event => {
           if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
         }}
@@ -67,10 +79,11 @@ function ThumbnailView({ library, kind, id, version }: ThumbnailTarget) {
           if (status === "loading" || event.detail > 1) return;
           setResult("loading");
           setAttempt(n => n + 1);
-        }}>重新生成</button>
+        }}>重新生成</button>}
     </div>
     <div aria-live="polite">
-      {result === "loading" ? <p>正在读取已保存版本…</p> : result === "error"
+      {result instanceof RestrictedThumbnail ? <p>{result.message}</p> :
+        result === "loading" ? <p>正在读取已保存版本…</p> : result === "error"
         ? <p>未能核对作品版本，请刷新目录后重试。</p> : <DataPreview data={result} />}
     </div>
   </div>;

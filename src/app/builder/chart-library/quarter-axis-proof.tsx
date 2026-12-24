@@ -90,6 +90,6 @@ export function useQuarterAxes(plan:QuarterAxes|undefined){
   return()=>{alive=false;cancelAnimationFrame(raf);watch.disconnect();render.disconnect();captureChecks.delete(box);
     fonts.removeEventListener("loading",schedule);fonts.removeEventListener("loadingdone",schedule);fonts.removeEventListener("loadingerror",schedule);
     doc.removeEventListener("visibilitychange",schedule);delete box.dataset.quarterVerified;};
- },[key]);
+ },[key,plan]);
  return {plot,full:!!key&&enabled===key};
 }

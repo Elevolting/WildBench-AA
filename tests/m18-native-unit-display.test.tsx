@@ -83,7 +83,7 @@ test("scalar band X and both independent bubble axes pass their own registered u
   const a=readChartDocument(JSON.stringify(areaBubbleExample.spec)).spec;
   if(a.kind!=="area-bubble")throw Error("bubble expected");
   Object.assign(a.x,{format:"percent",unit:"s",label:"X耗时"});Object.assign(a.y,{format:"usd",unit:"USD/次",label:"Y费用"});
-  let row=a.rows[0];row.x=2;row.y=7;row.area=4;
+  const row=a.rows[0];row.x=2;row.y=7;row.area=4;
   for(const out of [renderToStaticMarkup(<AreaBubbleView spec={a}/>),nativeObservationScene(a).markup]){
     const w=text(out);assert.ok(w.includes("X耗时（s）"));assert.ok(w.includes("Y费用（USD/次）"));
     assert.ok(!w.includes("2%"));assert.ok(w.includes("$7"));

@@ -1,7 +1,7 @@
 import { distinctRepeatedScatterTicks, linearDisplayTicks, makeLinearAxisTickFormatter, type LinearAxisDisplay } from "../../../shared/charts/chart-axis-display";
 import { createPortal } from "react-dom";
 import { useContext } from "react";
-import { TightPaperControls, useChartChoice, useLegendPosition } from "./chart-preview";
+import { TightPaperControls, useChartChoice, useLegendPosition, type ChartChoiceValues } from "./chart-preview";
 import { CartesianGrid, Curve, type CurveProps, Customized, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { paints, seriesPaint, type FigureStyle } from "../../../shared/figure-style";
@@ -95,7 +95,7 @@ function middle([low, high]: [number, number], measure: ChartMeasure): number {
   return measure.scale === "log" ? Math.sqrt(low * high) : (low + high) / 2;
 }
 
-function nondominated(points: PlotPoint[], x: ChartMeasure, y: ChartMeasure): PlotPoint[] {
+export function nondominated(points: PlotPoint[], x: ChartMeasure, y: ChartMeasure): PlotPoint[] {
   const xOrder = x.better === "higher" ? -1 : 1;
   const yOrder = y.better === "higher" ? -1 : 1;
   const ordered = [...points].sort((a, b) => xOrder * (a.x - b.x) || yOrder * (a.y - b.y));
@@ -121,6 +121,12 @@ function axisTicks(domain: [number, number], measure: ChartMeasure): number[] | 
     .flatMap((i) => factors.map((factor) => factor * 10 ** (start + i)))
     .filter((tick) => tick >= low && tick <= high);
   return ticks.length >= 2 ? ticks : [low, middle(domain, measure), high];
+}
+
+function pointLabel(point: PlotPoint, spec: XYChartSpec) {
+  return [point.name, point.provider, point.series !== point.name && point.series,
+    spec.x.label + " " + formatValue(point.x, spec.x.format), spec.y.label + " " + formatValue(point.y, spec.y.format),
+    point.samples !== undefined && "样本量 " + point.samples].filter(Boolean).join(" · ");
 }
 
 function PlotTooltip({ point, spec }: { point: PlotPoint; spec: XYChartSpec }) {
@@ -201,20 +207,31 @@ export function xyGroups(spec: XYChartSpec, derivedCalibrationBins = false, rend
   return { entries, sortedLabels, groupKey, linked };
 }
 
+export function xyWindow(spec: XYChartSpec, range: ChartChoiceValues["range"]) {
+  const dates = [...new Set(spec.points.map(point => point.x))].sort((a, b) => a - b);
+  const dateKey = dates.join(",");
+  const start = range?.dates === dateKey ? range.start : dates[0];
+  const end = range?.dates === dateKey ? range.end : dates[dates.length - 1];
+  const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
+  function segments(items: PlotPoint[]): RenderPoint[][] {
+    const ordered = orderedPoints(items, spec.kind);
+    if (!timeline) return [ordered];
+    if (spec.kind === "step") return stepWindow(ordered, start, end);
+    return splitSegments(ordered).map(segment => segment.filter(point => point.x >= start && point.x <= end));
+  }
+  return { dates, dateKey, start, end, timeline, segments };
+}
+
 export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, yTickDecimals, pointLabelOffsets, annotations, sample = false, authorProof = false, authoredPlotGeometry = false, registeredUnits = false, derivedCalibrationBins = false }: { spec: XYChartSpec; figureStyle?: FigureStyle; xDisplay?: LinearAxisDisplay; xTickDecimals?: number; yDisplay?: LinearAxisDisplay; yTickDecimals?: number; pointLabelOffsets?: readonly PointLabelOffset[]; annotations?: readonly AuthorAnnotation[]; sample?: boolean; authorProof?: boolean; authoredPlotGeometry?: boolean; registeredUnits?: boolean; derivedCalibrationBins?: boolean }) {
   const [highlight, setSelected] = useChartChoice("highlight", null);
   const { entries, sortedLabels, groupKey, linked } = xyGroups(spec, derivedCalibrationBins, true);
-  const dates = [...new Set(spec.points.map((point) => point.x))].sort((a, b) => a - b);
   const legend = useLegendPosition(figureStyle?.legend);
   const [range, setRange] = useChartChoice("range", null);
   const tightControls = useContext(TightPaperControls);
   if (!spec.points.length) return <p className={styles.empty}>没有可显示的数据点。</p>;
-  const dateKey = dates.join(",");
-  const start = range?.dates === dateKey ? range.start : dates[0];
-  const end = range?.dates === dateKey ? range.end : dates[dates.length - 1];
+  const { dates, dateKey, start, end, timeline, segments: visibleSegments } = xyWindow(spec, range);
   const setStart = (value: number) => setRange({ dates: dateKey, start: value, end });
   const setEnd = (value: number) => setRange({ dates: dateKey, start, end: value });
-  const timeline = (spec.kind === "line" || spec.kind === "step") && spec.x.format === "date";
   const exactCalibration = spec.kind === "calibration" && (derivedCalibrationBins || !!spec.calibrationObservations?.length);
   const selected = legend === "hidden" || (exactCalibration && !entries.some(entry => (entry.choiceKey ?? entry.label) === highlight))
     ? null : highlight;
@@ -226,15 +243,7 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
     ? [...new Set(entries.map(entry => entry.paintKey ?? entry.label))].sort() : sortedLabels;
   const slots = figureStyle && new Map(paintLabels.map((label, index) => [label, index]));
   const series = distinguishSeries(entries.map(({ label, items, provider, style, thresholdColor, originalColor, choiceKey, modelName, paintKey }) => {
-    const ordered = orderedPoints(items, spec.kind);
-    let segments: RenderPoint[][];
-    if (timeline && spec.kind === "step") {
-      segments = stepWindow(ordered, start, end);
-    } else if (timeline) {
-      segments = splitSegments(ordered).map((segment) => segment.filter((point) => point.x >= start && point.x <= end));
-    } else {
-      segments = [ordered];
-    }
+    const segments = visibleSegments(items);
     const paintId = paintKey ?? label;
     const customized = figureStyle && (paints(figureStyle, "palette") || paints(figureStyle, "lineStyle") ||
       paints(figureStyle, "pointShape") || figureStyle.series?.some(item => item.id === paintId));
@@ -315,7 +324,7 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
       {clippedCarry && <p className={styles.plotKey}>部分阶梯延续线超出纵轴范围。</p>}
       {!!coincident?.size && <p className={styles.plotKey} data-coincident-point-note="">同名同坐标记录以厂商或系列区分。引线指向原测点，文字为避开重叠可错开显示，不改原值或已存偏移。</p>}
       {calibration && <p className={styles.plotKey}><span className={styles.lineKey} /> 理想校准（y = x） · {spec.calibrationObservations ? "置信度每 0.1 分箱，排除拒答，每箱至少 20 个回答，各基准等权" : derivedCalibrationBins ? "本快照原始观测重算的派生分箱" : "输入数据为已汇总的置信度分箱"}</p>}
-      <div className={styles.scrollChart} data-frame-plot-min-width={plotMinWidth}>
+      <div className={styles.scrollChart} role="group" aria-label={`横向滚动图表 · ${spec.title}`} tabIndex={sample ? undefined : 0} data-frame-plot-min-width={plotMinWidth}>
         <div className={styles.plot} data-frame-aspect-plot="" style={{ minWidth: plotMinWidth, minHeight: "var(--frame-plot-height, 0px)" }}>
           <ResponsiveContainer width="100%" height="100%">
             {/* A zero-width date domain uses different ticks. Reset its Recharts
@@ -344,7 +353,7 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
                 label={{ value: axisTitle(spec.y, customScatterAxes || registeredUnits), angle: -90, position: "left", fill: "var(--ink-secondary)", fontSize: 12 }}
               />
               {frontier.length > 0 && (
-                <Scatter data={frontier} line={{ stroke: "var(--ink-secondary)", strokeDasharray: "0.1 6", strokeLinecap: "round", strokeWidth: 2.5 }} shape={() => <g />} isAnimationActive={false} />
+                <Scatter data={frontier} line={{ stroke: "var(--ink-secondary)", strokeDasharray: "0.1 6", strokeLinecap: "round", strokeWidth: 2.5 }} shape={({ payload }: PointShape) => <title>{payload && "前沿 · " + pointLabel(payload, spec)}</title>} isAnimationActive={false} />
               )}
               {series.flatMap((item) => {
                 const identity = item.choiceKey ?? item.label;
@@ -367,13 +376,14 @@ export function XYView({ spec, figureStyle, xDisplay, xTickDecimals, yDisplay, y
                     line={linked ? line : undefined}
                     lineJointType={type}
                     isAnimationActive={false}
-                    shape={({ cx, cy, payload }: PointShape) => payload?.synthetic ? <g /> : (
+                    shape={({ cx, cy, payload }: PointShape) => payload?.synthetic ? <title>{"阶梯延伸 · " + pointLabel(payload, spec)}</title> : <>
+                      <title>{payload && pointLabel(payload, spec)}</title>
                       <g transform={`translate(${cx ?? 0}, ${cy ?? 0})`} fill={item.color} fillOpacity={opacity} stroke={item.edge ?? (item.thresholdColor ? "none" : "white")} strokeWidth={1.2} data-point-name={payload?.name} data-series-id={identity}>
                         {item.symbol === "square" ? <rect x={-squareRadius} y={-squareRadius} width={2 * squareRadius} height={2 * squareRadius} />
                           : item.symbol === "diamond" ? <path d="M0 -6 L6 0 L0 6 L-6 0 Z" />
                           : <circle r={linked ? 4.8 : 6.2} />}
                       </g>
-                    )}
+                    </>}
                   />
                 ));
               })}

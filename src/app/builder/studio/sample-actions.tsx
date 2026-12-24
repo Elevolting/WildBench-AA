@@ -51,7 +51,7 @@ export function SampleActions({ library, blocked, onError, notify }: {
     });
   }
   return <>
-    <button type="button" id="sample-library" ref={onMount} disabled={busy || blocked} onClick={event => {
+    <button type="button" id="sample-library" aria-haspopup="dialog" aria-expanded={Boolean(hub)} ref={onMount} disabled={busy || blocked} onClick={event => {
       const button = event.currentTarget;
       const parent = button.closest("main");
       const opener = { button, href: location.href, libraryId: library.identity.id };

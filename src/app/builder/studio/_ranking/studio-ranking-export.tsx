@@ -11,10 +11,11 @@ import { rankingToMarkdown } from "../../markdown-export";
 import { appearanceProject } from "./ranking-appearance";
 import type { RankingAppearance } from "./use-ranking-appearance";
 import { sameRankingValue } from "../../ranking-merge";
-import { StudioCopyButton } from "../../studio-copy-button";
+import { downloadButton, DownloadStatus, StudioCopyButton } from "../../studio-copy-button";
 import type { StudioRankingEditor } from "./studio-ranking-editor";
 import { copyExportText, verifyExportHead } from "../live-export-head";
 import styles from "../../builder.module.css";
+import { CompactTools } from "../../compact-tools";
 import toolbar from "../../studio-toolbar.module.css";
 import { pagedRankingPng } from "./ranking-paged-png";
 import { phoneParticipantLabels } from "./phone-participant-labels";
@@ -151,8 +152,8 @@ function samePhoneSelection(check: ShareCheck, ready: ExportView) {
     check.quality === document.documentElement.dataset.pngQuality;
 }
 
-interface Copied {
-  kind: "markdown" | "png";
+interface PublishFeedback {
+  kind: "markdown" | "png" | "download";
   boardId: string;
   updatedAt: string;
   view: StudioPreviewView;
@@ -165,13 +166,13 @@ export function StudioRankingExport(view: ExportView) {
   const current = useRef<ExportView | null>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
-  const [copied, setCopied] = useState<Copied | null>(null);
+  const [delivered, setDelivered] = useState<PublishFeedback | null>(null);
   const reviewDialog = useRef<HTMLDialogElement>(null);
   const reviewImage = useRef<string | null>(null);
   const reviewEpoch = useRef(0);
   const [review, setReview] = useState<PhoneReview | null>(null);
-  const feedback = copied?.boardId === boardId && copied.updatedAt === editor.activeBoard.updatedAt && copied.view === view.previewTab
-    ? copied.kind : null;
+  const feedback = delivered?.boardId === boardId && delivered.updatedAt === editor.activeBoard.updatedAt && delivered.view === view.previewTab
+    ? delivered.kind : null;
   const disabled = view.blocked || pending !== null;
   const exportingPng = pending === "studio-export-png";
   const copyingPng = pending === "studio-copy-png";
@@ -179,10 +180,10 @@ export function StudioRankingExport(view: ExportView) {
   const phonePaging = pending === "studio-phone-share-confirm";
 
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(null), 2200);
+    if (!delivered) return;
+    const timer = window.setTimeout(() => setDelivered(null), 2200);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [delivered]);
 
   useLayoutEffect(() => {
     current.current = view;
@@ -249,9 +250,9 @@ export function StudioRankingExport(view: ExportView) {
     return () => document.removeEventListener("wildbench-phone-review", fromDirectory);
   });
 
-  function showCopy(kind: Copied["kind"], source: ExportView) {
+  function showFeedback(kind: PublishFeedback["kind"], source: ExportView) {
     const { activeBoard } = source.editor;
-    setCopied({ boardId: activeBoard.id, updatedAt: activeBoard.updatedAt, view: source.previewTab, kind });
+    setDelivered({ boardId: activeBoard.id, updatedAt: activeBoard.updatedAt, view: source.previewTab, kind });
   }
 
   async function copyMarkdown(source: ExportView, verify?: Verify) {
@@ -259,19 +260,19 @@ export function StudioRankingExport(view: ExportView) {
     const text = rankingToMarkdown(source.editor.dataset, source.displayModels);
     if (verify) await copyExportText(text, verify);
     else await navigator.clipboard.writeText(text);
-    showCopy("markdown", source);
+    showFeedback("markdown", source);
   }
 
   async function copyPng(source: ExportView, verify?: Verify) {
     await copyChartPng(chartCard(source), source.themeBg, verify);
-    showCopy("png", source);
+    showFeedback("png", source);
   }
 
   async function publish(event: MouseEvent<HTMLButtonElement>, action: (source: ExportView, verify?: Verify) => void | Promise<void>, reportFailure?: (error: string) => void) {
     if (event.detail > 1 || busy.current || view.blocked) return;
     busy.current = true;
     setPending(event.currentTarget.id);
-    setCopied(null);
+    setDelivered(null);
     editor.setError("");
     try {
       // Blur can submit the last cell just before the click. Read the committed view after its lock releases.
@@ -300,11 +301,15 @@ export function StudioRankingExport(view: ExportView) {
         }
         return live;
       };
+      async function deliver(source: ExportView, verify?: Verify) {
+        await action(source, verify);
+        if (action !== copyMarkdown && action !== copyPng) showFeedback("download", source);
+      }
       if (!head) {
         // PNG can wait for a width transition even in a browser-only work.
         // Reject that capture if its selected work or view changed meanwhile.
         const verifyLocalImage = async () => { checkSelection(); };
-        return await action(ready, action === savePng || action === copyPng || action === savePagedPng || action === savePhoneSquarePng ? verifyLocalImage : undefined);
+        return await deliver(ready, action === savePng || action === copyPng || action === savePagedPng || action === savePhoneSquarePng ? verifyLocalImage : undefined);
       }
       const verify = async () => {
         await verifyExportHead(head);
@@ -313,7 +318,7 @@ export function StudioRankingExport(view: ExportView) {
       // ClipboardItem must be created during the user gesture. Its payload waits for verification.
       if (action === copyPng || action === copyMarkdown) return await action(ready, verify);
       await verifyExportHead(head);
-      await action(checkSelection(), verify);
+      await deliver(checkSelection(), verify);
     } catch (issue) {
       if (current.current?.editor.activeBoard.id !== boardId) return;
       const error = `导出失败。${issue instanceof Error ? issue.message : String(issue)}`;
@@ -325,19 +330,13 @@ export function StudioRankingExport(view: ExportView) {
     }
   }
 
-  return <div className={toolbar.rankingExport} aria-busy={pending !== null}>
+  return <div className={toolbar.publish}>
+    <DownloadStatus id="studio-ranking-download-status" pending={pending} done={feedback === "download"} />
     <div id="studio-ranking-image-export" data-share-board={boardId} data-share-view={view.previewTab}
-      tabIndex={-1} className={toolbar.rankingExportImages} role="group"
+      tabIndex={-1} className={toolbar.images} role="group"
       aria-label={view.previewTab === "index" ? "图片导出" : "图片导出。手机方形分页请从榜单预览导出。"}>
-    {/* Keep the initiating button in the focus order while its own request
-        waits. The existing busy guard still rejects clicks or reactivation. */}
-    <button id="studio-export-png" type="button" className={styles.presetApplyBtn}
-      onClick={event => publish(event, savePng)} disabled={!exportingPng && (!canExportImage || disabled)}
-      aria-disabled={exportingPng || undefined} aria-busy={exportingPng || undefined}
-      style={exportingPng ? { cursor: "progress" } : undefined}
-      onKeyDown={event => {
-        if ((event.key === "Enter" || event.key === " ") && (exportingPng || event.repeat)) event.preventDefault();
-      }}>
+    <button {...downloadButton("studio-export-png", pending, !canExportImage || view.blocked)}
+      type="button" className={styles.presetApplyBtn} onClick={event => publish(event, savePng)}>
       <ImageDown size={14} /> {exportingPng ? "导出中…" : "导出 PNG"}
     </button>
     {view.previewTab === "index" && displayModels.length > 0 &&
@@ -346,37 +345,34 @@ export function StudioRankingExport(view: ExportView) {
         disabled={!canExportImage || disabled} aria-haspopup="dialog"
         onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && event.repeat) event.preventDefault(); }}
         onClick={() => openPhoneReview()}>
-        <Smartphone size={14} /> 手机分享 · 方形分页
+        <Smartphone size={14} /> <span>手机分享<span className={toolbar.secondary}> · 方形分页</span></span>
       </button>}
     {view.previewTab === "index" && view.appearance.presentation.orientation === "horizontal" && displayModels.length > 12 &&
-      <button id="studio-ranking-export-paged-png" type="button" className={styles.iconBtn}
+      <button {...downloadButton("studio-ranking-export-paged-png", pending, !supportsPagedRanking(view) || !canExportImage || view.blocked)} type="button" className={styles.iconBtn}
         title={view.appearance.generationArrow.enabled ? "请先关闭代际箭头，避免跨页指向错误" : "每页最多 12 项，保留全榜顺序和比例"}
-        disabled={!pagingPng && (!supportsPagedRanking(view) || !canExportImage || disabled)}
-        aria-disabled={pagingPng || undefined} aria-busy={pagingPng || undefined}
-        onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && (pagingPng || event.repeat)) event.preventDefault(); }}
         onClick={event => publish(event, savePagedPng)}>
         <ImageDown size={14} /> {pagingPng ? "正在分页…" : "分页导出 PNG"}
       </button>}
     {view.previewTab === "index" && view.appearance.presentation.orientation === "horizontal" && displayModels.length > 12 &&
       view.appearance.generationArrow.enabled && <small>关闭代际箭头后可分页，避免跨页指向错误。</small>}
     </div>
-    <div className={toolbar.rankingExportData} role="group" aria-label="数据与复制">
-    <button id="studio-export-csv" type="button" className={styles.iconBtn} title={`下载发布名单的 ${displayModels.length} 项`}
-      onClick={event => publish(event, exportCsv)} disabled={!displayModels.length || disabled}>
+    <CompactTools id="studio-ranking-files" label="数据与复制">
+    <button {...downloadButton("studio-export-csv", pending, !displayModels.length || view.blocked)} type="button" className={styles.iconBtn} title={`下载发布名单的 ${displayModels.length} 项`}
+      onClick={event => publish(event, exportCsv)}>
       <Download size={14} /> {displayModels.some(r=>r.participant)?"参评 CSV":"CSV"}
     </button>
-    {displayModels.some(r=>r.participant) && <small>{entryFileNote}</small>}
-    <StudioCopyButton id="studio-copy-md" label="Markdown" copied={feedback === "markdown"}
+    <StudioCopyButton id="studio-copy-md" label="Markdown" copied={feedback === "markdown"} busy={pending === "studio-copy-md"}
       title={`复制发布名单的 ${displayModels.length} 项`} disabled={!displayModels.length || disabled}
       onClick={event => publish(event, copyMarkdown)} />
-    <button id="studio-export-json" type="button" className={styles.iconBtn}
+    <button {...downloadButton("studio-export-json", pending, view.blocked)} type="button" className={styles.iconBtn}
       title="下载完整榜单 JSON，包含全部模型、原始顺序和单榜预览设置"
-      onClick={event => publish(event, source => exportJson(source, serializeFile))} disabled={disabled}>
+      onClick={event => publish(event, source => exportJson(source, serializeFile))}>
       <Download size={14} /> JSON
     </button>
     <StudioCopyButton id="studio-copy-png" label="复制图片" copied={feedback === "png"} busy={copyingPng}
-      title="复制当前预览图卡" disabled={!copyingPng && (!canExportImage || disabled)} onClick={event => publish(event, copyPng)} />
-    </div>
+      title="复制当前预览图卡" disabled={!canExportImage || disabled} onClick={event => publish(event, copyPng)} />
+    {displayModels.some(row => row.participant) && <small>{entryFileNote}</small>}
+    </CompactTools>
     <dialog ref={reviewDialog} className={phone.review} aria-labelledby="studio-phone-share-title"
       onClose={releasePhoneReview} onCancel={event => { if (phonePaging) event.preventDefault(); }}>
       <header>

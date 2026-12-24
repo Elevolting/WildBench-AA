@@ -11,6 +11,7 @@ import { channelNames, figureBrushDestination, figureBrushKey, figureStyleMessag
 import { FigurePresetPanel } from "./figure-preset-panel";
 import { FigureStyleFields, type FigureMode, type StyleTarget } from "./figure-style-fields";
 import { useUnsavedWarning } from "./use-unsaved-warning";
+import controls from "./builder.module.css";
 import ui from "./figure-style-editor.module.css";
 import motion from "./motion.module.css";
 import { retainDialogEntrance } from "./dialog-entry-motion";
@@ -413,7 +414,7 @@ export function FigureStyleEditor(props: EditorProps) {
     setSource(undefined);
   }
   return <>
-    <button type="button" id="figure-style-open" ref={button} className={ui.trigger} aria-haspopup="dialog"
+    <button type="button" id="figure-style-open" ref={button} className={controls.iconBtn} aria-haspopup="dialog"
       disabled={props.disabled && !returning} aria-disabled={props.disabled || undefined} data-export-exclude="true"
       onBlur={() => retain(undefined)}
       onKeyDown={event => {

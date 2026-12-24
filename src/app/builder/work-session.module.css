@@ -1,4 +1,4 @@
-@media (max-width: 410px) {
+@media (max-width: 410px), (min-width: 681px) and (max-width: 985px) {
   .controls :global(#workspace-theme-toggle) { width: 34px; padding-inline: 6px; }
   .controls :global(#workspace-theme-toggle) > [data-ui-theme-label] { display: none; }
 }
@@ -22,9 +22,13 @@
 .dialog::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 36%)); backdrop-filter: blur(6px); }
 .options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .guard { max-width: 480px; margin: 15vh auto; padding: 20px; }
-@media (max-width: 680px) {
+@media (max-width: 985px) {
   .pill { width: 34px; padding: 6px; }
   .pill span { display: none; }
+}
+
+@media (max-width: 680px) {
+  .controls > button { min-width: 44px; min-height: 44px; }
 }
 
 /* Reveal only a long-running identity check, without motion or a delay in joining. */

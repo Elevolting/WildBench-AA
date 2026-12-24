@@ -19,7 +19,7 @@ function publicIdentifier(value: unknown, limit: number): value is string {
 // Text citation only: no dereference, no local paths, credentials, signed
 // query, port, escapes, IP literals, localhost or private DNS suffixes.
 // The author must still declare that the resource itself is public.
-function publicUrl(value: unknown): value is string {
+export function publicUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 512 ||
       !/^https:\/\/[a-z0-9.-]+(?:\/[a-z0-9._~-]+)*\/?$/i.test(value)) return false;
   try {

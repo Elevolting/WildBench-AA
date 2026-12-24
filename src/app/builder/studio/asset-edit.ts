@@ -1,8 +1,10 @@
+import { textDigest } from "../storage-receipts";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { workClient, WorkConflict } from "./work-client";
+import { withWorkIntent, type IntentOperation } from "./work-intent";
 
 // This is a receipt marker for an existing asset, not a saved draft. Do not
 // retain a data URI, alias, provider name or any other document contents.
@@ -38,40 +40,17 @@ export function pendingEdit(library: string, id: string): { intent?: EditIntent;
   catch { return { issue: storage }; }
 }
 
-async function digest({ library, id, version, operationId }: EditIntent, body: Item["body"]) {
-  const bytes = new TextEncoder().encode(JSON.stringify([library, id, version, operationId, body]));
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+function digest({ library, id, version, operationId }: EditIntent, body: Item["body"]) {
+  return textDigest(JSON.stringify([library, id, version, operationId, body]));
 }
 
 function withEdit<T>(library: string, id: string, prior: EditIntent | undefined, verify: () => void,
-    execute: (check: () => void, stage: (intent: EditIntent) => void) => Promise<T>) {
-  if (!validId(library) || !validId(id) || (prior && (prior.library !== library || prior.id !== id))) {
-    throw new WorkConflict(changed);
-  }
-  if (!navigator.locks) throw new WorkConflict("浏览器无法协调多标签页素材修改，请先下载待稿。");
-  const name = key(library, id);
-  return navigator.locks.request(name, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(library, id)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    check();
-    const saved = await execute(check, intent => {
-      check();
-      try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
-      expected = intent;
-      check();
-    });
-    check();
-    try {
-      localStorage.removeItem(name);
-      if (localStorage.getItem(name) !== null) throw new Error();
-    } catch { throw new WorkConflict(storage); }
-    return saved;
-  });
+    run: IntentOperation<EditIntent, T>) {
+  if (!validId(id) || (prior && prior.id !== id)) throw new WorkConflict(changed);
+  return withWorkIntent({
+    library, key: key(library, id), prior, read: () => read(library, id), verify, changed, storage,
+    unsupported: "浏览器无法协调多标签页素材修改，请先下载待稿。",
+  }, run);
 }
 
 // GET /:id can include a recycled work. A body match alone cannot prove

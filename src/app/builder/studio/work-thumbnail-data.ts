@@ -10,7 +10,7 @@ import { compareMetric, withRankingDirection } from "../../../shared/ranking";
 import { rankingThemes } from "../../../shared/ranking-presentation";
 import { itemsRoute, readPortable } from "../../../shared/work-items";
 import { object, validId, workRoute } from "../../../shared/work-library";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { matrixPublication } from "./_matrix/matrix-publication";
 import { projectWorkPortableEntry } from "./work-portable-export";
 
@@ -107,19 +107,29 @@ function joinedThumbnailText(target: ThumbnailTarget, text: string) {
   return JSON.stringify(entry);
 }
 
+export class RestrictedThumbnail extends Error {}
+
 export async function readThumbnail(target: ThumbnailTarget, signal: AbortSignal, get = fetch): Promise<ThumbnailData> {
   if (!validId(target.id) || !validId(target.library) ||
       !Number.isSafeInteger(target.version) || target.version < 1) throw new TypeError();
   const path = apiPrefix + (target.kind === "ranking" ? workRoute : itemsRoute) + "/" + target.id;
+  const visit = pinWorkVisit(target.library);
   function check() {
-    const headers = joinedHeaders();
-    if (signal.aborted || headers["X-WildBench-Library"] !== target.library) throw new TypeError();
-    return headers;
+    signal.throwIfAborted();
+    visit();
+    return joinedHeaders();
   }
   async function read(url: string) {
     const result = await get(url, { method: "GET", signal, cache: "no-store", redirect: "error",
       headers: { ...check(), "X-WildBench-Thumbnail": "1" } });
-    if (!result.ok) throw new TypeError();
+    if (result.status === 403 && url === path && target.kind !== "ranking") {
+      const refusal = readDocumentJson(await result.text());
+      check();
+      if (object(refusal) && typeof refusal.error === "string" && /^PRIVATE_[A-Z_]+_(WORK|CHART)_REQUIRED$/.test(refusal.error)) {
+        throw new RestrictedThumbnail("受保护作品不显示原值缩略图。请从作品目录打开对应的专用视图。");
+      }
+    }
+    if (!result.ok) throw new TypeError(`读取作品缩略图失败（HTTP ${result.status}）。`);
     const text = await result.text();
     check();
     return text;

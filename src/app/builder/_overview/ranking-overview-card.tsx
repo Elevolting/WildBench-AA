@@ -31,6 +31,7 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
   const emptyResults = !blank && !sorted.length;
   const cardRef = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
+  const [downloaded, setDownloaded] = useState<typeof activeBoard>();
   const joined = useJoinedLibrary();
   const selectionEpoch = useRef(0);
   useLayoutEffect(() => () => { selectionEpoch.current += 1; }, [activeBoard, changingBoard, joined, provider, query]);
@@ -55,12 +56,14 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
         window.location.href !== route || Boolean(revision && (next?.id !== revision.id || next?.version !== revision.version));
     }
     const canceled = "预览已切换，本次未导出。请在当前视图重新导出。";
+    setDownloaded(undefined);
     setExporting(true);
     setError("");
     try {
       await exportChartPng(card, `leaderboard-${activeTab}.png`, undefined, async () => {
         if (superseded()) throw new Error(canceled);
       });
+      if (!superseded()) setDownloaded(activeBoard);
     } catch (issue) {
       if (cardRef.current === card && card.isConnected) {
         setError(superseded() ? canceled : `图片导出失败：${issue instanceof Error ? issue.message : String(issue)}`);
@@ -93,6 +96,9 @@ export function RankingOverviewCard({ view, boards }: { view: OverviewPublicatio
     provider={provider} left={left} right={right} order={activeTableSort} sort={toggleSort} choose={comparison.choose} />;
 
   return <>
+    <span role="status" className="sr-only" id="builder-download-status">
+      {exporting ? "正在准备导出…" : downloaded === activeBoard ? "已发起 PNG 下载。" : ""}
+    </span>
     <PublishedComparisonPanel boardId={activeBoard.id} shared={Boolean(shared)}
       rows={sorted} dataset={dataset} busy={changingBoard} />
     <section id="builder-main-card" ref={cardRef} className={styles.aaCard}

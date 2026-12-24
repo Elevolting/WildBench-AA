@@ -53,9 +53,9 @@ function DraftInput({ target, draft, inputId, ariaLabel, onChange, onDiscard, on
         if (event.key === "Escape" && draft) {
           event.preventDefault();
           event.stopPropagation();
-          focus.current = null;
+          // Discard the token but keep the same cell ready for the next edit.
+          focus.current = target;
           onDiscard();
-          event.currentTarget.blur();
         }
       }}
     />

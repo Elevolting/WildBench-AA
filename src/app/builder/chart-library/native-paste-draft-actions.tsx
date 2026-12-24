@@ -17,9 +17,7 @@ export function nativePasteDraftPlan<Row extends object>(rows: readonly Row[] | 
 
 type Flags = Pick<ReturnType<typeof nativePasteDraftPlan>, "overCapacity" | "canAppend" | "canReplace">;
 
-/** Element factory, not a new component boundary. Keep the original controls,
- * wording, tab order and inline callback for either ordinary native paste field. */
-export function nativePasteDraftActions(plan: Flags, consume: (append: boolean) => void) {
+export function NativePasteDraftActions({ plan, consume }: { plan: Flags; consume: (append: boolean) => void }) {
   return <>
     {plan.overCapacity && <p>{`追加后会超过 ${nativePasteRowLimit} 条；不能追加，仍可明确选择替换。`}</p>}
     <div className={b.nativePasteActions}>

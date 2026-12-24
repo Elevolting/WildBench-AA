@@ -503,7 +503,15 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, particip
   const lineage = isUniversity ? [] : modelLineage(model);
   const references = model.references ?? parent.references;
   const endpoints = references?.endpoints ?? (isUniversity || recordSectionIds.has(category) ? [] : relatedOpenRouterEndpoints(model));
-  return <section id={`${prefix}-details`} className={`${styles.details} ${motion.detailReveal}`} aria-labelledby={`${prefix}-detail-title`}>
+  return <section id={`${prefix}-details`} className={`${styles.details} ${motion.detailReveal}`} aria-labelledby={`${prefix}-detail-title`}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 ||
+          !(event.target instanceof Element) || event.target.closest("dialog") !== event.currentTarget.closest("dialog") ||
+          event.target.closest("input, textarea, select, [contenteditable=true], [role=combobox]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) guard.leave(onBack);
+    }}>
     <div className={styles.detailToolbar}>
       <button id={`${prefix}-detail-back`} type="button" className={styles.customToggle} onClick={() => guard.leave(onBack)}><ArrowLeft size={16} /> 返回预设库</button>
       {category === "custom" && <span className={styles.sourceBadge}>自建卡</span>}

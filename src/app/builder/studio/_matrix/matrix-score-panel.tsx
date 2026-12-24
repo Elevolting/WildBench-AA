@@ -7,6 +7,7 @@ import type { WeightedRowResult } from "../../weighted-ranking";
 import { matrixScoreBreakdown } from "./matrix-score-breakdown";
 import { MatrixWeightPanel } from "./matrix-weight-panel";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
+import controls from "../../builder.module.css";
 import styles from "./matrix-score-panel.module.css";
 
 type Slot = "primary" | "secondary";
@@ -138,7 +139,7 @@ export function MatrixScorePanel({ visuals, children }: { visuals: MatrixVisuals
 
   return <div className={styles.toolbar} data-export-exclude="true">
     {children}
-    {weightedRows.length > 0 && <button type="button" id="studio-matrix-score-open" className={styles.trigger}
+    {weightedRows.length > 0 && <button type="button" id="studio-matrix-score-open" className={controls.iconBtn}
       ref={trigger} aria-haspopup="dialog" onPointerDown={protect} onMouseDown={protect}
       onKeyDown={guardKey} onClick={open}>综合分拆解</button>}
     {notice && <small role="status">请先结束当前输入，再查看综合分。</small>}

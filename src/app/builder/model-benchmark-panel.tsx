@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { relatedEndpointModelRecords, type BenchmarkRecord } from "./model-benchmark-library";
 import type { ModelPreset } from "./model-preset-entries";
+import controls from "./builder.module.css";
 import styles from "./model-library.module.css";
 
 const relatedTitle = "相关公开模型参考（非本端点实测）";
@@ -51,9 +52,9 @@ export function ModelBenchmarkPanel({ records, independentCard = false, scope = 
       </li>)}</ul>
       {!matches.length && <p role="status">{related ? "没有匹配的公开模型参考。" : "没有匹配的评测记录。"}</p>}
       {pages > 1 && <nav className={styles.pickerPages} aria-label={related ? "公开模型参考分页" : "评测记录分页"}>
-        <button type="button" id={related ? undefined : "studio-model-benchmark-prev"} disabled={current === 0} onClick={() => setPage(current - 1)}>上一页</button>
+        <button type="button" className={controls.iconBtn} id={related ? undefined : "studio-model-benchmark-prev"} disabled={current === 0} onClick={() => setPage(current - 1)}>上一页</button>
         <span>{current + 1} / {pages}</span>
-        <button type="button" id={related ? undefined : "studio-model-benchmark-next"} disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>下一页</button>
+        <button type="button" className={controls.iconBtn} id={related ? undefined : "studio-model-benchmark-next"} disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>下一页</button>
       </nav>}
     </>}
   </section>;

@@ -11,7 +11,7 @@ import styles from "./work-history-panel.module.css";
 
 const stateLabel={"author-value":"作者登记值","edited-value":"曾手改","identity-unmatched":"来源配置已变", "historical-composition-withheld":"历史配置不公开"};
 function RankingPublicRoster({snapshot}:{snapshot:CombinationRankingPublication}){
-  return <section aria-label="组合公开快照内容" style={{overflowWrap:"anywhere"}}>
+  return <section aria-label="组合公开快照内容">
     <h3>{snapshot.title}</h3><p>{snapshot.metric.label} · {snapshot.metric.better==="lower"?"越低越好":"越高越好"} · 作者登记值，未经独立测量核验。</p>
     {snapshot.rows.map(row=><div key={row.id} data-combination-public-row={row.id}>
       <strong>#{row.rank} · {row.name}{row.variant!==null&&` · 方案 ${row.variant}`} · {row.provider}</strong>
@@ -54,17 +54,32 @@ export function CombinationPublicationPanel({library,target}:{library:string;tar
   return <>
     <button id="center-combination-publications" type="button" aria-haspopup="dialog" ref={trigger} onClick={()=>{if(modal.current?.open||token.current)return;dialogOwner.current=pinWorkDestination(library);if(!dialogOwner.current())return;modal.current?.showModal();void run("list");}}>组合公开快照</button>
     <dialog ref={modal} className={styles.panel} aria-labelledby="combination-publication-title" onCancel={e=>{e.preventDefault();e.stopPropagation();close();}}>
-      <div className={styles.top}><h2 id="combination-publication-title">组合公开快照 · v{head}</h2><button type="button" disabled={committing} onClick={close}>关闭</button></div>
-      <div className={styles.content}><p>在原工作库内不可变冻结当前已保存的{target.kind==="matrix"?"普通组合原值矩阵（不发加权综合分，不发布私有固定侧或增益副本）":"组合单榜"}，不在线发布。不携带成员私有端点、配置、真实行标识或私人来源谱系；无组合的普通作品可使用原发布入口。</p>
-        <button type="button" disabled={pending} onClick={()=>void run("list")}>只读刷新已冻结版本</button>
-        {list.map(e=><button key={e.version} type="button" disabled={pending} onClick={()=>void run(e.version)}>核对 v{e.version}</button>)}
-        {ready&&!list.some(e=>e.version===head)&&<div><button type="button" disabled={pending} onClick={()=>void run("preview")}>预览不含出处（默认）</button> <button type="button" disabled={pending} onClick={()=>void run("sources")}>预览合格公开出处（另选）</button></div>}
-        {preview&&<><PublicRoster snapshot={preview.snapshot}/><p>预检 SHA-256：{preview.digest}。{preview.schema<13?`首次明确确认后将本库格式从 v${preview.schema} 原子升级至 v13；旧作品和旧发布不改。`:"本库已为 v13。"}</p>
-          {preview.includePublicSources&&<label><input type="checkbox" checked={confirmedSources} disabled={pending} onChange={e=>{setConfirmedSources(e.currentTarget.checked);setConfirmed(false);}}/>我已核对本期出处，允许一并冻结</label>}
-          <label><input type="checkbox" checked={confirmed} disabled={pending} onChange={e=>setConfirmed(e.currentTarget.checked)}/>确认此库、此版本、上方摘要及公开范围，仅冻结一次</label>
-          <button type="button" disabled={pending||!confirmed||preview.includePublicSources&&!confirmedSources} onClick={()=>void run("save")}>确认冻结组合快照</button></>}
-        {record&&<><p>已读回 v{record.version} · 第 {record.edition} 版 · SHA-256 {record.digest}</p>{record.confirmation.library!==library&&<p>这份快照在恢复前的原库已确认；当前库仅读回历史确认，不表示重新授权。</p>}<PublicRoster snapshot={record.snapshot}/>
-          <button type="button" disabled={pending} onClick={()=>{if(current()&&!token.current&&!writing.current)downloadJson(combinationPublicBody(record.snapshot),"combination-"+record.snapshot.kind+"-public-v"+record.version+".json");}}>下载已核公开快照 JSON</button></>}
+      <div className={styles.top}>
+        <h2 id="combination-publication-title">组合公开快照 · {record ? "已冻结 v" + record.version : "当前作品 v" + head}</h2>
+        <button id="combination-close" type="button" disabled={committing} onClick={close}>关闭</button>
+      </div>
+      <div className={`${styles.content} ${styles.snapshots}`}>
+        <p>仅在当前工作库冻结{target.kind === "matrix" ? "组合矩阵原值，排除加权综合分、私有固定侧和增益副本" : "组合单榜"}。
+          快照不含成员私有端点、配置、原行标识或私人来源记录。</p>
+        <div className={styles.editions} role="group" aria-label="已冻结版本">
+          <button id="combination-refresh" type="button" aria-disabled={pending} onClick={() => void run("list")}>刷新已冻结版本</button>
+          {list.map(entry => <button key={entry.version} id={`combination-version-${entry.version}`}
+            type="button" aria-disabled={pending} aria-pressed={record?.version === entry.version}
+            onClick={() => void run(entry.version)}>核对 v{entry.version}</button>)}
+        </div>
+        {ready && !list.some(entry => entry.version === head) && <div className={styles.editions} role="group" aria-label="当前作品预览">
+          <strong>当前作品 v{head}</strong>
+          <button id="combination-preview" type="button" aria-disabled={pending} aria-pressed={preview?.includePublicSources === false}
+            onClick={() => void run("preview")}>预览不含出处</button>
+          <button id="combination-sources" type="button" aria-disabled={pending} aria-pressed={preview?.includePublicSources === true}
+            onClick={() => void run("sources")}>预览合格公开出处</button>
+        </div>}
+        {preview&&<><PublicRoster snapshot={preview.snapshot}/><p>预检 SHA-256 <code>{preview.digest}</code>{preview.schema<13?`首次明确确认后将本库格式从 v${preview.schema} 原子升级至 v13；旧作品和旧发布不改。`:"本库已为 v13。"}</p>
+          {preview.includePublicSources&&<label><input id="combination-approve-sources" type="checkbox" checked={confirmedSources} disabled={pending} onChange={e=>{setConfirmedSources(e.currentTarget.checked);setConfirmed(false);}}/>我已核对本期出处，允许一并冻结</label>}
+          <label><input id="combination-approve" type="checkbox" checked={confirmed} disabled={pending} onChange={e=>setConfirmed(e.currentTarget.checked)}/>确认此库、此版本、上方摘要及公开范围，仅冻结一次</label>
+          <button id="combination-freeze" type="button" disabled={pending||!confirmed||preview.includePublicSources&&!confirmedSources} onClick={()=>void run("save")}>确认冻结组合快照</button></>}
+        {record&&<><p role="status">已读回 v{record.version} · 第 {record.edition} 版 · SHA-256 <code>{record.digest}</code></p>{record.confirmation.library!==library&&<p>这份快照在恢复前的原库已确认；当前库仅读回历史确认，不表示重新授权。</p>}<PublicRoster snapshot={record.snapshot}/>
+          <button id="combination-download" type="button" disabled={pending} onClick={()=>{if(current()&&!token.current&&!writing.current)downloadJson(combinationPublicBody(record.snapshot),"combination-"+record.snapshot.kind+"-public-v"+record.version+".json");}}>下载已核公开快照 JSON</button></>}
         {pending&&<p role="status">正在核对原库版本…</p>}{error&&<p role="alert">{error}</p>}
       </div>
     </dialog>

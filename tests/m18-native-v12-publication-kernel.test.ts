@@ -69,6 +69,20 @@ test("A/v1 survives new values, independent copy, receipt loss, restart-style re
  assert.equal(nativeRead(db,"A",1,unpack),null);assert.equal(nativeIndex(db,"A",unpack),null);
  assert.deepEqual(nativeRead(db,"B",1,unpack),copy);
 });
+test("an existing ordinary chart has an empty history without gaining publication rights",t=>{
+ const {db,put,request,tables}=fixture(t);
+ const original=put("A",1,[0,1,null]),yes=request("A",1),before=tables();
+ const {measure,title,description,source,referenceUrl}=JSON.parse(original.body.document);
+ const document=JSON.stringify({kind:"box",measure,title,description,source,referenceUrl,
+   rows:[{name:"A",provider:"Example",low:0,q1:1,median:2,q3:3,high:4}]});
+ db.prepare("UPDATE revisions SET body=? WHERE id='A'").run(JSON.stringify({...original.body,document}));
+ assert.deepEqual(nativeIndex(db,"A",unpack),{schema:5,id:"A",publications:[]});
+ assert.equal(nativeIndex(db,"missing",unpack),null);
+ assert.equal(nativePreview(db,"A",1,unpack),null);
+ assert.equal(saveNative(db,"A",yes,unpack,()=>{}),null);
+ assert.equal(nativeRead(db,"A",1,unpack),null);
+ assert.deepEqual(tables(),before);
+});
 test("an ordinary conversion away from a native kind keeps sealed editions readable but cannot create another",t=>{
  const {db,put,request}=fixture(t);const orig=put("A",1,[0,1,null]),yes=request("A",1);
  const first=saveNative(db,"A",yes,unpack,()=>{});assert.ok(first);

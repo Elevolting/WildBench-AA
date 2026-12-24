@@ -40,6 +40,11 @@ test("copy draft: receipt must match both IDs, kind, version, exact normalized b
     else await assert.rejects(result, /回执/);
   }
   assert.equal(calls, 7);
+  const prepared = prepareCopyVersion(library, base, raw);
+  bindLibrary();
+  bindLibrary(library);
+  await assert.rejects(prepared(), /切换/);
+  assert.equal(calls, 7);
   await assert.rejects(prepareCopyVersion("other", base, raw)(), /切换/);
   await assert.rejects(prepareCopyVersion(library, { ...base, id: "source-alpha" }, raw)(), /标识/);
   assert.equal(calls, 7);

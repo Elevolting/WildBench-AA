@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readChartDocument} from "../src/shared/charts/chart-document";
@@ -40,8 +41,11 @@ test("real font boxes and plot determine the interval, not cached or assumed cha
  assert.equal(quarterLabelsFit(p,600,365,x,y,m(301,14)),false);
 });
 test("installed Recharts numeric interval preserves the complete bounded tick sequence without reading the global font-size cache",()=>{
- const {getTicks}=require("recharts/lib/cartesian/getTicks"),{Global}=require("recharts/lib/util/Global"),
-  dom=require("recharts/lib/util/DOMUtils"),saved=dom.getStringSize,ssr=Global.isSsr,p=from(s())!;
+ const load = createRequire(__filename);
+ const { getTicks }: typeof import("recharts/types/cartesian/getTicks") = load("recharts/lib/cartesian/getTicks");
+ const { Global }: typeof import("recharts/types/util/Global") = load("recharts/lib/util/Global");
+ const dom: { getStringSize: typeof import("recharts/types/util/DOMUtils").getStringSize } = load("recharts/lib/util/DOMUtils");
+ const saved=dom.getStringSize,ssr=Global.isSsr,p=from(s())!;
  try{Global.set("isSsr",false);dom.getStringSize=()=>{throw Error("font cache cannot select these ticks")};
   for(const values of [p.x,p.y]){
    const ticks=values.map((value,i)=>({value,coordinate:60+i*80}));

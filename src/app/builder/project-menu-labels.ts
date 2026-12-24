@@ -19,3 +19,11 @@ export function projectMenuLabels(titles: readonly string[]): string[] {
     return label;
   });
 }
+
+/** Keep short IDs stable across reordering. Expand only groups whose visible suffix collides. */
+export function workMenuCodes(ids: readonly string[]): string[] {
+  const codes = ids.map(id => id.slice(-6));
+  const counts = new Map<string, number>();
+  for (const code of codes) counts.set(code, (counts.get(code) ?? 0) + 1);
+  return ids.map((id, index) => counts.get(codes[index]) === 1 ? codes[index] : id);
+}

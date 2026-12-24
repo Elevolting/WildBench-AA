@@ -123,6 +123,14 @@ test("page-two save and undo use actual protected Hono transactions; unchanged a
     applyQuarterPanelEdits(original, new Map([[row22.rowId, { value: "0.0" }]])), "quarter-numeric-no-change");
   assert.deepEqual(noChange, accepted);
   assert.deepEqual(writes, []);
+  // Leave and rejoin the same library while the real pre-write GET is in flight.
+  const stale = saveStudioQuarterItem(library, accepted,
+    applyQuarterPanelEdits(original, new Map([[row22.rowId, { value: ".65" }]])), "quarter-previous-visit");
+  bindLibrary("other-library");
+  bindLibrary(library);
+  await assert.rejects(stale, /已变化/);
+  assert.deepEqual(writes, []);
+  assert.equal(store.get(target)?.version, 1);
   const changed = await saveStudioQuarterItem(library, accepted,
     applyQuarterPanelEdits(original, new Map([[row22.rowId, { value: ".55", order: "-2", samples: "" }]])), "quarter-page-two-edit");
   assert.equal(changed.version, 2);

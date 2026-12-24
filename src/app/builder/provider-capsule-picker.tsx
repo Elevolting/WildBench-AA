@@ -100,6 +100,7 @@ type ProviderOption = ReturnType<typeof providerCapsuleOptions>[number];
 
 type ProviderCapsuleGridProps = {
   prefix: string;
+  popup?: "dialog";
   switchKey: string;
   options: readonly ProviderOption[];
   category: ProviderCapsuleCategory;
@@ -130,7 +131,8 @@ export function ProviderCapsuleGrid(props: ProviderCapsuleGridProps) {
         {visible.map(option => <li key={option.name}>
           <button type="button" className={`${styles.capsule} ${motion.interactiveCard}`} data-testid={`${prefix}-option-${option.name}`} data-provider-key={option.name}
             data-icon-key={option.name}
-            aria-pressed={selected === option.name} onClick={event => onSelect(option.name, event.currentTarget)}>
+            aria-haspopup={props.popup} aria-expanded={props.popup ? selected === option.name : undefined}
+            aria-pressed={props.popup ? undefined : selected === option.name} onClick={event => onSelect(option.name, event.currentTarget)}>
             <ProviderCapsuleContent name={option.name} alias={option.alias} />
           </button>
         </li>)}

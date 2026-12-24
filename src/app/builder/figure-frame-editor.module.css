@@ -1,7 +1,7 @@
 /* Keep the artwork legend in its own typography and spacing system.
    The preview uses the same labels as the card; only editor controls get
    the dialog's hit target and padding. */
-.trigger, .dialog button:not(:where([data-frame-role="legend"] *)) {
+.dialog button:not(:where([data-frame-role="legend"] *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -93,7 +93,6 @@
    vertically ordered block, even when the dialog's own grid is scrollable. */
 .previewGroup { display: flex; flex-direction: column; align-items: stretch; gap: .55rem; }
 .preview { isolation: isolate; background: var(--surface); max-height: min(34dvh, 280px); overflow: auto; overscroll-behavior: contain; }
-.trigger[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 
 .fields fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; min-inline-size: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 .fields fieldset > label { display: grid; align-content: start; gap: 4px; }

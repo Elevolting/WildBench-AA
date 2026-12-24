@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { temporaryWorkStores } from "./temporary-work-stores";
 import { createHash } from "node:crypto";
 import { restore, WorkStore } from "../src/backend/work-library/store";
 import { defaultMatrixAppearance, readMatrixFile, serializeMatrixDraft, type MatrixDraft } from "../src/shared/matrix-document";
@@ -93,24 +93,24 @@ test("source declaration rejects credentials, local or private paths, ambiguous 
 });
 
 test("schema 6 backup → v2 source publication upgrades only on publish; old immutable record and new archive survive v7 backup", async t => {
-  const root = mkdtempSync(join(tmpdir(), "wb-citations-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { dir: root, open } = temporaryWorkStores(t, "wb-citations-");
   const id = "fixture";
-  const original = new WorkStore(join(root, "legacy"));
   const save = (store: WorkStore, baseVersion: number, measurements?: PublicMeasurement[]) =>
     store.save({ id, baseVersion, operationId: "src-" + baseVersion,
       body: { id, kind: "matrix", document: normalizeDocument("matrix", serializeMatrixDraft(draft(measurements))) } });
-  save(original, 0);
-  const old = original.publishMatrix(id, 1)!;
-  const backup = original.backup();
-  original.close();
+  const { old, backup } = (() => {
+    const original = new WorkStore(join(root, "legacy"));
+    try {
+      save(original, 0);
+      return { old: original.publishMatrix(id, 1)!, backup: original.backup() };
+    } finally { original.close(); }
+  })();
   assert.equal(old.snapshot.schema, 1);
   assert.equal("citations" in old.snapshot, false);
   assert.equal(readFileSync(backup).readUInt32BE(60), 6);
   const dir = join(root, "after");
   restore(backup, dir);
-  const store = new WorkStore(dir);
-  t.after(() => store.close());
+  const store = open(dir);
   const first = citation("max", "q");
   save(store, 1, [first]);
   assert.deepEqual(store.publication(id, 1), old);

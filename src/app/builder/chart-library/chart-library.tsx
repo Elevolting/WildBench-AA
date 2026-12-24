@@ -17,11 +17,11 @@ import { readFigureAspectGeometry, readFigureViewport } from "../figure-frame-co
 import { canvasRememberKey, FigureCanvasViewport } from "../figure-canvas-viewport";
 import { figureRankColumnKey, galleryFigureTableRowKey } from "../../../shared/figure-frame";
 
-import { type ChangeEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ClipboardCopy, Download, FileUp, ImageDown, Palette, SlidersHorizontal } from "lucide-react";
 
 import { preventRepeatedBoardAction } from "../board-action";
-import { galleryRecoveryRecords } from "./gallery-recovery-records";
+import { GalleryRecoveryRecords } from "./gallery-recovery-records";
 import { paints, paintValue, resolveFigure, withFigureFrame } from "../../../shared/figure-style";
 import { chartArtwork, chartPaintScope, chartPalette, liveSeries } from "./chart-surface";
 import { FigureFrameEditor } from "../figure-frame-editor";
@@ -30,14 +30,15 @@ import { FigureStyleEditor } from "../figure-style-editor";
 import { figureCardStyle, figureDark } from "../figure-paint";
 import { saveFeedback } from "../save-feedback";
 import builderStyles from "../builder.module.css";
+import { CompactTools } from "../compact-tools";
 import { LogoWriteFeedback, useProviderLogoWrites } from "../use-provider-logo-writes";
 import { useCustomProviders } from "../custom-logos";
 import { downloadJson } from "../download-json";
 import { ProviderLibraryModal } from "../provider-library-modal";
-import { WorkspaceHeader, WorkspaceMain } from "../workspace-header";
+import { WorkspaceHeader, WorkspaceHeading, WorkspaceMain } from "../workspace-header";
 import type { ChartExample } from "./chart-examples";
 import { chartExamples } from "./examples";
-import { galleryEditableCopyControl } from "./gallery-editable-copy-control";
+import { GalleryEditableCopyControl } from "./gallery-editable-copy-control";
 import type { Item } from "../../../shared/work-items";
 import { ChartVisualEditor } from "./chart-visual-editor";
 import { NativeChartTemplatePanel } from "./native-chart-template-panel";
@@ -70,6 +71,7 @@ import { MetricView } from "./metric-views";
 import { XYView } from "./xy-view";
 import { resolveModelColorList } from "../color-palette";
 import styles from "./library.module.css";
+import { GalleryData } from "./chart-data";
 import { chartCaption, changesLine, chartDrawing, ChartPaper, ChartView } from "./chart-library-artwork";
 export { chartDrawing, ChartPaper, ChartSourceNote, ChartView } from "./chart-library-artwork";
 
@@ -115,11 +117,10 @@ export function ChartLibrary() {
   const latestImport = useRef(0);
   const choices = useChartChoices({ id: current.id, libraryId: library?.identity.id,
     previewOrigin: work?.previewOrigin, spec: current.spec });
-  const { card, styleDraft, allowExportActivation, exportSavedJson, exporting, pendingAction, cardImageError, copiedPng, savePng, saveCardPng, saveTransparentPng, saveNativeSvg, saveNativePdf, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
+  const { card, styleDraft, allowExportActivation, exportSavedJson, exporting, pendingAction, deliveryStatus, cardImageError, copiedPng, savePng, saveCardPng, saveTransparentPng, saveNativeSvg, saveNativePdf, handleCopyPng } = useChartImage(current, setError, choices.values, library?.identity.id, shared?.read);
   const [editor, setEditor] = useState<"open" | "collapsed" | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [panelMode,setPanelMode]=useState<{key:string;mode:"visual"|"json"}>();
-  const restoredPanel=useRef({key:"",done:false});
   const [blankDraft, updateBlankDraft] = useState<BlankChartDraft>();
   // The paper still shows the source while the editor holds an independent
   // blank. Guard already-rendered source callbacks as soon as that intent starts.
@@ -334,6 +335,7 @@ export function ChartLibrary() {
   }
 
   function collapseEditor() {
+    if (!newDraftActive.current) rememberPanel("closed");
     setEditor(hasPendingDraft.current || newDraftActive.current ? "collapsed" : null);
     editorToggle.current?.focus();
   }
@@ -383,17 +385,19 @@ export function ChartLibrary() {
   const effectivePanelMode=panelMode?.key===viewKey ? panelMode.mode : "visual";
   const ownerPending=Boolean(shared && !protectedCard && !blankDraft && (work?.status==="loading" || work?.status==="saving"));
   const canRestorePanel=Boolean(viewOwner && !editorDirty && !titleEdit && !columnEdit && !exporting && !logoWrites.pending);
-  function claimPanel() { restoredPanel.current={key:viewKey,done:true}; }
-  function rememberPanel(panel:ViewPanel){ claimPanel(); savedViews.recordUserChange(viewOwner,{panel}); }
-  useLayoutEffect(()=>{
-    if(restoredPanel.current.key!==viewKey) restoredPanel.current={key:viewKey,done:false};
-    if(!canRestorePanel || !viewOwner || restoredPanel.current.done) return;
-    restoredPanel.current.done=true;
-    // A live explicitly opened editor always wins; never hydrate input or replace its local draft.
-    if(editor!==null || hasPendingDraft.current || editingTitle.current)return;
-    const panel=savedViews.read(viewOwner)?.panel;
-    if(panel==="visual" || panel==="json"){setPanelMode({key:viewKey,mode:panel});setEditor("open");}
-  },[viewKey,viewOwner,canRestorePanel,editor]);
+  function rememberPanel(panel: ViewPanel) {
+    setPanelMode({ key: viewKey, mode: panel === "closed" ? effectivePanelMode : panel });
+    savedViews.recordUserChange(viewOwner, { panel });
+  }
+  // Read once on entry to a confirmed work. A deliberate opening or an
+  // existing draft wins even when the directory was still loading.
+  if (panelMode && panelMode.key !== viewKey) {
+    setPanelMode(undefined);
+  } else if (!panelMode && canRestorePanel && viewOwner) {
+    const panel = editor === null ? savedViews.read(viewOwner)?.panel : undefined;
+    setPanelMode({ key: viewKey, mode: panel === "json" ? "json" : "visual" });
+    if (panel === "visual" || panel === "json") setEditor("open");
+  }
   const copyLibrary=library?.identity.id;
   const copyBase=work?.base?.id===current.id?work.base:undefined;
   const copyMatches=(base:Item)=>{
@@ -494,7 +498,15 @@ export function ChartLibrary() {
   const noteAxes = annotationAxes(spec);
   const editing = <>
     {editor && (
-      <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen} data-export-exclude="true">
+      <div id="library-visual-editor" className={motion.editorDisclosure} data-open={editorOpen} inert={locked || !editorOpen}
+        data-export-exclude="true" onKeyDown={event => {
+          if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 ||
+              event.repeat || !editorOpen || logoWrites.pending || !(event.target instanceof Element) ||
+              event.target.closest("dialog, select, [role=combobox], [popover]")) return;
+          event.stopPropagation();
+          event.preventDefault();
+          collapseEditor();
+        }}>
         {current.protectedInterval && !blankDraft
           ? <ProtectedIntervalEditor key={current.id + ":" + (work?.base?.version ?? 0)}
               initial={current.protectedInterval} onApply={next => shared?.saveProtectedInterval(current, work?.base, next) ?? Promise.resolve(false)}
@@ -503,7 +515,7 @@ export function ChartLibrary() {
           ? <ProtectedBoxEditor key={current.id + ":" + (work?.base?.version ?? 0)}
               initial={current.protectedBox} onApply={next => shared?.saveProtected(current, next) ?? Promise.resolve(false)}
               onClose={cancelEdit} onDraftChange={reportDraftChange} />
-          : <ChartVisualEditor key={blankDraft?"blank":viewKey} logoWrites={logoWrites} spec={blankDraft?.spec??spec} active={editorOpen} initialMode={blankDraft?"visual":effectivePanelMode} onModeChange={mode=>{if(!blankDraft){setPanelMode({key:viewKey,mode});rememberPanel(mode);}}} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />}
+          : <ChartVisualEditor key={blankDraft?"blank":viewKey} logoWrites={logoWrites} spec={blankDraft?.spec??spec} active={editorOpen} initialMode={blankDraft?"visual":effectivePanelMode} onModeChange={mode=>{if (!blankDraft) rememberPanel(mode);}} onApply={applyEditedSpec} onClose={cancelEdit} onDraftChange={reportDraftChange} />}
       </div>
     )}
     {(xy || ["trait-elo", "fingerprint", "matrix"].includes(spec.kind) || choices.mismatch ||
@@ -512,24 +524,6 @@ export function ChartLibrary() {
   </>;
   const cardControls = <>
     <div className={styles.cardHeadTools} data-export-exclude="true">
-      <button type="button" id="library-new-blank-chart" ref={blankTrigger} className={builderStyles.iconBtn}
-        disabled={genericBlocked || Boolean(editor)} onClick={() => {
-          if (preventDraftReplacement()) return;
-          const seed = blankChartFrom(spec);
-          if (seed) { setBlankDraft({spec:seed}); setEditor("open"); }
-        }}>用此图型新建空白图</button>
-      {viewOwner?.confirmed && <NativeChartTemplatePanel key={viewKey+":"+viewOwner.confirmed.version}
-        library={viewOwner.confirmed.library} document={current} disabled={genericBlocked || Boolean(editor)}
-        currentLibrary={()=>viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed) ? viewOwner.confirmed.library : undefined}
-        begin={(blank:ChartDocument)=>{
-          const owner=viewOwner.confirmed;
-          if(!owner || !templateOwnerCurrent(owner) || preventDraftReplacement())return;
-          setBlankDraft({spec:blank.spec,template:{appearance:blank.appearance,owner:{...owner}}});
-          setEditor("open");setError("");
-        }} />}
-      {viewOwner?.confirmed && <NativeChartPublicationPanel key={"native-publication-"+viewKey+":"+viewOwner.confirmed.version}
-        owner={viewOwner.confirmed} disabled={genericBlocked||Boolean(editor)} canPublish={isNativeObservationSpec(spec)}
-        alive={()=>Boolean(viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed))} />}
       <FigureStyleEditor workKey={current.id} workTitle={spec.title} libraryId={library?.identity.id} value={figureStyle}
         revision={work?.base?.version} confirmedUndo={work?.confirmedUndo}
         mode={mode} series={series} defaults={defaults}
@@ -563,69 +557,89 @@ export function ChartLibrary() {
           latestImport.current++;
           return shared.setFigure(current, next, intent);
         }} />
-      <select inert={locked}
-        id="library-theme-select" title={customThemeHint} disabled={Boolean(blankDraft) || protectedCard || customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
-        aria-label="图卡皮肤"
-        className={builderStyles.toolSelect}
-        value={customSkin ? "custom" : cardTheme}
-        onChange={event => {
-          if (newDraftActive.current) return;
-          const theme = event.target.value as ChartAppearance["theme"];
-          if (!shared) return updateAppearance({ theme });
-          latestImport.current++;
-          shared.setTheme(current, theme);
-        }}
-      >
-        {customSkin && <option value="custom">已用自定样式</option>}
-        <option value="aa">AA 经典白</option>
-        <option value="dark">极客暗黑</option>
-        <option value="warm">暖纸编辑</option>
-        <option value="academic">学术极简</option>
-      </select>
-      <select inert={locked} id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={customMarks ? "custom" : paletteAvailable ? paletteMode : "provider"}
-        title={customThemeHint} disabled={Boolean(blankDraft) || protectedCard || customMarks || pendingEdit || !paletteAvailable}
-        onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
-        {customMarks && <option value="custom">配色：{customPalette}</option>}
-        <option value="provider">{paletteAvailable ? "配色：按厂商色" : byMeasure ? "配色：按基准" : "配色：图型默认"}</option>
-        <option value="distinct">配色：高区分度多彩</option>
-      </select>
-      {(spec.kind === "column" || spec.kind === "category") && <select inert={locked} id="library-label-pos-select" title={customThemeHint} disabled={Boolean(blankDraft) || paints(whole, "labelPosition") || pendingEdit} aria-label="柱值位置" className={builderStyles.toolSelect} value={position}
-        onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
-        <option value="auto">柱值：自动</option>
-        <option value="top">柱值：全部柱顶</option>
-        <option value="inside">柱值：全部柱内</option>
-      </select>}
       <button inert={locked} ref={editorToggle} type="button" id="library-toggle-editor" disabled={Boolean(titleEdit) || logoWrites.pending || (pendingEdit && !editorOpen && work?.review?.entry.field !== "title")} className={`${builderStyles.iconBtn} ${motion.interactivePill}`}
         aria-expanded={editorOpen} aria-controls={editor ? "library-visual-editor" : undefined}
         onClick={() => {
-          if (editorOpen) { if(!blankDraft) rememberPanel("closed"); collapseEditor(); }
-          else { if (!editor) {setBlankDraft(undefined);setPanelMode({key:viewKey,mode:"visual"});} setEditor("open"); if(!blankDraft) rememberPanel(editor?effectivePanelMode:"visual"); }
+          if (editorOpen) collapseEditor();
+          else { if (!editor) setBlankDraft(undefined); setEditor("open"); if(!blankDraft) rememberPanel(editor?effectivePanelMode:"visual"); }
         }}>
-        <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : blankDraft ? "继续编辑新图" : editorDirty ? "继续编辑草稿" : current.protectedInterval ? "编辑受保护区间" : current.protectedBox ? "编辑受保护箱线" : "可视化编辑 / 坐标轴"}
+        <SlidersHorizontal size={14} /> {editorOpen ? "收起可视化编辑" : blankDraft ? "继续编辑新图" : editorDirty ? "继续编辑草稿" : current.protectedInterval ? "编辑受保护区间" : current.protectedBox ? "编辑受保护箱线" : <span>可视化编辑<span className={styles.editSuffix}> / 坐标轴</span></span>}
       </button>
-      {galleryEditableCopyControl(spec.kind, copyControlProps)}
-      <ChartExportPreflight card={card} source={current} work={work} library={library?.identity.id} choices={choices.values}
-        disabled={imageDisabled || exporting || !!work?.copying} dirty={editorDirty} pendingStyle={styleDraft}
-        className={builderStyles.iconBtn} stillHere={()=>!shared || shared.read()===work} />
+      <button inert={locked} id="library-card-png" type="button" className={builderStyles.presetApplyBtn} {...imageExportState} aria-busy={downloadingPng || undefined} onClick={saveCardPng}>
+        <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
+      </button>
       <button inert={locked} id="library-copy-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={copyingPng || undefined} onClick={handleCopyPng}>
         {copiedPng ? <Check size={14} /> : <ClipboardCopy size={14} />} {copyingPng ? "复制中…" : imageWait ?? (copiedPng ? "已复制" : styleDraft ? "复制待核稿图片" : editorDirty ? "复制已应用图片" : "复制图片")}
       </button>
-      <button inert={locked} id="library-card-png" type="button" className={builderStyles.iconBtn} {...imageExportState} aria-busy={downloadingPng || undefined} onClick={saveCardPng}>
-        <ImageDown size={14} /> {downloadingPng ? "导出中…" : pngLabel}
-      </button>
-      <button inert={locked} id="library-transparent-png" type="button" className={builderStyles.iconBtn} {...imageExportState}
-        aria-busy={transparentPng || undefined} onClick={saveTransparentPng}>
-        <ImageDown size={14} /> {transparentPng ? "导出中…" : styleDraft ? "透明待核稿 PNG" : editorDirty ? "透明已应用 PNG" : "透明 PNG"}
-      </button>
-      {(spec.kind === "histogram" || spec.kind === "bullet" || spec.kind === "area-bubble" || spec.kind === "band-line") && <button inert={locked} id="library-native-svg" type="button" className={builderStyles.iconBtn}
-        {...imageExportState} aria-busy={pendingAction === "svg" || undefined} onClick={saveNativeSvg}
-        title="原生矢量数据版，独立排版，使用原始观测、单位和数据；不等同于当前画布截图。">
-        <ImageDown size={14} /> {pendingAction === "svg" ? "导出中…" : "原生 SVG 数据版"}
-      </button>}
-      {(spec.kind === "histogram" || spec.kind === "bullet" || spec.kind === "area-bubble" || spec.kind === "band-line") && <button inert={locked} id="library-native-pdf" type="button" className={builderStyles.iconBtn}
-        {...imageExportState} aria-busy={pendingAction === "pdf" || undefined} onClick={saveNativePdf}>
-        <ImageDown size={14} /> {pendingAction === "pdf" ? "准备中…" : "打印 / 另存 PDF"}
-      </button>}
+      <CompactTools id="library-chart-tools" label="更多工具">
+        <button type="button" id="library-new-blank-chart" ref={blankTrigger} className={builderStyles.iconBtn}
+          disabled={genericBlocked || Boolean(editor)} onClick={() => {
+            if (preventDraftReplacement()) return;
+            const seed = blankChartFrom(spec);
+            if (seed) { setBlankDraft({spec:seed}); setEditor("open"); }
+          }}>用此图型新建空白图</button>
+        {viewOwner?.confirmed && <NativeChartTemplatePanel key={viewKey+":"+viewOwner.confirmed.version}
+          library={viewOwner.confirmed.library} document={current} disabled={genericBlocked || Boolean(editor)}
+          currentLibrary={()=>viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed) ? viewOwner.confirmed.library : undefined}
+          begin={(blank:ChartDocument)=>{
+            const owner=viewOwner.confirmed;
+            if(!owner || !templateOwnerCurrent(owner) || preventDraftReplacement())return;
+            setBlankDraft({spec:blank.spec,template:{appearance:blank.appearance,owner:{...owner}}});
+            setEditor("open");setError("");
+          }} />}
+        {viewOwner?.confirmed && <NativeChartPublicationPanel key={"native-publication-"+viewKey+":"+viewOwner.confirmed.version}
+          owner={viewOwner.confirmed} disabled={genericBlocked||Boolean(editor)} canPublish={isNativeObservationSpec(spec)}
+          alive={()=>Boolean(viewOwner.confirmed && templateOwnerCurrent(viewOwner.confirmed))} />}
+        <select inert={locked}
+          id="library-theme-select" title={customThemeHint} disabled={Boolean(blankDraft) || protectedCard || customSkin || !!work?.base?.version && (editorDirty || !!work.review?.entry.field || (!work.review && pendingEdit))}
+          aria-label="图卡皮肤"
+          className={builderStyles.toolSelect}
+          value={customSkin ? "custom" : cardTheme}
+          onChange={event => {
+            if (newDraftActive.current) return;
+            const theme = event.target.value as ChartAppearance["theme"];
+            if (!shared) return updateAppearance({ theme });
+            latestImport.current++;
+            shared.setTheme(current, theme);
+          }}
+        >
+          {customSkin && <option value="custom">已用自定样式</option>}
+          <option value="aa">AA 经典白</option>
+          <option value="dark">极客暗黑</option>
+          <option value="warm">暖纸编辑</option>
+          <option value="academic">学术极简</option>
+        </select>
+        <select inert={locked} id="library-palette-select" aria-label="模型配色" className={builderStyles.toolSelect} value={customMarks ? "custom" : paletteAvailable ? paletteMode : "provider"}
+          title={customThemeHint} disabled={Boolean(blankDraft) || protectedCard || customMarks || pendingEdit || !paletteAvailable}
+          onChange={event => updateAppearance({ paletteMode: event.target.value === "distinct" ? "distinct" : "provider" })}>
+          {customMarks && <option value="custom">配色：{customPalette}</option>}
+          <option value="provider">{paletteAvailable ? "配色：按厂商色" : byMeasure ? "配色：按基准" : "配色：图型默认"}</option>
+          <option value="distinct">配色：高区分度多彩</option>
+        </select>
+        {(spec.kind === "column" || spec.kind === "category") && <select inert={locked} id="library-label-pos-select" title={customThemeHint} disabled={Boolean(blankDraft) || paints(whole, "labelPosition") || pendingEdit} aria-label="柱值位置" className={builderStyles.toolSelect} value={position}
+          onChange={event => updateAppearance({ labelPosition: event.target.value as ChartAppearance["labelPosition"] })}>
+          <option value="auto">柱值：自动</option>
+          <option value="top">柱值：全部柱顶</option>
+          <option value="inside">柱值：全部柱内</option>
+        </select>}
+        <GalleryEditableCopyControl kind={spec.kind} {...copyControlProps} />
+        <ChartExportPreflight card={card} source={current} work={work} library={library?.identity.id} choices={choices.values}
+          disabled={imageDisabled || exporting || !!work?.copying} dirty={editorDirty} pendingStyle={styleDraft}
+          className={builderStyles.iconBtn} stillHere={()=>!shared || shared.read()===work} />
+        <button inert={locked} id="library-transparent-png" type="button" className={builderStyles.iconBtn} {...imageExportState}
+          aria-busy={transparentPng || undefined} onClick={saveTransparentPng}>
+          <ImageDown size={14} /> {transparentPng ? "导出中…" : styleDraft ? "透明待核稿 PNG" : editorDirty ? "透明已应用 PNG" : "透明 PNG"}
+        </button>
+        {(spec.kind === "histogram" || spec.kind === "bullet" || spec.kind === "area-bubble" || spec.kind === "band-line") && <button inert={locked} id="library-native-svg" type="button" className={builderStyles.iconBtn}
+          {...imageExportState} aria-busy={pendingAction === "svg" || undefined} onClick={saveNativeSvg}
+          title="原生矢量数据版，独立排版，使用原始观测、单位和数据；不等同于当前画布截图。">
+          <ImageDown size={14} /> {pendingAction === "svg" ? "导出中…" : "原生 SVG 数据版"}
+        </button>}
+        {(spec.kind === "histogram" || spec.kind === "bullet" || spec.kind === "area-bubble" || spec.kind === "band-line") && <button inert={locked} id="library-native-pdf" type="button" className={builderStyles.iconBtn}
+          {...imageExportState} aria-busy={pendingAction === "pdf" || undefined} onClick={saveNativePdf}>
+          <ImageDown size={14} /> {pendingAction === "pdf" ? "准备中…" : "打印 / 另存 PDF"}
+        </button>}
+      </CompactTools>
     </div>
     {protectedCard && <small className={styles.inlineNote} data-export-exclude="true">普通 JSON 仅含图表数据；保留来源关联请使用整库备份。</small>}
     {cardImageError && <div id="library-card-image-error" className={styles.cardImageError}
@@ -633,29 +647,22 @@ export function ChartLibrary() {
   </>;
   return (
     <WorkspaceMain className={`${builderStyles.workspace} ${styles.workspace}`}>
+      <span className="sr-only" role="status" id="library-download-status">{deliveryStatus}</span>
       <WorkspaceHeader current="charts" pendingWritesAction={() => [...pendingSaves(), ...shared?.pending() ?? []]} hasUnsavedChangesAction={() => editingTitle.current || hasPendingDraft.current || unsaved.size > 0 || !!work?.dirty} actions={<>
-        <button id="library-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
+        <button id="library-provider-lib" type="button" aria-haspopup="dialog" aria-expanded={providerLibOpen} onClick={() => setProviderLibOpen(true)}><Palette size={15} /> 厂商库</button>
         <button id="library-png" {...imageExportState} aria-busy={downloadingPng || undefined} onClick={savePng}><Download size={16} /> {downloadingPng ? "正在导出…" : pngLabel}</button>
         <button id="library-export" disabled={Boolean(titleEdit) || exporting && !!work?.base?.version && !work.dirty} onClick={exportDocument}><Download size={16} /> {jsonLabel}</button>
         <button id="library-import" disabled={Boolean(blankDraft) || busy || work?.dirty || Boolean(current.protectedInterval)} className={builderStyles.primary} onClick={() => { if (!preventDraftReplacement()) input.current?.click(); }}><FileUp size={16} /> 导入图表 JSON</button>
         <input id="library-file" type="file" ref={input} accept=".json,application/json" onChange={loadFile} hidden />
       </>} />
-      <div className={builderStyles.headingBand}>
-        <div className={builderStyles.heading}>
-          <div>
-            <div className={builderStyles.sectionTitleRow}>
-              <span className={builderStyles.sectionSquare} aria-hidden="true" />
-              <h1>榜单图表库</h1>
-            </div>
-            <p>{chartExamples.length} 种 AA 风格图型 · 支持在线直接编辑数据、导入 JSON 与高分辨率 PNG 导出</p>
-          </div>
-        </div>
-      </div>
-      <div className={styles.content}>
+      <WorkspaceHeading title="榜单图表库">
+        <p>{chartExamples.length} 种图型 · 编辑数据、导入 JSON、导出 PNG</p>
+      </WorkspaceHeading>
+      <div className={builderStyles.content}>
         <LogoWriteFeedback writes={logoWrites} />
         {error && <p className={builderStyles.error} id="library-import-error" role="alert">{error}</p>}
         {[...issues].map(([id, message]) => <p key={id} className={builderStyles.error} role="alert">{message}</p>)}
-        {shared && work && <div className={styles.joined}>
+        {shared && work && <div className={`${builderStyles.workTools} ${styles.joined}`}>
           <label>工作库图表
             <select id="joined-chart-select" className={builderStyles.toolSelect}
               disabled={Boolean(blankDraft) || busy || !!work.dirty || editorDirty || logoWrites.pending}
@@ -674,8 +681,8 @@ export function ChartLibrary() {
           </label>
           {joinedId && <GalleryCombinationWorks key={joinedId} library={joinedId} blocked={blocked}
             canLeave={()=>!blocked&&!newDraftActive.current&&!editingTitle.current&&!hasPendingDraft.current&&!pendingSaves().length&&!shared.blocked()&&!shared.pending().length} />}
-          <details style={{ minWidth: 0, maxWidth: "100%" }}>
-            <summary>打开受保护区间</summary>
+          <details>
+            <summary id="joined-protected-interval-toggle">打开受保护区间</summary>
             <label>区间作品
               <select id="joined-protected-interval-select" className={builderStyles.toolSelect}
                 disabled={blocked} value={intervalChoice?.id ?? ""}
@@ -687,7 +694,7 @@ export function ChartLibrary() {
                 {work.rows.map(row => <option key={row.id} value={row.id}>{row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
               </select>
             </label>
-            <button type="button" id="joined-open-protected-interval" disabled={blocked || !intervalChoice}
+            <button type="button" id="joined-open-protected-interval" className={builderStyles.iconBtn} disabled={blocked || !intervalChoice}
               onKeyDown={preventRepeatedBoardAction} onClick={event => {
                 if (event.detail > 1 || !intervalChoice || shared.read() !== work || preventDraftReplacement()) return;
                 latestImport.current++;
@@ -696,7 +703,7 @@ export function ChartLibrary() {
                 setIntervalChoice(undefined);
               }}>核对并打开所选区间</button>
           </details>
-          <button type="button" id="joined-chart-refresh" disabled={Boolean(blankDraft) || Boolean(titleEdit) || (busy && !refreshReading) || editorDirty || logoWrites.pending}
+          <button type="button" className={builderStyles.iconBtn} id="joined-chart-refresh" disabled={Boolean(blankDraft) || Boolean(titleEdit) || (busy && !refreshReading) || editorDirty || logoWrites.pending}
             aria-disabled={refreshReading || undefined} aria-busy={refreshReading || undefined}
             onKeyDown={event => {
               if ((event.key === "Enter" || event.key === " ") &&
@@ -726,9 +733,9 @@ export function ChartLibrary() {
               const clear = () => setManualRefresh(current => current === request ? undefined : current);
               void completion.then(clear, clear);
             }}>刷新</button>
-          <button type="button" id="joined-chart-undo" disabled={Boolean(blankDraft) || Boolean(titleEdit) || busy || !work.undo || editorDirty || work.dirty || pendingEdit}
+          <button type="button" className={builderStyles.iconBtn} id="joined-chart-undo" disabled={Boolean(blankDraft) || Boolean(titleEdit) || busy || !work.undo || editorDirty || work.dirty || pendingEdit}
             onClick={() => { if (newDraftActive.current || editingTitle.current) return; setEditor(null); setError(""); shared.undo(); }}>撤销上次修改</button>
-          <button type="button" id="joined-chart-fork" disabled={Boolean(blankDraft) || Boolean(titleEdit) || protectedCard || busy || editorDirty || logoWrites.pending || canRestoreTemplate}
+          <button type="button" className={builderStyles.iconBtn} id="joined-chart-fork" disabled={Boolean(blankDraft) || Boolean(titleEdit) || protectedCard || busy || editorDirty || logoWrites.pending || canRestoreTemplate}
             onKeyDown={preventRepeatedBoardAction} onClick={event => {
               if (newDraftActive.current || editingTitle.current || event.detail > 1 || shared.read() !== work || hasPendingDraft.current || pendingSaves().length) return;
               latestImport.current++;
@@ -745,13 +752,12 @@ export function ChartLibrary() {
             {work.dirty && !busy ? work.templateDraft ? " 可下载图表 JSON，并核对后重试本次新建。" : work.copying ? " 副本尚未确认。此浏览器只保留核对记录，关闭前请下载图表 JSON。" : work.review ? " 请核对原图或下载未保存稿。" : " 此修改未确认入库，请在关闭前下载图表 JSON 或另存副本。" : ""}
           </span>
         </div>}
-        {galleryRecoveryRecords({
-          shared, work, cards, blocked: Boolean(blankDraft) || busy || editorDirty || logoWrites.pending,
-          titleOpen: Boolean(titleEdit), activeEditor: () => newDraftActive.current || editingTitle.current,
-          pendingInput: () => hasPendingDraft.current || pendingSaves().length > 0,
-          beginCopyRead: () => { latestImport.current++; setEditor(null); setError(""); },
-          closeEditor: () => setEditor(null), setError,
-        })}
+        <GalleryRecoveryRecords shared={shared} work={work} cards={cards}
+          blocked={Boolean(blankDraft) || busy || editorDirty || logoWrites.pending}
+          titleOpen={Boolean(titleEdit)} activeEditor={() => newDraftActive.current || editingTitle.current}
+          pendingInput={() => hasPendingDraft.current || pendingSaves().length > 0}
+          beginCopyRead={() => { latestImport.current++; setEditor(null); setError(""); }}
+          closeEditor={() => setEditor(null)} setError={setError} />
         {!joined && current.source !== null && !unsaved.has(current.id) && <p id="library-custom-status" className={builderStyles.notice} role="status">
           {current.needsDownload ? "已应用，尚未下载 JSON。" : "自定义图表。"}当前标签页会保留此图，跨浏览器使用请下载 JSON。
         </p>}
@@ -812,6 +818,9 @@ export function ChartLibrary() {
             {builtInGuide && <small className={styles.inlineNote} data-export-exclude="true">{builtInGuide}</small>}
           </div>
           {activePaper && editing}
+          {activePaper && spec.kind !== "cumulative" &&
+            <div ref={setGalleryRangeControls} data-export-exclude="true" role="group"
+              aria-label="图表编辑" className={styles.paperTools} inert={locked || pendingEdit} />}
           <GalleryCanvas framed={Boolean(activePaper)} library={library?.identity.id} work={current.id} savedOwner={viewOwner} ownerPending={ownerPending}>
             <ChartPaper spec={spec} drawing={drawing} frame={frame} place="gallery" cardRef={card} builtInId={builtInId}
               rangeControlHost={activePaper ? galleryRangeControls : undefined}
@@ -821,7 +830,8 @@ export function ChartLibrary() {
                 dark={dark} spec={spec} onWeightsChange={setWeights} onSelect={setSelection} onGalleryColumnActivate={canEditColumn ? startColumn : undefined} />
             </ChartPaper>
           </GalleryCanvas>
-          {(activePaper?.trimExtraPaper || separateCumulativeTools) && <div ref={setGalleryRangeControls} data-export-exclude="true"
+          <GalleryData spec={spec} appearance={current.appearance} choices={choices.values} />
+          {spec.kind === "cumulative" && (activePaper?.trimExtraPaper || separateCumulativeTools) && <div ref={setGalleryRangeControls} data-export-exclude="true"
             role={separateCumulativeTools ? "group" : undefined} aria-label={separateCumulativeTools ? "累计图操作与明细" : undefined}
             data-cumulative-paper-tools={separateCumulativeTools ? "" : undefined}
             className={separateCumulativeTools ? styles.cumulativePaperTools : styles.tightPaperControls} inert={locked || pendingEdit} />}

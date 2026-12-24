@@ -61,6 +61,14 @@ const benchmarkColors: Record<string, string> = {
 };
 const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B45309", "#334155"];
 
+export function segmentTotal(values: readonly (number | null)[]) {
+  return values.some(value => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+export function segmentShare(value: number, total: number | null) {
+  return total !== null && total > 0 ? (value / total) * 100 : null;
+}
+
 export function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
   const sample = useStylePreview();
   const [highlight, setSelected] = useChartChoice("measureHighlight", null);
@@ -81,7 +89,7 @@ export function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, 
     ...row,
     color: rowColors[index],
     authored: authoredRows?.[index] === true,
-    total: row.values.some((value) => value === null) ? null : row.values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+    total: segmentTotal(row.values),
   }));
   const labels = modelAxisLayout(rows);
   const axisHeight = Math.max(115, labels.height);
@@ -109,7 +117,7 @@ export function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, 
   const valueFor = (row: MetricRow & { total: number | null }, index: number) => {
     const value = row.values[index];
     if (stacked && row.total === null) return null;
-    return percentage && value !== null ? (row.total !== null && row.total > 0 ? (value / row.total) * 100 : null) : value;
+    return percentage && value !== null ? segmentShare(value, row.total) : value;
   };
   return (
     <>
@@ -125,7 +133,7 @@ export function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, 
       {rows.some((row) => row.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
       {percentage && rows.some((row) => row.total === 0 || row.total === null) && <p className={styles.inlineNote}>总量为零或成分缺失的项目没有可定义的占比。</p>}
       {stacked && !percentage && rows.some((row) => row.total === null) && <p className={styles.inlineNote}>成分缺失的项目不绘制总量。</p>}
-      <div className={styles.scrollChart} data-frame-plot-min-width={minPlotWidth}>
+      <div className={styles.scrollChart} tabIndex={sample ? undefined : 0} role="group" aria-label={`横向滚动图表 · ${spec.title}`} data-frame-plot-min-width={minPlotWidth}>
         <div className={styles.plot} style={{ minWidth: minPlotWidth, minHeight: 235 + axisHeight }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap={stacked ? "22%" : "10%"} barGap={3}>

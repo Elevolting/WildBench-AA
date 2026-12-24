@@ -59,6 +59,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
     </tr></thead>
     <tbody>{rows.map(model => {
       const measures = readMeasures(model);
+      const providerLabel = model.provider + (model.votes !== undefined ? ` · ${model.votes.toLocaleString("en-US")} 票` : "");
       const origin = model.originalMeasurement;
       const edited = hasMeasurementEdit(model);
       const identity = model.originalIdentity;
@@ -67,7 +68,7 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
       <td className={styles.placement}>{String(ranks.get(model.score)).padStart(2, "0")}</td>
       <th scope="row"><button type="button" className={table.identity}
         data-testid={`analysis-${model.selectionKey}`} data-analysis-key={model.selectionKey}
-        aria-label={`查看 ${labelFor(model)} · ${model.provider} 的模型分析`} aria-haspopup="dialog"
+        aria-haspopup="dialog"
         onKeyDown={event => {
           if ((event.key === "Enter" || event.key === " ") &&
               (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
@@ -78,9 +79,10 @@ export function PublishedRankingTable({ rows, allRows, clear, openComparison, da
           event.currentTarget.focus({ preventScroll: true });
           setAnalysis({ model, dataset, trigger: event.currentTarget });
         }}>
+        <span className="sr-only" data-export-exclude="true">查看模型分析</span>
         <ModelAttributionMark model={model} size={22} />
         <span className={styles.model}>
-          <strong>{labelFor(model)}</strong><span>{model.provider}{model.votes !== undefined && ` · ${model.votes.toLocaleString("en-US")} 票`}</span>
+          <strong>{labelFor(model)}</strong>{" "}<span>{providerLabel}</span>
         </span>
         <ChevronRight size={14} aria-hidden="true" data-export-exclude="true" />
       </button></th>

@@ -1,6 +1,13 @@
 // Offline platform-adapter tests driving the actual exportChartPng and copyChartPng entrypoints.
 // No browser, library, network, service or files written. Deliberately NOT pixel/E2E approval.
-const {test}=require("node:test"),assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs"),path=require("node:path"),ts=require("typescript");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import z from "node:zlib";
+import ts from "typescript";
+
 const root=path.resolve("src/app/builder/chart-library");
 const source=name=>global.__pngCandidate?.[name]??fs.readFileSync(path.join(root,name),"utf8");
 function pending(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
@@ -20,7 +27,7 @@ function platform(mode,opts={}){
  }
  class Img extends El{constructor(){super("img");t.images.push(this)}decode(){return t.mode==="decode"?(t.decodeHit=true,t.later.promise):Promise.resolve()}}
  function samplePixels(w,h){
-  const z=require("node:zlib"),ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=6;
+  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=6;
   const raw=Buffer.alloc((w*4+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(w*4+1)*y+1+4*x;raw.set([x%251,y%251,173,255],i);}
   const chunk=(type,data)=>{const tag=Buffer.concat([Buffer.from(type),data]),n=Buffer.alloc(4),crc=Buffer.alloc(4);n.writeUInt32BE(data.length);crc.writeUInt32BE(z.crc32(tag));return Buffer.concat([n,tag,crc]);};
   return new Blob([Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),chunk("IDAT",z.deflateSync(raw)),chunk("IEND",Buffer.alloc(0))])],{type:"image/png"});
@@ -30,7 +37,7 @@ function platform(mode,opts={}){
  if(opts.native)card.dataset.chartKind="bullet";
  if(mode==="fetch"){const i=card.appendChild(new Img());i.currentSrc="http://example.invalid/picture-selected.png";i.setAttribute("src","unused-fallback.png")}
  const doc={visibilityState:"visible",documentElement:{dataset:{pngQuality:"4",pngAspect:"original"}},styleSheets:[],fonts:{status:opts.coldFonts?"loading":"loaded",ready:Promise.resolve()},createTreeWalker(){t.fontsScans++;return {nextNode:()=>null}},
-  createElement(tag){if(tag==="template")return {content:{ownerDocument:{importNode(node){const c=new El();c.clone=true;if(t.mode==="pinned-settings"||opts.native)c.dataset={...node.dataset};node.children.forEach(old=>c.appendChild(new Img()));return c}}}};
+  createElement(tag){if(tag==="template")return {content:{ownerDocument:{importNode(node){const c=new El();c.clone=true;if(t.mode==="pinned-settings"||opts.native)c.dataset={...node.dataset};node.children.forEach(()=>c.appendChild(new Img()));return c}}}};
    if(tag==="canvas"){const c=new Canvas();t.canvases.push(c);return c}
    if(tag==="a"){const a=new El("a");a.click=()=>t.anchors.push([a.download,a.href]);return a}
    const v=new El(tag);if(tag==="div")t.stage.push(v);return v}};
@@ -40,19 +47,19 @@ function platform(mode,opts={}){
   requestAnimationFrame:fn=>{const k=++t.n;raf.set(k,1);queueMicrotask(()=>{if(raf.delete(k)){t.frames++;fn()}});return k},cancelAnimationFrame:k=>raf.delete(k),
   fetch:(url,opt)=>{t.reads.push([url,opt.signal]);if(t.mode==="head")return Promise.resolve({ok:true,json:()=>t.body.promise});return Promise.resolve({ok:true,blob:()=>t.body.promise})},
   navigator:{clipboard:{write:items=>{t.clipboard.push(items);return t.later.promise}}},ClipboardItem:class{constructor(items){this.items=items}}};
- function use(file,imports={}){const js=compiled.get(file)??ts.transpileModule(source(file),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;compiled.set(file,js);
+ function loadUnit(file,imports={}){const js=compiled.get(file)??ts.transpileModule(source(file),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;compiled.set(file,js);
   const exp={};vm.runInNewContext("(function(exports,require){"+js+"\n})",ctx)(exp,name=>{if(!Object.hasOwn(imports,name))throw Error("unexpected import "+name);return imports[name]});return exp}
- const rasterLimit=use("../../../shared/png-raster-limit.ts");
- const step=use("png-capture-step.ts"),aspect=use("png-aspect.ts",{"../../../shared/png-raster-limit":rasterLimit});
- const assets=use("png-capture-assets.ts",{"./png-capture-step":step});
+ const rasterLimit=loadUnit("../../../shared/png-raster-limit.ts");
+ const step=loadUnit("png-capture-step.ts"),aspect=loadUnit("png-aspect.ts",{"../../../shared/png-raster-limit":rasterLimit});
+ const assets=loadUnit("png-capture-assets.ts",{"./png-capture-step":step});
  const viewport={authoredCanvasRect:el=>opts.rect?.(el,t)??({width:23,height:11})};
- const layout=use("png-capture-layout.ts",{"../figure-canvas-viewport":viewport,"./png-capture-step":step,"./png-aspect":aspect});
+ const layout=loadUnit("png-capture-layout.ts",{"../figure-canvas-viewport":viewport,"./png-capture-step":step,"./png-aspect":aspect});
  // This adapter never mounts a quarter. Any accidental use of its real-DOM proof
  // must fail loudly rather than making an unverified quarter appear settled.
- const api=use("export-chart-png.ts",{"./quarter-axis-proof":{hasSettledQuarterInk(){throw Error("quarter ink is not modeled in this adapter")}},"./png-capture-layout":layout,"./png-capture-step":step,"./png-capture-assets":assets,"html-to-image":{toSvg:async(_node,options)=>{assert.ok(options.fetchRequestInit.signal instanceof AbortSignal);t.svg++;return "data:image/svg+xml,synthetic"}},
- "../figure-canvas-viewport":viewport,"./png-frame":mode==="pinned-settings"||opts.native?use("png-frame.ts",{"../../../shared/figure-frame":{frameLimits:{borderWidth:[0,16],radius:[0,80]}},"./png-aspect":aspect}):{pngFrame:()=>undefined},"./png-aspect":aspect});
- function actualHead(){return use("../studio/live-export-head.ts",{"../../../shared/import-api":{apiPrefix:"/api/v1"},"../../../shared/work-items":{itemsRoute:"/work-items"},"../../../shared/work-library":{validId:x=>x==="synthetic"||x==="card1",workRoute:"/works"},"../work-session-headers":{joinedHeaders:()=>({"X-WildBench-Library":"synthetic"})}}).verifyExportHead}
- return {t,api,card,fire,sent,actualHead,useUnit:use,setPreferences:(q,a)=>{doc.documentElement.dataset.pngQuality=q;doc.documentElement.dataset.pngAspect=a;},async clean(){await tick();assert.deepEqual(bodyEl.children,[card]);assert.ok(t.stage.every(n=>n.parentElement===null));assert.ok(t.canvases.every(c=>c.width===0&&c.height===0))}};
+ const api=loadUnit("export-chart-png.ts",{"./quarter-axis-proof":{hasSettledQuarterInk(){throw Error("quarter ink is not modeled in this adapter")}},"./png-capture-layout":layout,"./png-capture-step":step,"./png-capture-assets":assets,"html-to-image":{toSvg:async(_node,options)=>{assert.ok(options.fetchRequestInit.signal instanceof AbortSignal);t.svg++;return "data:image/svg+xml,synthetic"}},
+ "../figure-canvas-viewport":viewport,"./png-frame":mode==="pinned-settings"||opts.native?loadUnit("png-frame.ts",{"../../../shared/figure-frame":{frameLimits:{borderWidth:[0,16],radius:[0,80]}},"./png-aspect":aspect}):{pngFrame:()=>undefined},"./png-aspect":aspect});
+ function actualHead(){return loadUnit("../studio/live-export-head.ts",{"../../../shared/import-api":{apiPrefix:"/api/v1"},"../../../shared/work-items":{itemsRoute:"/work-items"},"../../../shared/work-library":{validId:x=>x==="synthetic"||x==="card1",workRoute:"/works"},"../work-session-headers":{joinedHeaders:()=>({"X-WildBench-Library":"synthetic"})}}).verifyExportHead}
+ return {t,api,card,fire,sent,actualHead,useUnit:loadUnit,setPreferences:(q,a)=>{doc.documentElement.dataset.pngQuality=q;doc.documentElement.dataset.pngAspect=a;},async clean(){await tick();assert.deepEqual(bodyEl.children,[card]);assert.ok(t.stage.every(n=>n.parentElement===null));assert.ok(t.canvases.every(c=>c.width===0&&c.height===0))}};
 }
 test("timeout at actual image-body, decode, and encoder entry cleans up and late completion cannot download",async()=>{
  for(const mode of ["fetch","decode","canvas"]){
@@ -106,7 +113,7 @@ test("batch render and retry use one frozen density and aspect despite preferenc
 
 test("oversize native paper refuses before font scans/encoding only with stable warm layout; uncertain geometry uses the original path",async()=>{
  // An actual 12,004 px edge (4x), no promotion of row counts to pixel counts.
- const tall=(el,st)=>el.clone?({width:220,height:3001}):({width:23,height:11});
+ const tall=el=>el.clone?({width:220,height:3001}):({width:23,height:11});
  for(const [opts,expectedScans,nativeHelp] of [
   [{native:true},0,true],[{native:true,coldFonts:true},1,true],[{native:true,replaced:true},1,true],
   [{native:true,moving:true},1,true],[{},1,false],

@@ -1,13 +1,14 @@
 // Runs entirely offline: real Gallery export hook, directory checks and file serializers.
 // React lifecycle, font loading, the directory transport and final browser handoff are adapters.
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { createRequire } = require("node:module");
-const ts = require("typescript");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import ts from "typescript";
 
-const builder = path.join(__dirname, "../src/app/builder");
+const loadSource = createRequire(import.meta.url);
+const builder = path.join(import.meta.dirname, "../src/app/builder");
 const compiler = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true };
 function js(file) {
@@ -25,12 +26,12 @@ async function until(ready) {
 }
 
 test("a saved JSON/SVG download belongs to the one joined-library binding that started it", async t => {
-  for (const extension of [".ts", ".tsx"]) replace(t, require.extensions, extension, (m, file) => m._compile(js(file), file));
-  replace(t, require.extensions, ".css", m => { m.exports = {}; });
-  const { bindLibrary } = require(path.join(builder, "work-session-headers"));
-  const { downloadJson } = require(path.join(builder, "download-json"));
-  const { defaultChartAppearance, serializeChartDocument } = require(path.join(builder, "../../shared/charts/chart-document"));
-  const { spec } = require(path.join(builder, "chart-library/bullet-example")).bulletExample;
+  for (const extension of [".ts", ".tsx"]) replace(t, loadSource.extensions, extension, (m, file) => m._compile(js(file), file));
+  replace(t, loadSource.extensions, ".css", m => { m.exports = {}; });
+  const { bindLibrary } = loadSource(path.join(builder, "work-session-headers"));
+  const { downloadJson } = loadSource(path.join(builder, "download-json"));
+  const { defaultChartAppearance, serializeChartDocument } = loadSource(path.join(builder, "../../shared/charts/chart-document"));
+  const { spec } = loadSource(path.join(builder, "chart-library/bullet-example")).bulletExample;
   const doc = { spec, appearance: defaultChartAppearance };
   const A = "sample-library-a", B = "sample-library-b", id = "saved-chart";
   const work = { status: "saved", dirty: false, base: { id, version: 7, body: { kind: "chart", id } } };

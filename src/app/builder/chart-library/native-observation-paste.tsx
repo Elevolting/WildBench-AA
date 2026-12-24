@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { nativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
+import { NativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
 import { bandPasteAppendIssue, parseBandObservationTable, parseObservationTable, type ObservationColumn } from "../../../shared/charts/native-observation-table";
 import b from "../builder.module.css";
 
@@ -40,7 +40,7 @@ export function NativeObservationPaste({ columns, count, bandRows, onPending, ap
     {preview.issue && <p role="alert">{preview.issue}</p>}
     {preview.rows && <p>预览 {preview.rows.length} 行 · 有效零 {cells?.filter(v => v === 0).length} 格 · 缺测 {cells?.filter(v => v === null).length} 格。</p>}
     {preview.appendIssue && <p role="status">{preview.appendIssue}</p>}
-    {nativePasteDraftActions(plan, consume)}
+    <NativePasteDraftActions plan={plan} consume={consume} />
     {info && <p role="status">{info}</p>}
   </fieldset>;
 }

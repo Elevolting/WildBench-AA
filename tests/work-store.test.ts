@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { WorkStore, restore } from "../src/backend/work-library/store";
-
-function root(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), "wildbench-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+import { temporaryWorkStores } from "./temporary-work-stores";
 
 const id = "isolated-榜单";
 const first = {
@@ -24,9 +18,8 @@ const second = {
 };
 
 test("work store: concurrent handles compare versions, replay historical operations, never overwrite", t => {
-  const dir = root(t);
-  const a = new WorkStore(dir), b = new WorkStore(dir);
-  t.after(() => { a.close(); b.close(); });
+  const { dir, open } = temporaryWorkStores(t, "wildbench-");
+  const a = open(dir), b = open(dir);
   assert.equal(a.get(id), null);
   const created = a.save(first);
   assert.equal(created.replayed, false);
@@ -42,7 +35,7 @@ test("work store: concurrent handles compare versions, replay historical operati
 });
 
 test("work store: independent Node process restart, backup snapshot, restored receipts and full JSON", t => {
-  const dir = root(t);
+  const { dir, open } = temporaryWorkStores(t, "wildbench-");
   const live = join(dir, "live"), recovered = join(dir, "restored");
   const child = spawnSync(process.execPath, ["-e", `
     const { WorkStore } = require(process.argv[1]);
@@ -53,8 +46,7 @@ test("work store: independent Node process restart, backup snapshot, restored re
   `, require.resolve("../src/backend/work-library/store"), live, JSON.stringify(first), JSON.stringify(second)],
   { encoding: "utf-8" });
   assert.equal(child.status, 0, child.stderr);
-  const db = new WorkStore(live);
-  t.after(() => db.close());
+  const db = open(live);
   const expected = { id, version: 2, body: second.body };
   assert.deepEqual(db.get(id), expected);
   const backup = db.backup();
@@ -62,8 +54,7 @@ test("work store: independent Node process restart, backup snapshot, restored re
   assert.notEqual(backup, db.backup());
   db.save({ ...first, baseVersion: 2, operationId: "op-3" });
   restore(backup, recovered);
-  const restored = new WorkStore(recovered);
-  t.after(() => restored.close());
+  const restored = open(recovered);
   assert.deepEqual(restored.list(), [expected]);
   assert.deepEqual(restored.save(second), { snapshot: expected, replayed: true });
   assert.throws(() => restore(backup, live), { code: "INVALID" });
@@ -72,10 +63,9 @@ test("work store: independent Node process restart, backup snapshot, restored re
 });
 
 test("work store: reject ambiguous identities, lossy JSON, relative directories and unrelated files", t => {
-  const dir = root(t);
+  const { dir, open } = temporaryWorkStores(t, "wildbench-");
   assert.throws(() => new WorkStore("relative"), { code: "INVALID" });
-  const db = new WorkStore(join(dir, "live"));
-  t.after(() => db.close());
+  const db = open(join(dir, "live"));
   for (const invalid of [{ id: "other" }, { operationId: " " }, { baseVersion: -1 },
     { baseVersion: 0.1 }, { body: { id, score: NaN } }, { body: { id, missing: undefined } }]) {
     assert.throws(() => db.save({ ...first, ...invalid }), { code: "INVALID" });
@@ -89,9 +79,8 @@ test("work store: reject ambiguous identities, lossy JSON, relative directories 
 });
 
 test("work store: eight synchronized connections produce exactly one winner per base version", async t => {
-  const dir = root(t);
-  const db = new WorkStore(dir);
-  t.after(() => db.close());
+  const { dir, open } = temporaryWorkStores(t, "wildbench-");
+  const db = open(dir);
   db.save(first);
   const gate = new Int32Array(new SharedArrayBuffer(8));
   const workers = Array.from({ length: 8 }, (_, index) => new Promise<string>((resolve, reject) => {

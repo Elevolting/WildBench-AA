@@ -8,6 +8,8 @@ import {
  loadNativePublicationIndex, loadNativePublicationPreview, loadNativePublicationReceipt,
  requestNativePublication, verifyNativePublication, saveNativePublicationFile,
 } from "./native-chart-publication-client";
+import controls from "../builder.module.css";
+import dialogStyles from "../editor-dialog.module.css";
 import styles from "./native-chart-publication-panel.module.css";
 
 export function NativeChartPublicationPanel({owner,alive,disabled,canPublish}:{owner:NativePublicationOwner;alive:()=>boolean;disabled:boolean;canPublish:boolean}){
@@ -34,14 +36,7 @@ export function NativeChartPublicationPanel({owner,alive,disabled,canPublish}:{o
    try{saved=getNativePublicationPending(owner);if(!valid(token))return;setStorageBlocked(false);}
    catch{if(!valid(token))return;setStorageBlocked(true);setMessage("本地待核记录无法安全读取。仍可只读历史，但本次禁止保存。");}
    if(!valid(token))return;setPending(saved);
-   let idx:NativePublicationIndex;
-   try{idx=await loadNativePublicationIndex(owner,signal);}
-   catch(e){
-     if(!canPublish&&e instanceof NativePublicationHttpError&&e.status===404&&valid(token)){
-       setMessage("当前图型不能新建原生数据快照；未找到可读历史。");return;
-     }
-     throw e;
-   }
+   const idx=await loadNativePublicationIndex(owner,signal);
    if(!valid(token))return;setIndex(idx);
    if(!canPublish||idx.publications.some(p=>p.version===owner.version))return;
    const pre=await loadNativePublicationPreview(owner,signal);
@@ -107,10 +102,10 @@ export function NativeChartPublicationPanel({owner,alive,disabled,canPublish}:{o
  }
  const shownGeneration=generation.current;
  return <>
-   <button id="native-chart-local-publication" type="button" aria-haspopup="dialog" aria-controls="native-chart-publication-dialog" className={styles.launch} disabled={disabled} onClick={begin}>{canPublish?"本地数据快照":"本地数据快照历史"}</button>
-   {open&&<dialog id="native-chart-publication-dialog" ref={dialog} className={styles.dialog} aria-label="原生图表本地数据快照" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
-    <header><h3>原生图表 · 本地数据快照</h3><button type="button" onClick={close} disabled={busy}>关闭</button></header>
-    <p>只保存到当前已加入的本地工作库，不上传、不向外发布。此为固定数据快照，不是作者外观的整图冻结；原作品 JSON 和图片仍独立保留。</p>
+   <button id="native-chart-local-publication" type="button" aria-haspopup="dialog" aria-controls="native-chart-publication-dialog" className={controls.iconBtn} disabled={disabled} onClick={begin}>{canPublish?"本地数据快照":"本地数据快照历史"}</button>
+   {open&&<dialog id="native-chart-publication-dialog" ref={dialog} className={`${dialogStyles.panel} ${controls.formControls} ${styles.dialog}`} aria-label="原生图表本地数据快照" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+    <header><h2>本地数据快照</h2><button type="button" id="native-publication-close" onClick={close} disabled={busy}>关闭</button></header>
+    <p>{canPublish ? "快照只保存在当前工作库，记录已确认的图表数据。要保留整图外观，请另存作品 JSON 或导出图片。" : "当前图型仅可查看和下载以前保存的数据快照。"}</p>
     {preview&&<section aria-label="即将保存的精确数据" id="native-publication-preview" data-version={preview.version} data-schema={preview.schema} data-digest={preview.digest}>
      <h4>源版本 v{preview.version} · 库格式 {preview.schema}</h4>
      <p>{preview.snapshot.chart.kind==="histogram"?"只包括分箱边界、频数、上下溢、缺测和总数，不含单条原值、姓名或厂商。":"包括可见的观测名称、厂商、原观测数值和适用的区间/断点；保留作者录入顺序。"} 不包含作品标题、说明、来源链接、私有行 ID 或样式字段。</p>
@@ -124,8 +119,10 @@ export function NativeChartPublicationPanel({owner,alive,disabled,canPublish}:{o
       <button type="button" disabled={busy} onClick={()=>void task(verifyPending)}>仅只读核对原发布</button>
       <button type="button" disabled={busy} onClick={()=>{if(!alive()||!window.confirm("仅放弃本浏览器待核记录，不会撤销已经保存的快照。确认？"))return;try{setNativePublicationPending(owner);setPending(undefined);void task(refresh);}catch{setMessage("无法更新待核记录。");}}}>放弃本地待核记录</button>
     </section>}
-    <button type="button" disabled={busy} onClick={()=>void task(refresh)}>只读刷新预览与历史</button>
-    {index&&<section aria-label="本地快照历史"><h4>不可变数据快照历史</h4>{index.publications.length===0?<p>尚未保存本地图表数据快照。</p>:<ul>{index.publications.map(p=><li key={p.version}><button type="button" disabled={busy} onClick={()=>selectHistory(p)}>第 {p.edition} 版 · 源 v{p.version} · {p.publishedAt}</button></li>)}</ul>}</section>}
+    <button type="button" id="native-publication-refresh" disabled={busy} onClick={()=>void task(refresh)}>
+      {canPublish ? "刷新预览与历史" : "刷新快照历史"}
+    </button>
+    {index&&<section id="native-publication-history" aria-label="本地快照历史"><h4>快照历史</h4>{index.publications.length===0?<p>尚未保存本地图表数据快照。</p>:<ul>{index.publications.map(p=><li key={p.version}><button type="button" disabled={busy} onClick={()=>selectHistory(p)}>第 {p.edition} 版 · 源 v{p.version} · {p.publishedAt}</button></li>)}</ul>}</section>}
     {receipt&&<section aria-label="已核实快照" id="native-publication-result" data-id={receipt.id} data-version={receipt.version} data-digest={receipt.digest} data-edition={receipt.edition}><h4>第 {receipt.edition} 版 · 源 v{receipt.version}</h4><code>{receipt.digest}</code><pre>{nativeVisibleBody(receipt.snapshot)}</pre>
       <button id="native-publication-download" type="button" disabled={busy} onClick={()=>{if(!lock.current&&valid(shownGeneration))saveNativePublicationFile(receipt);}}>下载固定数据 JSON · 第 {receipt.edition} 版（源 v{receipt.version}）</button></section>}
     <p role="status">{busy?"正在核对，勿重复操作。":message}</p>

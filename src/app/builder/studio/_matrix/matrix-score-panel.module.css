@@ -4,9 +4,15 @@
   gap: 12px;
 }
 .toolbar, .panel header { justify-content: space-between; }
-.toolbar { flex-wrap: wrap; gap: 6px 12px; }
+.toolbar { flex-wrap: wrap; gap: 6px; --tool-height: 36px; }
 .toolbar > small { min-width: 0; flex: 1 1 215px; }
-.trigger, .panel header button, .controls select {
+.toolbar > div[data-export-exclude] { display: contents; }
+.toolbar > div > button[aria-pressed="true"] { color: var(--accent-plum); background: var(--accent-tint); }
+@media (max-width: 760px) {
+  .toolbar > small { flex-basis: 100%; }
+  .toolbar > button, .toolbar > div > button { flex: 1; min-height: 44px; }
+}
+.panel header button, .controls select {
   min-height: 36px;
   border-radius: 9px;
   cursor: pointer;
@@ -14,9 +20,8 @@
   background: var(--control);
   font-size: 13px;
 }
-.trigger { padding: 0 12px; font-weight: 550; }
-.trigger:hover, .panel header button:hover, .controls select:hover { background: var(--control-hover); }
-.trigger:focus-visible, .panel :is(button, select):focus-visible {
+.panel header button:hover, .controls select:hover { background: var(--control-hover); }
+.panel :is(button, select):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

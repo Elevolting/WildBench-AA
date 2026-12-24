@@ -121,7 +121,7 @@ export function MatrixColumnInspector({ visuals, draftId, actions }: {
             显示加权分列
           </label>
         </div>
-        <p className={styles.note}>
+        <p className={styles.scoreCaption}>
           {completeOnly && "仅正权重计分列全部有值的行参与综合排名和综合分计算。"}
           {!isNormalizedWeighted
             ? "当前启用基准同单位且均为越高越好，按权重直接计算加权均分；拖至 0 可临时剔除该基准。"

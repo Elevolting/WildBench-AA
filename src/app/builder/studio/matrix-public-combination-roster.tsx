@@ -1,15 +1,9 @@
-import { participantSettingView } from "../../../shared/astra-standard-identity";
 import { formatExactValue } from "../../../shared/charts/chart-spec";
 import { nativeDisplayFormat, nativeFormatNotice } from "../../../shared/charts/native-unit-display";
-import type { PublicComposition } from "../../../shared/public-participant";
+import { publicCompositionCaption } from "../../../shared/public-participant";
+export { publicCompositionCaption };
 import type { CombinationMatrixPublication } from "../../../shared/public-combination-matrix";
 const formatLabel={number:"数值",usd:"美元样式",percent:"百分比样式",date:"日期"};
-const modeLabel={solo:"单项",sequence:"顺序协作",router:"路由协作",parallel:"并行协作"};
-const modeJoin={solo:"",sequence:" → ",router:" ／ ",parallel:" ＋ "};
-export function publicCompositionCaption(composition:PublicComposition,name:string){
-  return modeLabel[composition.mode]+(composition.displayName!==name?" · "+composition.displayName:"")+"："+composition.members.map(m=>
-    [m.kind==="harness"?"Harness":"模型",m.name,m.role,m.version&&`版本 ${m.version}`,participantSettingView(m, "档位").caption,m.serviceTier&&`服务层 ${m.serviceTier}`].filter(Boolean).join(" · ")).join(modeJoin[composition.mode]);
-}
 /** Read-only public raw values: registered unit and participation are separate from
  * display aliases. No weighted score, derived gain, colour emphasis, or private source. */
 export function MatrixPublicRoster({snapshot}:{snapshot:CombinationMatrixPublication}){

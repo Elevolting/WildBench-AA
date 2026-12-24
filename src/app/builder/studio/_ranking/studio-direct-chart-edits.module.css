@@ -88,6 +88,10 @@
   justify-content: flex-start;
 }
 
+@media (max-width: 760px), (pointer: coarse) {
+  .actions > button, .dialog input { min-height: 44px; }
+}
+
 @media (max-width: 680px) {
   .dialog {
     inset: auto 0 max(9px, env(safe-area-inset-bottom));

@@ -9,6 +9,7 @@ import { preventRepeatedBoardAction } from "./board-action";
 import { confirmWorkspaceExit, hasUnsavedChanges } from "./use-unsaved-warning";
 import { commandBlocked, type Destination } from "./workspace-commands";
 import { WorkspaceCommandPanel } from "./workspace-command-panel";
+import { useToolDisclosure } from "./compact-tools";
 import { ChartFontSelect } from "./chart-font-select";
 import { PngAspectSelect } from "./png-aspect-select";
 import { PngQualitySelect } from "./png-quality-select";
@@ -46,6 +47,20 @@ export function WorkspaceMain({ className, children }: { className: string; chil
   return <main className={className} lang="zh-CN" onKeyDownCapture={preventRepeatedBoardAction}>{children}</main>;
 }
 
+export function WorkspaceHeading({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className={styles.headingBand}>
+    <div className={styles.heading}>
+      <div>
+        <div className={styles.sectionTitleRow}>
+          <span className={styles.sectionSquare} aria-hidden="true" />
+          <h1>{title}</h1>
+        </div>
+        {children}
+      </div>
+    </div>
+  </div>;
+}
+
 export function WorkspaceHeader({
   current,
   guardStudioExit = false,
@@ -65,8 +80,8 @@ export function WorkspaceHeader({
   pendingWritesAction?: () => readonly Promise<boolean>[];
   commandBusyAction?: () => boolean;
 }) {
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const toolsPanel = useRef<HTMLDivElement>(null);
+  const tools = useToolDisclosure("workspace-tools");
+  const { ref: toolsPanel, "data-expanded": toolsOpen } = tools.group;
   const themeRail = useRef<HTMLSpanElement>(null);
   const themeSun = useRef<HTMLElement>(null);
   const themeMoon = useRef<HTMLElement>(null);
@@ -137,7 +152,7 @@ export function WorkspaceHeader({
   useLayoutEffect(() => {
     const panel = toolsPanel.current;
     if (toolsOpen && panel) return retainEntrance(panel);
-  }, [toolsOpen]);
+  }, [toolsOpen, toolsPanel]);
 
   useLayoutEffect(() => {
     check.current = hasUnsavedChangesAction;
@@ -213,11 +228,8 @@ export function WorkspaceHeader({
         {current !== "models" && (
           <button
             type="button"
-            id="workspace-tools-toggle"
+            {...tools.button}
             className={styles.toolsToggle}
-            aria-expanded={toolsOpen}
-            aria-controls="workspace-tools"
-            onClick={() => setToolsOpen((open) => !open)}
           >
             工具 <ChevronDown size={15} aria-hidden="true" />
           </button>
@@ -252,12 +264,10 @@ export function WorkspaceHeader({
         </div>
         {current !== "models" && (
           <div
-            id="workspace-tools"
-            ref={toolsPanel}
+            {...tools.group}
             className={`${styles.actions} ${motion.expandedPanel}`}
             role="group"
             aria-label="当前页面工具"
-            data-expanded={toolsOpen}
           >
             <ChartFontSelect onPreferenceFailure={preferenceFailed} />
             <PngQualitySelect onPreferenceFailure={preferenceFailed} />

@@ -5,8 +5,7 @@
 .selectionPanel label { display: flex; gap: 8px; align-items: center; min-height: 26px; }
 .selectionPanel button { text-align: left; color: var(--accent); cursor: pointer; }
 .selectionPanel > input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
-.content { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 16px 0 48px; }
-.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
+.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
 .navigation {
   display: grid;
   gap: 12px;
@@ -43,16 +42,12 @@
 .navigation button:active { transform: scale(0.98); }
 .groupPicker button { border-color: var(--line); background: var(--surface); }
 .groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; opacity: 0.72; }
-.groupPicker button[aria-pressed="true"] {
-  background: #171a24;
-  color: var(--surface);
-  border-color: #171a24;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
-}
-.releasePicker button[aria-pressed="true"], .navGroup button[aria-current="true"] {
+.groupPicker button[aria-pressed="true"],
+.releasePicker button[aria-pressed="true"],
+.navGroup button[aria-current="true"] {
   background: var(--accent-tint);
+  color: var(--selected-ink);
   border-color: #d5c2ff;
-  color: #5b21b6;
   font-weight: 600;
 }
 .card {
@@ -106,8 +101,20 @@
 .titleMarker { display: inline-block; vertical-align: middle; margin-inline-end: 8px; }
 .cardHead h2 > span, .card .titleMarker { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.cardHeadTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cardHeadTools :is(button, select) { min-height: 36px; }
+.cardHeadTools {
+  --tool-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.cardHeadTools > button[aria-expanded="true"] {
+  background: var(--accent-tint);
+  color: var(--selected-ink);
+  border-color: var(--accent);
+}
 .cardImageError {
   box-sizing: border-box;
   flex: 0 0 100%;
@@ -258,7 +265,7 @@
 .matrix tbody th { overflow-wrap: anywhere; text-align: left; font-weight: 600; background: var(--control); }
 .matrix tbody th > span { display: inline-grid; margin-right: 5px; vertical-align: middle; }
 .matrix td { text-align: center; font-variant-numeric: tabular-nums; }
-.matrix td span { display: block; color: var(--muted); }
+.matrix td > span { display: block; color: var(--ink-secondary); }
 .matrix[data-rank-tint] td :is(b, span) { color: var(--ink); }
 .rankColumnUnit { display: block; color: var(--muted); font-size: .9em; font-weight: 500; }
 .matrix td b { font-weight: 700; color: var(--ink-secondary); }
@@ -305,7 +312,6 @@
 .rankTooltip { position: absolute; right: 17px; top: 22px; pointer-events: none; z-index: 3; }
 
 @media (max-width: 985px) {
-  .content { width: calc(100% - 32px); }
   .dashboard { gap: 16px; }
 }
 
@@ -325,11 +331,11 @@
 }
 
 @media (max-width: 690px) {
-  .content { width: calc(100% - 24px); }
   .navigation { gap: 8px; padding: 10px; }
   .releasePicker { padding-bottom: 8px; }
-  .navigation button, .cardHeadTools :is(button, select) { min-height: 40px; }
-  .navigation button { padding-inline: 9px; }
+  .navigation button { min-height: 44px; padding-inline: 7px; }
+  .groupPicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .groupPicker button { text-align: center; font-size: 12px; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cardHead { padding-inline: 15px; }
   .plot { height: 350px; }
@@ -352,9 +358,8 @@
 }
 
 :global(html[data-ui-theme="dark"]) .navigation :is(button[aria-pressed="true"], button[aria-current="true"]) {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-  color: var(--accent-plum);
+  background: var(--selected-fill);
+  border-color: var(--action-edge);
 }
 
 :global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"],
@@ -368,35 +373,25 @@
   color-scheme: dark;
 }
 
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] :is(button, select) {
-  background: var(--control);
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] button:hover:not(:disabled) {
-  background: var(--control-hover);
-}
-
 .shareDetail { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .shareDetail caption { text-align: left; padding: 8px; font-weight: 650; }
 .shareDetail th, .shareDetail td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
 .shareDetail th:first-child { text-align: left; }
 .shareDetail small { display: block; color: var(--muted); font-size: 11px; }
 
-.joined {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
-  margin-bottom: 12px; color: var(--ink-secondary); font-size: 13px;
+.joined label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.joined select { min-width: 0; max-width: min(100%, 330px); }
+.joined details { min-width: 0; max-width: 100%; }
+.joined summary {
+  color: var(--ink-secondary);
+  padding: 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
 }
-.joined label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
-.joined select { max-width: min(100%, 330px); }
-.joined button {
-  border: 1px solid var(--line); border-radius: 7px;
-  padding: 6px 10px; color: var(--ink); background: var(--surface);
-}
-.joined button:enabled:not([aria-disabled="true"]):hover { border-color: var(--accent); cursor: pointer; }
-.joined button:is(:disabled, [aria-disabled="true"]) { opacity: .5; }
+.joined summary:hover { background: var(--action-hover); }
+.joined details[open] { flex-basis: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.joined details[open] summary { margin-bottom: 6px; }
 .joined span { overflow-wrap: anywhere; }
 .joined [data-state="conflict"], .joined [data-state="failed"] { color: var(--danger, #b45309); }
 :global(html[data-ui-theme="dark"]) .joined :is([data-state="conflict"], [data-state="failed"]) {
@@ -461,9 +456,40 @@
 .card[data-figure-frame][data-frame-title="normal"] { --gallery-title-size: 24px; }
 
 /* Keep the gallery's own actions outside the authored paper. */
-.frameTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.frameTools .cardHeadTools { flex: 1 1 24rem; min-width: 0; }
-.frameTools :is(button, select) { max-width: 100%; }
+.frameTools {
+  --tool-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.frameTools .cardHeadTools { display: contents; }
+.frameTools > :is(button, select) { max-width: 100%; }
+
+@media (max-width: 760px) {
+  .cardHeadTools, .frameTools { --tool-height: 44px; }
+  .joined > label { flex-basis: 100%; }
+  .joined > label select { flex: 1; width: 0; max-width: none; }
+  .joined > button, .frameTools > button, .cardHeadTools > button {
+    flex: 1 1 auto;
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .joined > details summary { min-height: 44px; padding: 10px 3px; }
+  .joined > details[open] > * + * { margin-top: 8px; }
+  .joined > details[open] label { align-items: stretch; flex-direction: column; gap: 4px; }
+  .joined > details[open] select { max-width: 100%; }
+  .editSuffix { display: none; }
+}
+@media (max-width: 359px) {
+  .frameTools, .cardHeadTools, .groupPicker { gap: 4px; }
+  .frameTools > button, .cardHeadTools > button { padding-inline: 5px; }
+  .groupPicker button { padding-inline: 2px; }
+  .groupPicker button span { display: none; }
+}
+
 .card[data-figure-frame] .cardHead { padding: 0 0 8px; }
 .card[data-figure-frame] .cardHead > div { min-width: 0; }
 .card[data-figure-frame] .cardBody { padding-inline: 0; }
@@ -544,6 +570,23 @@
   justify-content: flex-end;
 }
 
+.observationRoster {
+  max-height: 30dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.observationRoster > label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.observationRoster > label + label { border-top: 1px solid var(--soft-line); }
+.observationRoster label:has(input:checked) { background: var(--accent-tint); color: var(--selected-ink); }
+.observationRoster input { flex: none; accent-color: var(--accent); }
 .editableCopyRoster {
   max-height: 27vh;
   overflow: auto;
@@ -555,16 +598,42 @@
   color: var(--muted, CanvasText);
 }
 
-.titleQuickEdit {
-  margin-block-start: .35rem;
-  min-block-size: 44px;
-  padding: .25rem .6rem;
-  border: 1px solid var(--line);
-  background: var(--control);
-  color: var(--ink);
-  border-radius: .45rem;
+.paperTools {
+  --tool-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 12.5px;
 }
-.titleQuickEdit:disabled { opacity: .55; }
+
+.paperTools:empty { display: none; }
+.paperTools > *, .paperTools .selectionPanel { min-width: 0; max-width: 100%; }
+.paperTools > :has(.modelSelection[open], .inlineTitleForm) { flex-basis: 100%; }
+.paperTools .modelSelection, .paperTools .inlineNote { margin: 0; padding: 0; }
+.paperTools .inlineNote { color: var(--muted); font: inherit; }
+.paperTools label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.paperTools select, .paperTools input:not([type="checkbox"]), .paperTools .modelSelection summary {
+  min-height: var(--tool-height);
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 9px;
+  align-content: center;
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  background: var(--action-fill);
+  box-shadow: none;
+}
+.paperTools .modelSelection summary:hover { background: var(--action-hover); }
+.paperTools .selectionPanel :is(label, button) { min-height: var(--tool-height); overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .paperTools { --tool-height: 44px; gap: 6px; }
+  .paperTools .modelSelection summary { padding-inline: 6px; font-size: 12px; }
+}
+
 .inlineTitleForm { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .inlineTitleForm > textarea { min-inline-size: 10ch; flex: 1 1 100%; font: inherit; resize: vertical; }
 .inlineTitleForm > :where(textarea, button) {
@@ -577,7 +646,7 @@
   color: var(--ink);
 }
 .inlineTitleForm .inlineTitleLabel { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
-.inlineTitleForm > button:last-child:enabled { background: var(--accent); color: var(--accent-ink, white); }
+.inlineTitleForm > button:last-child:enabled { background: var(--accent); color: var(--ui-on-accent, white); }
 
 .inlineTitleHint { flex: 1 1 100%; color: var(--muted); }
 .authoredTitleBreaks { min-inline-size: 0; font: inherit; white-space: pre-line; overflow-wrap: anywhere; }

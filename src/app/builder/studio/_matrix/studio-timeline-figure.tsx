@@ -23,7 +23,7 @@ export const StudioTimelineFigure = forwardRef<HTMLElement, { snapshot: Timeline
     </header>
     <div className={paint.rows}>
       {rows.map(({ id, row, origin, value }) => <section key={id} className={paint.record}>
-        <p className={paint.recordName}><strong>{row.name}</strong> · {row.provider} · 系列 {origin.series}</p>
+        <p><strong>{row.name}</strong> · {row.provider} · 系列 {origin.series}</p>
         <p className={paint.sourceMark}>系列首条：第 {origin.firstObservation} 条 · {origin.sourceObservation === null
           ? "此时刻没有原观测" : "此时刻原观测第 " + origin.sourceObservation + " 条"}</p>
         <div className={paint.paired}>

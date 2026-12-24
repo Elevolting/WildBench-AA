@@ -6,7 +6,10 @@ import { catalogState, useCatalogState, refreshCatalog, undoCatalog } from "./jo
 import { downloadJson } from "./download-json";
 import { saveFeedback } from "./save-feedback";
 import { useUnsavedWarning } from "./use-unsaved-warning";
+import { Download, RefreshCw, Undo2 } from "lucide-react";
+import { pinWorkDestination } from "./work-session-headers";
 import styles from "./builder.module.css";
+import panel from "./model-library.module.css";
 
 export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
   const state = useCatalogState();
@@ -20,7 +23,7 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
     status === "saved" && (!state.modelId || !state.version) ? "idle" : status, {
     review: state.receiptUnknown || Boolean(state.recovery),
   });
-  return <div className={styles.notice}>
+  return <div className={`${styles.workTools} ${panel.catalogTools}`}>
     {(state.sources.length > 0 || state.batch) && <label>资料来源{" "}
       <select id="joined-catalog-select" value={state.batch} className={styles.toolSelect}
         disabled={disabled || state.pending} onChange={event => {
@@ -37,7 +40,7 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
         state.error ? (state.readFeedback === "read-failed" ? "读取失败" : feedback.caption) + " · " + state.error :
         (state.modelId ? "模型卡库 · v" + state.version : "仅厂商资料") + (feedback.caption ? " · " + feedback.caption : "")}
     </span>{" "}
-    <button type="button" id="joined-catalog-refresh" disabled={disabled || (state.pending && !manualRefresh)}
+    <button type="button" className={styles.iconBtn} id="joined-catalog-refresh" disabled={disabled || (state.pending && !manualRefresh)}
       aria-disabled={manualRefresh || undefined} aria-busy={manualRefresh || undefined}
       style={manualRefresh ? { cursor: "progress" } : undefined}
       onKeyDown={event => {
@@ -47,25 +50,26 @@ export function JoinedCatalogControls({ disabled }: { disabled?: boolean }) {
         if (!state.recovery || window.confirm("重新读取将清除待下载的冲突稿，确认继续？")) {
           void refreshCatalog(undefined, "button").catch(() => {});
         }
-      }}>刷新模型和厂商</button>{" "}
-    <button type="button" id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
+      }}><RefreshCw size={14} /> 刷新模型和厂商</button>{" "}
+    <button type="button" className={styles.iconBtn} id="joined-catalog-undo" disabled={disabled || state.pending || !state.undo || !!state.recovery}
       onClick={event => {
         const button = event.currentTarget;
+        const current = pinWorkDestination(state.library);
         const restore = document.activeElement === button && state.undo?.id === state.modelId;
         void undoCatalog().catch(() => {}).then(() => {
           if (!restore) return;
           requestAnimationFrame(() => {
-            if (!button.isConnected || catalogState()?.library !== state.library ||
+            if (!button.isConnected || !current() || catalogState()?.library !== state.library ||
                 (document.activeElement !== document.body && document.activeElement !== button)) return;
             const target = button.disabled ? document.getElementById("joined-catalog-status") : button;
             target?.focus({ preventScroll: true });
           });
         });
-      }}>撤销上次修改</button>{" "}
-    <button type="button" id="joined-catalog-export" disabled={state.pending || !state.modelId || !!state.error}
+      }}><Undo2 size={14} /> 撤销上次修改</button>{" "}
+    <button type="button" className={styles.iconBtn} id="joined-catalog-export" disabled={state.pending || !state.modelId || !!state.error}
       title={state.error ? "请先核对待稿或刷新模型卡库后再导出。" : undefined}
-      onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}>导出模型卡</button>
-    {state.recovery && <button type="button" id="joined-catalog-recovery"
+      onClick={() => downloadJson(state.models, state.modelId + "-v" + state.version + ".json")}><Download size={14} /> 导出模型卡</button>
+    {state.recovery && <button type="button" className={styles.iconBtn} id="joined-catalog-recovery"
       onClick={() => downloadJson(state.recovery, "catalog-unsaved.json")}>下载未保存稿</button>}
     {!state.pending && <ProviderBackups key={state.library + "." + state.batch}
       library={state.library} batch={state.batch} />}

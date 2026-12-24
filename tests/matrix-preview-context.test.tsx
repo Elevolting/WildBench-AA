@@ -40,11 +40,14 @@ test("ordinary matrix preview renders keyboard targets without changing raw labe
   const draft=plain(),snapshot=JSON.stringify(draft);
   const properties={open:()=>assert.fail("SSR must not activate a property"),selected:{kind:"column",columnId:"column-second"}} as const;
   const live=renderToStaticMarkup(<Preview draft={draft} properties={properties}/>);
-  assert.match(live,/aria-label="选择整张数值表属性"/);
+  assert.match(live,/aria-label="模型 \/ 配置 · 选择整张数值表属性"/);
+  assert.match(live,/id="studio-matrix-table-properties"/);
+  assert.match(live,/data-testid="studio-matrix-column-properties-column-second"/);
   assert.match(live,/aria-label="选择指标列属性：有效时窗" aria-pressed="true">有效时窗<\/button>/);
   assert.match(live,/aria-label="选择指标列属性：原始等待" aria-pressed="false">原始等待<\/button>/);
   assert.ok(live.includes(">0<")&&live.includes(">—<"));
   const sample=renderToStaticMarkup(<Preview draft={draft} properties={properties} sample/>);
+  assert.doesNotMatch(sample,/studio-matrix-(table|column)-properties/);
   assert.ok(!sample.includes("选择整张数值表属性")&&!sample.includes("选择指标列属性"));
   assert.ok(sample.includes("有效时窗")&&sample.includes(">—<"));
   assert.equal(JSON.stringify(draft),snapshot);

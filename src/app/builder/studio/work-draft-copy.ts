@@ -1,5 +1,5 @@
 import { normalizeDocument, type Item } from "../../../shared/work-items";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { workClient, WorkConflict } from "./work-client";
 
 export function verifyCopyLibrary(library: string) {
@@ -14,7 +14,7 @@ export function prepareCopyVersion(library: string, item: Item, text: string) {
   // Local validation cannot lose an ACK. Keep its errors editable, and pass
   // the original text to save() so normalization happens only once per path.
   const expected = normalizeDocument(item.body.kind, text);
-  const verify = () => verifyCopyLibrary(library);
+  const verify = pinWorkVisit(library || undefined);
   return async (): Promise<Item> => {
     verify();
     if (item.id !== item.body.id) throw new WorkConflict("副本标识不一致。");

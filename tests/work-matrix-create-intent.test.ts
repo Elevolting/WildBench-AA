@@ -199,6 +199,15 @@ for (const mode of ["peer", "trash", "foreign", "source"]) test("Center matrix: 
   assert.deepEqual(pending(), old);
 });
 
+test("Center matrix: a new visit to the same library cannot finish an old creation", async t => {
+  const { library, commit, values, puts, opened } = fixture(t);
+  const saving = commit(undefined, input("create"));
+  bindLibrary("other");
+  bindLibrary(library);
+  await assert.rejects(saving, /工作库/);
+  assert.deepEqual([values.size, puts.length, opened.length], [0, 0, 0]);
+});
+
 test("Center matrix: storage and lock exclusion, changed library, stale dismissal", async t => {
   const { state, library, pending, puts, commit, values } = fixture(t);
   state.quota = true;

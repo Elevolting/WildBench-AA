@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isValidElement, type MouseEvent, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { galleryRecoveryRecords } from "../src/app/builder/chart-library/gallery-recovery-records";
+import { GalleryRecoveryRecords } from "../src/app/builder/chart-library/gallery-recovery-records";
 import type { CopyIntent } from "../src/app/builder/chart-library/chart-copy-intent";
 import type { ChartEdit } from "../src/app/builder/chart-library/theme-recovery";
 
-type Options = Parameters<typeof galleryRecoveryRecords>[0];
+type Options = Parameters<typeof GalleryRecoveryRecords>[0];
 type Action = (event: MouseEvent<HTMLButtonElement>) => void;
 function button(node: ReactNode, id: string): Action | undefined {
   if (Array.isArray(node)) return node.map(child => button(child, id)).find(Boolean);
@@ -32,7 +32,7 @@ test("recovery records keep their own version/operation, and confirmation rechec
     shared: { read: () => live, preview: () => assert.fail(), reviewTemplate: () => assert.fail(), checkCopy: () => assert.fail(),
       abandonCopy: record => { assert.equal(record, copy); calls.push("abandon"); }, reviewEdit: () => assert.fail(), retryEdit: () => assert.fail(),
       discardEdit: record => { assert.equal(record, edit); calls.push("discard"); return true; } } };
-  const view = galleryRecoveryRecords(scope), html = renderToStaticMarkup(view);
+  const view = GalleryRecoveryRecords(scope), html = renderToStaticMarkup(view);
   assert.match(html, /data-copy-id="copy-a"/); assert.match(html, /data-operation-id="edit-intent"/);
   assert.match(html, /图表标题：旧名 → 新名/);
   const click = (id: string) => {

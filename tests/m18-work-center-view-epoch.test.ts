@@ -7,11 +7,12 @@ import {watchNaturalCanvasScroll} from "../src/app/builder/natural-canvas-scroll
 import {workDirectoryConfirmsChart,workNativeCanvasOwner} from "../src/app/builder/studio/work-native-chart-canvas-owner";
 
 test("delayed WorkCenter native scroll and already-armed zoom cannot outlive A→B→A without relying on a React render",()=>{
+  type ScrollEvent = { type: string; isTrusted: boolean; target: Surface };
   class Surface {
     clientWidth=858;clientHeight=455;scrollWidth=858;scrollHeight=1000;scrollLeft=0;scrollTop=0;
-    callbacks=new Map<string,Set<(e:any)=>void>>();
-    addEventListener(n:string,f:(e:any)=>void){if(!this.callbacks.has(n))this.callbacks.set(n,new Set());this.callbacks.get(n)!.add(f);}
-    removeEventListener(n:string,f:(e:any)=>void){this.callbacks.get(n)?.delete(f);}
+    callbacks=new Map<string,Set<(e:ScrollEvent)=>void>>();
+    addEventListener(n:string,f:(e:ScrollEvent)=>void){if(!this.callbacks.has(n))this.callbacks.set(n,new Set());this.callbacks.get(n)!.add(f);}
+    removeEventListener(n:string,f:(e:ScrollEvent)=>void){this.callbacks.get(n)?.delete(f);}
     matches(){return false;}contains(t:unknown){return t===this;}
     fire(n:string,props:Record<string,unknown>={}){for(const f of this.callbacks.get(n)??[]) f({isTrusted:true,type:n,target:this,...props});}
   }

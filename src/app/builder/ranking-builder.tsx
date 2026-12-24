@@ -87,7 +87,7 @@ function RankingOverview({ example, query, snapshot }: {
             {!shared && (store.directory ?? store.boards).some(board => board.id === HISTORICAL_EXAMPLE_WORK) &&
               <button id="builder-open-dated-copy" type="button" disabled={changingBoard}
                 onClick={() => void handleApplyPreset(datedIntelligencePreset)}>打开新版副本</button>}
-            <button id="builder-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
+            <button id="builder-provider-lib" type="button" aria-haspopup="dialog" aria-expanded={providerLibOpen} onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>
             <button id="builder-edit-board" type="button" disabled={editingBlocked} className={styles.darkBtn} onClick={openEditor}>
@@ -117,9 +117,7 @@ function RankingOverview({ example, query, snapshot }: {
                 onChange={event => { void switchRanking(event.target.value); }}
               >
                 {shared && <option value="shared-snapshot">{shared.title}</option>}
-                {store.directory ? store.directory.map(item =>
-                  <option key={item.id} value={item.id}>{item.title}（{item.count} 项） · {item.id.slice(-6)}</option>)
-                  : <RankingBoardOptions boards={store.boards} />}
+                <RankingBoardOptions boards={store.boards} directory={store.directory} />
               </select>
               <button type="button" id="builder-duplicate-board" disabled={editingBlocked} className={styles.chipBtn} onClick={onBoardAction(duplicateRanking)} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份

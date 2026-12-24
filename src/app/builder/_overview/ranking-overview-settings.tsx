@@ -89,14 +89,14 @@ export function RankingOverviewSettings({ view, changingBoard }: { view: Overvie
           disabled={changingBoard || !sorted.length} title="只读名单及公开字段；不含私有配置和原测谱系，不在线发布"
           onClick={onBoardAction(downloadPublicCombination)}>下载组合公开 JSON（只读）</button>}
         {!shareable && dataset.models.some(hasParticipantBinding) && <span id="builder-participant-share-note">
-          内置分享链接不能保留参评配置或其历史绑定。要保留成员、角色和档位，请导出完整可编辑的榜单 JSON；这些配置不会写进分享地址。完整可编辑 JSON 是本地备份，可能含私有端点和配置，不应直接公开分享。
+          分享链接会省略参评配置和历史关联。完整榜单 JSON 保留成员、角色和档位，可能含私有端点，请仅作本地备份。
         </span>}
         {shareable && <button id="builder-share" className={styles.chipBtn} type="button" title="链接使用接收端的图标和配色。如需保留本机素材，请下载 JSON。"
           disabled={changingBoard || !!selectionError || shareMismatch}
           onClick={onBoardAction(copyShareLink)}>复制分享链接</button>}
         {shareStatus?.selection === selection && <span role="status">{shareStatus.message}</span>}
       </div>
-      <p>按{publicationOrderLabel(dataset)}取前 N 项。PK 仅绘两项，预算覆盖只统计有对应报价的模型。完整作品另存全部编辑行。</p>
+      <p>按{publicationOrderLabel(dataset)}取前 N 项。PK 展示两项，预算覆盖仅统计有报价的模型。完整作品保留全部编辑行。</p>
       <RankingFilters query={query} models={previewRows} />
     </section>
   </>;

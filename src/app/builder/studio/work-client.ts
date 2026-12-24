@@ -1,7 +1,7 @@
 import { isIntervalMatrixWorkText } from "../../../shared/matrix-interval-work";
 import { readStudioMatrixItem } from "./_matrix/studio-interval-work";
 import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { stagePayload, type Transfer } from "./stage-upload";
 import { apiPrefix } from "../../../shared/import-api";
 import { validId, workRoute, type WorkSummary } from "../../../shared/work-library";
@@ -25,11 +25,13 @@ export async function request<T>(path: string, data?: unknown, method = "POST", 
   // receipt keeps its existing protocol and operation-ID retry rules.
   if(write && readSignal)throw new TypeError("取消信号仅用于只读请求。");
   readSignal?.throwIfAborted();
+  const checkVisit = write ? pinWorkVisit(headers["X-WildBench-Library"]) : undefined;
   const payload = write ? await stagePayload(JSON.stringify(data), transfer) : undefined;
   for (let attempt = 0; ; attempt++) {
     readSignal?.throwIfAborted();
-    // Only an explicitly pinned one-shot write supplies this guard. Staging may have yielded.
+    // Staging can yield. The receipt callback below may have side effects and is not a preflight check.
     sendOnce?.();
+    checkVisit?.();
     let response: Response;
     let json;
     try {
@@ -127,7 +129,9 @@ export const workClient = {
   },
   preview: (input: ImportSource, transfer?: Transfer) => request<LegacyPlan>(migrationRoute + "/preview", input, "POST", transfer),
   async commit(input: ImportSource, planId: string) {
+    const check = pinWorkVisit(joinedHeaders()["X-WildBench-Library"]);
     const payload = JSON.parse(await stagePayload(JSON.stringify(input)));
+    check();
     return request<Batch>(migrationRoute + "/commit", { ...payload, planId });
   },
   rollback: (id: string) => request<Batch>(migrationRoute + "/" + id + "/rollback", {}),

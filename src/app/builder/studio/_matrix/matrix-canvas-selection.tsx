@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent, type RefObject } from "react";
 import { matrixCanvasTapStayed, type MatrixPreviewProperties } from "./matrix-preview-context";
-import styles from "./matrix-preview-properties.module.css";
+import controls from "../../builder.module.css";
 
 /** The actual paper is deliberately separate from chart content and its viewing zoom. */
 export function useMatrixCanvasSelection(properties:MatrixPreviewProperties|undefined) {
@@ -40,8 +40,8 @@ export function MatrixCanvasSelect({properties,buttonRef}:{
   buttonRef:RefObject<HTMLButtonElement|null>;
 }) {
   if(!properties)return null;
-  return <div className={styles.canvasTools} data-export-exclude="true">
-    <button ref={buttonRef} type="button" className={styles.canvasSelect}
+  return <div data-export-exclude="true">
+    <button type="button" ref={buttonRef} id="studio-matrix-canvas" className={controls.iconBtn}
       aria-pressed={properties.selected?.kind==="canvas"}
       onClick={event=>properties.open({kind:"canvas"},event.currentTarget)}>选择画布属性</button>
   </div>;

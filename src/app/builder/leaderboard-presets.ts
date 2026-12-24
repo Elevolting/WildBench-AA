@@ -1,7 +1,7 @@
 import { imageArenaDataset } from "../../shared/image-arena";
 import { aaTaskSnapshot } from "./aa-task-snapshot";
 import { ASTRA_COMPARISON_SNAPSHOT, CURRENT_EXAMPLE_SNAPSHOT, astraComparison, currentExample } from "./ranking-snapshot-data";
-import type { RankingDataset } from "./model-ranking";
+import type { RankingDataset } from "../../shared/ranking";
 
 export type PresetCategory = "aa-multimodal" | "lmarena" | "benchmarks" | "creative" | "general";
 

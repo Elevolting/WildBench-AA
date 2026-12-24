@@ -1,3 +1,6 @@
+import { createRequire } from "node:module";
+import type { ComponentType } from "react";
+import type { Props as ContainerProps } from "recharts/types/component/ResponsiveContainer";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createElement} from "react";
@@ -14,8 +17,11 @@ test("short metric keeps its registered caption in full AND automatic axes witho
     .map(([x,y])=>({name:"合成指标",series:"合成指标",provider:"合成",x,y}))};
  // Use the installed Recharts engine, controlling only its SSR viewport and the requested mode.
  // This does not claim that a real browser has completed the automatic -> full transition.
- const rc=require("recharts/lib/component/ResponsiveContainer"),original=rc.ResponsiveContainer;
- rc.ResponsiveContainer=(props:object)=>createElement(original,{...props,initialDimension:{width:1010,height:365}});
+ const rc: { ResponsiveContainer: ComponentType<ContainerProps> } = createRequire(__filename)("recharts/lib/component/ResponsiveContainer");
+ const original = rc.ResponsiveContainer;
+ rc.ResponsiveContainer = function FixedViewport(props: ContainerProps) {
+   return createElement(original, { ...props, initialDimension: { width: 1010, height: 365 } });
+ };
  t.after(()=>{rc.ResponsiveContainer=original});
  let full=false;t.mock.method(proof,"useQuarterAxes",()=>({plot:{current:null},full}));
  const read=(role:"metric"|undefined)=>{

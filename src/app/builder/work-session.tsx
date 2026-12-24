@@ -142,7 +142,7 @@ function Connected({ library, open, showVersion }: { library: SampleLibrary; ope
   const snapshot = useSyncExternalStore(library.subscribe, () => library.snapshot(), () => library.snapshot());
   const label = library.identity.name + (showVersion ? " · v" + snapshot.version : "");
   return <button type="button" className={ui.pill} title={"工作库：" + label} aria-label={"当前工作库：" + label}
-    id="work-session" data-library-id={library.identity.id} data-work-id={showVersion ? snapshot.id : undefined} data-version={showVersion ? snapshot.version : undefined}
+    id="work-session" aria-haspopup="dialog" aria-controls="work-selector-dialog" data-library-id={library.identity.id} data-work-id={showVersion ? snapshot.id : undefined} data-version={showVersion ? snapshot.version : undefined}
     onClick={open}><Database size={16} /><span>{label}</span></button>;
 }
 
@@ -171,9 +171,9 @@ export function WorkSelector({ showVersion }: { showVersion: boolean }) {
   }
   return <>
     {library ? <Connected library={library} open={open} showVersion={showVersion} /> :
-      <button className={ui.pill} type="button" aria-label="选择本机工作库" title="选择本机工作库" id="work-connect"
+      <button className={ui.pill} type="button" aria-label="选择本机工作库" title="选择本机工作库" id="work-connect" aria-haspopup="dialog" aria-controls="work-selector-dialog"
         onClick={open}><Database size={16} /><span>选择工作库</span></button>}
-    <dialog ref={dialog} className={ui.dialog} aria-labelledby="work-selector-title"
+    <dialog id="work-selector-dialog" ref={dialog} className={ui.dialog} aria-labelledby="work-selector-title"
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="work-selector-title">{library ? "当前工作库" : "选择本机工作库"}</h2>
       {choice && <p id="work-identity" data-library-id={choice.id}><strong>{choice.name}</strong><br />库 ID：{choice.id}</p>}

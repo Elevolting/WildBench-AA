@@ -1,8 +1,8 @@
 import type { PublicQuarterProjection, QuarterSnapshot, QuarterSnapshotRow } from "../../../../shared/charts/quarter-snapshot";
 import { formatExactValue } from "../../../../shared/charts/chart-spec";
 import { numericText, parseDecimalNumber } from "../../../../shared/ranking-number";
+import { observationPage, observationPageSize } from "./observation-page";
 
-export const quarterPageSize = 20;
 export const quarterPanelFields = {
   value: "当前原值", samples: "当前样本数", order: "当前序号",
 } as const;
@@ -10,11 +10,8 @@ export type QuarterPanelField = keyof typeof quarterPanelFields;
 export type QuarterPanelEdit = Partial<Record<QuarterPanelField, string>>;
 export type QuarterPanelEdits = ReadonlyMap<string, QuarterPanelEdit>;
 
-export function quarterPanelPage<T>(rows: readonly T[], requested: number, size = quarterPageSize) {
-  const total = rows.length, pages = Math.max(1, Math.ceil(total / size));
-  const page = Number.isSafeInteger(requested) ? Math.max(0, Math.min(pages - 1, requested)) : 0;
-  const start = page * size, end = Math.min(total, start + size);
-  return { rows: rows.slice(start, end), total, pages, page, start, end };
+export function quarterPanelPage<T>(rows: readonly T[], requested: number) {
+  return observationPage(rows, requested, observationPageSize);
 }
 
 export function quarterPanelInput(value: number | null): string { return value === null ? "" : String(value); }
@@ -68,8 +65,8 @@ export function applyQuarterPanelEdits(snapshot: QuarterSnapshot, edits: Quarter
 
 /** Page only the visual. The downloaded aggregate JSON and private snapshot remain complete. */
 export function quarterFigurePage(derived: PublicQuarterProjection, requestedQuarter: number, requestedSeries: number) {
-  const quarters = quarterPanelPage(derived.quarters, requestedQuarter, 12);
-  const series = quarterPanelPage(derived.series, requestedSeries, 8);
+  const quarters = observationPage(derived.quarters, requestedQuarter, 12);
+  const series = observationPage(derived.series, requestedSeries, 8);
   return {
     key: quarters.page + ":" + series.page,
     quarters, series,

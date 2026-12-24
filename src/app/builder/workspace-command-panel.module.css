@@ -58,5 +58,5 @@
 .panel button:disabled { cursor: default; color: var(--muted); }
 .panel button:last-child { justify-content: center; background: var(--surface-subtle); }
 @media (max-width: 680px) {
-  .trigger { padding-inline: 6px; min-height: 36px; font-size: 12px; }
+  .trigger { padding-inline: 6px; min-width: 44px; min-height: 44px; font-size: 12px; }
 }

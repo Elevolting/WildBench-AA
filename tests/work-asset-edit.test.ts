@@ -81,6 +81,16 @@ function fixture(t: TestContext) {
   return { dir, app, library, db, put, state, writes, values, pending, save, cold };
 }
 
+test("Studio edit: rejoining during the save keeps the original asset at v40", async t => {
+  const { db, library, writes, save, values } = fixture(t);
+  const saving = save();
+  bindLibrary();
+  bindLibrary(library);
+  await assert.rejects(saving, /工作库/);
+  assert.equal(db.get(id)?.version, 40);
+  assert.deepEqual([writes.length, values.size], [0, 0]);
+});
+
 test("Studio edit: v40 accepted once even when both responses are lost", async t => {
   const { db, state, writes, pending, save } = fixture(t);
   state.lost = 2;

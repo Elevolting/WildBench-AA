@@ -55,7 +55,7 @@ interface PersonalityProps {
   weightsDisabled?: boolean;
 }
 
-function standardize(measures: MetricChartSpec["measures"], rows: MetricRow[]): ZPool {
+export function standardize(measures: MetricChartSpec["measures"], rows: MetricRow[]): ZPool {
   const invalid: string[] = [];
   const columns = measures.map((measure, column) => {
     const values = rows.flatMap((row) => {
@@ -272,7 +272,7 @@ function Dendrogram({ spec, style }: PersonalityProps) {
   return <><p className={styles.note}>输入池逐特质标准化后，以 30 维轮廓的相关距离（1 − Pearson r）和平均连接聚类。枝长表示距离，并非时间。<span data-export-exclude="true"> 切换输入池会重算树。</span></p><TreeGraphic tree={tree} style={style} /></>;
 }
 
-function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): ScoredRow[] {
+export function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): ScoredRow[] {
   const active = weights.map((weight, index) => ({ weight, index })).filter((item) => item.weight !== 0);
   const total = active.reduce((sum, item) => sum + Math.abs(item.weight), 0);
   if (!total) return [];
@@ -287,7 +287,11 @@ function weightedScores(rows: MetricRow[], pool: ZPool, weights: number[]): Scor
   });
 }
 
-function percentile(score: number, scores: ScoredRow[]): number {
+export function eloWinPercent(a: number, b: number) {
+  return 100 / (1 + 10 ** ((b - a) / 400));
+}
+
+export function percentile(score: number, scores: ScoredRow[]): number {
   if (scores.length === 1) return 50.5;
   const below = scores.filter((item) => item.score < score).length;
   const equal = scores.filter((item) => item.score === score).length;
@@ -346,7 +350,7 @@ function Ranking({ spec, onWeightsChange, weightsDisabled, style }: PersonalityP
 }
 
 function TraitList({ title, items, style }: { title: string; items: Trait[]; style?: FigureStyle }) {
-  return <section><h4 style={style && { borderInlineStart: `4px solid ${style.accent}`, paddingInlineStart: 8 }}>{title}</h4>{items.length ? items.map((item) => <div key={item.index} className={styles.fingerprint} style={style && { borderColor: style.grid }}><span>{item.label}</span><strong>{item.value > 0 ? "+" : ""}{item.value.toFixed(2)} σ</strong></div>) : <p className={styles.note}>无符合方向的特质。</p>}</section>;
+  return <section><h3 style={style && { borderInlineStart: `4px solid ${style.accent}`, paddingInlineStart: 8 }}>{title}</h3>{items.length ? items.map((item) => <div key={item.index} className={styles.fingerprint} style={style && { borderColor: style.grid }}><span>{item.label}</span><strong>{item.value > 0 ? "+" : ""}{item.value.toFixed(2)} σ</strong></div>) : <p className={styles.note}>无符合方向的特质。</p>}</section>;
 }
 
 function Fingerprint({ spec, style }: PersonalityProps) {
@@ -407,7 +411,7 @@ function TraitElo({ spec, style }: PersonalityProps) {
           const a = spec.rows[first].values[index];
           const b = spec.rows[second].values[index];
           if (a === null || b === null) return <div key={index}>{measure.label}：缺测</div>;
-          const p = 100 / (1 + 10 ** ((b - a) / 400));
+          const p = eloWinPercent(a, b);
           const sameProvider = spec.rows[first].provider === spec.rows[second].provider;
           const distinguish = sameProvider || Boolean(colors && fill(first) === fill(second));
           const stripe = "repeating-linear-gradient(135deg, transparent 0 4px, #ffffff99 4px 6px)";

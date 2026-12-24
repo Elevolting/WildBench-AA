@@ -1,4 +1,4 @@
-import { nativeDisplayFormat } from "../../../../shared/charts/native-unit-display";
+import { matrixDisplayFormat, omittedTableCell } from "./matrix-data-table";
 import { participantCaption, participantLabelScope, participantViewFields } from "../../../../shared/participant-display";
 import { matrixCellKey } from "../../../../shared/matrix-cell-appearance";
 import { FigureColumnGroups, FigureGroupedColumns } from "../../figure-column-groups";
@@ -51,8 +51,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
   const resizing = Boolean(useContext(FrameTableResizePreview)) && sample;
   const { previewSpec: spec, weightedRows, displayAverage, isNormalizedWeighted, weightedFormat } = visuals.publication;
   const { cellStyle } = visuals.presentation;
-  const displayFormat=(measure:typeof spec.measures[number]):ValueFormat=>visuals.publication.combinationRoster
-    ? (!measure.unit&&(measure.format==="usd"||measure.format==="percent")?"number":nativeDisplayFormat(measure)) : measure.format;
+  const displayFormat = (measure: typeof spec.measures[number]) => matrixDisplayFormat(measure, visuals.publication.combinationRoster);
   const cellStyles = new Map(visuals.draft.appearance.cellDisplay?.map(cell => [matrixCellKey(cell),cell]));
   const scopedRows=participantLabelScope(visuals.draft.spec.rows);
   const sourceIndex=(previewIndex:number)=>visuals.publication.visibleIndices[previewIndex];
@@ -120,7 +119,8 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
           <FigureColumnGroups columns={visible.map(index => options[index])} tail={displayAverage} style={type.header} />
           <tr>
             <th className={live?contextStyle.headerHit:undefined} style={type.header} data-figure-type={type.header ? "header" : undefined}>
-              {live?<button ref={whole} type="button" className={contextStyle.target} aria-label="选择整张数值表属性"
+              {live?<button ref={whole} type="button" className={contextStyle.target} id="studio-matrix-table-properties"
+                aria-label="模型 / 配置 · 选择整张数值表属性"
                 aria-pressed={live.selected?.kind==="table"} onClick={event=>live.open({kind:"table"},event.currentTarget)}>
                 模型 / 配置</button>:"模型 / 配置"}
             </th>
@@ -135,6 +135,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                 aria-label={options[idx]?.alias ? `${options[idx]?.alias}（原指标：${m.label}）` : undefined}
                 data-rank-fit-key={sample ? keys[idx] : undefined} style={{ ...type.header, ...(resizing ? { position: "relative" } : {}), ...cellAlign(idx) }} data-figure-type={type.header ? "header" : undefined}>
                 <div data-rank-fit-text>{live&&columnId?<button type="button" className={contextStyle.target}
+                  data-testid={"studio-matrix-column-properties-" + columnId}
                   aria-label={"选择指标列属性："+m.label}
                   aria-pressed={live.selected?.kind==="column"&&live.selected.columnId===columnId}
                   onClick={event=>live.open({kind:"column",columnId},event.currentTarget)}>{label}</button>:label}</div>
@@ -200,7 +201,7 @@ export const MatrixTablePreview = memo(function MatrixTablePreview({ visuals, sa
                   });
                   const legible = colorParts ? 0.2126*colorParts[0]+0.7152*colorParts[1]+0.0722*colorParts[2] > 0.179 ? "#111827" : "#ffffff" : undefined;
                   const align = { ...cellAlign(cIdx), ...(customBackground ? {backgroundColor:customBackground,color:legible}: {}) };
-                  const excluded = notEntered?.includes(cIdx) === true;
+                  const excluded = notEntered?.includes(cIdx) === true || omittedTableCell(visuals, originalIndex, cIdx);
                   const formatted = excluded ? "未参评" : figureDecimalLabel(formattedMatrixValue(val, displayFormat(m), override?.decimals ?? options[cIdx]?.digits), tailWidths.get(cIdx));
                   const display = <span data-rank-fit-value="" data-figure-numeric-token="" data-matrix-not-enrolled={excluded || undefined} style={{...type.value,...(legible?{color:legible}:{})}}
                     data-figure-type={type.value && val !== null ? "value" : undefined}>{formatted}</span>;

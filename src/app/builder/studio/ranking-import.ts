@@ -1,7 +1,7 @@
 import { apiPrefix } from "../../../shared/import-api";
 import type { RankingProject } from "../../../shared/ranking";
 import { assignLegacyRowIds, createRankingProject, type StoredLeaderboard } from "../leaderboard-store";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { chunkSize, stagePayload } from "./stage-upload";
 
 // Scoped to this origin, browser profile and verified workspace-id. No file name,
@@ -66,6 +66,7 @@ export function watchImports(refresh: () => void) {
 
 export async function pendingImports(library: string, invalid?: () => void): Promise<PendingImport[]> {
   checkLibrary(library);
+  const check = pinWorkVisit(library);
   const prefix = namespace(library);
   const items: ImportIntent[] = [];
   for (let i = 0; i < localStorage.length; i++) {
@@ -89,7 +90,7 @@ export async function pendingImports(library: string, invalid?: () => void): Pro
     // Receipt recovery must not depend on disposable staging data.
     if (intent.submitted) row.ready = { intent, request: "" };
     if (!chunks.length) continue;
-    checkLibrary(library);
+    check();
     // Each draft is independent: an inaccessible or incomplete status response
     // cannot suppress GET-only recovery of an already submitted sibling.
     try {
@@ -111,6 +112,7 @@ export async function pendingImports(library: string, invalid?: () => void): Pro
       row.unavailable = true;
     }
   }
+  check();
   return result;
 }
 
@@ -123,12 +125,14 @@ export async function matchesIntent(body: StoredLeaderboard, item: ImportIntent)
 }
 
 export async function prepareImport(library: string, original: ArrayBuffer, project: RankingProject): Promise<RankingImport> {
-  const source = await digest(original);
   checkLibrary(library);
+  const check = pinWorkVisit(library);
+  const source = await digest(original);
+  check();
   // The lock covers allocation only. Other tabs can resume a cancelled upload
   // without ever creating another work ID for the same unresolved import.
   const { intent, text } = await navigator.locks.request(namespace(library) + source, async () => {
-    checkLibrary(library);
+    check();
     const prior = get(library, source);
     const id = prior?.id ?? crypto.randomUUID();
     const updatedAt = prior?.updatedAt ?? new Date().toISOString();
@@ -146,30 +150,34 @@ export async function prepareImport(library: string, original: ArrayBuffer, proj
       for (let i = 0; i < size; i += chunkSize) chunks.push(await digest(bytes.subarray(i, i + chunkSize)));
     }
     const intent = prior ?? { library, source, id, operationId, updatedAt, digest: hash, originalSize: original.byteLength, size, chunks, submitted: false };
-    checkLibrary(library);
+    check();
     if (!prior) persist(intent);
     return { intent, text };
   });
-  checkLibrary(library);
+  check();
   try {
     const request = await stagePayload(text, undefined, true);
+    check();
     return { intent, request };
   } finally {
     window.dispatchEvent(new Event(notice));
   }
 }
 
-export function confirmImport<T>(library: string, item: ImportIntent, submit: () => Promise<T>) {
+export function confirmImport<T>(library: string, item: ImportIntent, submit: (check: () => void) => Promise<T>) {
   checkLibrary(library);
+  const check = pinWorkVisit(library);
   if (library !== item.library) throw new Error(changed);
   return navigator.locks.request(key(item), async () => {
-    checkLibrary(library);
+    check();
     const current = get(library, item.source);
     if (!current || current.id !== item.id || current.operationId !== item.operationId ||
         current.digest !== item.digest) throw new Error(changed);
     // A crash after this marker is never treated as evidence of a successful save.
     persist({ ...current, submitted: true });
-    const saved = await submit();
+    check();
+    const saved = await submit(check);
+    check();
     persist(current, true);
     return saved;
   });

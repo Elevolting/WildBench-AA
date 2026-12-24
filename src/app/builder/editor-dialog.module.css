@@ -1,4 +1,5 @@
 .drawer,
+.panel,
 .confirm {
   position: fixed;
   inset: 0;
@@ -10,15 +11,10 @@
 }
 
 .drawer::backdrop,
+.panel::backdrop,
 .confirm::backdrop {
-  background: rgba(15, 23, 42, 0.34);
-  backdrop-filter: blur(6px);
-}
-
-.drawer::backdrop,
-.confirm:global(#editor-discard-dialog)::backdrop,
-.confirm:global(#provider-lib-discard-dialog)::backdrop {
   background: var(--ui-backdrop, rgba(15, 23, 42, 0.34));
+  backdrop-filter: blur(6px);
 }
 
 .drawer {
@@ -89,10 +85,28 @@
   border-radius: 9px;
 }
 
-:global(html[data-ui-theme="dark"]) :is(.confirm, .drawer) {
-  background: var(--surface-subtle);
+.panel {
+  width: min(44rem, calc(100vw - 28px));
+  max-height: min(90dvh, 820px);
+  margin: auto;
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--ui-dialog-shadow, var(--shadow-md));
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: start;
+  white-space: normal;
 }
 
-:global(html[data-ui-theme="dark"]) .confirm:global(#provider-lib-add-discard-dialog)::backdrop {
-  background: var(--ui-backdrop, rgba(15, 23, 42, 0.34));
+.panel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.panel > * + * { margin-top: 10px; }
+.panel > * { min-width: 0; max-width: 100%; }
+.panel h2 { font: 650 18px/1.35 var(--heading-face); color: var(--ink); }
+.panel > p { color: var(--ink-secondary); }
+.panel > p:empty { display: none; }
+.panel > section { border-top: 1px solid var(--line); padding-top: 12px; }
+
+:global(html[data-ui-theme="dark"]) :is(.confirm, .drawer, .panel) {
+  background: var(--surface-subtle);
 }

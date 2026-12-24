@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { matrixRowLabels } from "../matrix-row-labels";
 import type { ProviderLogoWrites } from "../use-provider-logo-writes";
 import { getCustomProvider, useCustomProviders } from "../custom-logos";
 import { ProviderCapsuleField } from "../provider-capsule-picker";
@@ -177,6 +178,13 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   }
 
   function deleteRow(index: number): void {
+    const container = editor.current;
+    const adjacent = rowIds[index + 1] ?? rowIds[index - 1];
+    requestAnimationFrame(() => {
+      if (!container?.isConnected || document.activeElement !== document.body) return;
+      const next = adjacent === undefined ? "#library-visual-cancel" : `#chart-editor-name-${adjacent}`;
+      container.querySelector<HTMLElement>(next)?.focus();
+    });
     addCapacity.changing(nativeRows);
     setRowIds(current => current.filter((_, i) => i !== index));
     setDraft(current => {
@@ -190,17 +198,18 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
   }
 
   const rows = "points" in draft ? draft.points : draft.rows;
+  const labels = "measures" in draft ? matrixRowLabels(draft.rows) : rows.map(row => row.name);
   const nativeColumns = isNativeObservationSpec(draft) ? nativeEditorColumns(draft) : [];
   const breakOff = draft.kind==="band-line" ? breakDraft.capture() : undefined;
   const boxFields = draft.kind === "box" ? boxColumns(draft.whiskerPercentiles) : [];
   return <div ref={editor} className={styles.jsonEditorPanel} data-export-exclude="true"
     onChange={() => setInputInvalid(Boolean(editor.current?.querySelector("input:invalid, textarea:invalid")))}>
     <div className={styles.groupPicker} role="group" aria-label="编辑模式">
-      <button type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>可视化排榜与坐标轴配置</button>
-      <button type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
+      <button id="library-mode-visual" type="button" aria-pressed={mode === "visual"} onClick={() => changeMode("visual")}>可视化排榜与坐标轴配置</button>
+      <button id="library-mode-json" type="button" aria-pressed={mode === "json"} onClick={() => changeMode("json")}>高级 JSON</button>
     </div>
     {error && <p className={builderStyles.error} role="alert">{error}</p>}
-    {mode === "json" ? <label className={builderStyles.field}>图表 JSON<textarea aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
+    {mode === "json" ? <label className={builderStyles.field}>图表 JSON<textarea id="library-edit-json" aria-label="图表 JSON" value={json} onChange={event => setJson(event.target.value)} /></label> : <>
       {active && supportsModelSelection(draft) &&
         <ModelSelection spec={draft}
           onSelect={selection => {
@@ -208,7 +217,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
             setError("");
           }} />}
       <section className={builderStyles.editorSection}><h3>基本信息</h3><div className={builderStyles.metaGrid}>
-        {([ ["title", "标题"], ["description", "描述"], ["source", "来源"], ["referenceUrl", "参考链接"] ] as const).map(([key, label]) => <label className={builderStyles.field} key={key}>{label}<input type="text" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+        {([ ["title", "标题"], ["description", "描述"], ["source", "来源"], ["referenceUrl", "参考链接"] ] as const).map(([key, label]) => <label className={builderStyles.field} key={key}>{label}<input id={`library-edit-${key}`} type="text" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
       </div></section>
       {(draft.kind==="stack" || draft.kind==="share") && <section className={builderStyles.editorSection}>
         <h3>堆叠组成定义</h3>
@@ -288,7 +297,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
       {"points" in draft && draft.thresholdHistory ? <ThresholdObservationFields key="threshold" draft={{...draft,thresholdHistory:draft.thresholdHistory}} onChange={setDraft} />
         : "points" in draft && draft.calibrationObservations ? <CalibrationObservationFields key="calibration" draft={{...draft,calibrationObservations:draft.calibrationObservations}} onChange={setDraft} />
         : <section className={builderStyles.editorSection}><h3>可视化数据表</h3>
-        <button type="button" className={builderStyles.chipBtn} onClick={addRow} disabled={fullNativeTable || undefined}
+        <button id="chart-editor-add" type="button" className={builderStyles.chipBtn} onClick={addRow} disabled={fullNativeTable || undefined}
           aria-describedby={fullNativeTable ? "native-add-row-limit" : undefined}>添加行</button>
         {fullNativeTable && <p id="native-add-row-limit" role="status" className={styles.inlineNote}>
           已达 {nativePasteRowLimit} 条观测上限，仍可编辑现有行。要新增，请先删除一行；也可在粘贴区明确选择替换全部草稿观测。
@@ -296,8 +305,9 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
         <div className={builderStyles.editorTableWrap}><table className={builderStyles.editorTable}><thead><tr>
           <th>{"points" in draft || isNativeObservationSpec(draft) ? "名称" : "模型名"}</th><th>厂商</th>
           {"points" in draft ? <><th>系列/档位</th><th>X 值</th><th>Y 值</th><th>样本量</th>{draft.kind==="linked"&&<th>连线顺序</th>}{(draft.kind==="line"||draft.kind==="step")&&<th data-break-before-heading>断开前一段</th>}</> : "measures" in draft ? <><th>分组</th>{draft.measures.map((_, index) => <th key={index}>{metricColumnLabel(draft, index)}</th>)}<th>API 状态</th></> : draft.kind === "interval" ? <><th>低值</th><th>均值</th><th>高值</th><th>样本数</th><th>名次区间</th></> : isNativeObservationSpec(draft) ? <NativeObservationHeaders spec={draft} columns={nativeColumns}/> : boxFields.map(({ key, label }) => <th key={key} scope="col" data-box-column={key}>{label}</th>)}
-          <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}>
-            <td><input type="text" aria-label={`第 ${index + 1} 行名称`} value={row.name} onChange={event => updateText(index, "name", event.target.value)} /></td>
+          <th>操作</th></tr></thead><tbody>{rows.map((row, index) => <tr key={rowIds[index]}
+            data-chart-row={"id" in row ? row.id : "galleryRowId" in row && row.galleryRowId ? row.galleryRowId : rowIds[index]}>
+            <td><input id={`chart-editor-name-${rowIds[index]}`} type="text" aria-label={`第 ${index + 1} 行名称 · ${labels[index]}`} value={row.name} onChange={event => updateText(index, "name", event.target.value)} /></td>
             <td><ProviderCapsuleField id={`chart-editor-provider-${index}`} compact ariaLabel={`第 ${index + 1} 行厂商`}
               value={row.provider} onChange={provider => updateText(index, "provider", provider)} /></td>
             {"points" in draft && "series" in row ? <>
@@ -316,12 +326,12 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
             </> : "measures" in draft && "values" in row ? <>
               <td><input type="text" aria-label={`第 ${index + 1} 行分组`} value={row.group} onChange={event => { const value = event.target.value; setDraft(current => "measures" in current ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, group: value } : item) } : current); }} /></td>
               {draft.measures.map((measure, column) => {
-                const label = `第 ${index + 1} 行 ${metricColumnLabel(draft, column)}`;
+                const label = `第 ${index + 1} 行 ${metricColumnLabel(draft, column)} · ${labels[index]}`;
                 const onChange = (value: number | null) => setDraft(current => "measures" in current ? {
                   ...current,
                   rows: current.rows.map((item, i) => i === index ? { ...item, values: item.values.map((entry, j) => j === column ? value : entry) } : item),
                 } : current);
-                return <td key={column}>{measure.format === "date"
+                return <td key={column} data-chart-column={column}>{measure.format === "date"
                   ? <DateField label={label} value={row.values[column]} required={false} onChange={onChange} />
                   : <NumericTextInput format={measure.format} label={label} value={row.values[column]} onChange={onChange} />}</td>;
               })}
@@ -337,7 +347,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
                   const hidden = event.target.checked;
                   setDraft(current => current.kind === "ternary" ? { ...current, rows: current.rows.map((item, i) => i === index ? { ...item, hidden } : item) } : current);
                 }} /> 隐藏</label>}
-              <button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn} ${styles.rowDelete}`} aria-label={`删除第 ${index + 1} 行`} onClick={() => deleteRow(index)}>删除</button>
+              <button type="button" className={`${builderStyles.chipBtn} ${builderStyles.dangerBtn} ${styles.rowDelete}`} id={`chart-editor-delete-${rowIds[index]}`} aria-label={`删除第 ${index + 1} 行 · ${labels[index]}`} onClick={() => deleteRow(index)}>删除</button>
             </td>
           </tr>)}</tbody></table></div>
       </section>}
@@ -351,7 +361,7 @@ export function ChartVisualEditor({ logoWrites, spec, active, onApply, onClose, 
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {logo && <img src={logo} alt="" width={18} height={18} className={builderStyles.logoPreview} />}
             <span>{provider}</span>
-            <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" hidden aria-label={`上传 ${provider} Logo`} disabled={logoWrites.pending} onChange={event => logoWrites.upload(provider, entry, event.currentTarget)} /></label>
+            <label className={builderStyles.logoUploadBtn}>上传 Logo<input type="file" accept="image/*" className="sr-only" aria-label={`上传 ${provider} Logo`} disabled={logoWrites.pending} onChange={event => logoWrites.upload(provider, entry, event.currentTarget)} /></label>
             {entry?.logo && <button type="button" className={builderStyles.logoResetBtn} disabled={logoWrites.pending} onClick={() => logoWrites.remove(provider, entry)} aria-label={`重置 ${provider} Logo`}>×</button>}
           </div>
         );

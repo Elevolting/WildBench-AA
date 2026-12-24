@@ -19,7 +19,7 @@
   max-width: 100%;
   padding: 0 28px 0 10px;
   min-height: 32px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--control);
   color: inherit;
   border: 1px solid var(--line);
@@ -100,7 +100,7 @@
   box-shadow: 0 16px 36px rgb(0 0 0 / 38%), inset 0 1px 0 rgb(255 255 255 / 3%);
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .wrap .control, .wrap[data-prefix] .control { min-height: 42px; }
+  .wrap .control, .wrap[data-prefix] .control { min-height: 44px; }
   .option { min-height: 46px; font-size: 14px; }
 }
 @media (forced-colors: active) {

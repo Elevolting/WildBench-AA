@@ -1,8 +1,9 @@
-import { apiPrefix } from "../../../shared/import-api";
+import { textDigest } from "../storage-receipts";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { workClient, WorkConflict, request } from "./work-client";
+import { inspectCreatedItem, withWorkIntent, type IntentOperation } from "./work-intent";
 import { verifyCopyDirectory } from "./work-draft-copy";
 
 // Studio copies a published-to-library revision with a new title. Chart Library
@@ -63,66 +64,26 @@ export function pendingChartCreate(library: string): { intent?: ChartCreateInten
 type Check = () => void;
 type Apply = (saved: Item, items: WorkSummary[]) => void;
 async function locked<T>(scope: Scope, library: string, prior: Intent | undefined, verify: Check,
-    run: (check: Check, stage: (intent: Intent) => void) => Promise<T>) {
-  if (!validId(library) || (prior && prior.library !== library)) throw new WorkConflict(changed);
-  if (!navigator.locks) throw new WorkConflict("浏览器无法协调多标签页创建图表。");
-  const name = key(library, scope);
-  return navigator.locks.request(name, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(library, scope)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    check();
-    const result = await run(check, intent => {
-      check();
-      try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
-      expected = intent;
-      check();
-    });
-    check();
-    try {
-      localStorage.removeItem(name);
-      if (localStorage.getItem(name) !== null) throw new Error();
-    } catch { throw new WorkConflict(storage); }
-    return result;
-  });
+    run: IntentOperation<Intent, T>) {
+  return withWorkIntent({
+    library, key: key(library, scope), prior, read: () => read(library, scope), verify, changed, storage,
+    unsupported: "浏览器无法协调多标签页创建图表。",
+  }, run);
 }
 
-async function digest({ library, source, version, id, operationId, action }: Intent, body: Item["body"]) {
-  const text = JSON.stringify([library, ...(action ? [action] : []), source, version, id, operationId, body]);
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+function digest({ library, source, version, id, operationId, action }: Intent, body: Item["body"]) {
+  return textDigest(JSON.stringify([library, ...(action ? [action] : []), source, version, id, operationId, body]));
 }
 
 async function inspect(intent: Intent, check: Check) {
-  const url = apiPrefix + itemsRoute + "/" + intent.id;
   try {
-    check();
-    const response = await fetch(url, { headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const item = await response.json();
-    check();
-    if (response.status === 404 && item?.error === "NOT_FOUND") {
+    const item = await inspectCreatedItem(intent, "chart", body => digest(intent, body), check, mismatch);
+    if (!item) {
       const { items } = await request<{ items: WorkSummary[] }>(itemsRoute);
       check();
       if (!Array.isArray(items) || items.some(row => !validId(row?.id) || row.id === intent.id)) throw new WorkConflict(mismatch);
-      return null;
     }
-    if (!response.ok) throw new Error();
-    if (item?.id !== intent.id || item.version !== 1 || item.body?.id !== intent.id || item.body.kind !== "chart" ||
-        typeof item.body.document !== "string" || await digest(intent, item.body) !== intent.digest) {
-      throw new WorkConflict(mismatch);
-    }
-    check();
-    const receipt = await fetch(url + "/receipt", {
-      headers: { ...joinedHeaders(), "X-WildBench-Receipt-Kind": "chart", "X-WildBench-Operation": intent.operationId },
-      cache: "no-store", signal: AbortSignal.timeout(8000),
-    });
-    const result = await receipt.json();
-    check();
-    if (!receipt.ok || result?.version !== 1 || result.acceptedVersion !== 1) throw new WorkConflict(mismatch);
-    return item as Item;
+    return item;
   } catch (error) {
     if (error instanceof WorkConflict) throw error;
     throw new WorkConflict("未能核实图表，请稍后只读核对。", { cause: error });

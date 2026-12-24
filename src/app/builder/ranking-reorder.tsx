@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
-import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
+import { participantBrief, participantNameFor } from "../../shared/participant-display";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import type { RankedModel } from "./model-ranking";
 import styles from "./builder.module.css";
 import motion from "./motion.module.css";
@@ -164,29 +165,56 @@ export function useRankingDrag(onMove: MoveRow | undefined) {
 
 export function RankingReorderList({ id, models, onMove }: { id: string; models: readonly RankedModel[]; onMove: MoveRow }) {
   const drag = useRankingDrag(onMove);
-  return <ol id={id} className={`${styles.rankingReorderList} ${motion.detailReveal}`} data-ranking-drag-zone data-ranking-drag-axis="y" data-export-exclude="true" aria-label="调整榜单显示顺序">
+  const list = useRef<HTMLOListElement>(null);
+  const pending = useRef<{ row: string; trigger: HTMLButtonElement } | null>(null);
+  const [moved, setMoved] = useState("");
+  const label = participantNameFor(models);
+  const position = models.findIndex(model => model.rowId === moved);
+  useLayoutEffect(() => {
+    const target = pending.current;
+    if (!target) return;
+    pending.current = null;
+    const { trigger, row } = target;
+    if (document.activeElement !== document.body && document.activeElement !== trigger) return;
+    const item = list.current?.querySelector<HTMLElement>(`[data-ranking-row-id="${CSS.escape(row)}"]`);
+    const button = trigger.isConnected && !trigger.disabled ? trigger : item?.querySelector<HTMLButtonElement>("[data-ranking-grip]");
+    if (!button || !item?.contains(button)) return;
+    button.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [models]);
+  function move(trigger: HTMLButtonElement, row: string, target: string) {
+    pending.current = { row, trigger };
+    setMoved(row);
+    onMove(row, target);
+  }
+  return <><ol ref={list} id={id} className={`${styles.rankingReorderList} ${motion.detailReveal}`} data-ranking-drag-zone data-ranking-drag-axis="y" data-export-exclude="true" aria-label="调整榜单显示顺序">
     {models.map((row, index) => {
       const rowId = row.rowId;
       if (!rowId) return null;
+      const identity = label(row);
+      const visible = row.participant ? row.name + " · " + participantBrief(row) : row.name;
       const previous = models[index - 1]?.rowId;
       const next = models[index + 1]?.rowId;
       return <li key={rowId} {...drag.rowProps(rowId)}>
         <button type="button" className={styles.rankingReorderHandle} {...drag.handleProps(rowId)}
-          aria-label={`拖动 ${row.name}，或按方向键移动`}
+          aria-label={`拖动 ${identity}，或按方向键移动`} aria-keyshortcuts="ArrowUp ArrowDown"
           onKeyDown={event => {
-            const target = event.key === "ArrowUp" ? previous : event.key === "ArrowDown" ? next : undefined;
-            if (!target) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
+              event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
             event.preventDefault();
-            onMove(rowId, target);
+            const target = event.key === "ArrowUp" ? previous : next;
+            if (target && !event.repeat) move(event.currentTarget, rowId, target);
           }}>
           <GripVertical size={16} aria-hidden="true" />
         </button>
-        <span title={`${row.name} · ${row.provider}`}>{index + 1}. {row.name}</span>
-        <button type="button" className={styles.rankingReorderHandle} aria-label={`上移 ${row.name}`} disabled={!previous}
-          onClick={() => { if (previous) onMove(rowId, previous); }}><ArrowUp size={15} aria-hidden="true" /></button>
-        <button type="button" className={styles.rankingReorderHandle} aria-label={`下移 ${row.name}`} disabled={!next}
-          onClick={() => { if (next) onMove(rowId, next); }}><ArrowDown size={15} aria-hidden="true" /></button>
+        <span title={`${identity} · ${row.provider}`}>{index + 1}. {visible}</span>
+        <button type="button" className={styles.rankingReorderHandle} aria-label={`上移 ${identity}`} disabled={!previous}
+          onClick={event => { if (previous && event.detail < 2) move(event.currentTarget, rowId, previous); }}><ArrowUp size={15} aria-hidden="true" /></button>
+        <button type="button" className={styles.rankingReorderHandle} aria-label={`下移 ${identity}`} disabled={!next}
+          onClick={event => { if (next && event.detail < 2) move(event.currentTarget, rowId, next); }}><ArrowDown size={15} aria-hidden="true" /></button>
       </li>;
     })}
-  </ol>;
+  </ol><span className="sr-only" role="status" data-export-exclude="true">
+    {position >= 0 && `${label(models[position])} · 第 ${position + 1} 行，共 ${models.length} 行`}
+  </span></>;
 }

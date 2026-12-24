@@ -81,6 +81,11 @@ test("real quarter action reconciles lost creation/edit without a second PUT and
 
   const keep = () => true;
   const selection = { library, item: chart, choice: { mode: "series", firstObservations: [1] } } as const;
+  const staleCreation = createGalleryQuarterCopy(selection, keep);
+  bindLibrary("other-library");
+  bindLibrary(library);
+  await assert.rejects(staleCreation, /已变化/);
+  assert.equal(packets.length, 0);
   await assert.rejects(verifyGalleryQuarterCopy(selection, keep), GalleryQuarterUnconfirmed);
   assert.equal(packets.length, 0);
   await assert.rejects(createGalleryQuarterCopy({ ...selection, choice: { mode: "series", firstObservations: [2] } }, keep), /完整季度组已变化/);

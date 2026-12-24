@@ -58,6 +58,25 @@ async function setup(t: TestContext) {
   return { call, confirm, prepare, pending, entries, storage, store, identity, reopen, bytes, project };
 }
 
+test("rejoining during file preparation cannot allocate a marker or confirm a staged import", async t => {
+  const { prepare, confirm, entries, identity, store, reopen, pending } = await setup(t);
+  const preparing = prepare();
+  bindLibrary();
+  bindLibrary(identity.id);
+  await assert.rejects(preparing, /工作库/);
+  assert.equal(entries.size, 0);
+  const item = await prepare();
+  const submission = confirm(item, await reopen());
+  bindLibrary("another");
+  bindLibrary(identity.id);
+  await assert.rejects(submission, /工作库/);
+  assert.equal(store.get(item.intent.id), null);
+  const [row] = await pending();
+  assert.equal(row.intent.submitted, false);
+  assert.equal((await confirm(row.ready!, await reopen())).activeId, item.intent.id);
+  assert.equal(entries.size, 0);
+});
+
 test("partial staging survives rejoin; independent identity, no stored content, no automatic save; missing receipt uses the original v1", async t => {
   const { call, prepare, pending, confirm, entries, store, identity, reopen, bytes, project } = await setup(t);
   const puts: number[] = [];

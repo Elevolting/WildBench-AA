@@ -8,7 +8,7 @@ import { bandColumns, bulletColumns, bubbleColumns, parseBandObservationTable, p
 
 test("ordinary native paste controls pass the complete text to validation, not a browser-truncated prefix", () => {
   function unexpected():never { throw Error("rendering a paste preview must not apply a draft"); }
-  const fixtures=[<HistogramPasteField count={2} apply={unexpected} onPending={unexpected}/>,
+  const fixtures=[<HistogramPasteField key="histogram" count={2} apply={unexpected} onPending={unexpected}/>,
     ...[bulletColumns,bubbleColumns,bandColumns].map(columns=><NativeObservationPaste key={columns.length}
       columns={columns} count={2} bandRows={columns===bandColumns?[]:undefined} apply={unexpected} onPending={unexpected}/>)];
   for(const control of fixtures){

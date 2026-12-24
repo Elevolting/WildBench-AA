@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import type { WorkSummary } from "../src/shared/work-library";
-import { privateOpenChallenge, matchesPrivateOpenChallenge } from "../src/app/builder/studio/center-private-open-challenge";
+import { centerPrivateActions, privateOpenChallenge, matchesPrivateOpenChallenge } from "../src/app/builder/studio/center-private-open-challenge";
+import { StudioPrivateMatrixSelection } from "../src/app/builder/studio/_matrix/studio-interval-work";
 const row:WorkSummary={id:"a",kind:"chart",version:2,title:"合成",updatedAt:"2026-12-22T00:00:00Z",count:2,lastOpened:null,trashed:false};
 test("a refused private version has only its own challenge, never a passive or cross-selection open",()=>{
   const denied=new Error("请求未完成：PRIVATE_INTERVAL_CHART_REQUIRED");
@@ -26,6 +27,10 @@ test("linked and calibration remain distinct private challenges on active matrix
   const matrix:WorkSummary={...row,kind:"matrix"};
   for(const [code,kind] of [["PRIVATE_LINKED_WORK_REQUIRED","linked"],["PRIVATE_CALIBRATION_WORK_REQUIRED","calibration"],["PRIVATE_PAIRED_WORK_REQUIRED","paired"],["PRIVATE_QUARTER_WORK_REQUIRED","quarter"],["PRIVATE_RAW_METRIC_WORK_REQUIRED","raw-metric"],["PRIVATE_BENCHMARK_EDITION_WORK_REQUIRED","benchmark-editions"],["PRIVATE_PERSONALITY_WORK_REQUIRED","personality"]] as const){
     const c=privateOpenChallenge(new Error("请求未完成："+code),matrix,"synth");
+    const studio = new StudioPrivateMatrixSelection(matrix.id, code);
+    assert.deepEqual(privateOpenChallenge(studio, matrix, "synth"), c);
+    assert.equal(privateOpenChallenge(studio, { ...matrix, id: "other" }, "synth"), undefined);
+    assert.equal(centerPrivateActions[kind].id, "center-open-studio-" + kind);
     assert.equal(matchesPrivateOpenChallenge(c,matrix,"synth",false,kind),true);
     assert.equal(matchesPrivateOpenChallenge(c,matrix,"synth",false,"timeline"),false);
     assert.equal(matchesPrivateOpenChallenge(c,{...matrix,version:3},"synth",false,kind),false);

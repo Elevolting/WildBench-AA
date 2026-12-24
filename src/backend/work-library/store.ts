@@ -28,8 +28,8 @@ import { assertLinkedMatrixWorkSourceUnchanged, isLinkedMatrixWorkText, linkedGa
   linkedGalleryTokens, LinkedMatrixWorkConflict, readLinkedMatrixWorkDocument, verifyNewLinkedMatrixWorkSync,
   writeLinkedMatrixWorkDocument, type LinkedMatrixWorkDocument } from '../../shared/matrix-linked-work'
 import { assertCalibrationSnapshotSource, assertCalibrationSnapshotUpdate, CalibrationSourceConflict,
-  calibrationSnapshotType, serializeCalibrationSnapshot } from '../../shared/charts/calibration-snapshot'
-import { calibrationGalleryOperationPrefix, calibrationGalleryTargetInput, calibrationGalleryTokens, calibrationGalleryWorkPrefix,
+  serializeCalibrationSnapshot } from '../../shared/charts/calibration-snapshot'
+import { calibrationGalleryOperationPrefix, calibrationGalleryTargetInput, calibrationGalleryTokens,
   calibrationSourceUtf8, isCalibrationMatrixWorkText, readCalibrationMatrixWorkDocument,
   type CalibrationMatrixWorkDocument } from '../../shared/matrix-calibration-work'
 import { assertPairedMatrixWorkUnchanged, isPairedMatrixWorkText,
@@ -38,22 +38,23 @@ import { readProtectedPairedMatrix, serializeProtectedPairedMatrix, type Protect
 import { assertPersonalityRawBindingsUnchanged, assertPersonalityRawUpdate, readPersonalityRawMatrixWork, verifyNewPersonalityRawMatrixWorkSync,
   writePersonalityRawMatrixWork, type PersonalityRawMatrixWork } from '../../shared/charts/personality-raw-matrix-work'
 import { isPersonalityMatrixWorkText, personalityGalleryOperationPrefix, personalityGalleryTargetInput, personalityGalleryTokens,
-  personalityGalleryWorkPrefix, personalityMatrixEnvelopeType, PersonalityMatrixSourceConflict } from '../../shared/matrix-personality-work'
-import { assertBenchmarkEditionMatrixSource, assertBenchmarkEditionMatrixUpdate, benchmarkEditionMatrixType, BenchmarkEditionSourceConflict,
+  personalityGalleryWorkPrefix, PersonalityMatrixSourceConflict } from '../../shared/matrix-personality-work'
+import { assertBenchmarkEditionMatrixSource, assertBenchmarkEditionMatrixUpdate, BenchmarkEditionSourceConflict,
   readBenchmarkEditionMatrixWork, writeBenchmarkEditionMatrixWork, type BenchmarkEditionMatrixWork } from '../../shared/charts/benchmark-edition-matrix-work'
 import { benchmarkEditionGalleryOperationPrefix, benchmarkEditionGalleryTargetInput, benchmarkEditionGalleryTokens, benchmarkEditionGalleryWorkPrefix,
   isBenchmarkEditionMatrixWorkText } from '../../shared/matrix-benchmark-edition-work'
 import { assertQuarterSnapshotSource, assertQuarterSnapshotUpdate, QuarterSourceConflict,
-  quarterSnapshotType, serializeQuarterSnapshot } from '../../shared/charts/quarter-snapshot'
+  serializeQuarterSnapshot } from '../../shared/charts/quarter-snapshot'
 import { isQuarterMatrixWorkText, quarterGalleryOperationPrefix, quarterGalleryTargetInput, quarterGalleryTokens,
   quarterGalleryWorkPrefix, readQuarterMatrixWorkDocument, type QuarterMatrixWorkDocument } from '../../shared/matrix-quarter-work'
 import { pairedGalleryOperationPrefix, readPairedGallerySource, verifyPairedGalleryCreation,
   type PairedGallerySource } from '../../shared/charts/paired-gallery-copy-proof'
 import { validId } from '../../shared/work-library'
+import { folderKind, type FolderWorkKind } from '../../shared/work-folders'
 import { libraryIdentity } from './identity'
 import { assertRawMetricMatrixWorkUnchanged, readRawMetricMatrixWorkDocument, verifyNewRawMetricMatrixWorkSync,
   writeRawMetricMatrixWorkDocument, type RawMetricMatrixWorkDocument } from '../../shared/charts/raw-metric-matrix-work'
-import { isRawMetricMatrixWorkText, rawMetricMatrixEnvelopeType, rawMetricMatrixOperationPrefix, RawMetricMatrixSourceConflict,
+import { isRawMetricMatrixWorkText, rawMetricMatrixOperationPrefix, RawMetricMatrixSourceConflict,
   rawMetricMatrixTargetInput, rawMetricMatrixTokens, rawMetricMatrixWorkPrefix } from '../../shared/matrix-raw-metric-work'
 import * as ledger from './evaluation-ledger'
 import * as images from './images'
@@ -592,12 +593,12 @@ export class WorkStore {
   private readonly db: DatabaseSync
   readonly rootDirectory: string
 
-  constructor(directory: string, options: { create?: boolean } = {}) {
+  constructor(directory: string, options: { create?: boolean; access?: 'read-only' | 'current' } = {}) {
     requireDirectory(directory)
-    if (options.create === false && !existsSync(join(directory, filename))) {
+    if ((options.create === false || options.access) && !existsSync(join(directory, filename))) {
       throw Object.assign(new Error('找不到原工作库，未创建空库。'), { code: 'MISSING_LIBRARY' })
     }
-    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    if (!options.access) mkdirSync(directory, { recursive: true, mode: 0o700 })
     const path = join(directory, filename)
     const fresh = !lstatSync(path, { throwIfNoEntry: false })
     if (lstatSync(directory).isSymbolicLink() || (!fresh && !lstatSync(path).isFile())) fail('INVALID')
@@ -607,8 +608,10 @@ export class WorkStore {
       throw Object.assign(new Error('MISSING_LIBRARY: directory is not empty. Preserve it; restore a backup to a new directory or choose an empty directory.'), { code: 'MISSING_LIBRARY' })
     }
     this.rootDirectory = directory
-    this.db = connect(path)
+    if (options.access && fresh) fail('INVALID')
+    this.db = connect(path, options.access === 'read-only')
     try {
+      if (options.access === 'read-only') this.db.exec('PRAGMA query_only=ON')
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF')
       if (fresh) {
         chmodSync(path, 0o600)
@@ -629,6 +632,7 @@ export class WorkStore {
       }
       this.db.exec('END')
       if (Number(this.db.prepare('PRAGMA user_version').get()?.user_version) < 5) {
+        if (options.access) throw Object.assign(new Error('请先在工作台检查旧库并确认升级。'), { code: 'UPGRADE_REQUIRED' })
         // Upgrade recognized v1–v4 databases atomically; old backup files stay read-only.
         this.db.exec('BEGIN IMMEDIATE')
         if (this.db.prepare('PRAGMA user_version').get()?.user_version === 1) {
@@ -669,79 +673,6 @@ export class WorkStore {
   libraryUsage() { return libraryUsage(this.db, join(this.rootDirectory, filename)) }
 
   directory(): catalog.Summary[] { return catalog.directory(this.db) }
-
-  /** Directory/metadata expose neither the private scope nor any raw answers.
-   * Only reserved targets need a scope lookup; SQLite extracts it without opening a chart codec. */
-  canListCalibrationSummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(calibrationGalleryWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.origin.source.library') AS scope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
-    ).get(id)
-    return row?.type !== calibrationSnapshotType || (validId(library) && row.scope === library)
-  }
-
-  /** Fetch the scope only for the reserved deterministic targets; never hydrate
-   * the proof or raw observations when deciding visibility of ordinary rows. */
-  canListRawMetricSummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(rawMetricMatrixWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
-    ).get(id)
-    return row?.type !== rawMetricMatrixEnvelopeType || (validId(library) && row.scope === library)
-  }
-
-  /** Only deterministic quarter targets need this scope check; never expose their source IDs. */
-  canListQuarterSummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(quarterGalleryWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.origin.source.library') AS scope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
-    ).get(id)
-    return row?.type !== quarterSnapshotType || (validId(library) && row.scope === library)
-  }
-
-  canListPersonalitySummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(personalityGalleryWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
-    ).get(id)
-    return row?.type !== personalityMatrixEnvelopeType || (validId(library) && row.scope === library)
-  }
-
-  /** Stable benchmark destinations are scoped without decoding their private cells. */
-  canListBenchmarkEditionSummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(benchmarkEditionGalleryWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.source.library') AS scope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='matrix')"
-    ).get(id)
-    return row?.type !== benchmarkEditionMatrixType || (validId(library) && row.scope === library)
-  }
-
-  /** Ordinary directory summaries carry no private origin. A restored copy
-   * outside its original library is not an authorized catalog entry. */
-  canListProtectedPairedChartSummary(id: string, library: unknown): boolean {
-    return catalog.canListProtectedPairedChart(this.db, id, library)
-  }
-
-  canListProtectedLinkedChartSummary(id: string, library: unknown): boolean {
-    if (!id.startsWith(protectedLinkedChartWorkPrefix)) return true
-    const row = this.db.prepare(
-      "SELECT json_extract(d,'$.type') AS type,json_extract(d,'$.privateOrigin.source.library') AS scope," +
-      "json_extract(d,'$.privateOrigin.nativeSource.library') AS nativeScope FROM " +
-      "(SELECT CASE WHEN json_valid(r.body->>'$.document') THEN r.body->>'$.document' ELSE '{}' END AS d " +
-      "FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version WHERE c.id=? AND c.kind='chart')"
-    ).get(id)
-    return row?.type !== protectedLinkedChartEnvelope || (validId(library) && row.scope === library && row.nativeScope === library)
-  }
 
   /** List no foreign private pairs, and never return their source scope.
    * A directory can do one optional indexed lookup for a whole group of summaries. */
@@ -814,19 +745,22 @@ export class WorkStore {
     if(isPrivateDerivedHandoffId(id))return r?.type==='wildbench-matrix'&&r.version===7&&r.handoffId===id&&validId(library)&&r.scope===library
     return r?.type!=='wildbench-matrix'||(r?.version!==5&&r?.version!==6)||(validId(library)&&r.scope===library)
   }
-  canListDirectoryItem(id: string, library: unknown, hiddenPairs?: ReadonlySet<string>) {
+  canListDirectoryItem(id: string, library: string | undefined, hiddenPairs?: ReadonlySet<string>) {
     const denied = hiddenPairs ?? this.unscopedPairedSummaries(library, id)
-    return !denied.has(id) && this.canListFixedSideSummary(id,library) && this.canListCalibrationSummary(id, library) &&
-      this.canListQuarterSummary(id, library) && this.canListRawMetricSummary(id, library) &&
-      this.canListBenchmarkEditionSummary(id, library) && this.canListPersonalitySummary(id, library) &&
-      this.canListProtectedLinkedChartSummary(id, library) && this.canListProtectedPairedChartSummary(id, library)
+    return !denied.has(id) && this.canListFixedSideSummary(id, library) && catalog.canListSourceCopy(this.db, id, library)
   }
-  visibleFolderHead(id: string, kind: import('../../shared/work-folders').FolderWorkKind, library: string) {
+
+  visibleWorkHead(id: string, library: string) {
     if (!validId(id) || !validId(library)) return undefined
-    const row = this.db.prepare('SELECT version FROM work_catalog WHERE id=? AND kind=? AND trashed=0').get(id,kind)
-    if (!row || typeof row.version !== 'number' || !Number.isSafeInteger(row.version) || row.version < 1) return undefined
-    if (kind !== 'ranking' && !this.canListDirectoryItem(id,library)) return undefined
-    return row.version
+    const row = this.db.prepare('SELECT kind,version FROM work_catalog WHERE id=? AND trashed=0').get(id)
+    if (!row || !folderKind(row.kind) || typeof row.version !== 'number' || !Number.isSafeInteger(row.version) || row.version < 1) return undefined
+    if (row.kind !== 'ranking' && !this.canListDirectoryItem(id, library)) return undefined
+    return { id, kind: row.kind, version: row.version }
+  }
+
+  visibleFolderHead(id: string, kind: FolderWorkKind, library: string) {
+    const head = this.visibleWorkHead(id, library)
+    return head?.kind === kind ? head.version : undefined
   }
 
   allFolderPlacements(library: string) {
@@ -839,7 +773,7 @@ export class WorkStore {
   folderDirectory() { return folders.listFolders(this.db) }
   createFolder(input: unknown) { return folders.createFolder(this.db, input, () => verify(this.db, true)) }
   // These take a *server-owned*, joined-library metadata visibility guard; not a client argument.
-  folderForWork(id: string, kind: import('../../shared/work-folders').FolderWorkKind, visible: folders.VisibleHead) {
+  folderForWork(id: string, kind: FolderWorkKind, visible: folders.VisibleHead) {
     return folders.folderPlacement(this.db, id, kind, visible)
   }
   moveWorkToFolder(input: unknown, visible: folders.VisibleHead) { return folders.moveFolderWork(this.db, input, visible) }
@@ -950,6 +884,16 @@ export class WorkStore {
     }
     const first = read(from)
     return { from: first, to: from === to ? first : read(to) }
+  }
+
+  /** An exact, active revision without reading every previous document or marking the work as opened. */
+  revision(id: string, version: number): Snapshot | null {
+    checkToken(id)
+    if (!Number.isSafeInteger(version) || version < 1) fail('INVALID')
+    const row = this.db.prepare(`SELECT r.id, r.version, r.body FROM revisions r
+      JOIN work_catalog c ON c.id=r.id AND c.trashed=0 AND c.version>=r.version
+      WHERE r.id=? AND r.version=?`).get(id, version)
+    return row ? snapshot(row, this.db) : null
   }
 
   history(id: string): Snapshot[] {

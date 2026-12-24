@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { fillShortcut } from "../entrant-navigation";
+import { matrixRowLabels } from "../../matrix-row-labels";
 import type { MatrixDraft } from "../../../../shared/matrix-document";
 import {planMatrixFill, verifiedFillChanges, type MatrixFillPlan} from "../../../../shared/matrix-fill-plan";
 import {useUnsavedWarning} from "../../use-unsaved-warning";
@@ -18,13 +20,13 @@ function locate(node: EventTarget|null): Origin | undefined {
   return rowId&&columnId?{rowId,columnId}:undefined;
 }
 
-export function MatrixFillHandle({rowId,columnId}:{rowId?:string;columnId?:string}) {
+export function MatrixFillHandle({rowId,columnId,label}:{rowId?:string;columnId?:string;label:string}) {
   const api=useContext(FillContext);
   const start=useRef<{x:number;y:number;pointer:number}>(null);
   const suppress=useRef(false);
   if(!rowId||!columnId||!api?.allowed||api.cursor?.rowId!==rowId||api.cursor.columnId!==columnId) return null;
   const origin={rowId,columnId};
-  return <button type="button" className={ui.fillHandle} aria-label="从当前格向下填充" title="拖到下方目标格，或点击选择范围"
+  return <button type="button" id="studio-matrix-fill-handle" aria-haspopup="dialog" className={ui.fillHandle} aria-label={`从当前格向下填充 · ${label}`} title="拖到下方目标格，或点击选择范围"
     onPointerDown={ev=>{
       if(!ev.isPrimary||ev.button!==0) return;
       suppress.current=false;start.current={x:ev.clientX,y:ev.clientY,pointer:ev.pointerId};
@@ -71,13 +73,15 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
       plan=planMatrixFill({...measure,column:selection.origin.columnId},band,source,selection.through,mode);
     } catch(issue){previewError=issue instanceof Error?issue.message:String(issue);}
   }
+  useLayoutEffect(() => {
+    if (selection && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [selection]);
   function begin(origin:Origin,target?:Origin){
     if(!allowed||writing.current||!dialog.current||dialog.current.open)return;
     const start=rowIds.indexOf(origin.rowId), end=target?rowIds.indexOf(target.rowId):-1;
     if(target&&(target.columnId!==origin.columnId||end<=start)){setNotice("只能在同一列向下填充。");return;}
     focus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     setSelection({origin,through:target?.rowId??"",scope});setMode("copy");setNotice("");setError("");
-    dialog.current.showModal();
   }
   function close(){
     if(writing.current)return;
@@ -106,28 +110,42 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
     finally {writing.current=false;setBusy(false);if(success)close();}
   }
   const remember=(target:EventTarget|null)=>{const origin=locate(target);if(origin)setCursor(origin);};
-  const byId=(key:string)=>draft.spec.rows[rowIds.indexOf(key)];
+  const labels = selection ? matrixRowLabels(draft.spec.rows) : [];
+  const name = (id: string) => {
+    const i = rowIds.indexOf(id);
+    if (stale || i < 0) return "原行已变化";
+    return labels[i] + (draft.spec.rows[i]?.hidden ? "（已隐藏）" : "");
+  };
   return <FillContext.Provider value={{cursor,allowed,begin}}>
-    <section onFocusCapture={event=>remember(event.target)} onPointerDownCapture={event=>remember(event.target)}>
-      <button type="button" className={ui.fillTrigger} disabled={!allowed||!cursor} onClick={()=>{if(cursor)begin(cursor);}}>向下填充…</button>
+    <section onFocusCapture={event=>remember(event.target)} onPointerDownCapture={event=>remember(event.target)}
+      onKeyDownCapture={event => {
+        if (!(event.target instanceof HTMLInputElement)) return;
+        const origin = locate(event.target);
+        if (!origin) return;
+        fillShortcut(event, () => {
+          if (allowed) begin(origin);
+          else setNotice("请先提交当前输入并确认保存，再向下填充。");
+        });
+      }}>
+      <button type="button" id="studio-matrix-fill" aria-haspopup="dialog" className={ui.fillTrigger} disabled={!allowed||!cursor} onClick={()=>{if(cursor)begin(cursor);}}>向下填充…</button>
       {notice&&<p role="status">{notice}</p>}
       {children}
-      <dialog ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.fillDialog}`} aria-labelledby="studio-matrix-fill-title"
+      <dialog id="studio-matrix-fill-dialog" ref={dialog} className={`${ui.dialog} ${ui.unitDialog} ${ui.rectangleDialog} ${ui.fillDialog}`} aria-labelledby="studio-matrix-fill-title"
         onCancel={ev=>{ev.preventDefault();close();}}>
         <header><h2 id="studio-matrix-fill-title">预览向下填充</h2></header>
         <div className={ui.rectangleBody}>
           {selection&&<>
-            <p>起点：第 {sourceIndex+1} 行 · {byId(selection.origin.rowId)?.name} · {measure?.label}{measure?.unit?`（${measure.unit}）`:""}</p>
-            <label>填充方式 <select value={mode} disabled={busy||stale} onChange={e=>setMode(e.target.value==="increment"?"increment":"copy")}>
+            <p>起点：第 {sourceIndex+1} 行 · {name(selection.origin.rowId)} · {measure?.label}{measure?.unit?`（${measure.unit}）`:""}</p>
+            <label>填充方式 <select id="studio-matrix-fill-mode" value={mode} disabled={busy||stale} onChange={e=>setMode(e.target.value==="increment"?"increment":"copy")}>
               <option value="copy">复制起点值</option><option value="increment" disabled={sourceIndex<1}>按上方一格与起点的差值递增</option>
             </select></label>
-            <label>填充到 <select value={selection.through} disabled={busy||stale}
+            <label>填充到 <select id="studio-matrix-fill-through" value={selection.through} disabled={busy||stale}
               onChange={e=>setSelection(prev=>prev?{...prev,through:e.target.value}:prev)}>
               <option value="">请选择终点</option>
-              {rowIds.slice(sourceIndex+1).map((id,i)=><option key={id} value={id}>第 {sourceIndex+i+2} 行 · {byId(id)?.name}{byId(id)?.hidden?"（已隐藏）":""}</option>)}
+              {rowIds.slice(sourceIndex+1).map((id,i)=><option key={id} value={id}>第 {sourceIndex+i+2} 行 · {name(id)}</option>)}
             </select></label>
             {plan&&<ul aria-label="填充值对照">{plan.destinations.map(cell=><li key={cell.row}>
-              第 {rowIds.indexOf(cell.row)+1} 行 · {byId(cell.row)?.name}{byId(cell.row)?.hidden?"（已隐藏）":""}：
+              第 {rowIds.indexOf(cell.row)+1} 行 · {name(cell.row)}：
               {cell.value??"缺测"} → {cell.next??"缺测"}
             </li>)}</ul>}
             {stale&&<p role="alert">作品版本已变化，本次不会写入。请关闭后重新预览。</p>}
@@ -135,8 +153,8 @@ export function MatrixFillControl({draft,scope,disabled,commit,children}:{
           </>}
         </div>
         <footer className={ui.actions}>
-          <button type="button" disabled={busy} onClick={close}>取消填充</button>
-          {selection&&<button type="button" className={ui.unitCommit} disabled={busy||stale||!plan} onClick={()=>void apply()}>确认填充</button>}
+          <button type="button" id="studio-matrix-fill-cancel" disabled={busy} onClick={close}>取消填充</button>
+          {selection&&<button type="button" id="studio-matrix-fill-apply" className={ui.unitCommit} disabled={busy||stale||!plan} onClick={()=>void apply()}>确认填充</button>}
         </footer>
       </dialog>
     </section>

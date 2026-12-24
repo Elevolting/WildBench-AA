@@ -94,27 +94,34 @@ export function invalidLimits(query: URLSearchParams): string | null {
 }
 
 export function rankingFilter(dataset: RankingDataset, query: URLSearchParams) {
+  return rankingQuery(dataset, query, serviceLabel).match;
+}
+
+/** Limit discovery to the selected label. Measurements always refer to the original row. */
+export function rankingQuery(dataset: RankingDataset, query: URLSearchParams, label: (row: RankedModel) => string) {
   const term = (query.get("q") ?? "").trim().toLowerCase();
+  const tokens = term.split(/\s+/);
   const provider = query.get("vendor");
   const tier = query.get("tier");
   const api = query.get("api");
   const budget = limit(query.get("budget"));
   const duration = limit(query.get("minutes"));
-  const measure = budget === null && duration === null ? null : taskReader(dataset);
-  return (row: RankedModel): boolean => {
+  const measure = taskReader(dataset);
+  function match(row: RankedModel): boolean {
     if (term) {
-      const text=(serviceLabel(row)+" "+row.provider).toLowerCase();
+      const text = (label(row) + " " + row.provider).toLowerCase();
       if (row.participant) {
-        const publicText=text+" "+participantSearch(row).toLowerCase();
-        if(!term.split(/\s+/).every(token=>publicText.includes(token)))return false;
+        const publicText = text + " " + participantSearch(row).toLowerCase();
+        if (!tokens.every(token => publicText.includes(token))) return false;
       } else if (!text.includes(term)) return false;
     }
     if (provider && provider !== row.provider) return false;
     if (tier && tier !== row.serviceTier) return false;
     if (api && api !== (row.publicApi === null ? "unknown" : row.publicApi ? "public" : "private")) return false;
-    if (!measure) return true;
+    if (budget === null && duration === null) return true;
     const { cost, minutes } = measure(row);
     return (budget === null || cost !== null && cost <= budget)
       && (duration === null || minutes !== null && minutes <= duration);
-  };
+  }
+  return { match, measure };
 }

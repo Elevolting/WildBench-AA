@@ -2,8 +2,8 @@ import { calibrationRoster } from "../../../../shared/charts/calibration-snapsho
 import { defaultChartAppearance, serializeChartDocument } from "../../../../shared/charts/chart-document";
 import { projectCalibrationSnapshot, type CalibrationSnapshot } from "../../../../shared/charts/calibration-snapshot";
 import { numericText, parseDecimalNumber } from "../../../../shared/ranking-number";
+import { observationPage, observationPageSize } from "./observation-page";
 
-export const calibrationPageSize = 20;
 export type CalibrationResult = "correct" | "incorrect" | "refused";
 export type CalibrationPanelEdit = { confidence?: string; result?: CalibrationResult };
 export type CalibrationPanelEdits = ReadonlyMap<string, CalibrationPanelEdit>;
@@ -17,11 +17,7 @@ export function calibrationResult(value: boolean | null): CalibrationResult {
 }
 
 export function calibrationPanelPage(snapshot: CalibrationSnapshot, requested: number) {
-  const total = snapshot.observations.length;
-  const pages = Math.max(1, Math.ceil(total / calibrationPageSize));
-  const page = Math.max(0, Math.min(pages - 1, Number.isSafeInteger(requested) ? requested : 0));
-  const start = page * calibrationPageSize, end = Math.min(total, start + calibrationPageSize);
-  return { rows: snapshot.observations.slice(start, end), total, pages, page, start, end };
+  return observationPage(snapshot.observations, requested, observationPageSize);
 }
 
 export class CalibrationPanelInputError extends TypeError {

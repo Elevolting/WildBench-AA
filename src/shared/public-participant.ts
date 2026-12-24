@@ -1,9 +1,16 @@
 import type {BenchmarkParticipant,ParticipantMode} from "./benchmark-participant";
 import {rankingPublicText} from "./ranking-publication-snapshot";
+import {participantSettingView} from "./astra-standard-identity";
 
 /** A public description, deliberately NOT a BenchmarkParticipant or a re-importable identity. */
 export interface PublicMember {kind:"model"|"harness";name:string;role:string;version:string|null;effort:string|null;serviceTier:string|null}
 export interface PublicComposition {mode:ParticipantMode;displayName:string;members:PublicMember[]}
+export const compositionModeLabel={solo:"单项",sequence:"顺序协作",router:"路由协作",parallel:"并行协作"};
+export const compositionJoin={solo:"",sequence:" → ",router:" ／ ",parallel:" ＋ "};
+export function publicCompositionCaption(composition:PublicComposition,name:string){
+  return compositionModeLabel[composition.mode]+(composition.displayName!==name?" · "+composition.displayName:"")+"："+composition.members.map(m=>
+    [m.kind==="harness"?"Harness":"模型",m.name,m.role,m.version&&`版本 ${m.version}`,participantSettingView(m, "档位").caption,m.serviceTier&&`服务层 ${m.serviceTier}`].filter(Boolean).join(" · ")).join(compositionJoin[composition.mode]);
+}
 export const publicationIssue=():never=>{throw new TypeError("组合公开快照字段、名单或复算结果无效；不能作为已确认发布。");};
 export function exactPublicationObject(x:unknown,keys:readonly string[]):x is Record<string,unknown>{
   return !!x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));

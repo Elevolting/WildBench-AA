@@ -18,13 +18,17 @@ export function publicationTransaction<T>(db:DatabaseSync,write:boolean,fn:()=>T
   db.exec(write?"BEGIN IMMEDIATE":"BEGIN");
   try{const out=fn();db.exec("COMMIT");return out;}catch(e){if(db.isTransaction)db.exec("ROLLBACK");throw e;}
 }
-function active(db:DatabaseSync,id:string,unpack:Unpack,history=false) {
+function activeChart(db:DatabaseSync,id:string,unpack:Unpack) {
   if(!validId(id))nativeIssue();
   const row=db.prepare(`SELECT r.id,r.version,r.body FROM work_catalog c JOIN revisions r ON r.id=c.id AND r.version=c.version
     WHERE c.id=? AND c.kind='chart' AND c.trashed=0 AND c.version=(SELECT MAX(version) FROM revisions WHERE id=c.id)`).get(id);
   if(!row)return null;const source=unpack(row);
   const doc=ordinaryChartSource(source);if(!doc)return null;
-  const eligible=nativeKind(doc.spec.kind);return eligible||history?{source,doc,eligible}:null;
+  return { version: source.version, doc };
+}
+function publishableChart(db:DatabaseSync,id:string,unpack:Unpack) {
+  const chart = activeChart(db,id,unpack);
+  return chart && nativeKind(chart.doc.spec.kind) ? chart : null;
 }
 function history(db:DatabaseSync,id:string,version:number,unpack:Unpack){
   const row=db.prepare("SELECT id,version,body FROM revisions WHERE id=? AND version=?").get(id,version);
@@ -43,9 +47,9 @@ function readRecord(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
 }
 export function nativeIndex(db:DatabaseSync,id:string,unpack:Unpack) {
   return publicationTransaction(db,false,()=>{
-    const schema=localPublicationFormat(db),head=active(db,id,unpack,true);if(!head)return null;
+    const schema=localPublicationFormat(db);
+    if(!activeChart(db,id,unpack))return null;
     const rows=schema<12?[]:db.prepare("SELECT version,digest,publishedAt FROM work_publications WHERE id=? AND "+ownBody+" ORDER BY version").all(id);
-    if(!head.eligible&&!rows.length)return null;
     const publications=rows.map(({version,digest,publishedAt},i)=>{
       if(!sourceVersion(version)||!nativeHash(digest)||!nativeDate(publishedAt))nativeIssue();
       return {version,digest,publishedAt,edition:i+1};
@@ -56,15 +60,15 @@ export function nativeIndex(db:DatabaseSync,id:string,unpack:Unpack) {
 export function nativePreview(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
   if(!sourceVersion(version))nativeIssue();
   return publicationTransaction(db,false,()=>{
-    const schema=localPublicationFormat(db),source=active(db,id,unpack);if(!source)return null;
-    if(source.source.version!==version)nativeIssue("VERSION_CONFLICT");
+    const schema=localPublicationFormat(db),source=publishableChart(db,id,unpack);if(!source)return null;
+    if(source.version!==version)nativeIssue("VERSION_CONFLICT");
     const snapshot=visibleNativeDocumentProjection(source.doc);return {schema,id,version,digest:nativeDigest(nativeVisibleBody(snapshot)),snapshot};
   });
 }
 export function nativeRead(db:DatabaseSync,id:string,version:number,unpack:Unpack) {
   if(!sourceVersion(version))nativeIssue();
   return publicationTransaction(db,false,()=>{
-    const schema=localPublicationFormat(db);if(!active(db,id,unpack,true)||schema<12)return null;
+    const schema=localPublicationFormat(db);if(!activeChart(db,id,unpack)||schema<12)return null;
     const record=readRecord(db,id,version,unpack);return record?{schema,...record}:null;
   });
 }
@@ -90,8 +94,8 @@ export function upgradePublicationFormat(db:DatabaseSync,prior:number,target:12|
 export function saveNative(db:DatabaseSync,id:string,raw:unknown,unpack:Unpack,verifyDeep:()=>void) {
   const req=writeRequest(raw);
   return publicationTransaction(db,true,()=>{
-    const before=localPublicationFormat(db),source=active(db,id,unpack);if(!source)return null;
-    if(source.source.version!==req.baseVersion)nativeIssue("VERSION_CONFLICT");
+    const before=localPublicationFormat(db),source=publishableChart(db,id,unpack);if(!source)return null;
+    if(source.version!==req.baseVersion)nativeIssue("VERSION_CONFLICT");
     const old=before>=12?readRecord(db,id,req.baseVersion,unpack):null;
     if(old) {
       if(old.digest!==req.expectedDigest)nativeIssue("VERSION_CONFLICT");

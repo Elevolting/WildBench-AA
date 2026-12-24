@@ -1,34 +1,29 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Download, ImageDown, RotateCcw, Save } from "lucide-react";
+import { Download, ImageDown } from "lucide-react";
 import { projectCalibrationSnapshot, type CalibrationSnapshot } from "../../../../shared/charts/calibration-snapshot";
 import { exportChartPng } from "../../chart-library/export-chart-png";
 import { downloadJson } from "../../download-json";
-import { WorkspaceHeader, WorkspaceMain } from "../../workspace-header";
+import { ObservationWorkspace, ObservationActions, Pages } from "./observation-panel";
 import { StudioCalibrationFigure } from "./studio-calibration-figure";
-import { calibrationPageSize, calibrationPanelCohorts, calibrationPanelPage, calibrationResult, calibrationResultLabels,
-  exportCalibrationDerivedJson, type CalibrationPanelInputError, type CalibrationResult } from "./studio-calibration-panel-model";
+import { observationPage, observationPageSize } from "./observation-page";
+import { calibrationPanelCohorts, calibrationPanelPage, calibrationResult, calibrationResultLabels,
+  exportCalibrationDerivedJson, type CalibrationResult } from "./studio-calibration-panel-model";
 import { useCalibrationPanelSession } from "./studio-calibration-panel-session";
 import styles from "../../builder.module.css";
-import paint from "./studio-calibration-protected-panel.module.css";
+import paint from "./observation-panel.module.css";
 
 type PanelSession = ReturnType<typeof useCalibrationPanelSession>;
 type ExportKind = "private-json" | "derived-json" | "png";
 const resultOptions = Object.keys(calibrationResultLabels) as CalibrationResult[];
 
 function CalibrationRawEditor({ snapshot, state, disabled }: { snapshot: CalibrationSnapshot; state: PanelSession; disabled: boolean }) {
-  const [nav, setNav] = useState<{ page: number; acknowledged: CalibrationPanelInputError | null }>({ page: 0, acknowledged: null });
-  const targetIndex = state.badInput && state.badInput !== nav.acknowledged
-    ? snapshot.observations.findIndex(row => row.rowId === state.badInput?.rowId) : -1;
-  const page = calibrationPanelPage(snapshot, targetIndex >= 0 ? Math.floor(targetIndex / calibrationPageSize) : nav.page);
-  const choosePage = (next: number) => setNav({ page: next, acknowledged: state.badInput });
+  const page = calibrationPanelPage(snapshot, state.page);
   const cohorts = useMemo(() => calibrationPanelCohorts(snapshot), [snapshot]);
   const [showCohorts, setShowCohorts] = useState(false);
   const [cohortPage, setCohortPage] = useState(0);
-  const cohortPages = Math.max(1, Math.ceil(cohorts.length / calibrationPageSize));
-  const cohortIndex = Math.min(cohortPage, cohortPages - 1);
-  const firstCohort = cohortIndex * calibrationPageSize;
+  const groups = observationPage(cohorts, cohortPage, observationPageSize);
 
   return <section className={paint.editor} aria-label="原始校准观测及当前值编辑">
     <h2>原始观测与当前值</h2>
@@ -37,17 +32,12 @@ function CalibrationRawEditor({ snapshot, state, disabled }: { snapshot: Calibra
     <details data-calibration-cohorts="" onToggle={event => setShowCohorts(event.currentTarget.open)}>
       <summary>已保存的完整基准队列（{cohorts.length} 组）</summary>
       {showCohorts && <>
-        <ul>{cohorts.slice(firstCohort, firstCohort + calibrationPageSize).map(group => <li key={group.firstObservation}>
+        <ul>{groups.rows.map(group => <li key={group.firstObservation}>
           {group.name} · {group.provider} · 系列 {group.series} · 基准 {group.benchmark}：{group.total} 条；
           原回答 {group.answered}、原拒答 {group.refused}；当前回答 {group.currentAnswered}。
         </li>)}</ul>
-        {cohortPages > 1 && <div className={paint.actions} aria-label="完整基准队列分页">
-          <button type="button" className={styles.iconBtn} disabled={cohortIndex === 0}
-            onClick={() => setCohortPage(cohortIndex - 1)}>上一组页</button>
-          <p>队列第 {cohortIndex + 1} / {cohortPages} 页</p>
-          <button type="button" className={styles.iconBtn} disabled={cohortIndex + 1 === cohortPages}
-            onClick={() => setCohortPage(cohortIndex + 1)}>下一组页</button>
-        </div>}
+        {groups.pages > 1 && <Pages prefix="studio-calibration-groups" label="完整基准队列分页"
+          page={groups.page} pages={groups.pages} onChange={setCohortPage} />}
       </>}
     </details>
     <fieldset disabled={disabled} className={paint.rows} aria-label="当前页校准观测">
@@ -61,7 +51,7 @@ function CalibrationRawEditor({ snapshot, state, disabled }: { snapshot: Calibra
         return <div key={row.rowId} className={paint.row} data-calibration-source-ordinal={row.sourceOrdinal}>
           <div className={paint.identity}>
             <strong>{row.name}</strong> · {row.provider} · 系列 {row.series} · 基准 {row.benchmark}
-            <span className={paint.raw}>原观测第 {row.sourceOrdinal} 条 · 原置信度 <strong>{row.captured.confidence}</strong>
+            <span>原观测第 {row.sourceOrdinal} 条 · 原置信度 <strong>{row.captured.confidence}</strong>
               {" · 原结果 "}{calibrationResultLabels[calibrationResult(row.captured.correct)]}</span>
           </div>
           <div className={paint.fields}>
@@ -91,38 +81,13 @@ function CalibrationRawEditor({ snapshot, state, disabled }: { snapshot: Calibra
         </div>;
       })}
     </fieldset>
-    <nav className={paint.pages} aria-label="原始校准观测分页">
-      <p id="studio-calibration-page-range" data-total-observations={page.total}>
-        副本内第 {page.start + 1}–{page.end} 条，共 {page.total} 条（每行标记原图序号）。
-      </p>
-      <div className={paint.actions}>
-        <button type="button" id="studio-calibration-previous-page" className={styles.iconBtn} disabled={page.page === 0}
-          onClick={() => choosePage(page.page - 1)}>上一页</button>
-        <select id="studio-calibration-page" value={page.page} aria-label="校准观测页"
-          onChange={event => choosePage(Number(event.currentTarget.value))}>
-          {Array.from({ length: page.pages }, (_, index) => <option key={index} value={index}>第 {index + 1} / {page.pages} 页</option>)}
-        </select>
-        <button type="button" id="studio-calibration-next-page" className={styles.iconBtn} disabled={page.page + 1 >= page.pages}
-          onClick={() => choosePage(page.page + 1)}>下一页</button>
-      </div>
-    </nav>
-    <div className={paint.actions}>
-      {state.pending && <button type="button" id="studio-calibration-verify-write" className={styles.presetApplyBtn}
-        disabled={!!state.busy} onClick={() => void state.run("verify")}>核对本次保存（不会重发）</button>}
-      <button type="button" id="studio-calibration-save" className={styles.presetApplyBtn} disabled={disabled || !state.edits.size}
-        onClick={() => void state.run("save")}><Save size={14} /> 保存当前观测</button>
-      <button type="button" id="studio-calibration-cancel" className={styles.iconBtn} disabled={disabled || !state.edits.size}
-        onClick={state.cancel}>取消未保存修改</button>
-      <button type="button" id="studio-calibration-undo" className={styles.iconBtn}
-        disabled={disabled || !!state.edits.size || !state.displayed?.history.length}
-        onClick={() => void state.run("undo")}><RotateCcw size={14} /> 撤销上次保存</button>
-    </div>
+    <ObservationActions state={state} range={page} />
   </section>;
 }
 
 export function StudioCalibrationProtectedPanel({ library, id }: { library: string; id: string }) {
   const state = useCalibrationPanelSession(library, id);
-  const { displayed, busy, pending, edits, error, report } = state;
+  const { displayed, busy, pending, edits } = state;
   const snapshot = displayed?.snapshot;
   const derived = useMemo(() => snapshot ? projectCalibrationSnapshot(snapshot) : null, [snapshot]);
   const preview = useRef<HTMLElement>(null);
@@ -144,22 +109,10 @@ export function StudioCalibrationProtectedPanel({ library, id }: { library: stri
     });
   }
 
-  return <WorkspaceMain className={styles.workspace + " " + paint.workspace}>
-    <WorkspaceHeader current="studio" guardStudioExit showWorkVersion={false} actions={null}
-      hasUnsavedChangesAction={state.hasChanges} commandBusyAction={state.working} />
-    <div id="studio-calibration-protected" className={paint.page} aria-busy={!!busy}
-      data-id={displayed?.item.id} data-version={displayed?.item.version}>
-      <header className={paint.pageHead}>
-        <div><h1>校准原始观测副本</h1><p>原工作库的私有作品，完整保存所选原始队列；只修改当前观测。</p>
-          {displayed && <p>已核对工作库 · v{displayed.item.version}</p>}</div>
-        <button id="studio-calibration-refresh" type="button" className={styles.iconBtn}
-          disabled={!!busy || (edits.size > 0 && !pending)} onClick={state.refresh}>重新读回</button>
-      </header>
-      {error && <p id="studio-calibration-issue" className={styles.error} role="alert">{error}</p>}
-      <p id="studio-calibration-status" role="status">{busy ? "核对中…" : report || (displayed || error ? "" : "正在核对已加入的工作库…")}</p>
+  return <ObservationWorkspace state={state}>
       {snapshot && derived && <>
         <CalibrationRawEditor key={id} snapshot={snapshot} state={state} disabled={disabled} />
-        <section aria-label="校准派生预览与导出" className={paint.exports}>
+        <section aria-label="校准派生预览与导出" className={paint.editor}>
           <div className={paint.actions}>
             <button id="studio-calibration-export-private-json" type="button" className={styles.iconBtn} disabled={exportBlocked}
               onClick={() => exportAs("private-json")}><Download size={14} /> 完整保护 JSON（含原答题）</button>
@@ -174,6 +127,5 @@ export function StudioCalibrationProtectedPanel({ library, id }: { library: stri
           <StudioCalibrationFigure ref={preview} derived={derived} />
         </section>
       </>}
-    </div>
-  </WorkspaceMain>;
+  </ObservationWorkspace>;
 }

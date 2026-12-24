@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WorkSummary } from "../../../shared/work-library";
+import controls from "../builder.module.css";
 import { joinedDirectory } from "../joined-item";
 import { matrixHandoffKey, pinWorkDestination } from "../work-session-headers";
 import { galleryCombinationKind, galleryCombinationWorks, verifyGalleryCombination } from "./gallery-combination-open";
@@ -38,14 +39,14 @@ export function GalleryCombinationWorks({library,blocked,canLeave}:{library:stri
     }catch(e){if(live.current&&owner())setStatus(e instanceof Error?e.message:"未能打开组合图，请返回作品中心。");}
     finally{running.current=false;if(live.current)setBusy(false);}
   }
-  return <details style={{minWidth:0,maxWidth:"100%",overflowWrap:"anywhere"}}>
-    <summary>已保存组合图（进入 Studio）</summary>
-    <p>固定侧对照及独立增益在原工作库中编辑，不作为原生图库模板、不会自动复制或重新登记原测。核对列表版本后打开同一作品的当前版；如有并发保存，请在 Studio 核对实际版本。</p>
-    <button type="button" disabled={blocked||busy} onClick={()=>void refresh()}>读取组合图目录</button>
-    <label>组合图候选<select aria-label="选择已保存组合图" value={selected} disabled={blocked||busy} onChange={e=>{chosen.current=e.currentTarget.value;setSelected(chosen.current);}}>
+  return <details>
+    <summary id="joined-combination-toggle">已保存组合图</summary>
+    <p>在 Studio 打开固定侧对照或增益图，继续编辑原工作库里的当前版本。</p>
+    <button type="button" id="joined-combination-refresh" className={controls.iconBtn} disabled={blocked||busy} onClick={()=>void refresh()}>读取组合图目录</button>
+    <label>组合图候选<select id="joined-combination-select" className={controls.toolSelect} aria-label="选择已保存组合图" value={selected} disabled={blocked||busy} onChange={e=>{chosen.current=e.currentTarget.value;setSelected(chosen.current);}}>
       <option value="">选择作品（{rows.length}）</option>{rows.map(row=><option key={row.id} value={row.id}>{galleryCombinationKind(row.id)} · {row.title} · v{row.version} · {row.id.slice(-8)}</option>)}
     </select></label>
-    <button type="button" disabled={blocked||busy||!selected} onClick={()=>void open()}>核对并打开作品当前版</button>
+    <button type="button" id="joined-combination-open" className={controls.iconBtn} disabled={blocked||busy||!selected} onClick={()=>void open()}>核对并打开作品当前版</button>
     {status&&<p role="status">{status}</p>}
   </details>;
 }

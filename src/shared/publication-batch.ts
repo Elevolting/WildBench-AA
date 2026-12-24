@@ -7,7 +7,8 @@ export const batchTemplates = { bars: "综合得分", table: "评测覆盖" } as
 export type BatchTemplate = keyof typeof batchTemplates;
 export type BatchStatus = "queued" | "running" | "success" | "failed" | "cancelled";
 export const batchLimit = 16;
-const byteLimit = 32 * 1024 * 1024;
+export const publicationBatchByteLimit = 32 * 1024 * 1024;
+const byteLimit = publicationBatchByteLimit;
 
 interface BatchResult {
   file: string;
@@ -56,6 +57,41 @@ async function sha(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
 }
 
+type QueueItem = Pick<BatchJob, "ordinal" | "status" | "attempts" | "error">;
+
+/** A settled success is immutable. A retry may select exactly one unsuccessful item. */
+export async function runPublicationQueue<T extends QueueItem>(input: readonly T[], options: {
+  active: () => boolean;
+  update: (jobs: T[]) => void;
+  execute: (job: T) => Promise<T>;
+  onlyOrdinal?: number;
+}) {
+  const { active, update, onlyOrdinal } = options;
+  if (onlyOrdinal !== undefined && (!Number.isSafeInteger(onlyOrdinal) || onlyOrdinal < 1 ||
+    input.some(job => job.status === "queued" || job.status === "running") ||
+    input.filter(job => job.ordinal === onlyOrdinal).length !== 1 ||
+    !input.some(job => job.ordinal === onlyOrdinal && (job.status === "failed" || job.status === "cancelled")))) {
+    throw new TypeError("请选择已结束且未成功的单项。");
+  }
+  const selected = (job: T) => onlyOrdinal === undefined || job.ordinal === onlyOrdinal;
+  const jobs = input.map((job): T => !selected(job) || job.status === "success" ? job :
+    { ...job, status: "queued", error: undefined });
+  update([...jobs]);
+  for (const [index, job] of jobs.entries()) {
+    if (!selected(job) || job.status === "success") continue;
+    if (!active()) break;
+    jobs[index] = { ...job, status: "running", attempts: job.attempts + 1 };
+    update([...jobs]);
+    jobs[index] = await options.execute(jobs[index]);
+    if (!active()) break;
+    update([...jobs]);
+  }
+  const settled = jobs.map((job): T => selected(job) && (job.status === "queued" || job.status === "running")
+    ? { ...job, status: "cancelled" } : job);
+  update(settled);
+  return settled;
+}
+
 /** Each asynchronous boundary can be the point the dialog or library changed. */
 export async function runPublicationBatch(input: BatchJob[], options: {
   active: () => boolean;
@@ -63,30 +99,15 @@ export async function runPublicationBatch(input: BatchJob[], options: {
   render: (record: PublicationRecord, template: BatchTemplate) => Promise<Blob>;
   update: (jobs: BatchJob[]) => void;
   library: string;
-  /** Retry one settled, unsuccessful item without changing other queue entries. */
   onlyOrdinal?: number;
 }) {
-  const { active, read, render, update, library, onlyOrdinal } = options;
-  if (onlyOrdinal !== undefined && (!Number.isSafeInteger(onlyOrdinal) || onlyOrdinal < 1 ||
-    input.some(job => job.status === "queued" || job.status === "running") ||
-    input.filter(job => job.ordinal === onlyOrdinal).length !== 1 ||
-    !input.some(job => job.ordinal === onlyOrdinal && (job.status === "failed" || job.status === "cancelled")))) {
-    throw new TypeError("请选择已结束且未成功的单项。");
-  }
-  const selected = (job: BatchJob) => onlyOrdinal === undefined || job.ordinal === onlyOrdinal;
-  const jobs = input.map((job): BatchJob => !selected(job) || job.status === "success" ? job :
-    { ...job, status: "queued", error: undefined });
-  let used = jobs.reduce((total, j) => total + (j.result?.png.length ?? 0), 0);
-  update([...jobs]);
-  for (const [index, job] of jobs.entries()) {
-    if (!selected(job) || job.status === "success") continue;
-    if (!active()) break;
-    jobs[index] = { ...job, status: "running", attempts: job.attempts + 1 };
-    update([...jobs]);
+  const { active, read, render, library } = options;
+  let used = input.reduce((total, j) => total + (j.result?.png.length ?? 0), 0);
+  return runPublicationQueue(input, { ...options, execute: async job => {
     let reason = "未能核对原快照";
     try {
       const record = await read(job);
-      if (!active()) break;
+      if (!active()) return job;
       if (record.library !== library || record.id !== job.work.id || record.version !== job.version ||
           record.snapshot.kind !== job.work.kind || record.digest !== job.digest) throw new Error();
       // Only our own field-position message is safe in the downloaded manifest;
@@ -99,31 +120,25 @@ export async function runPublicationBatch(input: BatchJob[], options: {
       }
       reason = "图片生成失败，请检查尺寸或稍后重试";
       const blob = await render(record, job.template);
-      if (!active()) break;
+      if (!active()) return job;
       if (blob.type !== "image/png" || !blob.size) throw new Error();
       if (used + blob.size > byteLimit) {
         reason = "本批 PNG 已超 32 MiB，请拆分批次";
         throw new Error();
       }
       const png = new Uint8Array(await blob.arrayBuffer());
-      if (!active()) break;
+      if (!active()) return job;
       if (png.length < 24 || ![137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => png[i] === n)) throw new Error();
       const sha256 = await sha(png);
-      if (!active()) break;
+      if (!active()) return job;
       const file = String(job.ordinal).padStart(2, "0") + "-v" + job.version + "-" + job.template +
         "-" + job.digest.slice(0, 12) + ".png";
-      jobs[index] = { ...jobs[index], status: "success", result: { file, sha256, png } };
       used += png.length;
+      return { ...job, status: "success", result: { file, sha256, png } };
     } catch {
-      if (!active()) break;
-      jobs[index] = { ...jobs[index], status: "failed", error: reason };
+      return active() ? { ...job, status: "failed", error: reason } : job;
     }
-    update([...jobs]);
-  }
-  const settled = jobs.map((job): BatchJob => selected(job) && (job.status === "queued" || job.status === "running")
-    ? { ...job, status: "cancelled" } : job);
-  update(settled);
-  return settled;
+  } });
 }
 
 export async function exportPublicationBatch(jobs: BatchJob[]) {

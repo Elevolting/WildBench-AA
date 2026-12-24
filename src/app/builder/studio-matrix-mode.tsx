@@ -6,15 +6,11 @@ import { FigureFrameEditor } from "./figure-frame-editor";
 import { readFigureAspectGeometry, readFigureViewport } from "./figure-frame-content";
 import { MatrixChartChoices, MatrixStyleEditor } from "./studio/_matrix/matrix-chart-choices";
 import { matrixFigureMode, matrixFigureOptions, matrixMarkerRows } from "./studio/_matrix/matrix-figure-roles";
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import {
-  ClipboardPaste,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  RotateCcw,
-} from "lucide-react";
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ClipboardPaste, Plus, RefreshCw, RotateCcw } from "lucide-react";
+import { StudioHistoryButtons, StudioModeControls } from "./studio-toolbar";
 
+import { pinWorkDestination } from "./work-session-headers";
 import { onBoardAction } from "./board-action";
 import { saveFeedback } from "./save-feedback";
 import { useJoinedLibrary } from "./work-session";
@@ -33,11 +29,9 @@ import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
 import { useMatrixEditing } from "./studio/_matrix/studio-matrix-editing";
 import { FixedSideFrozenPanel } from "./studio/fixed-side-frozen-panel";
 import {FrozenGainOriginDetails} from "./studio/gain-work-controls";
-import {ParticipantGainPanel} from "./studio/participant-gain-panel";
 import {matrixGainTarget} from "./studio/participant-gain-target";
-import { FixedSidePanel } from "./studio/fixed-side-panel";
 import { fixedMatrixTarget } from "./studio/fixed-side-source-target";
-import { ParticipantAddControl } from "./studio/participant-add-control";
+import { ParticipantTools } from "./studio/participant-add-control";
 import { matrixParticipantTarget } from "./studio/participant-add-target";
 import { MatrixRecordEditor } from "./studio/_matrix/studio-matrix-record-editor";
 import { type MatrixWrite, useMatrixSession } from "./studio/_matrix/studio-matrix-session";
@@ -50,6 +44,7 @@ import { StudioHiddenRows } from "./studio-table-controls";
 import { MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
 import { MatrixRectPasteControl } from "./studio/_matrix/matrix-rect-paste-control";
+import { EntrantJump, useEntrantNavigation } from "./studio/entrant-navigation";
 import { MatrixBatchTable, useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
 import { PendingFigureNotice } from "./studio/studio-figure-recovery";
 import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
@@ -187,6 +182,26 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
   } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
   const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
   const switching = Boolean(joined && (creating || saveStatus.state === "saving" || pastePending));
+  const toolbarFocus = useRef<{ button: HTMLButtonElement; work: string; current: () => boolean } | null>(null);
+  function runHistory(button: HTMLButtonElement, action: () => Promise<void>) {
+    if (!joined || switching) return;
+    // A shortcut dispatches a click while the score input owns focus.
+    if (document.activeElement === button) {
+      toolbarFocus.current = { button, work: joined.id, current: pinWorkDestination(joined.library) };
+    }
+    void changeJoined(action);
+  }
+  useLayoutEffect(() => {
+    if (switching) return;
+    const target = toolbarFocus.current;
+    toolbarFocus.current = null;
+    if (!target || document.activeElement !== document.body || !target.current() ||
+        draftId !== target.work || !target.button.isConnected) return;
+    const sibling = document.getElementById(target.button.id === "studio-matrix-undo" ? "studio-matrix-redo" : "studio-matrix-undo");
+    if (!target.button.disabled) target.button.focus();
+    else if (sibling instanceof HTMLButtonElement && !sibling.disabled) sibling.focus();
+    else document.getElementById("studio-matrix-document")?.focus();
+  }, [draftId, switching]);
   const drawer = useStudioDrawer(undefined, joined ? {
     library: joined.library, id: joined.id, version: joined.version, sessionKey: session.sessionKey,
     draft: saved.draft, paste, review: directionReview,
@@ -206,6 +221,20 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
     : undefined;
   const unpublished = Boolean(joined && (switching || intervalReceipt || recovery.files.length || cellFiles.length ||
     saveStatus.state === "failed" || pasteText.trim()));
+  const entrants = new Map<string, string>();
+  if (batchTableOpen && joined && draftId === joined.id && spec.rows.some(row => row.participant)) {
+    spec.rows.forEach((row, index) => {
+      const id = saved.draft.rowIds?.[index];
+      if (id && row.participant) entrants.set(id, visuals.rowLabels[index]);
+    });
+  }
+  const navigation = useEntrantNavigation({
+    prefix: "studio-matrix", board: draftId, library: () => joined?.library, rows: saved.draft.rowIds ?? [],
+    entrants, firstField: saved.draft.columnIds?.[0], busy: switching,
+    hasDraft: () => Boolean(unpublished || missing || removed || saved.issue || conflict || review || partials.hasDraft ||
+      directionReview || saveStatus.state !== "saved" || currentDraft() !== saved.draft),
+    move: (row, delta) => { void editStableRow(row, delta < 0 ? "up" : "down"); }, setNotice,
+  });
   // The session-wide file list may belong to another document. Cell records
   // are scoped to this library and matrix, including unmatched original axes.
   const feedback = saveFeedback(removed || saved.issue ? "failed" : saveStatus.state === "saving" ? "saving" :
@@ -291,21 +320,13 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
 
   return (
     <MatrixChartChoices visuals={visuals} library={joined?.library} work={draftId} session={session.sessionKey}>
-      <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="matrix" id="studio-matrix-toolbar">
-        <div className={styles.boardSwitcherRow}>
-          <div className={toolbar.mode}>
-            <button
-              type="button"
-              id="studio-matrix-toggle-drawer"
-              title={collapsed ? "展开编辑区" : "收起编辑区"}
-              aria-expanded={!collapsed}
-              className={styles.iconBtn}
-              onClick={() => selectedProperties ? closeProperties() : drawer.toggle(previewRef)}
-            >
-              {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-              <span className={styles.mobileDrawerLabel}>{collapsed ? "编辑" : "预览"}</span>
-            </button>
-            {modeSwitch}
+      {joined && joined.id === draftId && !rawOnly && !selectedProperties && !switching && !missing && !removed &&
+        spec.rows.some(row => row.participant) && <EntrantJump key={draftId} prefix="studio-matrix"
+          reveal={() => { drawer.expand(); setInspectorTab("data"); setBatchTableOpen(true); }} />}
+      <div className={styles.studioTopBar} data-format="matrix" id="studio-matrix-toolbar">
+        <div className={toolbar.board}>
+          <StudioModeControls id="studio-matrix-toggle-drawer" collapsed={collapsed} modeSwitch={modeSwitch}
+            toggle={() => selectedProperties ? closeProperties() : drawer.toggle(previewRef)}>
             <small id="studio-matrix-save-status" role="status" className={toolbar.status}
               data-id={joined?.id} data-version={joined?.version}
               data-state={removed || saved.issue ? "failed" : intervalReceipt ? "unconfirmed" : saveStatus.state} {...feedback.attributes}>
@@ -313,7 +334,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
               {removed ? "原稿已删除" : intervalReceipt ? "原操作待核对" : feedback.phase === "saved" ? saveStatus.label || feedback.caption :
                 feedback.caption || (joined && "编辑后保存")}
             </small>
-          </div>
+          </StudioModeControls>
           <select id="studio-matrix-document" aria-label="打开矩阵作品" className={styles.boardSelect}
             value={draftId ?? ""} disabled={switching || !!intervalReceipt} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
             onChange={(event) => openMatrix(event.target.value || null)}>
@@ -321,12 +342,16 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           </select>
           {joined && <>
             <button type="button" id="studio-matrix-refresh" disabled={switching || !!intervalReceipt}
-              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.refresh())}>刷新矩阵</button>
-            <button type="button" id="studio-matrix-undo" disabled={unpublished || !joined.canUndo}
-              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.undo())}>撤销</button>
-            <button type="button" id="studio-matrix-redo" disabled={unpublished || !joined.canRedo}
-              className={styles.chipBtn} onClick={() => void changeJoined(() => joined.redo())}>重做</button>
+              className={styles.chipBtn} onClick={event => runHistory(event.currentTarget, () => joined.refresh())}>
+              <RefreshCw size={14} /> <span>刷新<span className={toolbar.secondary}>矩阵</span></span>
+            </button>
+            <StudioHistoryButtons prefix="studio-matrix"
+              canUndo={!unpublished && joined.canUndo} canRedo={!unpublished && joined.canRedo}
+              undo={event => runHistory(event.currentTarget, () => joined.undo())}
+              redo={event => runHistory(event.currentTarget, () => joined.redo())} />
           </>}
+        </div>
+        <div className={toolbar.presets}>
           <select
             id="studio-matrix-preset-select" disabled={rawOnly || switching || missing || Boolean(removed)}
             aria-label="选择论文发布对比表预设"
@@ -350,28 +375,29 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
           <button type="button" id="studio-matrix-new" className={styles.chipBtn} onClick={event => { if (event.detail <= 1) void createBlankTable(); }} disabled={creating || switching}>
             <Plus size={13} /> 新建
           </button>
+          {joined && !rawOnly && <MatrixSchemePanel key={session.sessionKey} visuals={visuals}
+            source={{ library: joined.library, id: joined.id, version: joined.version, raw: saved.raw ?? "" }}
+            blocked={Boolean(!joined.version || joined.id !== draftId || !saved.raw || saved.issue || missing || removed ||
+              unpublished || partials.hasDraft || cells.unmatched.length ||
+              cells.issue || review || restoringDraft || directionReview || pasteText || saveStatus.state !== "saved")}
+            current={source => joined.library === source.library && joined.id === source.id && joined.version === source.version &&
+              currentDraft() === saved.draft} />}
         </div>
-        <div className={styles.toolRow}>
+        <div className={toolbar.publish}>
           {/* Keep the action hosts mounted when a new matrix session replaces the current draft. */}
           <StudioMatrixPublish handoffSession={saved.draft.privateHandoff && joined ? session : undefined} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
             source={joined && { library: joined.library, kind: "matrix", id: joined.id, version: joined.version }}
             current={source => joined?.library === source.library && joined.id === source.id && draftId === source.id &&
               joined.version === source.version && currentDraft() === saved.draft}
-            issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument} />
-          {galleryCopyProps && <GalleryCopyControl draft={saved.draft} {...galleryCopyProps} />}
-          {galleryCopyProps && !privateInterval && saved.draft.spec.kind==="matrix" && !saved.draft.boxTransfer && !saved.draft.intervalTransfer &&
-            <NativeTableGalleryCreateControl {...galleryCopyProps} />}
-          {galleryCopyProps && derivedGallery && <small role="note" id="studio-derived-gallery-notice">{derivedGallery}</small>}
+            issue={saved.issue} onError={setError} creating={creating || switching} blocked={unpublished} createCopy={createDocument}>
+            {galleryCopyProps && <GalleryCopyControl draft={saved.draft} {...galleryCopyProps} />}
+            {galleryCopyProps && !privateInterval && saved.draft.spec.kind==="matrix" && !saved.draft.boxTransfer && !saved.draft.intervalTransfer &&
+              <NativeTableGalleryCreateControl {...galleryCopyProps} />}
+            {galleryCopyProps && derivedGallery && <small role="note" id="studio-derived-gallery-notice">{derivedGallery}</small>}
+          </StudioMatrixPublish>
         </div>
       </div>
 
-      {joined && !rawOnly && <MatrixSchemePanel key={session.sessionKey} visuals={visuals}
-        source={{ library: joined.library, id: joined.id, version: joined.version, raw: saved.raw ?? "" }}
-        blocked={Boolean(!joined.version || joined.id !== draftId || !saved.raw || saved.issue || missing || removed ||
-          unpublished || partials.hasDraft || cells.unmatched.length ||
-          cells.issue || review || restoringDraft || directionReview || pasteText || saveStatus.state !== "saved")}
-        current={source => joined.library === source.library && joined.id === source.id && joined.version === source.version &&
-          currentDraft() === saved.draft} />}
       {partials.shelf(Boolean(switching || review || cellFiles.length || saveStatus.state !== "saved" || missing || removed || saved.issue),
         (r, c) => {
           drawer.expand();
@@ -480,7 +506,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
       )}
       {notice && (
         <div className={styles.notice}>
-          <span>{notice}</span>
+          <span role="status">{notice}</span>
           {matrixPasteWarnings.length > 0 && <details id="studio-matrix-paste-warnings">
             <summary>{matrixPasteWarnings.length} 条粘贴提示</summary>
             <ul>{matrixPasteWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
@@ -502,6 +528,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                 event.stopPropagation();closeProperties();
               }
             }}>
+            <h2 className="sr-only">矩阵编辑</h2>
             {privateInterval ? <StudioIntervalMatrixView key={session.sessionKey} draft={saved.draft}
               editor={{ write: editIntervalValue, blocked: Boolean(switching || intervalReceipt || missing || removed || saved.issue || saveStatus.state !== "saved") }} /> :
               nativeRaw ? <MatrixNativeEditor key={session.sessionKey} draft={saved.draft}
@@ -533,7 +560,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
                       <Plus size={13} /> 添加模型行
                     </button>
-                    <button type="button" id="studio-matrix-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
+                    <button type="button" id="studio-matrix-open-model-library" aria-haspopup="dialog" aria-expanded={modelLibOpen} className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
                       模型库
                     </button>
                     <button type="button" id="studio-matrix-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => pasteDrafts.change(draftId, { open: !pasteOpen })}>
@@ -543,10 +570,12 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                 </div>
                 {saved.draft.gainOrigin&&<FrozenGainOriginDetails draft={saved.draft} library={joined?.library} workId={draftId??undefined}/>}
                 {saved.draft.fixedSideOrigin && <FixedSideFrozenPanel draft={saved.draft} library={joined?.library} />}
-                {spec.kind==="matrix" && !privateInterval && !saved.draft.boxTransfer && <ParticipantAddControl key={"entrant-"+session.sessionKey+"-"+draftId} kind="matrix"
-                  offerRecipe={Boolean(joined?.version&&!saved.draft.fixedSideOrigin&&!saved.draft.gainOrigin&&spec.rows.some(r=>r.participant&&!r.hidden))} begin={derive=>matrixParticipantTarget(session,derive)} />}
-                {spec.kind==="matrix" && !privateInterval && !saved.draft.boxTransfer && !saved.draft.fixedSideOrigin && !saved.draft.gainOrigin && spec.rows.some(r=>r.participant && r.participant.mode!=="solo" && !r.hidden) &&
-                  <><FixedSidePanel key={"fixed-"+session.sessionKey+"-"+draftId} begin={()=>fixedMatrixTarget(session)} /><ParticipantGainPanel key={"gain-"+session.sessionKey+"-"+draftId} begin={()=>matrixGainTarget(session)} /></>}
+                {spec.kind === "matrix" && !privateInterval && !saved.draft.boxTransfer &&
+                  <ParticipantTools key={"entrant-" + session.sessionKey + "-" + draftId} kind="matrix" rows={spec.rows}
+                    begin={derive => matrixParticipantTarget(session, derive)}
+                    source={saved.draft.fixedSideOrigin || saved.draft.gainOrigin ? undefined : {
+                      stored: Boolean(joined?.version), fixed: () => fixedMatrixTarget(session), gain: () => matrixGainTarget(session),
+                    }} />}
                 {pasteOpen && (
                   <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
                     <textarea
@@ -583,6 +612,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                     <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别；无法判定时请先选择方向。计分列默认权重 50。</small>
                   </div>
                 )}
+                {navigation.controls}
                 {batchTableOpen && <MatrixRectPasteControl key={session.sessionKey} draft={saved.draft}
                   scope={{ library: joined?.library, work: draftId, version: joined?.version }}
                   disabled={Boolean(switching || missing || removed || review || partials.hasDraft || saved.issue || saveStatus.state !== "saved")}
@@ -591,7 +621,7 @@ function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joi
                         joined.version !== expected.version || currentDraft() !== saved.draft) return Promise.resolve(false);
                     return commitDraft(next);
                   }}>
-                  <MatrixBatchTable partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
+                  <MatrixBatchTable entrants={entrants} cellProps={navigation.cell} partial={partials.cell} visuals={visuals} colorKey={draftId ?? presetId}
                   failedCell={failedCell}
                   actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, editStableRow,
                     currentProvider: index => currentDraft().spec.rows[index]?.provider }} />

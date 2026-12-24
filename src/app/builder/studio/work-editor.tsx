@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useEditRevision } from "../use-edit-revision";
 import { commitEdit, dismissEdit, pendingEdit } from "./asset-edit";
 import { WorkConflict } from "./work-client";
 import { PublicSourceEditor, sourceApply } from "./work-public-source-editor";
@@ -287,7 +288,7 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
     matrixPublication(draft.data,defaultMatrixPresentation("weighted-bar")).publishedRows.some(r=>r.row.participant),[draft]);
   const [edit, setEdit] = useState(() => pendingEdit(assetLibrary, item.id));
   const fieldset = useRef<HTMLFieldSetElement>(null);
-  const generation = useRef(0);
+  const { isCurrent, advance } = useEditRevision();
   const [undo, setUndo] = useState<Draft[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [reset, setReset] = useState(0);
@@ -296,10 +297,10 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
   const {blocked:canvasBlocked,pending:canvasPending} = workCanvasPhase(nativeCanvas,busy,dirty,!!locked,!!pendingCopy,invalid.length!==0);
   const canvasOwner = useMemo(()=>{
     if(!canvasBinding)return;
-    const currentEdit=generation.current;
-    return workNativeCanvasOwner(figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,
-      item.version,nativeCanvas,canvasBlocked,()=>canvasBinding() && generation.current===currentEdit);
-  },[figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,item.version,nativeCanvas,canvasBlocked,canvasBinding]);
+    const owner = workNativeCanvasOwner(figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,
+      item.version,nativeCanvas,canvasBlocked,canvasBinding);
+    return owner && { ...owner, stillCurrent: () => canvasBinding() && isCurrent() };
+  },[figureLibrary,boundCanvasLibrary,canvasDirectoryConfirmed,item.id,item.body.id,item.version,nativeCanvas,canvasBlocked,canvasBinding,isCurrent]);
   function mark(id: string, bad: boolean) {
     if (bad) change(true);
     setInvalid(ids => bad ? ids.includes(id) ? ids : [...ids, id] : ids.filter(key => key !== id));
@@ -320,9 +321,8 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
   // Never let an old response retire a later input, including a replacement
   // in the same editor. Rechecks must also match a local draft if present.
   function editorGuard() {
-    const revision = generation.current;
     return () => {
-      if (!fieldset.current?.isConnected || generation.current !== revision) {
+      if (!fieldset.current?.isConnected || !isCurrent()) {
         throw new WorkConflict("素材编辑已变化，请保留当前输入并重新核对。");
       }
     };
@@ -343,7 +343,7 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
     withDraft(text => assetLibrary ? submitAsset(text, false) : save(text));
   }
   function update(next: Draft) {
-    generation.current++;
+    advance();
     setUndo(previous => [...previous, draft]);
     change(true);
     setDraft(next);
@@ -431,14 +431,14 @@ function OrdinaryWorkEditor({ item, busy, dirty, change, save, copy, run, locked
             change(undo.length > 0);
             return;
           }
-          generation.current++;
+          advance();
           setDraft(undo[undo.length - 1]);
           setUndo(undo.slice(0, -1));
           change(undo.length > 1);
         }}>{invalid.length ? "撤销无效输入" : "撤销操作"}</button>
         <button type="button" id="work-copy-draft" disabled={pendingCopy} onClick={() => withDraft(copy)}>另存副本</button>
         <button type="button" id="work-draft" onClick={() => withDraft(text => downloadJson(text, "unsaved-" + item.id + ".json"))}>下载未保存稿</button>
-        <button type="button" id="work-discard" onClick={() => { generation.current++; resetInvalid(); setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
+        <button type="button" id="work-discard" onClick={() => { advance(); resetInvalid(); setDraft(openItem(item)); setUndo([]); change(false); }}>放弃本次输入</button>
       </>}
       {!dirty && <>
         <button type="button" id="work-export" onClick={() => downloadJson(JSON.stringify(item, null, 2), item.id + ".json")}>导出此版快照</button>

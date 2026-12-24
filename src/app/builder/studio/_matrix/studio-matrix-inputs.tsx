@@ -20,7 +20,8 @@ function editKey(event: KeyboardEvent<HTMLInputElement>, cancel: () => void) {
   }
 }
 
-export function MatrixProviderInput({ index, value, onCommit }: {
+export function MatrixProviderInput({ index, identity, value, onCommit }: {
+  identity: string;
   index: number;
   value: string;
   onCommit: (provider: string) => void;
@@ -28,7 +29,7 @@ export function MatrixProviderInput({ index, value, onCommit }: {
   const [draft, setDraft] = useState<string | null>(null);
   useUnsavedWarning(draft !== null && draft !== value);
   return <ProviderCapsuleField id={`studio-matrix-provider-${index}`}
-    ariaLabel={`第 ${index + 1} 行厂商`} value={draft ?? value} required maxLength={60} compact
+    ariaLabel={`第 ${index + 1} 行厂商 · ${identity}`} value={draft ?? value} required maxLength={60} compact
     onChange={setDraft} onKeyDown={event => editKey(event, () => setDraft(null))}
     onCommit={text => {
       setDraft(null);

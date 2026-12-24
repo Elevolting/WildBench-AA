@@ -71,6 +71,7 @@ export function FigureCanvasViewport({ children, label, rememberKey, savedOwner,
   const scaleRef = useRef(1);
   const location = useRef<CanvasLocation>({ mode: "actual", left: 0, top: 0 });
   const restoring = useRef<CanvasLocation | null | undefined>(undefined);
+  const initialView = useRef(true);
   // A delayed confirmation must not mistake this mount's initial zero for a prior session location.
   const mountSession = useRef<CanvasLocation | null | undefined>(undefined);
   const persistedRead = useRef(false), interacted = useRef(false), waitingForOwner = useRef(false);
@@ -144,6 +145,13 @@ export function FigureCanvasViewport({ children, label, rememberKey, savedOwner,
     }
     waitingForOwner.current=ownerPending && !mountSession.current && !interacted.current && !persistedRead.current;
     if(waitingForOwner.current) return;
+    if (initialView.current) {
+      initialView.current = false;
+      if (!restoring.current && !interacted.current && size.available <= 600) {
+        setMode("width");
+        return;
+      }
+    }
     const earlier = restoring.current;
     if (earlier && mode !== earlier.mode) { setMode(earlier.mode); return; }
 
@@ -209,7 +217,7 @@ export function FigureCanvasViewport({ children, label, rememberKey, savedOwner,
       }
       flushLocation.current();
     };
-  }, []);
+  }, [nativeZoom]);
 
   useLayoutEffect(() => {
     scaleRef.current = scale;
@@ -417,9 +425,9 @@ export function FigureCanvasViewport({ children, label, rememberKey, savedOwner,
 
   return <div ref={canvas} className={paper.authorCanvas}>
     <div role="group" aria-label="画布查看方式" className={paper.canvasTools}>
-      <button type="button" aria-pressed={mode === "window"} onClick={event => choose("window",event.nativeEvent.isTrusted)}>适合窗口</button>
-      <button type="button" aria-pressed={mode === "width"} onClick={event => choose("width",event.nativeEvent.isTrusted)}>适合宽度</button>
-      <button type="button" aria-pressed={mode === "actual"} onClick={event => choose("actual",event.nativeEvent.isTrusted)}>实际大小</button>
+      <button type="button" data-testid="canvas-fit-window" aria-pressed={mode === "window"} onClick={event => choose("window",event.nativeEvent.isTrusted)}>适合窗口</button>
+      <button type="button" data-testid="canvas-fit-width" aria-pressed={mode === "width"} onClick={event => choose("width",event.nativeEvent.isTrusted)}>适合宽度</button>
+      <button type="button" data-testid="canvas-actual" aria-pressed={mode === "actual"} onClick={event => choose("actual",event.nativeEvent.isTrusted)}>实际大小</button>
       <output aria-label="画布缩放比例">{Math.round(scale * 100)}%</output>
     </div>
     <div ref={viewport} className={paper.viewport + " " + paper.authorScroll} data-author-canvas-viewport

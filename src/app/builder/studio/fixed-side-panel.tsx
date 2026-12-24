@@ -6,6 +6,8 @@ import { downloadJson } from "../download-json";
 import {FixedSideCreateControl,fixedControlKey} from "./fixed-side-create-control";
 import type {FixedTarget} from "./fixed-side-source-target";
 import styles from "./fixed-side-panel.module.css";
+import controls from "../builder.module.css";
+import { ChevronDown } from "lucide-react";
 
 function unitOf(m:{unit:string;measure?:{format:string}}){return m.unit || (m.measure?.format==="percent"?"%":m.measure?.format==="usd"?"USD":m.measure?.format==="date"?"UTC 毫秒":"");}
 const states={registered:"已登记原值",missing:"缺测","not-entered":"未参评",unbound:"原测配置不符","no-source":"无来源记录","choose-run":"须选择来源行／测次"};
@@ -24,10 +26,10 @@ export function FixedSidePanel({begin}:{begin:()=>FixedTarget}){
   const output=data&&choice?fixedSideRows(data,choice):[],metric=data?.metrics.find(c=>c.id===choice?.columnId);
   const ids=new Set<string>(),anchors=roster.filter(r=>r.participant.members.length===2&&!ids.has(r.participant.id)&&!!ids.add(r.participant.id));
   return <section className={styles.panel} aria-label="组合固定侧对照">
-    <button type="button" aria-expanded={Boolean(target)} onClick={target?close:open}>{target?"关闭固定侧对照":"固定一侧，比较实际组合"}</button>
-    {target&&data&&choice&&anchor&&metric&&<div className={styles.body}>
+    <button type="button" id="studio-fixed-side-toggle" className={controls.iconBtn} aria-expanded={Boolean(target)} onClick={target?close:open}>{target?"关闭固定侧对照":"固定一侧，比较实际组合"} <ChevronDown size={14} /></button>
+    {target&&data&&choice&&anchor&&metric&&<div className={`${styles.body} ${controls.formControls}`}>
       <h4>固定一侧的组合对照矩阵</h4><p>{data.title} · 来源 v{data.pin.version}。只读可见原行；不同配置不借值，重复记录不平均。未登记完整测量口径不表示可计算增益。</p>
-      <label>参照配置<select value={anchor.rowId} onChange={e=>{const id=e.currentTarget.value;act(()=>setChoice({...choice,anchorRowId:id,picks:[]}));}}>
+      <label>参照配置<select id="studio-fixed-side-anchor" value={anchor.rowId} onChange={e=>{const id=e.currentTarget.value;act(()=>setChoice({...choice,anchorRowId:id,picks:[]}));}}>
         {anchors.map(r=><option key={r.rowId} value={r.rowId}>{r.name} · {participantCaption(r)}</option>)}</select></label>
       <label>固定成员位置<select value={choice.slot} onChange={e=>{const slot=Number(e.currentTarget.value) as 0|1;act(()=>setChoice({...choice,slot,picks:[]}));}}>
         {anchor.participant.members.map((m,i)=><option key={i} value={i}>固定第{i+1}位：{m.kind==="harness"?"Harness":"模型"} {m.name} · {m.role}{m.effort?" · "+m.effort:""}</option>)}</select></label>

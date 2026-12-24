@@ -53,8 +53,10 @@ test("a lost response reuses the identical operation and a duplicate import crea
   const { store } = open(t);
   const retained = globalThis.fetch;
   const calls: unknown[] = [];
+  const requested: string[] = [];
   globalThis.fetch = async (url, init) => {
     const response = await retained(url, init);
+    if (String(url) === path + "/independent") requested.push((init?.method ?? "GET") + " " + response.status);
     if (init?.method === "PUT") {
       calls.push(init.body);
       if (calls.length === 1) throw new Error("reply lost after commit");
@@ -72,6 +74,7 @@ test("a lost response reuses the identical operation and a duplicate import crea
   const other = { ...snapshot, id: "independent", body: { ...snapshot.body, id: "independent" } };
   await library.importSample(JSON.stringify(other));
   await library.importSample(JSON.stringify(other));
+  assert.deepEqual(requested, ["PUT 200", "GET 200", "GET 200"]);
   assert.equal(store.list().length, 2);
   other.body.updatedAt = new Date(0).toISOString();
   await assert.rejects(library.importSample(JSON.stringify(other)), /未覆盖/);

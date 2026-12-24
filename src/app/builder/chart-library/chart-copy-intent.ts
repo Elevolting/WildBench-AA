@@ -1,8 +1,10 @@
+import { textDigest } from "../storage-receipts";
 import { asStaticChartTemplate } from "./template-captions";
 import { apiPrefix } from "../../../shared/import-api";
 import { itemsRoute, normalizeDocument, type Item } from "../../../shared/work-items";
 import { validId } from "../../../shared/work-library";
 import { workClient, WorkConflict } from "../studio/work-client";
+import { inspectCreatedItem, withWorkIntent, type IntentOperation } from "../studio/work-intent";
 import { styleKey, validStyleKey, withFigure } from "./figure-field";
 import { readChartDocument, serializeChartDocument } from "./chart-document";
 import type { LibraryCard } from "./chart-library-session";
@@ -63,10 +65,8 @@ export function pendingCopies(library: string) {
   return { files, issue };
 }
 
-async function digest({ library, source, version, id, operationId }: CopyIntent, document: string) {
-  const bytes = new TextEncoder().encode(JSON.stringify([library, source, version, id, operationId, document]));
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+function digest({ library, source, version, id, operationId }: CopyIntent, document: string) {
+  return textDigest(JSON.stringify([library, source, version, id, operationId, document]));
 }
 
 // A draft style is useful only with its own built-in template. A changed
@@ -94,27 +94,8 @@ export async function templatePreview(file: CopyIntent, template: LibraryCard) {
 // head and the immutable creating operation together. A receipt 404 is NOT
 // permission to create. A newer revision is never adopted as the saved copy.
 async function inspect(intent: CopyIntent, check: () => void) {
-  const url = apiPrefix + itemsRoute + "/" + intent.id;
   try {
-    check();
-    const response = await fetch(url, { headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const item = await response.json();
-    check();
-    if (response.status === 404 && item?.error === "NOT_FOUND") return null;
-    if (!response.ok) throw new Error();
-    if (item?.id !== intent.id || item.version !== 1 || item.body?.id !== intent.id || item.body.kind !== "chart" ||
-        typeof item.body.document !== "string" || await digest(intent, item.body.document) !== intent.digest) {
-      throw new WorkConflict(mismatch);
-    }
-    check();
-    const receipt = await fetch(url + "/receipt", {
-      headers: { ...joinedHeaders(), "X-WildBench-Receipt-Kind": "chart", "X-WildBench-Operation": intent.operationId },
-      cache: "no-store", signal: AbortSignal.timeout(8000),
-    });
-    const result = await receipt.json();
-    check();
-    if (!receipt.ok || result?.version !== 1 || result.acceptedVersion !== 1) throw new WorkConflict(mismatch);
-    return item as Item;
+    return await inspectCreatedItem(intent, "chart", body => digest(intent, body.document), check, mismatch);
   } catch (error) {
     if (error instanceof WorkConflict) throw error;
     throw new Error(unavailable, { cause: error });
@@ -130,16 +111,7 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
   if (!validId(library) || !validId(source) || (!input && !prior) ||
       (input && (!Number.isSafeInteger(input.version) || input.version < 0)) ||
       (prior && (prior.library !== library || prior.source !== source))) throw new WorkConflict(changed);
-  if (!navigator.locks) throw new WorkConflict("浏览器无法协调多标签页副本。请先下载图表 JSON。");
-  const name = prefix(library) + source;
-  return navigator.locks.request(name, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(name, library)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    check();
+  return withCopy(library, source, prior, verify, async (check, stage) => {
     const intent = prior ?? { library, source, version: input!.version, id: "custom-" + crypto.randomUUID(),
       operationId: crypto.randomUUID(), digest: "" };
     const document = input && normalizeDocument("chart", input.document);
@@ -175,9 +147,7 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
         if (beforeNewMarker && !beforeNewMarker()) {
           throw new WorkConflict("创建副本前工作库已切换。未建立核对记录，请在目标工作库重新确认。");
         }
-        try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
-        expected = intent;
-        check();
+        stage(intent);
       }
       staged(intent);
       check();
@@ -193,28 +163,21 @@ export function chartCopy(library: string, prior: CopyIntent | undefined,
       saved = await inspect(intent, check);
       if (!saved) throw new Error(missing);
     }
-    check();
-    clear(name);
     return saved;
   });
 }
 
-function clear(name: string) {
-  try {
-    localStorage.removeItem(name);
-    if (localStorage.getItem(name) !== null) throw new Error();
-  } catch { throw new WorkConflict(storage); }
+function withCopy<T>(library: string, source: string, prior: CopyIntent | undefined,
+    verify: () => void, run: IntentOperation<CopyIntent, T>) {
+  const name = prefix(library) + source;
+  return withWorkIntent({
+    library, key: name, prior, read: () => read(name, library), verify, changed, storage,
+    unsupported: "浏览器无法协调多标签页副本。请先下载图表 JSON。",
+  }, run);
 }
 
 // Explicitly abandon only the selected marker. Never remove a replacement
 // from a sibling tab or infer that the server rolled back an earlier save.
 export function dismissCopy(library: string, intent: CopyIntent, verify: () => void) {
-  if (!navigator.locks || library !== intent.library) throw new WorkConflict(changed);
-  const name = key(intent);
-  return navigator.locks.request(name, { ifAvailable: true }, lock => {
-    verify();
-    if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-        JSON.stringify(read(name, library)) !== JSON.stringify(intent)) throw new WorkConflict(changed);
-    clear(name);
-  });
+  return withCopy(library, intent.source, intent, verify, async () => {});
 }

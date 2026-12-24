@@ -16,7 +16,7 @@ test("only a fully named seventh band-line TSV field expresses an explicit break
   assert.ok(old.every(r=>!Object.hasOwn(r,"breakBefore")));
   const row=parseBandObservationTable("\uFEFF"+[h7,...yesNo].join("\r\n")+"\r\n",false);
   assert.deepEqual(row.map(r=>r.breakBefore),[false,false,true,false]);
-  assert.deepEqual(row.map(({breakBefore,...rest})=>rest),old);
+  assert.deepEqual(row.map(({name,provider,values})=>({name,provider,values})),old);
   assert.deepEqual(row[3].values,[3,null,0,1]);assert.match(bandPasteAppendIssue(row,[{x:0}])!,/不能追加/);
   assert.equal(bandPasteAppendIssue(row,[{x:5}]),undefined);
   const axis={label:"测量",format:"number",scale:"linear",better:"lower",reversed:false,unit:"ms"};

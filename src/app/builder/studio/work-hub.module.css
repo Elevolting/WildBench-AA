@@ -1,4 +1,5 @@
 .dialog {
+  --tool-height: 36px;
   margin: auto; width: min(1100px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 32px));
   padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink);
   box-shadow: var(--shadow-md); overflow-wrap: anywhere; font-size: 14px;
@@ -7,14 +8,16 @@
 .dialog::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 35%)); backdrop-filter: blur(6px); }
 .dialog > *, .layout > *, .fields > * { min-width: 0; max-width: 100%; }
 .dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--editor-gap); }
-.folders { display: grid; gap: var(--editor-gap); grid-template-columns: minmax(0, 1fr); }
+.folders, .folderTools:not([hidden]) { display: grid; gap: var(--editor-gap); grid-template-columns: minmax(0, 1fr); }
 .folders .inline > label { min-width: 0; flex: 1 1 14rem; font: var(--editor-label); }
+.folders .inline > .folderFilter { flex-basis: 0; flex-wrap: nowrap; }
 .folders .inline > label > select { flex: 1; }
-.dialog .folders :is(input, select, button) {
-  min-height: var(--editor-control-height);
-  font: var(--editor-label);
-  border-radius: 8px;
-}
+.folderTools { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
+.centerInputs > input { flex: 1 1 13rem; }
+.centerInputs > label { cursor: pointer; }
+.selection { color: var(--muted); font-size: 13px; }
+.selection summary { width: fit-content; color: var(--ink-secondary); }
+.selection code { display: block; user-select: all; font-size: 12px; color: var(--ink); }
 .dialog header, .dialog footer { padding: 14px 20px; }
 .dialog header { border-bottom: 1px solid var(--line); }
 .dialog footer { background: var(--surface-subtle); border-top: 1px solid var(--line); }
@@ -30,14 +33,41 @@
 .fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fields label > input:not([type=checkbox]) { flex: 1; }
 .dialog :is(button,select,input:not([type=checkbox])):not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload {
-  padding: 7px 10px; color: var(--ink); background: var(--control); border: 1px solid var(--line); border-radius: 9px;
-  min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.4;
+  padding: 5px 10px;
+  color: var(--ink-secondary);
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font: 500 13px/1.4 var(--body-face);
 }
-.dialog button:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload { display: inline-flex; justify-content: center; align-items: center; gap: 6px; cursor: pointer; }
-.dialog :disabled { cursor: default; }
+.dialog :is(input:not([type=checkbox]), select):not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])) {
+  min-height: var(--editor-control-height);
+  background: var(--control);
+  text-overflow: ellipsis;
+}
+.dialog button:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: var(--tool-height);
+  background: var(--action-fill);
+}
+.upload:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dialog .upload input[type=file] { min-width: 0; min-height: 0; padding: 0; border: 0; }
+.dialog :disabled { cursor: not-allowed; }
+.dialog button[aria-disabled="true"] { cursor: progress; }
+.dialog summary { cursor: pointer; }
+:global(html[data-ui-theme="dark"]) .dialog { color-scheme: dark; background: var(--surface-subtle); }
 .dialog :is(button,select):disabled:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])) { opacity: .5; }
-.dialog button:hover:enabled:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload:hover { background: var(--control-hover); }
-.dialog :global(#legacy-commit):enabled, .dialog :global(#work-save):enabled { background: #6d28d9; color: #fff; }
+.dialog button:hover:enabled:not(:where([data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload:hover { background: var(--action-hover); border-color: var(--action-hover-edge); }
+.dialog :is(:global(#legacy-commit), :global(#work-save), :global(#center-open), :global(#combination-download)):enabled {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ui-on-accent, #fff);
+}
 .dialog li, .dialog p:not(:where([data-figure-frame] *)) { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .dialog li { padding: 5px 0; border-top: 1px solid var(--line); }
 .dialog li strong { color: var(--ink); }
@@ -48,6 +78,23 @@
 .fields input[type=color] { width: 65px; height: 36px; padding: 3px; }
 .chart { min-height: 230px; overflow: auto; padding: 12px; border-radius: 12px; border: 1px solid var(--line); }
 @media (max-width: 760px) {
+  .dialog { --tool-height: 44px; --editor-control-height: 44px; }
   .layout { display: block; }
   .dialog header, .dialog footer, .side .fields, .main { padding: 12px; }
+  .dialog > header > button, .folders button { min-width: 44px; padding-inline: 7px; }
+  .fields > div > details > summary, .selection summary { min-height: 44px; padding-block: 10px; }
+  .centerInputs > input { flex-basis: 60%; }
+  .centerInputs > input[type="search"] { flex-basis: 100%; }
+  .centerInputs > :is(button, label), .directoryActions > button { flex: 1 1 auto; }
+  .centerInputs > label { min-height: 44px; justify-content: center; }
+  .directoryActions > small { flex-basis: 100%; }
+}
+@media (max-width: 420px) {
+  .libraryName { display: none; }
+  .folders > .inline { gap: 5px; }
+  .dialog .folderFilter select { padding-inline: 6px; }
+}
+@media (max-width: 359px) {
+  .folderFilter > span { display: none; }
+  .centerInputs { gap: 6px; }
 }

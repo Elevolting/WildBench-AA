@@ -80,6 +80,11 @@ test("real calibration action reconciles lost creation/edit without a second PUT
 
   const keep = () => true;
   const selection = { library, item: chart, choice: { mode: "series", firstObservations: [1] } } as const;
+  const staleCreation = createGalleryCalibrationCopy(selection, keep);
+  bindLibrary("other-library");
+  bindLibrary(library);
+  await assert.rejects(staleCreation, /已变化/);
+  assert.equal(packets.length, 0);
   await assert.rejects(verifyGalleryCalibrationCopy(selection, keep), GalleryCalibrationUnconfirmed);
   assert.equal(packets.length, 0);
   await assert.rejects(createGalleryCalibrationCopy({ ...selection, choice: { mode: "series", firstObservations: [2] } }, keep), /所选原系列/);

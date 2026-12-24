@@ -39,6 +39,7 @@ import motion from "./motion.module.css";
 import { useStudioPublication } from "./studio/_ranking/use-studio-publication";
 import { StudioRankingPreview } from "./studio/_ranking/studio-ranking-preview";
 import { StudioRankingStyle, StudioRankingAxes } from "./studio/_ranking/studio-ranking-settings";
+import { EntrantJump } from "./studio/entrant-navigation";
 import { StudioRankingData } from "./studio/_ranking/studio-ranking-data";
 import type { SampleLibrary } from "./studio/sample-library";
 import { useJoinedLibrary } from "./work-session";
@@ -189,6 +190,10 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
 
   return (
     <WorkspaceMain className={`${styles.workspace} ${styles.studioWorkspace}`}>
+      <h1 className="sr-only">自定义工作台 · {studioMode === "ranking" ? "单榜" : "矩阵"}</h1>
+      {studioMode === "ranking" && !boardBusy && !viewingHistoricalExample &&
+        dataset.models.some(row => row.rowId && row.participant) &&
+        <EntrantJump key={activeBoard.id} prefix="studio" reveal={() => { revealData(); setBatchRowsOpen(true); }} />}
       <RowDraftWarning store={rows.labels.drafts} />
       <RowDraftWarning store={numericDrafts} />
       <WorkspaceHeader
@@ -220,7 +225,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
                 if (saved) notifyBoard(saved.activeId, "已将榜单导入为独立副本。");
                 return saved !== null;
               }} />}
-            <button id="studio-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
+            <button id="studio-provider-lib" type="button" aria-haspopup="dialog" aria-expanded={providerLibOpen} onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>
           </>}
@@ -262,7 +267,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
           </div>
         </dialog>}
         <StudioRankingToolbar editor={editor} appearance={appearance} publication={publication} rows={rows}
-          paste={paste} drawer={drawer} previewCardRef={previewCardRef} sample={Boolean(library)}
+          paste={paste} drawer={drawer} previewCardRef={previewCardRef} joined={Boolean(library)}
           modeSwitch={legacy && library ? <small id="sample-version">共享样例 · v{library.snapshot().version}</small> : modeSwitch} boardBusy={boardBusy} />
 
         <RankingRemovalNotice commands={editor} blocked={boardBusy} />
@@ -282,6 +287,7 @@ export function StudioWorkspace({ example, entry, library: supplied }: { example
         >
           {!editorCollapsed && (
           <div id="studio-ranking-editor" className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
+            <h2 className="sr-only">单榜编辑</h2>
             <div className={styles.studioInspectorTabs} role="tablist" aria-label="编辑面板切换" onKeyDown={navigateChartTabs}>
               <button type="button" role="tab" id="inspector-tab-data" tabIndex={inspectorTab === "data" ? 0 : -1} className={motion.interactivePill} aria-selected={inspectorTab === "data"} onClick={() => setInspectorTab("data")}>
                 1. 数据与排序

@@ -1,4 +1,4 @@
-.workspace,
+:global(html:not([data-ui-theme="dark"])) .workspace,
 .aaCard {
   --ink: #111318;
   --ink-secondary: #333845;
@@ -12,6 +12,10 @@
   --accent-tint: #f4efff;
   --surface: #ffffff;
   --surface-subtle: #fafbfe;
+}
+
+.workspace,
+.aaCard {
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
   --shadow-md: 0 12px 28px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
@@ -28,6 +32,13 @@
 }
 
 .workspace {
+  --action-fill: var(--surface);
+  --action-hover: var(--control);
+  --action-edge: var(--line);
+  --action-hover-edge: #cfd5e2;
+  --action-shadow: var(--shadow-xs);
+  --selected-fill: var(--surface);
+  --selected-ink: #5b21b6;
   --editor-control-height: 40px;
   --editor-gap: 8px;
   --editor-label: 500 14px/1.4 var(--body-face);
@@ -58,14 +69,14 @@
 /* One paint for workspace chrome and transient feedback to change polarity.
    Leave ordinary interactions and authored chart contents on their own paths. */
 :global(html[data-ui-theme-switching="true"]) .workspace :is(
-  .header, .studioTopBar, .studioEditorPane,
+  .header, .studioTopBar, .studioEditorPane, .formControls, .workTools, .previewHeader, .studioPreviewTabs,
   :is(.notice, .error, [role="status"], [role="alert"]):is(:not(:where(.aaCard *)), [data-export-exclude="true"]),
-  .aaCard :is(.aaCardTabs, .previewHeader, .cardTools, .tableControls)[data-export-exclude="true"]
+  .aaCard :is(.aaCardTabs, .cardTools)[data-export-exclude="true"]
 ),
 :global(html[data-ui-theme-switching="true"]) .workspace :is(
-  .header, .studioTopBar, .studioEditorPane,
+  .header, .studioTopBar, .studioEditorPane, .formControls, .workTools, .previewHeader, .studioPreviewTabs,
   :is(.notice, .error, [role="status"], [role="alert"]):is(:not(:where(.aaCard *)), [data-export-exclude="true"]),
-  .aaCard :is(.aaCardTabs, .previewHeader, .cardTools, .tableControls)[data-export-exclude="true"]
+  .aaCard :is(.aaCardTabs, .cardTools)[data-export-exclude="true"]
 ) :is(a, button, input, select, textarea, label, summary, [role="option"]) {
   transition: none;
 }
@@ -214,7 +225,6 @@
 
 .actions,
 .heading,
-.panelHead,
 .chartMeta,
 .legend,
 .patternKey,
@@ -239,10 +249,13 @@
 
 .pngAspectControl > summary {
   cursor: pointer;
-  padding: 7px 8px;
+  padding: 5px 9px;
   white-space: nowrap;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  min-height: 36px;
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  background: var(--action-fill);
+  box-shadow: var(--action-shadow);
 }
 
 .pngAspectPanel {
@@ -279,6 +292,8 @@
 .toolsToggle,
 .actions button,
 .legend button,
+.formControls button,
+.presetApplyBtn,
 .iconBtn,
 .tabBtn,
 .chipBtn {
@@ -291,23 +306,34 @@
 }
 
 .toolsToggle,
-.actions button {
-  min-height: 36px;
-  padding: 0 11px;
+.actions button,
+:where(.formControls) button,
+.iconBtn,
+.chipBtn,
+.presetApplyBtn {
+  min-height: var(--tool-height, 32px);
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--action-edge, var(--line));
+  border-radius: 8px;
+  background: var(--action-fill, var(--surface));
+  color: var(--ink-secondary);
   font-size: 12.5px;
   font-weight: 500;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  box-shadow: var(--shadow-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
-.toolsToggle:hover,
-.actions button:hover {
-  background: var(--control);
-  border-color: #cfd5e2;
+.toolsToggle,
+.actions button {
+  min-height: 36px;
+  white-space: nowrap;
+  box-shadow: var(--action-shadow);
+}
+
+:is(.toolsToggle, .actions button, .formControls button:where(:not(.presetApplyBtn)), .iconBtn, .chipBtn, .pngAspectControl > summary):hover:where(:not(:disabled, [aria-disabled="true"])) {
+  background: var(--action-hover, var(--control));
+  border-color: var(--action-hover-edge, var(--line));
   color: var(--ink);
 }
 
@@ -340,21 +366,22 @@
   color: #ffffff;
 }
 
-.actions .darkBtn {
+.actions .darkBtn,
+.presetApplyBtn {
   background: #141720;
   border-color: #141720;
   color: #ffffff;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
 }
 
-.actions .darkBtn:hover {
+.actions .darkBtn:hover,
+.presetApplyBtn:hover:enabled {
   background: #232838;
   border-color: #232838;
   color: #ffffff;
 }
 
-.workspace :is(button, a, select, input, textarea):focus-visible,
-.pngAspectControl > summary:focus-visible {
+.workspace :is(button, a, select, input, textarea, summary, [role="region"][tabindex="0"]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -376,12 +403,25 @@
   min-width: 0;
 }
 
-.boardSwitcherRow {
+.boardSwitcherRow, .workTools {
+  --tool-height: 36px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 14px;
+  gap: 6px 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workTools > label { max-width: 100%; }
+.workTools > [role="status"] { color: var(--muted); font-size: 12px; }
+:global(html[data-ui-theme="dark"]) .workTools { color-scheme: dark; }
+
+@media (max-width: 760px) {
+  .workTools, .boardSwitcherRow { --tool-height: 44px; }
 }
 
 .boardPill {
@@ -397,19 +437,23 @@
   white-space: nowrap;
 }
 
-.boardSelect {
-  appearance: auto;
-  min-height: 30px;
-  max-width: 240px;
+.boardSelect,
+.toolSelect {
+  min-height: var(--tool-height, 32px);
+  min-width: 0;
+  max-width: 100%;
   padding: 0 9px;
-  border-radius: 9999px;
-  border: 1px solid var(--line);
+  border-radius: 8px;
+  border: 1px solid var(--action-edge, var(--line));
   background: var(--control);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
+
+.boardSelect { max-width: min(240px, 100%); }
 
 .sectionTitleRow {
   display: flex;
@@ -422,8 +466,8 @@
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  background: #000000;
-  border-radius: 1px;
+  background: var(--accent);
+  border-radius: 2px;
 }
 
 .heading h1 {
@@ -447,17 +491,6 @@
   text-underline-offset: 3px;
   text-decoration: underline;
   text-decoration-color: #c2c2c2;
-}
-
-.heading .summary {
-  margin-top: 8px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.summary strong {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .content {
@@ -679,23 +712,8 @@
   gap: 6px;
 }
 
-.iconBtn {
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.iconBtn:hover {
-  background: var(--control);
-  color: var(--ink);
-}
-
-.workspace :is(.iconBtn, .chipBtn, .presetApplyBtn, .actions button):disabled {
+.workspace :is(.iconBtn, .chipBtn, .presetApplyBtn, .actions button, .formControls button):disabled,
+.workspace .iconBtn[aria-disabled="true"]:not([aria-busy="true"]) {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
@@ -703,18 +721,6 @@
 
 .workspace [aria-busy="true"] :is(.iconBtn, .chipBtn, .presetApplyBtn):disabled {
   cursor: progress;
-}
-
-.toolSelect {
-  height: 32px;
-  padding: 0 10px;
-  background: var(--control);
-  border: 1px solid var(--line);
-  color: var(--ink);
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
 }
 
 .chartBody {
@@ -925,46 +931,6 @@
   font: 500 20px/1.25 var(--heading-face);
 }
 
-.tableControls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.searchInput {
-  height: 32px;
-  min-width: 210px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.tableHead,
-.row {
-  display: grid;
-  grid-template-columns: 44px 26px minmax(180px, 1.4fr) minmax(180px, 1.3fr) 100px 96px;
-  align-items: center;
-  column-gap: 12px;
-  padding: 0 20px;
-}
-
-.tableHead {
-  background: var(--control);
-  color: var(--ink-secondary);
-  min-height: 40px;
-  font-size: 12.5px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--soft-line);
-}
-
-.tableHead > :first-child {
-  grid-column: span 3;
-}
-
 .sortBtn {
   display: inline-flex;
   align-items: center;
@@ -979,31 +945,6 @@
 
 .sortBtn:hover {
   color: var(--ink);
-}
-
-.ranking {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.row {
-  min-height: 50px;
-  padding-block: 6px;
-  font-size: 13.5px;
-  transition: opacity 140ms ease, background-color 120ms ease;
-}
-
-.row + .row {
-  border-top: 1px solid var(--soft-line);
-}
-
-.row:hover {
-  background: #fafafa;
-}
-
-.row[data-dimmed="true"] {
-  opacity: 0.34;
 }
 
 .placement,
@@ -1248,7 +1189,60 @@
   color: var(--ink);
 }
 
+.formControls {
+  --tool-height: 36px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.formControls :is(fieldset, label, div, legend) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.formControls fieldset {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.formControls :is(legend, h4) { font-weight: 600; color: var(--ink); }
+.formControls label { display: block; }
+.formControls :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: var(--editor-control-height);
+  margin-top: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  background: var(--control);
+  color: var(--ink);
+  font: var(--editor-label);
+  text-overflow: ellipsis;
+}
+.formControls button[type="submit"]:enabled {
+  color: var(--ui-on-accent, white);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.formControls [role="alert"] { color: var(--ui-danger, #b91c1c); }
+
+@media (max-width: 760px) {
+  .formControls { --tool-height: 44px; --editor-control-height: 44px; }
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 10px 14px;
+}
+
 .field {
+  min-width: 0;
   display: grid;
   gap: 4px;
   font-size: 12px;
@@ -1258,6 +1252,7 @@
 .field input,
 .field select,
 .pasteBox {
+  min-width: 0;
   width: 100%;
   padding: 7px 10px;
   border: 1px solid var(--line);
@@ -1319,7 +1314,6 @@
 
 .editorTable input[type="text"]:not([data-studio-column-header]),
 .editorTable input[type="number"],
-.editorTable .modelLabelName,
 .editorTable select {
   width: 100%;
   padding: 5px 7px;
@@ -1553,52 +1547,6 @@
   overflow-wrap: anywhere;
 }
 
-.modelLabelEditor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: 3px;
-}
-
-.editorTable .modelLabelName {
-  field-sizing: content;
-  display: block;
-  min-height: 29px;
-  max-height: 88px;
-  resize: none;
-  overflow-wrap: anywhere;
-}
-
-.editorTable .modelLabelEffort {
-  field-sizing: content;
-  width: auto;
-  max-width: 100%;
-  padding: 2px 5px;
-  font-size: 11px;
-  color: var(--ink-secondary);
-  background: var(--control);
-}
-
-.modelLabelCustomEffort {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  width: 100%;
-  gap: 4px;
-}
-
-.editorTable .modelLabelCustomEffort input[type="text"] {
-  flex: 1 1 8em;
-  width: auto;
-  min-width: 0;
-}
-
-.modelLabelError {
-  color: #991b1b;
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
 .colorSwatches {
   display: flex;
   flex-wrap: wrap;
@@ -1645,6 +1593,8 @@
   cursor: pointer;
 }
 
+.logoUploadBtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .logoUploadBtn:hover {
   background: var(--control-hover);
   color: var(--ink);
@@ -1678,77 +1628,6 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   font-size: 13px;
-}
-
-.providerCardGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.providerLibCard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.providerLibMain {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.providerLibMain strong {
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.providerLibMain input[type="color"] {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-}
-
-.providerMonoBadge {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.providerFilterBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.providerLibMeta {
-  display: grid;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.providerLibMeta span {
-  font-size: 11px;
-  color: var(--muted);
 }
 
 /* Dedicated Live Split-Screen Custom Studio (/builder/studio) */
@@ -1807,14 +1686,18 @@
 }
 
 .studioModeSwitch .tabBtn {
-  min-height: 26px;
+  min-height: 30px;
   padding: 0 10px;
   font-size: 12px;
 }
 
-.studioModeSwitch .tabBtn[aria-selected="true"] {
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+.studioModeSwitch .tabBtn[aria-selected="true"],
+.studioInspectorTabs button[aria-selected="true"] {
+  background: var(--selected-fill);
+  border-color: var(--action-edge);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--action-shadow);
 }
 
 .matrixColList {
@@ -1974,18 +1857,10 @@
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #525252;
+  color: var(--ink-secondary);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-}
-
-.studioInspectorTabs button[aria-selected="true"] {
-  background: #ffffff;
-  border-color: var(--line);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .themeGrid {
@@ -2037,7 +1912,6 @@
   background: #0f172a;
   color: #f8fafc;
   border-color: #334155;
-  color-scheme: dark;
 }
 
 .aaCard[data-theme="dark"] .tooltip {
@@ -2101,7 +1975,7 @@
   text-decoration-color: #a78bfa;
 }
 
-.aaCard[data-theme="dark"] :is(.iconBtn, .chipBtn, .cardActionBtn, .boardSelect),
+.aaCard[data-theme="dark"] :is(.iconBtn, .chipBtn, .boardSelect),
 .aaCard[data-theme="dark"] header :is(button, select),
 .aaCard[data-theme="dark"] summary {
   background: #1e293b !important;
@@ -2109,18 +1983,19 @@
   color: #e2e8f0 !important;
 }
 
-.aaCard[data-theme="dark"] :is(.iconBtn, .chipBtn, .cardActionBtn):hover,
+.aaCard[data-theme="dark"] :is(.iconBtn, .chipBtn):hover,
 .aaCard[data-theme="dark"] header button:hover {
   background: #334155 !important;
   border-color: #475569 !important;
   color: #f8fafc !important;
 }
 
-.aaCard[data-theme="dark"] button:not(.tabBtn):not(.presetApplyBtn) {
+/* The table's property targets use the same ink as a non-interactive heading. */
+.aaCard[data-theme="dark"] button:not(.tabBtn):not(.presetApplyBtn, .paperTable *) {
   color: #e2e8f0;
 }
 
-.aaCard[data-theme="dark"] button[aria-pressed="true"]:not(.tabBtn):not(.presetApplyBtn) {
+.aaCard[data-theme="dark"] button[aria-pressed="true"]:not(.tabBtn):not(.presetApplyBtn, .paperTable *) {
   background: #334155;
   border-color: #64748b;
   color: #f8fafc;
@@ -2544,75 +2419,94 @@
 }
 
 .studioTopBar {
+  --tool-height: 36px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
   flex-shrink: 0;
+  align-items: center;
+  gap: 8px 12px;
   margin-bottom: 10px;
 }
 
-.mobileDrawerLabel { display: none; }
+.compactToggle { display: none; }
+.compactToggle[aria-expanded="true"] svg { rotate: 180deg; }
+.compactPanel { display: contents; }
+
+.compactPanel > small {
+  flex: 1 1 18rem;
+  min-width: 0;
+  color: var(--muted);
+  font: 400 12px/1.5 var(--body-face);
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 760px) {
-  .mobileDrawerLabel { display: inline; }
-  .studioTopBar button:has(.mobileDrawerLabel) { width: auto; gap: 4px; padding-inline: 8px; }
+  .studioTopBar { --tool-height: 44px; gap: 6px; }
 }
 
-.studioTopBar .boardSwitcherRow {
+@media (max-width: 760px), (max-width: 985px) and (max-height: 480px) {
+  .compactToggle { display: inline-flex; }
+  .compactPanel {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-subtle);
+  }
+
+  .compactPanel[data-expanded="false"]:not(:focus-within):not(:has(dialog[open])) {
+    display: none;
+  }
+
+  .compactPanel > :is(button, select) { flex: 1 1 auto; }
+  .compactPanel > small { flex-basis: 100%; }
+}
+
+.studioPreviewTabs, .previewHeader {
+  flex: none;
   min-width: 0;
-  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-subtle);
 }
 
-.studioTopBar .boardSelect {
-  min-width: 0;
-  max-width: min(260px, 100%);
-}
-
-.studioTopBar :global(#studio-board-select) {
-  max-width: 220px;
-  text-overflow: ellipsis;
-}
-
-.studioTopBar button {
-  white-space: nowrap;
-}
-
-.studioTopBar :is(.iconBtn, .chipBtn, .presetApplyBtn, .boardSelect) {
-  height: 32px;
-  min-height: 32px;
-  font-size: 12px;
-}
-
-.previewHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  border-bottom: 1px solid var(--soft-line);
-}
-
-.previewHeader .aaCardTabs {
-  flex: 1 1 340px;
-  border-bottom: 0;
+.previewHeader .studioPreviewTabs {
+  border: none;
+  background: transparent;
 }
 
 .previewControls {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 8px;
+  border-top: 1px solid var(--soft-line);
 }
 
-.previewControls .boardSelect {
-  min-width: 0;
-  font-size: 12px;
+.previewControls .scoreCaption {
+  order: 1;
+  margin: 0 4px;
 }
 
-.studioPreviewTabs {
-  gap: 6px;
+.studioPreviewTabs .tabBtn[aria-selected="true"] {
+  color: var(--ink);
+  background: var(--selected-fill);
+  border-color: var(--action-edge);
+  box-shadow: var(--action-shadow);
+}
+
+@media (max-width: 760px) {
+  .previewControls { --tool-height: 44px; }
+  .previewControls > [data-control] { flex: 1 1 40%; }
+  .previewControls > button { flex: 1 1 auto; padding-inline: 6px; font-size: 12px; }
+  .previewControls .scoreCaption { flex: 1 1 100%; font-size: 12px; }
+  .previewControls > button svg { display: none; }
+  .studioPreviewPane .aaCard { scroll-margin-top: min(14rem, 38dvh); }
 }
 
 .studioPreviewTabs .tabBtn {
@@ -2696,21 +2590,6 @@
   background: #fafafa;
 }
 
-.chipBtn {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-secondary);
-}
-
-.chipBtn:hover {
-  background: var(--control);
-}
-
 .dangerBtn {
   color: #b91c1c;
   border-color: #f3c4c4;
@@ -2721,17 +2600,6 @@
 }
 
 /* Preset Gallery Modal */
-.presetOverlay {
-  position: fixed;
-  inset: 0;
-  z-index: 65;
-  background: rgba(15, 23, 42, 0.34);
-  backdrop-filter: blur(6px);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-
 .presetModal {
   width: min(920px, 100%);
   max-height: min(86dvh, 760px);
@@ -2939,26 +2807,6 @@
   font-size: 11.5px;
 }
 
-.presetApplyBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid #000000;
-  border-radius: 6px;
-  background: #000000;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 140ms ease;
-}
-
-.presetApplyBtn:hover {
-  opacity: 0.84;
-}
-
 /* Head-to-Head Compare Tab */
 .compareWrap {
   padding: 18px 24px 22px;
@@ -3027,12 +2875,6 @@
     flex-direction: column;
     align-items: flex-start;
   }
-  .tableHead,
-  .row {
-    grid-template-columns: 32px 22px minmax(120px, 1.5fr) minmax(90px, 1fr) 74px;
-    padding-inline: 12px;
-  }
-  .tableHead > :last-child,
   .apiBadge {
     display: none;
   }
@@ -3054,6 +2896,7 @@
   }
   .identity {
     justify-self: start;
+    min-height: 44px;
     padding-inline: 8px;
     font-size: clamp(11px, 3.4vw, 13px);
     gap: 5px;
@@ -3065,7 +2908,8 @@
   .toolsToggle {
     grid-area: tools;
     display: inline-flex;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
     padding-inline: 8px;
   }
   .workspaceNav {
@@ -3073,7 +2917,7 @@
     justify-content: space-between;
   }
   .workspaceNav a {
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 7px;
     font-size: 13px;
   }
@@ -3081,11 +2925,8 @@
     position: relative;
     gap: 6px;
   }
-  .actions[data-expanded="false"] {
-    display: none;
-  }
   .actions button {
-    min-height: 40px;
+    min-height: 44px;
   }
   .actions :global(.chartFontControl),
   .pngAspectControl {
@@ -3150,7 +2991,34 @@
   }
 }
 
+@media (min-width: 681px) and (max-width: 985px) {
+  .headerInner { column-gap: 8px; }
+  .identity { padding-inline: 9px; font-size: 12px; }
+  .workspaceNav a { padding-inline: 7px; font-size: 13px; }
+}
+
+@media (min-width: 681px) and (max-width: 985px) and (max-height: 480px) {
+  .header { position: static; }
+  .headerInner {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "identity navigation tools theme";
+  }
+  .toolsToggle { grid-area: tools; display: inline-flex; padding-inline: 7px; }
+  .headingBand { padding-top: 12px; }
+  .heading { padding-bottom: 8px; }
+  .heading h1 { font-size: 26px; }
+}
+
+@media (max-width: 680px), (max-width: 985px) and (max-height: 480px) {
+  .actions[data-expanded="false"]:not(:focus-within):not(:has(dialog[open])) { display: none; }
+}
+
 @media (max-width: 359px) {
+  .headingBand { padding-top: 12px; }
+  .heading h1 { font-size: 26px; }
+  .heading p { font-size: 12px; }
+  .workspaceNav { gap: 2px; }
+  .workspaceNav a { padding-inline: 4px; font-size: 12px; }
   :global(#editor-batch-dialog) .editorHead {
     gap: 8px;
     padding-inline: 14px;
@@ -3186,34 +3054,10 @@
   }
 }
 
-:global(html[data-ui-theme="dark"]) .workspace {
-  --surface: inherit;
-  --surface-subtle: inherit;
-  --control: inherit;
-  --control-hover: inherit;
-  --ink: inherit;
-  --ink-secondary: inherit;
-  --muted: inherit;
-  --line: inherit;
-  --soft-line: inherit;
-  --accent: inherit;
-  --accent-plum: inherit;
-  --accent-tint: inherit;
-}
-
-:global(html[data-ui-theme="dark"]) .header {
-  background: rgba(11, 11, 14, 0.84);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-
 :global(html[data-ui-theme="dark"]) .workspaceNav a[aria-current="page"] {
   background: #22222b;
   color: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-:global(html[data-ui-theme="dark"]) :is(.toolsToggle, .actions button:not(.primary)):hover {
-  border-color: var(--muted);
 }
 
 :global(html[data-ui-theme="dark"]) .identity,
@@ -3236,7 +3080,8 @@
   color: var(--ui-on-accent);
 }
 
-:global(html[data-ui-theme="dark"]) .actions .primary:hover {
+:global(html[data-ui-theme="dark"]) .actions .primary:hover,
+:global(html[data-ui-theme="dark"]) .presetApplyBtn:hover:enabled {
   background: var(--accent-plum);
   border-color: var(--accent-plum);
 }
@@ -3251,18 +3096,12 @@
 }
 
 :global(html[data-ui-theme="dark"]) .pngAspectDimensions input,
-:global(html[data-ui-theme="dark"]) .editorTable :is(input[type="text"]:not([data-studio-column-header]), input[type="number"], .modelLabelName, select),
+:global(html[data-ui-theme="dark"]) .editorTable :is(input[type="text"]:not([data-studio-column-header]), input[type="number"], select),
 :global(html[data-ui-theme="dark"]) .providerAddRow > input[type="text"] {
   background: var(--control);
   border-color: var(--line);
   color: var(--ink);
 }
-
-:global(html[data-ui-theme="dark"]) .studioInspectorTabs button[aria-selected="true"] {
-  background: var(--surface);
-}
-
-:global(html[data-ui-theme="dark"]) .sectionSquare { background: var(--accent); }
 
 :global(html[data-ui-theme="dark"]) .presetCard:hover,
 :global(html[data-ui-theme="dark"]) .themeOption[aria-pressed="true"] {
@@ -3272,10 +3111,6 @@
 
 :global(html[data-ui-theme="dark"]) .themeOption[aria-pressed="true"] {
   box-shadow: 0 0 0 1px var(--accent);
-}
-
-:global(html[data-ui-theme="dark"]) .studioInspectorTabs button:not([aria-selected="true"]) {
-  color: var(--muted);
 }
 
 :global(html[data-ui-theme="dark"]) .presetTabs .tabBtn[aria-pressed="true"],
@@ -3294,12 +3129,11 @@
   background: var(--ui-danger-tint);
 }
 
-:global(html[data-ui-theme="dark"]) :is(.modelLabelError, .logoResetBtn:hover) {
+:global(html[data-ui-theme="dark"]) .logoResetBtn:hover {
   color: var(--ui-danger);
 }
 
-:global(html[data-ui-theme="dark"]) .presetDialog::backdrop,
-:global(html[data-ui-theme="dark"]) .presetOverlay {
+:global(html[data-ui-theme="dark"]) .presetDialog::backdrop {
   background: var(--ui-backdrop);
 }
 
@@ -3309,14 +3143,21 @@
   background: #ffffff;
 }
 
-/* M15: chrome and editing surfaces, never the authored figure or PNG root. */
+/* Shell tokens never set the authored figure background. */
 :global(html[data-ui-theme="dark"]) .workspace {
+  --action-fill: var(--control);
+  --action-hover: var(--control-hover);
+  --action-edge: #494951;
+  --action-hover-edge: var(--muted);
+  --action-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  --selected-fill: var(--control-hover);
+  --selected-ink: var(--ink);
   --shell-edge: #35353e;
-  --shell-control-edge: #494951;
   --shell-inactive-fill: #16161b;
   --shell-inactive-ink: #9898a5;
-  --shell-raised-highlight: inset 0 1px 0 rgb(255 255 255 / 4%);
 }
+
+:global(html[data-ui-theme="dark"]) :is(.studioTopBar, .formControls) { color-scheme: dark; }
 
 :global(html[data-ui-theme="dark"]) .workspace > .header {
   color-scheme: dark;
@@ -3328,19 +3169,15 @@
   border-top-color: var(--shell-edge);
 }
 
-:global(html[data-ui-theme="dark"]) .header :is(.toolsToggle, .themeToggle, .pngAspectControl > summary),
-:global(html[data-ui-theme="dark"]) .workspace .header .actions button:not(.primary):not(:disabled),
-:global(html[data-ui-theme="dark"]) .studioTopBar :is(.iconBtn, .chipBtn, .boardSelect):not(:disabled) {
-  background: var(--control);
-  border-color: var(--shell-control-edge);
-  box-shadow: var(--shell-raised-highlight);
+:global(html[data-ui-theme="dark"]) .themeToggle {
+  background: var(--action-fill);
+  border-color: var(--action-edge);
+  box-shadow: var(--action-shadow);
 }
 
-:global(html[data-ui-theme="dark"]) .header :is(.toolsToggle, .themeToggle, .pngAspectControl > summary):hover,
-:global(html[data-ui-theme="dark"]) .workspace .header .actions button:not(.primary):not(:disabled):hover,
-:global(html[data-ui-theme="dark"]) .studioTopBar :is(.iconBtn, .chipBtn, .boardSelect):not(:disabled):hover {
-  background: var(--control-hover);
-  border-color: var(--muted);
+:global(html[data-ui-theme="dark"]) .themeToggle:hover {
+  background: var(--action-hover);
+  border-color: var(--action-hover-edge);
 }
 
 :global(html[data-ui-theme="dark"]) .workspace :is(.header .actions, .studioTopBar, .studioEditorPane) button:disabled,
@@ -3356,25 +3193,18 @@
   color-scheme: dark;
   background: var(--surface-subtle);
   border-color: var(--shell-edge);
-  box-shadow: var(--shell-raised-highlight);
+  box-shadow: var(--action-shadow);
 }
 
 :global(html[data-ui-theme="dark"]) .studioEditorPane :is(.field > input, .field > select, .pasteBox):not(:disabled) {
   background: var(--control);
   color: var(--ink);
-  border-color: var(--shell-control-edge);
+  border-color: var(--action-edge);
 }
 
 :global(html[data-ui-theme="dark"]) .studioEditorPane :is(.field > input, .pasteBox)::placeholder {
   color: var(--muted);
   opacity: 1;
-}
-
-:global(html[data-ui-theme="dark"]) .studioEditorPane .studioInspectorTabs button[aria-selected="true"] {
-  background: var(--control-hover);
-  border-color: var(--shell-control-edge);
-  color: var(--ink);
-  box-shadow: var(--shell-raised-highlight);
 }
 
 :global(html[data-ui-theme="dark"]) .studioEditorPane .editorTable :is(button, input, select):focus-visible {
@@ -3389,8 +3219,7 @@
 }
 
 /* Tabs and toolbars excluded from PNGs follow the workspace theme. */
-:global(html[data-ui-theme="dark"]) .aaCard :is(.aaCardTabs, .previewHeader, .cardTools, .tableControls)[data-export-exclude="true"],
-:global(html[data-ui-theme="dark"]) .aaCard .previewHeader[data-export-exclude="true"] .aaCardTabs {
+:global(html[data-ui-theme="dark"]) .aaCard :is(.aaCardTabs, .cardTools)[data-export-exclude="true"] {
   --surface: var(--ui-surface);
   --muted: var(--ui-muted);
   --ink: var(--ui-ink);
@@ -3402,12 +3231,11 @@
   color-scheme: dark;
 }
 
-:global(html[data-ui-theme="dark"]) .aaCard :is(.aaCardTabs, .previewHeader)[data-export-exclude="true"],
-:global(html[data-ui-theme="dark"]) .aaCard .previewHeader[data-export-exclude="true"] .aaCardTabs {
+:global(html[data-ui-theme="dark"]) .aaCard .aaCardTabs[data-export-exclude="true"] {
   background: var(--ui-control);
 }
 
-:global(html[data-ui-theme="dark"]) .aaCard :is(.cardTools, .tableControls)[data-export-exclude="true"] :is(.iconBtn, .toolSelect) {
+:global(html[data-ui-theme="dark"]) .aaCard .cardTools[data-export-exclude="true"] :is(.iconBtn, .toolSelect) {
   color: var(--ink);
 }
 

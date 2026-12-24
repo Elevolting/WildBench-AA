@@ -555,7 +555,7 @@ export function ProviderLibraryPanel({ ref, onBrowseModels }: {
           }} />}
         {selected && renderProviderSettings(selected, selectedEntry?.alias ?? selectedCatalog?.alias ?? "自定义图标")}
         <ProviderCapsuleGrid
-          prefix="provider-lib"
+          prefix="provider-lib" popup="dialog"
           switchKey={`${category}:${membership}`}
           options={options}
           category={category}

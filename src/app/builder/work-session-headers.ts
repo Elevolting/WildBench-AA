@@ -1,4 +1,5 @@
 import { sampleHeaders } from "../../shared/work-library";
+import { WorkConflict } from "./studio/work-conflict";
 
 export interface LibraryIdentity { id: string; name: string }
 export function matrixSelectionKey(library: string) { return "wildbench.matrix-selection.v1." + library; }
@@ -11,6 +12,15 @@ export function pinWorkDestination(expected: string | undefined) {
   const epoch = bindingEpoch, matched = selected === expected;
   return () => matched && selected === expected && bindingEpoch === epoch;
 }
+
+/** Fail a suspended operation if its browser or library visit ended. */
+export function pinWorkVisit(expected: string | undefined) {
+  const current = pinWorkDestination(expected);
+  return () => {
+    if (!current()) throw new WorkConflict("工作库已切换，操作已停止。请回到原库核对结果。");
+  };
+}
+
 /** Read the confirmed destination's current visit, never its contents. A
  * render may capture this number, but only the committed view may use it. */
 export function workDestinationEpoch(library: string): number | undefined {

@@ -2,12 +2,18 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { participantSettingView } from "../../../shared/astra-standard-identity";
 import { participantSourceNotice } from "../_catalog/participant-member";
-import { readBenchmarkParticipant, type BenchmarkMember, type ParticipantMode } from "../../../shared/benchmark-participant";
+import { readBenchmarkParticipant, type BenchmarkMember, type BenchmarkParticipant, type ParticipantMode } from "../../../shared/benchmark-participant";
 import {watchJoinedRead} from "../work-session-headers";
 import { ModelLibraryPicker } from "../model-library-picker";
 import { parseRankingInput } from "../_leaderboards/ranking-input";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { ParticipantReceiptUnclear, type ParticipantAddTarget } from "./participant-add-target";
+import { Plus, Copy } from "lucide-react";
+import { FixedSidePanel } from "./fixed-side-panel";
+import type { FixedTarget } from "./fixed-side-source-target";
+import { ParticipantGainPanel } from "./participant-gain-panel";
+import type { GainTarget } from "./participant-gain-target";
+import controls from "../builder.module.css";
 import styles from "./participant-add.module.css";
 import { ParticipantSubmissionReference } from "./participant-submission-reference";
 
@@ -15,7 +21,26 @@ const settings=[["version","版本"],["endpoint","端点"],["effort","推理档�
 type Slot={key:number;member:BenchmarkMember|null};
 const slots=():Slot[]=>[{key:0,member:null},{key:1,member:null}];
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
-export function ParticipantAddControl({kind,begin,offerRecipe=false}:{kind:"ranking"|"matrix";begin:(withRecipes?:boolean)=>ParticipantAddTarget;offerRecipe?:boolean}) {
+interface ParticipantToolsProps {
+  kind: "ranking" | "matrix";
+  begin: (withRecipes: boolean) => ParticipantAddTarget;
+  rows: readonly { participant?: BenchmarkParticipant; hidden?: boolean }[];
+  source?: { stored: boolean; fixed: () => FixedTarget; gain: () => GainTarget };
+}
+
+export function ParticipantTools({ kind, begin, rows, source }: ParticipantToolsProps) {
+  const visible = rows.filter(row => row.participant && !row.hidden);
+  const compare = source && visible.some(row => row.participant?.mode !== "solo");
+  return <div className={styles.tools}>
+    <ParticipantAddControl kind={kind} begin={begin} offerRecipe={Boolean(source?.stored && visible.length)} />
+    {compare && <>
+      <FixedSidePanel begin={source.fixed} />
+      <ParticipantGainPanel begin={source.gain} />
+    </>}
+  </div>;
+}
+
+function ParticipantAddControl({ kind, begin, offerRecipe }: Pick<ParticipantToolsProps, "kind" | "begin"> & { offerRecipe: boolean }) {
   const prefix="studio-"+kind+"-participant", launch=useRef<HTMLButtonElement>(null),current=useRef<ParticipantAddTarget|null>(null);
   const [target,setTarget]=useState<ParticipantAddTarget|null>(null), [mode,setMode]=useState<ParticipantMode>("sequence");
   const [name,setName]=useState(""),[items,setItems]=useState<Slot[]>(slots),[picker,setPicker]=useState<number|null>(null);
@@ -27,7 +52,7 @@ export function ParticipantAddControl({kind,begin,offerRecipe=false}:{kind:"rank
   const release=useRef<(()=>void)|null>(null);
   useUnsavedWarning(!!target && (!!name||!!score||items.some(s=>s.member!==null)||pending));
   useEffect(()=>()=>{current.current=null;release.current?.();release.current=null;},[]);
-  function open(derive=false){
+  function open(derive: boolean) {
     if(current.current)return;
     try{const t=begin(derive);
       if(derive&&!t.recipes)throw new Error("请先在已加入的原工作库打开已保存的普通作品，并选择有稳定行标识的可见参评配置。");
@@ -86,17 +111,25 @@ export function ParticipantAddControl({kind,begin,offerRecipe=false}:{kind:"rank
   const activeItems=items.slice(0,mode==="solo"?1:2);
   const selectedRecipeLabel=target?.recipes?.choices.find(q=>q.rowId===selected)?.label;
   return <div className={styles.wrap}>
-    <button id={prefix+"-open"} type="button" ref={launch} aria-expanded={!!target&&!fromRow} onClick={()=>open()}>新增参评配置</button>
-    {offerRecipe&&<button type="button" id={prefix+"-from-row"} ref={recipeLaunch} aria-expanded={!!fromRow} onClick={()=>open(true)}>按原行配方另建</button>}
+    <div className={styles.actions}>
+      <button id={prefix+"-open"} type="button" ref={launch} className={controls.iconBtn}
+        aria-expanded={!!target && !fromRow} aria-disabled={!!target} onClick={() => open(false)}>
+        <Plus size={14} /> 新增参评配置
+      </button>
+      {offerRecipe && <button type="button" id={prefix+"-from-row"} ref={recipeLaunch} className={controls.iconBtn}
+        aria-expanded={!!fromRow} aria-disabled={!!target} onClick={() => open(true)}>
+        <Copy size={14} /> 按原行配方另建
+      </button>}
+    </div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}{uncertain && intent && " 原行标识："+intent}</p>}
-    {target && fromRow==="choose" && target.recipes && <div className={styles.form}><fieldset><legend>选择本作品的原行配方</legend>
+    {target && fromRow==="choose" && target.recipes && <div className={`${styles.form} ${controls.formControls}`}><fieldset><legend>选择本作品的原行配方</legend>
       <label>原参评行<select id={prefix+"-source-row"} value={selected} onChange={e=>setSelected(e.currentTarget.value)} style={{minWidth:0,maxWidth:"100%"}}>
         <option value="">请选择原行</option>{target.recipes.choices.map(q=><option key={q.rowId} value={q.rowId}>{q.label}</option>)}
       </select></label>{selectedRecipeLabel&&<p role="status" style={{overflowWrap:"anywhere",maxWidth:"100%"}}>已选原行：{selectedRecipeLabel}</p>}<p>只载入成员、顺序、角色和配置。不会带入成绩、成本、来源或参评勾选；原行不变。</p>
       <div className={styles.actions}><button type="button" id={prefix+"-load-recipe"} disabled={!selected} onClick={loadOriginal}>载入所选配方</button>
         <button type="button" id={prefix+"-cancel-source"} onClick={()=>{if(current.current===target)close();}}>取消</button></div>
     </fieldset></div>}
-    {target && fromRow!=="choose" && <form id={prefix+"-form"} aria-label="登记一条参评配置" className={styles.form} onSubmit={submit}>
+    {target && fromRow!=="choose" && <form id={prefix+"-form"} aria-label="登记一条参评配置" className={`${styles.form} ${controls.formControls}`} onSubmit={submit}>
       <p>目标：{target.title}。组合是一条参评记录，不是把两名成员做 PK。保存只影响这份作品；不引用卡片成绩。</p>
       {fromRow==="loaded"&&<div style={{overflowWrap:"anywhere",maxWidth:"100%"}}>{selectedRecipeLabel&&<p>配方来自：{selectedRecipeLabel}</p>}<p>正按已选原行的配方另建，可更换顺序、角色和档位。确认后生成独立配置和新行，原行与原测量不改。</p></div>}
       <fieldset disabled={disabled}><legend>参评身份</legend>

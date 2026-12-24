@@ -1,4 +1,4 @@
-.trigger, .dialog :where(.editor, header, footer) button {
+.dialog :where(.editor, header, footer) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -15,8 +15,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.trigger:not([aria-disabled="true"]):hover, .dialog :where(.editor, header, footer) button:enabled:hover { background: var(--control-hover); }
-.trigger:disabled, .trigger[aria-disabled="true"], .dialog :where(.editor, header, footer) button:disabled { color: var(--muted); cursor: default; }
+.dialog :where(.editor, header, footer) button:enabled:hover { background: var(--control-hover); }
+.dialog :where(.editor, header, footer) button:disabled { color: var(--muted); cursor: default; }
 .dialog :where(.editor, header, footer) button[aria-pressed="true"] { color: var(--accent-plum); border-color: var(--accent); background: var(--accent-tint); }
 .dialog :where(.editor, header, footer) button.primary:enabled { background: var(--accent); border-color: var(--accent); color: var(--ui-on-accent, white); }
 .dialog :where(.editor, header, footer) button.primary:enabled:hover { background: var(--accent-plum); }
@@ -178,12 +178,11 @@
 
 /* Paint opacity, size and pan in the preview are not animated as chrome. */
 @media (prefers-reduced-motion: no-preference) {
-  .trigger, .dialog :where(.editor, header, footer) :is(button, input[type="text"], input[type="color"]) {
+  .dialog :where(.editor, header, footer) :is(button, input[type="text"], input[type="color"]) {
     transition: background-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
       color 170ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  :global([data-png-capture]) .trigger,
   :global([data-png-capture]) .dialog :where(.editor, header, footer) :is(button, input[type="text"], input[type="color"]) {
     transition: none;
   }
@@ -191,7 +190,6 @@
 
 /* The portalled editor stays open when another tab switches the UI theme.
    Keep the controls readable through the polarity change; don't touch the sample. */
-:global(html[data-ui-theme-switching="true"]) .trigger,
 :global(html[data-ui-theme-switching="true"]) .dialog :where(.editor, header, footer) :is(button, input[type="text"], input[type="color"]) {
   transition: none;
 }

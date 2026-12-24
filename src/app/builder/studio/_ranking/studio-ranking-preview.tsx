@@ -1,3 +1,4 @@
+import { RankingData } from "./ranking-data-table";
 import type { ReactNode } from "react";
 import type { FigureFrame } from "../../../../shared/figure-frame";
 import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
@@ -8,6 +9,7 @@ import { paints, type FigureStyle } from "../../../../shared/figure-style";
 import { scopedFigure } from "../../figure-scope";
 import { figureCardStyle, figureDark, rankingFigureMode, studioFigure } from "../../figure-paint";
 import { StylePreview } from "../../chart-library/chart-preview";
+import { CompactTools } from "../../compact-tools";
 import { ChoiceSelect } from "../../choice-select";
 import { useState, type RefObject } from "react";
 import { ClipboardPaste, GripVertical, Plus } from "lucide-react";
@@ -125,7 +127,13 @@ export function StudioRankingPreview({
             <div className={styles.previewControls}>
               <ChoiceSelect id="studio-sort-dir" aria-label="分数排名方向" value={sortDirection}
                 onChange={next => { void patchDataset({ sortDirection: next === "asc" ? "asc" : "desc" }); }}
-                options={[{ value: "desc", label: "越高越好（降序）" }, { value: "asc", label: "越低越好（升序）" }]} />
+                options={[{ value: "desc", label: "降序 · 越高越好" }, { value: "asc", label: "升序 · 越低越好" }]} />
+              <ChoiceSelect id="studio-top-n" aria-label="Top-N 快速切片"
+                value={String(topN)} onChange={next => style({ topN: Number(next) as typeof topN })}
+                options={[
+                  { value: "0", label: "显示全部" },
+                  ...rankingLimits.slice(1).map(n => ({ value: String(n), label: `Top ${n} · ${publicationOrderLabel(dataset)}` })),
+                ]} />
               <button type="button" id="studio-ranking-reorder" className={styles.chipBtn} aria-expanded={reorderOpen}
                 aria-controls="studio-ranking-reorder-list" disabled={visibleRows.length < 2} data-export-exclude="true"
                 title="拖动柱条或列表手柄可以调整显示顺序"
@@ -135,50 +143,46 @@ export function StudioRankingPreview({
               {previewTab === "index" && visibleRows.length > 0 && <small id="studio-direct-column-hint" className={styles.scoreCaption}>点柱改标签和颜色</small>}
               {preserveOrder && <button type="button" id="studio-ranking-auto-order" className={styles.chipBtn} data-export-exclude="true"
                 onClick={() => { void patchDataset({ displayOrder: undefined }); }}>恢复分数排序</button>}
-              <ChoiceSelect id="studio-top-n" aria-label="Top-N 快速切片"
-                value={String(topN)} onChange={next => style({ topN: Number(next) as typeof topN })}
-                options={[
-                  { value: "0", label: "显示全部" },
-                  ...rankingLimits.slice(1).map(n => ({ value: String(n), label: `Top ${n} · ${publicationOrderLabel(dataset)}` })),
-                ]} />
-              <button
-                type="button"
-                id="studio-quick-watermark"
-                className={styles.chipBtn}
-                aria-pressed={showWatermark}
-                title="切换水印显示（预览与导出同步）"
-                onClick={() => style({ showWatermark: !showWatermark })}
-              >
-                {showWatermark ? "水印：显" : "水印：隐"}
-              </button>
-              <button
-                type="button"
-                id="studio-quick-subtitle"
-                className={styles.chipBtn}
-                aria-pressed={showSubtitle}
-                title="点击切换副标题显示/隐藏（预览与导出同步）"
-                onClick={() => style({ showSubtitle: !showSubtitle })}
-              >
-                {showSubtitle ? "副标题：显" : "副标题：隐"}
-              </button>
               {previewTab !== "compare" && previewTab !== "cost" && (
                 <button type="button" id="studio-edit-direct-title" className={styles.chipBtn}
                   onClick={event => direct.openTitle(event.currentTarget)}>编辑标题</button>
               )}
-              {previewTab !== "compare" && (
-                <button type="button" id="studio-edit-subtitle" className={styles.chipBtn} onClick={openSubtitleEditor}>
-                  编辑副标题
+              <CompactTools id="studio-ranking-annotations" label="图表标注">
+                <button
+                  type="button"
+                  id="studio-quick-watermark"
+                  className={styles.chipBtn}
+                  aria-pressed={showWatermark}
+                  title="切换水印显示（预览与导出同步）"
+                  onClick={() => style({ showWatermark: !showWatermark })}
+                >
+                  {showWatermark ? "水印：显" : "水印：隐"}
                 </button>
-              )}
-              <button
-                type="button"
-                id="studio-quick-footer"
-                className={styles.chipBtn}
-                title="点击循环切换底部来源栏：仅导出隐藏 → 全部隐藏 → 全部显示"
-                onClick={() => style({ footerMode: footerMode === "export-hide" ? "hidden" : footerMode === "hidden" ? "show" : "export-hide" })}
-              >
-                {footerMode === "export-hide" ? "来源：仅导出隐" : footerMode === "hidden" ? "来源：全隐" : "来源：全显"}
-              </button>
+                <button
+                  type="button"
+                  id="studio-quick-subtitle"
+                  className={styles.chipBtn}
+                  aria-pressed={showSubtitle}
+                  title="点击切换副标题显示/隐藏（预览与导出同步）"
+                  onClick={() => style({ showSubtitle: !showSubtitle })}
+                >
+                  {showSubtitle ? "副标题：显" : "副标题：隐"}
+                </button>
+                {previewTab !== "compare" && (
+                  <button type="button" id="studio-edit-subtitle" className={styles.chipBtn} onClick={openSubtitleEditor}>
+                    编辑副标题
+                  </button>
+                )}
+                <button
+                  type="button"
+                  id="studio-quick-footer"
+                  className={styles.chipBtn}
+                  title="点击循环切换底部来源栏：仅导出隐藏 → 全部隐藏 → 全部显示"
+                  onClick={() => style({ footerMode: footerMode === "export-hide" ? "hidden" : footerMode === "hidden" ? "show" : "export-hide" })}
+                >
+                  {footerMode === "export-hide" ? "来源：仅导出隐" : footerMode === "hidden" ? "来源：全隐" : "来源：全显"}
+                </button>
+              </CompactTools>
               {highlightIds.length > 0 && (
                 <button id="studio-clear-highlights" type="button" className={styles.chipBtn} onClick={() => style({ highlightIds: [] })}>
                   图中高亮 {visibleHighlights.length} / {highlightIds.length} · 清除高亮 ×
@@ -196,7 +200,6 @@ export function StudioRankingPreview({
   const artwork = (
         <section id="studio-ranking-preview" ref={previewCardRef} tabIndex={-1} className={frame ? `${styles.aaCard} ${paper.paper}` : styles.aaCard} {...frameData(frame)} data-theme={dark ? "dark" : theme === "dark" ? "aa" : theme}
           data-applied-figure={rawStyle?.version} data-figure-style={figureStyle?.version} data-figure-channels={figureStyle?.applied?.join(" ")} style={frame ? { ...figureCardStyle(figureStyle), ...framePaperStyle(frame) } : figureCardStyle(figureStyle)} aria-label="实时预览图卡">
-          {!frame && controls}
           <FrameContent frame={frame}>
           {frame?.source === "top" && sourceBlock}
 
@@ -228,12 +231,13 @@ export function StudioRankingPreview({
           图表 {chartCount} 项 · CSV / Markdown {displayModels.length} 项 · 完整 JSON {dataset.models.length} 项
         </small>
       )}
-      {frame && controls}
+      {controls}
       <div className={frame && !remember ? paper.viewport : styles.canvasFrame} data-export-settle-width
         tabIndex={frame && !remember ? 0 : undefined} role={frame && !remember ? "region" : undefined}
         aria-label={frame && !remember ? "横向滚动查看外框画布" : undefined} style={previewWidth === "auto" ? undefined : { maxWidth: Number(previewWidth) }}>
         {wrapArtwork(artwork)}
       </div>
+      <RankingData dataset={dataset} publication={publication} />
       {direct.dialog}
     </div>
     </MatrixArtworkContext.Provider>

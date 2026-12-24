@@ -144,7 +144,7 @@
   background: var(--control, #f5f6fa);
 }
 
-.capsule[aria-pressed="true"] {
+.capsule:is([aria-pressed="true"], [aria-expanded="true"]) {
   border-color: var(--accent, #7c3aed);
   background: var(--accent-tint, #f4efff);
 }

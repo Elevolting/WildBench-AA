@@ -10,7 +10,7 @@ async function sha(text: string) {
   return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
 }
 
-function csvCell(cell: string | number | null): string {
+export function csvCell(cell: string | number | null): string {
   if (cell === null) return "";
   if (typeof cell === "number") return String(cell);
   const protectedCell = /^[\t\r\n]|^[\p{White_Space}\p{Cf}]*[=+\-@]/u.test(cell) ? "'" + cell : cell;

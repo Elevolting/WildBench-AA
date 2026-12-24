@@ -3,11 +3,22 @@ import { useJoinedLibrary } from "../work-session";
 import { dismissRankingCreate, rankingCreatePending, watchRankingCreates, type RankingCreateIntent } from "../studio/ranking-create";
 import { onBoardAction } from "../board-action";
 import type { StoredLeaderboard } from "../leaderboard-store";
-import { projectMenuLabels } from "../project-menu-labels";
+import { projectMenuLabels, workMenuCodes } from "../project-menu-labels";
+import { HISTORICAL_EXAMPLE_WORK } from "../ranking-snapshot-data";
+import type { WorkSummary } from "../../../shared/work-library";
 import type { useBoardCommands } from "./use-ranking-boards";
 import styles from "../builder.module.css";
 
-export function RankingBoardOptions({ boards }: { boards: readonly StoredLeaderboard[] }) {
+export function RankingBoardOptions({ boards, directory }: {
+  boards: readonly StoredLeaderboard[];
+  directory?: readonly WorkSummary[];
+}) {
+  if (directory) {
+    const codes = workMenuCodes(directory.map(work => work.id));
+    return directory.map((work, i) => <option key={work.id} value={work.id}>
+      {work.title}（{work.count} 项） · {work.id === HISTORICAL_EXAMPLE_WORK ? "历史" : codes[i]}
+    </option>);
+  }
   const titles = projectMenuLabels(boards.map(board => board.dataset.title));
   return boards.map((board, index) => (
     <option key={board.id} value={board.id}>{titles[index]}（{board.dataset.models.length} 项）</option>

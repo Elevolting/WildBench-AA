@@ -70,7 +70,7 @@ export function histogramNativeScene(spec: HistogramChartSpec, style = defaultSt
   print.cut(y,true);
   const plotY=y+10, factor=1.55;
   elements.push('<g transform="translate(42 '+plotY+') scale('+factor+')"><path d="M8 8 V178 H632" stroke="'+ink+'" fill="none"/>');
-  shapes.forEach((g,i)=>elements.push('<rect x="'+g.x+'" y="'+g.y+'" width="'+g.width+'" height="'+g.height+'" fill="'+accent+'" stroke="'+ink+'" stroke-width="0.8"/>'));
+  shapes.forEach(g=>elements.push('<rect x="'+g.x+'" y="'+g.y+'" width="'+g.width+'" height="'+g.height+'" fill="'+accent+'" stroke="'+ink+'" stroke-width="0.8"/>'));
   elements.push("</g>");
   y=plotY+190*factor+26;
   const left=42+8*factor,right=42+632*factor,first=spec.edges[0],last=spec.edges[spec.edges.length-1];

@@ -1,5 +1,5 @@
 import { CURRENT_EXAMPLE_WORK, HISTORICAL_EXAMPLE_WORK } from "../ranking-snapshot-data";
-import { joinedHeaders, type LibraryIdentity } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit, type LibraryIdentity } from "../work-session-headers";
 import { mergeLeaderboardColors, mergeLeaderboardDataset } from "../ranking-merge";
 import { confirmRankingCreate, rankingCreatePending, verifyRankingCreate, type RankingCreateIntent } from "./ranking-create";
 import { workClient } from "./work-client";
@@ -48,21 +48,30 @@ function exactVersion(rows: WorkSummary[], id: string) {
   return row.version;
 }
 
-async function read(id: string): Promise<WorkSnapshot | null> {
+async function required(id: string): Promise<WorkSnapshot> {
   const response = await fetch(endpoint + "/" + encodeURIComponent(id), {
     headers: joinedHeaders(), cache: "no-store", signal: AbortSignal.timeout(7000),
   });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error("读取工作库失败，请保留草稿并重试。");
+  if (response.status === 404) throw new Error("找不到这份作品，请核对工作库、回收站或迁移记录。");
+  if (!response.ok) throw new Error(`读取单榜失败（HTTP ${response.status}），请保留草稿并核对工作库。`);
   const current = parseSnapshot(await response.json());
   if (current.id !== id) throw new Error("工作库返回了其他作品。");
   return current;
 }
 
-async function required(id: string) {
-  const result = await read(id);
-  if (!result) throw new Error("找不到这份作品，请核对工作库、回收站或迁移记录。");
-  return result;
+// A detail GET can succeed after trash. Verify membership again after reading the body.
+async function activeRanking(id: string, version: number, verify: (() => void) | undefined) {
+  const head = await required(id);
+  verify?.();
+  const directory = await list(true);
+  verify?.();
+  // A concurrent trash also advances the version. Report that specific state first.
+  const active = exactVersion(directory, id);
+  if ("kind" in head.body) throw new Error("无法核实目标单榜。");
+  if (active !== version || head.version !== version) {
+    throw new Error("目标单榜版本已变化，未打开其他版本。");
+  }
+  return { head, directory: directory.filter(row => !row.trashed) };
 }
 
 // Only retry ambiguous transport failures with the *same* operation ID and exact body.
@@ -232,13 +241,19 @@ export class SampleLibrary implements LeaderboardStorage {
 
   static async join(example: RankingDataset, requested?: string | null, identity: LibraryIdentity = { id: "", name: "" },
       explicit = !identity.id) {
+    const check = pinWorkVisit(identity.id || undefined);
+    check();
     let directory = await list();
+    check();
     const ranking = directory.find(item => item.id === requested);
     const startup = explicit && requested && !ranking ? await workClient.directory(requested, identity.id ? "studio-exact" : undefined) : undefined;
+    check();
     if (explicit && requested && !ranking && startup?.current?.id !== requested) throw new Error("未找到指定作品，请检查工作库与回收站。");
     if (!directory.length) {
-      await put(exampleBoard(example), 0);
+      await put(exampleBoard(example), 0, undefined, undefined, check);
+      check();
       directory = await list();
+      check();
     }
     // Never implicitly adopt an unconfirmed copy as "the first board" on
     // cold join. Explicit opens and the known built-in retain precedence.
@@ -248,7 +263,9 @@ export class SampleLibrary implements LeaderboardStorage {
       ? new Set(rankingCreatePending(identity.id).map(item => item.id)) : undefined;
     const id = preferred ?? directory.find(row => !pending?.has(row.id))?.id;
     if (!id) throw new Error("未找到可打开的单榜。");
-    return new SampleLibrary(await required(id), directory, identity, startup);
+    const head = await required(id);
+    check();
+    return new SampleLibrary(head, directory, identity, startup);
   }
 
   load = () => this.state;
@@ -270,20 +287,21 @@ export class SampleLibrary implements LeaderboardStorage {
     return this.state;
   }
 
-  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+  private enqueue<T>(work: (check: () => void) => Promise<T>): Promise<T> {
+    const check = pinWorkVisit(this.identity.id || undefined);
     this.activity++;
-    const result = this.tail.then(work);
+    const result = this.tail.then(() => {
+      check();
+      return work(check);
+    });
     this.tail = result.then(() => {}, () => {});
     return result;
   }
 
   // Called inside one existing queue slot. A picker change must use the same
   // active-head checks as an explicit open, without enqueuing itself again.
-  private async openExact(id: string | undefined, mode: "exact" | { ifBehind: number }) {
+  private async openExact(id: string | undefined, mode: "exact" | { ifBehind: number }, checkLibrary: () => void) {
     if (!validId(id)) throw new Error("无效的目标单榜。");
-    const checkLibrary = () => {
-      if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== this.identity.id) throw new Error("工作库已切换。");
-    };
     checkLibrary();
     // A receipt can arrive while a user-selected board is still opening.
     // Test ownership inside the queue, after preceding selections publish.
@@ -292,27 +310,22 @@ export class SampleLibrary implements LeaderboardStorage {
     checkLibrary();
     const version = exactVersion(before, id);
     if (mode !== "exact" && version < mode.ifBehind) throw new Error("目标单榜版本早于已核实的回执。");
-    const head = await required(id);
+    const { head, directory } = await activeRanking(id, version, checkLibrary);
     checkLibrary();
-    if ("kind" in head.body) throw new Error("无法核实目标单榜。");
-    // A detail GET can succeed even after trash. Recheck active membership;
-    // a later concurrent write is still subject to the server's save guards.
-    const after = await list(true);
-    checkLibrary();
-    if (exactVersion(after, id) !== version || head.version !== version) {
-      throw new Error("目标单榜版本已变化。");
-    }
-    return this.publish(head, after.filter(item => !item.trashed));
+    return this.publish(head, directory);
   }
 
   refresh(id?: string, mode?: "exact" | { ifBehind: number }) {
-    return this.enqueue(async () => {
-      if (mode) return this.openExact(id, mode);
+    return this.enqueue(async check => {
+      if (mode) return this.openExact(id, mode, check);
       const directory = await list();
+      check();
       const selected = id ?? this.state.activeId;
       const target = directory.find(item => item.id === selected) ?? directory[0];
       if (!target) throw new Error("工作库中没有可打开的单榜。");
-      return this.publish(await required(target.id), directory);
+      const head = await required(target.id);
+      check();
+      return this.publish(head, directory);
     });
   }
 
@@ -321,9 +334,10 @@ export class SampleLibrary implements LeaderboardStorage {
     // waiting until B publishes lets a delayed import overtake that selection.
     const initial = this.current;
     const generation = this.activity;
+    const check = pinWorkVisit(this.identity.id || undefined);
     const text = await file.text();
-    const current = () => attached() && initial === this.current &&
-      (joinedHeaders()["X-WildBench-Library"] ?? "") === this.identity.id;
+    check();
+    const current = () => attached() && initial === this.current;
     if (!current() || generation !== this.activity) throw new Error("榜单已切换，未提交导入。");
     return this.importSample(text, false, undefined, () => {
       if (!current() || this.activity !== generation + 1) {
@@ -332,9 +346,10 @@ export class SampleLibrary implements LeaderboardStorage {
     });
   }
 
-  importSample(text: string, pack = false, apply?: (rows: WorkSummary[]) => void, verify?: () => void) {
+  importSample(text: string, pack = false, apply?: (rows: WorkSummary[]) => void, checkSelection?: () => void) {
     const { id, body } = parseSnapshot(readDocumentJson(text));
-    return this.enqueue(async () => {
+    return this.enqueue(async check => {
+      const verify = () => { check(); checkSelection?.(); };
       if (pack && this.identity.id) {
         const source = { ...body, id: undefined, updatedAt: undefined };
         await confirmRankingCreate(this.identity.id, "pack", source, (id, updatedAt) => ({ ...body, id, updatedAt }),
@@ -344,44 +359,43 @@ export class SampleLibrary implements LeaderboardStorage {
           });
         return "已用资料包创建单榜。";
       }
-      verify?.();
-      const current = await read(id);
-      verify?.();
-      if (current && !sameDocumentValue(current.body, body)) throw new Error("同 ID 的作品已有其他修改，未覆盖。");
-      if (!current && !await put(body, 0, undefined, undefined, verify)) throw new Error("工作库已变化，请核对后重试。");
-      verify?.();
-      const head = await required(id);
-      const directory = await list(true);
-      verify?.();
-      if (exactVersion(directory, id) !== head.version || head.version !== (current?.version ?? 1) ||
-          !sameDocumentValue(head.body, body)) throw new Error("目标单榜已变化，未打开其他版本。");
-      this.publish(head, directory.filter(row => !row.trashed));
-      return current ? "已打开相同快照，未创建副本。" : "已导入工作库快照。";
+      verify();
+      const before = await list(true);
+      verify();
+      const existing = before.some(row => row.id === id);
+      const version = existing ? exactVersion(before, id) : 1;
+      if (!existing && !await put(body, 0, undefined, undefined, verify)) throw new Error("工作库已变化，请核对后重试。");
+      verify();
+      const { head, directory } = await activeRanking(id, version, verify);
+      verify();
+      if (!sameDocumentValue(head.body, body)) throw new Error("同 ID 的作品已有其他修改，未覆盖。");
+      this.publish(head, directory);
+      return existing ? "已打开相同快照，未创建副本。" : "已导入工作库快照。";
     });
   }
 
   private importFile({ intent, request }: RankingImport) {
-    return confirmImport(this.identity.id, intent, async () => {
+    return confirmImport(this.identity.id, intent, async check => {
       const { id } = intent;
       const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
       const mismatch = "作品 " + id + " 已修改、移入回收站或回执不符。请到作品中心核对，未覆盖或另建。";
       const matches = async (snapshot: WorkSnapshot) =>
         snapshot.version === 1 && matchesIntent(snapshot.body, intent);
-      const prior = await read(id);
-      if (prior && !await matches(prior)) throw new Error(mismatch);
+      const prior = (await list(true)).find(row => row.id === id);
+      check();
+      if (prior && (prior.trashed || prior.version !== 1)) throw new Error(mismatch);
       if (!prior && !request) throw new Error("未查到已写入的作品，请重选原文件继续导入。");
-      const saved = prior ?? await send(id, request, headers, matches);
-      if (!saved) throw new Error(mismatch);
-      // A replay returns the original revision, not necessarily the current head.
-      const directory = await list();
-      if (!directory.some(row => row.id === id && row.version === 1)) throw new Error(mismatch);
-      const head = await required(id);
-      if (head.version !== 1 || !sameDocumentValue(head.body, saved.body)) throw new Error(mismatch);
+      const saved = prior ? undefined : await send(id, request, headers, matches, undefined, check);
+      check();
+      if (saved === null) throw new Error(mismatch);
+      const { head, directory } = await activeRanking(id, 1, check);
+      if (saved ? !sameDocumentValue(head.body, saved.body) : !await matches(head)) throw new Error(mismatch);
+      check();
       return this.publish(head, directory);
     });
   }
 
-  private async undo(target: string, update: Update, undo: RankingUndo) {
+  private async undo(target: string, update: Update, undo: RankingUndo, check: () => void) {
     const library = this.identity.id;
     const action = undo.strictBaseVersion === undefined ? "撤销" : "批量覆盖";
     if (undo.id !== target || joinedHeaders()["X-WildBench-Library"] !== library) {
@@ -402,10 +416,12 @@ export class SampleLibrary implements LeaderboardStorage {
     };
     for (let retry = 0; retry < 3; retry++) {
       const current = await required(target);
+      check();
       const prior = undo.attempt;
       if (prior) {
         requireBinding(prior.op, library, target);
         const confirmed = await reconcile(prior.op, current);
+        check();
         requireBinding(prior.op, library, target);
         if (confirmed) return this.publish(confirmed);
       }
@@ -425,6 +441,7 @@ export class SampleLibrary implements LeaderboardStorage {
       requireBinding(op, library, target);
       if (sameDocumentValue(current.body, { ...body, updatedAt: current.body.updatedAt })) {
         if (!prior) await checkActive(op, library, current);
+        check();
         // A peer may already have supplied this value. No time-only write
         // and no consumption of our undo without a matching receipt.
         undo.unproven = true;
@@ -440,7 +457,8 @@ export class SampleLibrary implements LeaderboardStorage {
         if (!verified) throw new Error(undo.strictBaseVersion === undefined
           ? "未收到撤销回执，未能核实本次操作，请再次点击撤销核对。" : "未收到批量覆盖回执，请保留原预览并再次确认核对。");
         return verified;
-      });
+      }, check);
+      check();
       if (saved) {
         requireBinding(op, library, target);
         return this.publish(saved);
@@ -453,7 +471,7 @@ export class SampleLibrary implements LeaderboardStorage {
   update = (_example: RankingDataset, updater: Update) => {
     // Capture before queueing. A delayed edit must never retarget the new selection.
     const target = this.state.activeId;
-    return this.enqueue(async () => {
+    return this.enqueue(async check => {
       if (this.state.activeId !== target) throw new Error("已切换作品，原稿未写入新榜。");
       if (updater.rankingImport) return this.importFile(updater.rankingImport);
       if (updater.rankingVerify) {
@@ -467,6 +485,7 @@ export class SampleLibrary implements LeaderboardStorage {
         const command = updater.rankingCreate;
         const library = this.identity.id;
         const current = await required(target);
+        check();
         const finish = (saved: WorkSnapshot, rows: WorkSummary[]) => {
           this.publish(saved, rows.filter(row => !row.trashed));
         };
@@ -493,11 +512,12 @@ export class SampleLibrary implements LeaderboardStorage {
         }
         return this.state;
       }
-      if (updater.rankingUndo && this.identity.id) return this.undo(target, updater, updater.rankingUndo);
+      if (updater.rankingUndo && this.identity.id) return this.undo(target, updater, updater.rankingUndo, check);
       const op = updater.rankingOperation;
       for (let attempt = 0; attempt < 3; attempt++) {
         if (op) requireBinding(op, this.identity.id, target);
         const current = await required(target);
+        check();
         if (op) {
           requireBinding(op, this.identity.id, target);
           // Same-base writes already have an active/version guard in the SQLite transaction.
@@ -511,10 +531,12 @@ export class SampleLibrary implements LeaderboardStorage {
               await acceptedVersion(op, this.identity.id, current, op.operationId) !== current.version) {
             throw new Error("未找到本次样式的保存凭据，不能认领其他页面的修改。请先核对待稿。");
           }
+          check();
           updater.verifyFigure(current);
           return this.publish(current);
         }
         const accepted = op?.previous ? await priorAccepted(op, this.identity.id, current) : undefined;
+        check();
         if (op) requireBinding(op, this.identity.id, target);
         const previous = stateFor(current, this.directory);
         let next: LeaderboardStoreState;
@@ -530,9 +552,12 @@ export class SampleLibrary implements LeaderboardStorage {
         const changed = next.boards.filter(board => board.id !== target || !sameDocumentValue(current.body, board));
         if (!changed.length) {
           if (op && current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
+          check();
           if (next.activeId === target) return this.publish(current);
-          if (this.identity.id) return this.openExact(next.activeId, "exact");
-          return this.publish(await required(next.activeId));
+          if (this.identity.id) return this.openExact(next.activeId, "exact", check);
+          const head = await required(next.activeId);
+          check();
+          return this.publish(head);
         }
         if (changed.length !== 1) throw new Error("每次只能保存一份作品。");
         const [body] = changed;
@@ -548,6 +573,7 @@ export class SampleLibrary implements LeaderboardStorage {
         }
         if (op && sameDocumentValue(current.body, { ...body, updatedAt: current.body.updatedAt })) {
           if (current.version === op.baseVersion) await checkActive(op, this.identity.id, current);
+          check();
           return this.publish(current);
         }
         // Reuse the persisted attempt only at its original base. A CAS rebase is a new request.
@@ -559,10 +585,15 @@ export class SampleLibrary implements LeaderboardStorage {
           return checkRankingSave(op, this.identity.id, current, body, token);
         } : undefined;
         const saved = await put(body, creating ? 0 : current.version, token, verify,
-          updater.verifyFigure ? () => updater.verifyFigure?.(current) : undefined);
+          () => { check(); updater.verifyFigure?.(current); });
+        check();
         // A delayed success for a style application must not downgrade a newer head.
-        if (saved && updater.verifyFigure && verify && !checked) return this.publish(await verify());
-        if (saved) return this.publish(saved, creating ? await list() : this.directory);
+        if (saved) {
+          const head = updater.verifyFigure && verify && !checked ? await verify() : saved;
+          const directory = creating ? await list() : this.directory;
+          check();
+          return this.publish(head, directory);
+        }
       }
       throw new Error("工作库连续发生修改，请保留草稿并重试。");
     });

@@ -1,3 +1,4 @@
+import { MatrixData } from "./matrix-data-table";
 import { canvasRememberKey, FigureCanvasViewport } from "../../figure-canvas-viewport";
 import { activeFigurePaper } from "../../../../shared/figure-frame";
 import { FrameContent } from "../../figure-frame-content";
@@ -178,7 +179,6 @@ export function StudioMatrixPreview({ visuals, previewRef, actions, library, wor
       data-figure-channels={comparisonProps.figureStyle?.applied?.join(" ")}
       style={frame ? { ...paint, ...framePaperStyle(frame) } : paint}>
       <style>{`#studio-matrix-preview .recharts-tooltip-cursor { display: none; }`}</style>
-      {!frame && tabs}
       <MatrixPaperContents visuals={visuals} actions={actions} properties={properties} />
     </section>
   );
@@ -197,16 +197,15 @@ export function StudioMatrixPreview({ visuals, previewRef, actions, library, wor
         {draft.boxTransfer && <small className={styles.scoreCaption}>
           CSV / Markdown 仅为表格原值列；完整箱线来源及尾须定义请用可编辑矩阵 JSON。
         </small>}
+        <MatrixCanvasSelect properties={properties} buttonRef={canvasSelector} />
       </MatrixScorePanel>
-      <MatrixCanvasSelect properties={properties} buttonRef={canvasSelector} />
       <MatrixArtworkContext.Provider value={artwork}>
-        {frame ? <>
-          {tabs}
-          <FigureCanvasViewport key={remember} rememberKey={remember} label="矩阵画布">
-            {card}
-          </FigureCanvasViewport>
-        </> : card}
+        {tabs}
+        {frame ? <FigureCanvasViewport key={remember} rememberKey={remember} label="矩阵画布">
+          {card}
+        </FigureCanvasViewport> : card}
       </MatrixArtworkContext.Provider>
+      <MatrixData visuals={visuals} />
     </div>
   );
 }

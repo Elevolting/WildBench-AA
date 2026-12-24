@@ -231,18 +231,20 @@ function serializedDetailOverflow(clone: HTMLElement, svg: string) {
   if (separator < 0 || !svg.startsWith("data:image/svg+xml")) throw new Error("无法校验 PNG 中的组成明细。");
   const parsed = new DOMParser().parseFromString(decodeURIComponent(svg.slice(separator + 1)), "image/svg+xml");
   const table = parsed.querySelector(selector);
-  if (!table) throw new Error("PNG 排版时丢失了组成明细，未导出。");
+  if (!(table instanceof HTMLTableElement)) throw new Error("PNG 排版时丢失了组成明细，未导出。");
+  // The capture stage remains inside the zoomed viewport. A CSS height must
+  // always use paper coordinates, including the serialized table probe.
+  const box = authoredCanvasRect(wrapper);
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none";
-  probe.style.width = `${wrapper.getBoundingClientRect().width}px`;
+  probe.style.width = `${box.width}px`;
   const serialized = document.importNode(table, true);
   probe.appendChild(serialized);
   clone.parentElement?.appendChild(probe);
   try {
-    const height = serialized.getBoundingClientRect().height;
+    const { height } = authoredCanvasRect(serialized);
     if (!(height > 0) || !Number.isFinite(height)) throw new Error("无法测量 PNG 中的组成明细。");
-    const overflow = Math.ceil(height - wrapper.getBoundingClientRect().height);
-    return { wrapper, overflow };
+    if (height > box.height) return { wrapper, requiredHeight: Math.ceil(height) + 1 };
   } finally {
     probe.remove();
   }
@@ -298,16 +300,16 @@ async function renderCardBlob(card: HTMLElement, backgroundColor: string | undef
     }));
     let fitted = placement(width,height), svg = await encode();
     let need = serializedDetailOverflow(clone, svg);
-    for (let pass = 0; need && need.overflow > 0 && pass < 2; pass++) {
-      const { wrapper, overflow } = need;
-      wrapper.style.height = `${Math.ceil(wrapper.getBoundingClientRect().height) + overflow + 1}px`;
+    for (let pass = 0; need && pass < 2; pass++) {
+      const { wrapper, requiredHeight } = need;
+      wrapper.style.height = `${requiredHeight}px`;
       wrapper.style.maxHeight = "none";
       ({ width, height } = await measure());
       fitted = placement(width,height);
       svg = await encode();
       need = serializedDetailOverflow(clone, svg);
     }
-    if (need && need.overflow > 0) throw new Error("组成明细没有完整排入 PNG，未导出。请使用原始比例后重试。");
+    if (need) throw new Error("组成明细没有完整排入 PNG，未导出。请使用原始比例后重试。");
     const { width: pixelWidth, height: pixelHeight, x, y, imageWidth, imageHeight } = fitted;
     const image = new Image();
     image.src = svg;

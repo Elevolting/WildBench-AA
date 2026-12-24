@@ -1,4 +1,4 @@
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { apiPrefix } from "../../../shared/import-api";
 
 export const chunkSize = 512 * 1024;
@@ -21,10 +21,12 @@ export async function stagePayload(text: string, transfer?: Transfer, rankingImp
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= size) return text;
   if (bytes.length > 32 * 1024 * 1024) throw new Error("超过 32 MiB，请分批导入。");
-  const headers = { ...joinedHeaders(), "Content-Type": "application/json" };
+  const headers: Record<string, string> = { ...joinedHeaders(), "Content-Type": "application/json" };
+  const check = pinWorkVisit(headers["X-WildBench-Library"]);
   const digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
   const url = apiPrefix + "/migrations/stage/" + digest;
   const options = () => ({ headers, signal: transfer ? AbortSignal.any([transfer.signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
+  check();
   const status = await fetch(url, options());
   if (!status.ok) throw new Error("无法读取暂存进度。");
   const { parts, receipts } = await status.json() as {
@@ -42,6 +44,7 @@ export async function stagePayload(text: string, transfer?: Transfer, rankingImp
         prior.sha256 === hex(new Uint8Array(await crypto.subtle.digest("SHA-256", chunk)))) continue;
     transfer?.report((prior ? "修复暂存块 " : "分块暂存 ") + (n + 1) + "/" + total);
     const body = JSON.stringify({ n, size: bytes.length, encoded: hex(chunk), replaceTag: prior?.tag });
+    check();
     try {
       const response = await fetch(url, { ...options(), method: "PUT", body });
       if (!response.ok) throw new Error(String(response.status));
@@ -52,5 +55,6 @@ export async function stagePayload(text: string, transfer?: Transfer, rankingImp
       throw new Error(`第 ${n + 1}/${total} 块暂存失败，${next}`, { cause: issue });
     }
   }
+  check();
   return JSON.stringify({ stage: digest });
 }

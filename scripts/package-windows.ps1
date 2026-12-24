@@ -71,8 +71,17 @@ if ($runtime -isnot [array] -or $runtime.Length -ne 4 -or $runtime[0] -cne 'win3
 
 $requiredEntries = @(
     'server.js'
+    'desk.cjs'
+    'mcp.cjs'
     '.next/BUILD_ID'
     'api/backend/server.js'
+    'api/cli/mcp.js'
+    'api/backend/mcp/stdio.js'
+    'node_modules/@modelcontextprotocol/server/package.json'
+    'node_modules/@modelcontextprotocol/core/package.json'
+    'node_modules/@opentelemetry/api/package.json'
+    'node_modules/playwright-core/package.json'
+    'node_modules/zod/package.json'
     'node_modules/hono/package.json'
     'node_modules/@hono/node-server/package.json'
     'web/builder.html'

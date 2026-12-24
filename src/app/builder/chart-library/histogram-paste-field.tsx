@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { nativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
+import { NativePasteDraftActions, nativePasteDraftPlan } from "./native-paste-draft-actions";
 import { parseHistogramPaste } from "../../../shared/charts/histogram-paste";
 import type { HistogramChartSpec } from "./chart-spec";
 import builderStyles from "../builder.module.css";
@@ -39,7 +39,7 @@ export function HistogramPasteField({ count, apply, onPending }: {
     {preview.issue && <p role="alert">{preview.issue}</p>}
     {preview.rows && <p>待写入 {preview.rows.length} 条；含有效零 {preview.rows.filter(r => r.value === 0).length} 条，
       缺测 {preview.rows.filter(r => r.value === null).length} 条。现有 {count} 条原观测。</p>}
-    {nativePasteDraftActions(plan, consume)}
+    <NativePasteDraftActions plan={plan} consume={consume} />
     {note && <p role="status">{note}</p>}
   </fieldset>;
 }

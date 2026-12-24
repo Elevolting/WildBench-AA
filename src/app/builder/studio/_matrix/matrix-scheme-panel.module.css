@@ -1,4 +1,4 @@
-.trigger, .panel button, .panel input, .panel select {
+.panel button, .panel input, .panel select {
   min-height: 36px;
   max-width: 100%;
   padding: 6px 10px;
@@ -8,11 +8,10 @@
   color: var(--ink);
   background: var(--control);
 }
-.trigger, .panel button { cursor: pointer; font-weight: 550; }
-.trigger { margin-block: 0 8px; }
-.trigger:disabled, .panel :disabled { cursor: default; opacity: .64; }
-.trigger:hover:enabled, .panel button:hover:enabled { background: var(--control-hover); }
-.trigger:focus-visible, .panel :is(input, select, button):focus-visible {
+.panel button { cursor: pointer; font-weight: 550; }
+.panel :disabled { cursor: default; opacity: .64; }
+.panel button:hover:enabled { background: var(--control-hover); }
+.panel :is(input, select, button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

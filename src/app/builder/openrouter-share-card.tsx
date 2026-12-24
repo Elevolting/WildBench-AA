@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type CSSProperties } from "react";
+import { ChartDataDisclosure, ChartDataTable } from "./chart-data-table";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { chartSurfaceTokens } from "./chart-theme";
 import { ProviderMark } from "./chart-tooltip";
@@ -42,7 +43,7 @@ const weeks = dates.map((date, index) => {
     .sort((a, b) => b.share - a.share).slice(0, 3);
   const bands = [...values.slice(0, 8), values[8] + values[9]];
   const edges = bands.reduce<number[]>((points, value) => [...points, points[points.length - 1] + value], [0]);
-  return { date, total, leaders, edges };
+  return { date, total, leaders, edges, bands };
 });
 
 const modes = { share: "100% 市场份额", volume: "绝对 Token 量 (T)" } as const;
@@ -102,7 +103,7 @@ export function OpenRouterShareCard() {
     }
   }
 
-  return <section id="openrouter-share-card" ref={card} aria-labelledby="openrouter-title" style={{ minWidth: 0, border: `1px solid ${tokens.border}`, borderRadius: 12, background: tokens.surface, padding: "20px 24px", fontVariantNumeric: "tabular-nums", color: tokens.ink }}>
+  return <><section id="openrouter-share-card" ref={card} aria-labelledby="openrouter-title" style={{ minWidth: 0, border: `1px solid ${tokens.border}`, borderRadius: 12, background: tokens.surface, padding: "20px 24px", fontVariantNumeric: "tabular-nums", color: tokens.ink }}>
     <header style={{ ...wrap, alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
       <div>
         <h2 id="openrouter-title" style={{ margin: 0, fontFamily: tokens.headingFont, fontSize: 21, fontWeight: 500 }}>OpenRouter 周调用量与份额趋势</h2>
@@ -137,17 +138,17 @@ export function OpenRouterShareCard() {
             return <g key={date}>
               <text x={weekX(i)} y={327} textAnchor="middle" fontSize={12} fill={tokens.muted}>{date}</text>
               <rect id={`openrouter-week-${i + 1}`} x={start} y={top} width={roundCoord(end - start)} height={bottom - top}
-                fill="transparent" tabIndex={0} aria-label={`W${i + 1} · ${date}`} onFocus={() => setWeekIndex(i)} onPointerEnter={() => setWeekIndex(i)} onPointerDown={() => setWeekIndex(i)} />
+                fill="transparent" role="img" tabIndex={0} aria-label={`W${i + 1} · ${date} · 合计 ${weeks[i].total.toFixed(2)}T`} onFocus={() => setWeekIndex(i)} onPointerEnter={() => setWeekIndex(i)} onPointerDown={() => setWeekIndex(i)} />
             </g>;
           })}
         </g>
       </svg>
     </div>
-    <div id="openrouter-inspector" aria-live="polite" style={{ display: "flex", alignItems: "center", gap: 12, height: 36, paddingInline: 10, whiteSpace: "nowrap", overflowX: "auto", overflowY: "hidden", background: tokens.subtleSurface, borderRadius: 6, fontSize: 12 }}>
+    <div id="openrouter-inspector" role="region" aria-label="当前周调用量与模型份额" tabIndex={0} aria-live="polite" style={{ display: "flex", alignItems: "center", gap: 12, height: 36, paddingInline: 10, whiteSpace: "nowrap", overflowX: "auto", overflowY: "hidden", background: tokens.subtleSurface, borderRadius: 6, fontSize: 12 }}>
       <strong>W{(weekIndex ?? 7) + 1} · {week.date}</strong><span>合计 {week.total.toFixed(2)}T</span>
       {week.leaders.map(({ name, share }, i) => <span key={name}>#{i + 1} {name} · {share.toFixed(1)}%</span>)}
     </div>
-    <div aria-label="模型图例" style={{ ...wrap, gap: "3px 12px", marginBlock: 10 }}>
+    <div role="group" aria-label="模型图例" style={{ ...wrap, gap: "3px 12px", marginBlock: 10 }}>
       {bands.map((band, i) => <button key={band.name} id={`openrouter-legend-${i}`} type="button" aria-pressed={pinned === i}
         style={{ ...button, ...wrap, border: 0, padding: "4px 2px", fontSize: 12, background: active === i ? tokens.subtleSurface : tokens.surface }}
         onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onClick={() => setPinned(current => current === i ? null : i)}>
@@ -169,5 +170,12 @@ export function OpenRouterShareCard() {
       <a href="https://openrouter.ai/rankings?view=week">来源：OpenRouter 周榜 · 2026-11-29</a>
       <span>份额按当期榜单十个模型的各周总量计算 · 11-22 按公布环比反推</span>
     </footer>
-  </section>;
+  </section>
+  <ChartDataDisclosure id="openrouter-data" title="OpenRouter 周调用量与份额趋势" source="OpenRouter 周榜 · 2026-11-29">
+    <p>前六周为趋势插值，11 月 22 日按公布环比反推，11 月 29 日为榜单实测。最后两项合并为 Other Top-10。</p>
+    <ChartDataTable caption={modes[mode] + " · 8 周 · 每周 10 个模型"}
+      columns={["日期", "总量（T）", ...bands.map(band => band.name)]}
+      rows={weeks.map(w => [w.date, w.total.toFixed(2), ...w.bands.map(value =>
+        mode === "share" ? (value / w.total * 100).toFixed(2) + "%" : value.toFixed(2) + "T")])} />
+  </ChartDataDisclosure></>;
 }

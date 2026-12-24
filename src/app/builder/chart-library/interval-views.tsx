@@ -85,7 +85,7 @@ export function IntervalView({ spec, style, registeredUnits = false, protectedIn
         return (
           <div key={i} className={`${styles.intervalRow} ${styles.eloRow}`} data-testid="interval-row">
             <strong><ModelAttributionMark model={row} size={20} />{row.name}</strong>
-            <div className={styles.glyphTrack} style={trackStyle} tabIndex={0} aria-label={details}>
+            <div className={styles.glyphTrack} role="img" style={trackStyle} tabIndex={0} aria-label={`${row.name} · ${measure.label} · ${details}`}>
               <svg width="100%" height="26" aria-hidden="true">
                 <rect x={`${Math.min(origin, estimate)}%`} y={6} width={`${Math.abs(estimate - origin)}%`} height={14} rx={2} fill={color} stroke={markEdge(style, color)} data-testid="elo-score-bar" />
                 <line x1={`${whisker[0]}%`} x2={`${whisker[1]}%`} y1={13} y2={13} stroke="var(--surface)" strokeWidth={3.5} />

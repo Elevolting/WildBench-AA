@@ -293,18 +293,11 @@ export function workRoutes(store: WorkStore, items = false) {
     });
   }
   routes.get("/:id/metadata", c => {
-    if (!c.req.header("X-WildBench-Library")) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
+    const library = c.req.header("X-WildBench-Library");
+    if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
     const id = c.req.param("id");
     if (!validId(id)) return c.json({ error: "INVALID" }, 400);
-    if (items && (!store.canListFixedSideSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListCalibrationSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListProtectedLinkedChartSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListProtectedPairedChartSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListQuarterSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListRawMetricSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListBenchmarkEditionSummary(id, c.req.header("X-WildBench-Library")) ||
-        !store.canListPersonalitySummary(id, c.req.header("X-WildBench-Library")) ||
-        store.unscopedPairedSummaries(c.req.header("X-WildBench-Library"), id).has(id))) return c.json({ error: "NOT_FOUND" }, 404);
+    if (items && !store.canListDirectoryItem(id, library)) return c.json({ error: "NOT_FOUND" }, 404);
     const record = store.workMetadata(id, items);
     return record ? c.json(record) : c.json({ error: "NOT_FOUND" }, 404);
   });
@@ -613,12 +606,7 @@ export function workRoutes(store: WorkStore, items = false) {
     if (action === "metadata") {
       const library = c.req.header("X-WildBench-Library");
       if (!library) return c.json({ error: "LIBRARY_REQUIRED" }, 403);
-      if (items && (!store.canListFixedSideSummary(id,library) || !store.canListCalibrationSummary(id, library) || !store.canListQuarterSummary(id, library) ||
-          !store.canListRawMetricSummary(id, library) || !store.canListBenchmarkEditionSummary(id, library) || !store.canListPersonalitySummary(id, library) ||
-          !store.canListProtectedLinkedChartSummary(id, library) || !store.canListProtectedPairedChartSummary(id, library) ||
-          store.unscopedPairedSummaries(library, id).has(id))) {
-        return c.json({ error: "NOT_FOUND" }, 404);
-      }
+      if (items && !store.canListDirectoryItem(id, library)) return c.json({ error: "NOT_FOUND" }, 404);
       try {
         const data = readDocumentJson(await c.req.text());
         if (!object(data)) throw new TypeError();

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEditRevision } from "../use-edit-revision";
 import { nativeAxisSummary } from "../../../shared/charts/native-unit-display";
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { chartDefinitions } from "../../../shared/charts/chart-definitions";
@@ -11,6 +12,8 @@ import {downloadJson} from "../download-json";
 import {addNativeTemplate,pinNativeTemplateMutation,readNativeTemplateShelf,removeNativeTemplate,selectedNativeTemplate,
   type NativeTemplateShelf} from "./native-chart-template-shelf";
 import { NativeTemplatePaintDetails } from "./native-template-paint-details";
+import controls from "../builder.module.css";
+import dialogStyles from "../editor-dialog.module.css";
 import styles from "./native-chart-template-panel.module.css";
 
 function Summary({value}:{value:NativeChartTemplate}) {
@@ -34,14 +37,14 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
   const [candidate,setCandidate]=useState<NativeChartTemplate|"reading">(),[name,setName]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
   const draft=candidate==="reading"?undefined:candidate;
   const trigger=useRef<HTMLButtonElement>(null), dialog=useRef<HTMLDialogElement>(null), file=useRef<HTMLInputElement>(null);
-  const mounted=useRef(false), generation=useRef(0), gate=useRef(currentLibrary);
+  const mounted=useRef(false), gate=useRef(currentLibrary);
+  const { isCurrent, advance } = useEditRevision();
   useLayoutEffect(()=>{gate.current=currentLibrary;});
-  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;generation.current++;};},[]);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   useLayoutEffect(()=>{if(open && dialog.current && !dialog.current.open)dialog.current.showModal();},[open]);
   const live=()=>mounted.current?gate.current():undefined;
   // A callback from the previous candidate cannot act after a replacement starts, even before React paints.
-  const shownGeneration=generation.current;
-  const sameCandidate=()=>mounted.current && generation.current===shownGeneration;
+  const sameCandidate = () => mounted.current && isCurrent();
   const check=()=>{if(live()!==library)throw new Error("作品、版本或工作库已变化，未执行操作。");};
   const error=(e:unknown)=>{if(mounted.current)setMessage(e instanceof Error?e.message:"无法核对模板。");};
   function refresh() {
@@ -50,8 +53,8 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
     catch(e){setShelf(undefined);select("");error(e);}
   }
   function start(){if(disabled)return;setCandidate(undefined);setName("");setMessage("");refresh();setOpen(true);}
-  function close(){generation.current++;dialog.current?.close();setOpen(false);setCandidate(undefined);setName("");trigger.current?.focus();}
-  function current(){generation.current++;if(candidate==="reading")setCandidate(undefined);try{check();setCandidate(createNativeChartTemplate(doc));setName("");setMessage("");}catch(e){error(e);}}
+  function close(){advance();dialog.current?.close();setOpen(false);setCandidate(undefined);setName("");trigger.current?.focus();}
+  function current(){advance();if(candidate==="reading")setCandidate(undefined);try{check();setCandidate(createNativeChartTemplate(doc));setName("");setMessage("");}catch(e){error(e);}}
   function chosen(){if(!shelf)throw new Error("请刷新模板架。");return selectedNativeTemplate(shelf,selected,live);}
   function saveFile(value:NativeChartTemplate){
     check();downloadJson(JSON.stringify(value,null,2)+"\n","图型模板-"+value.shape.kind+".json");setMessage("已导出纯结构 JSON。");
@@ -59,24 +62,23 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
   async function importFile(e:ChangeEvent<HTMLInputElement>){
     const f=e.currentTarget.files?.[0];e.currentTarget.value="";
     if(!f)return;
-    const epoch=++generation.current;
+    const currentRead = advance();
     setCandidate("reading");setName("");setMessage("");
     try{check();if(f.size>maxNativeTemplateBytes)throw new RangeError("图型模板 JSON 上限为 32 KiB。");
       const raw=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());
-      if(!mounted.current||generation.current!==epoch)return;
+      if(!mounted.current||!currentRead())return;
       check();setCandidate(readNativeTemplateText(raw));setName("");setMessage("导入预览。未保存模板，未写作品。");
-    }catch(issue){if(mounted.current&&generation.current===epoch){setCandidate(undefined);error(issue);}}
+    }catch(issue){if(mounted.current&&currentRead()){setCandidate(undefined);error(issue);}}
   }
   function mutationOwner(){
-    const token=generation.current;
-    return pinNativeTemplateMutation(library,()=>generation.current===token?live():undefined);
+    return pinNativeTemplateMutation(library, () => isCurrent() ? live() : undefined);
   }
   async function storeDraft(){
     if(busy||!shelf||!draft||!sameCandidate())return;
     const owns=mutationOwner();setBusy(true);
     try{check();const next=await addNativeTemplate(shelf,name,draft,owns);
       if(owns()!==library)return;
-      generation.current++;setShelf(next.shelf);select(next.id);setCandidate(undefined);setName("");setMessage("模板已存在此浏览器的当前库模板架；未写作品。");
+      advance();setShelf(next.shelf);select(next.id);setCandidate(undefined);setName("");setMessage("模板已存在此浏览器的当前库模板架；未写作品。");
     }catch(e){if(sameCandidate())error(e);}finally{if(mounted.current)setBusy(false);}
   }
   async function erase(){
@@ -92,9 +94,11 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
     close();begin(blank);
   }catch(e){error(e);}}
   const chosenItem=shelf?.items.find(i=>i.id===selected);
-  return <><button type="button" id="library-native-templates" className={styles.launch} ref={trigger} disabled={disabled} onClick={start}>个人图型模板</button>
-    {open&&<dialog ref={dialog} className={styles.dialog} aria-labelledby="native-template-h" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
-      <h2 id="native-template-h">个人图型模板</h2>
+  return <><button type="button" id="library-native-templates" className={controls.iconBtn} ref={trigger} disabled={disabled} onClick={start}>个人图型模板</button>
+    {open&&<dialog ref={dialog} className={`${dialogStyles.panel} ${controls.formControls} ${styles.dialog}`} aria-labelledby="native-template-h" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+      <header><h2 id="native-template-h">个人图型模板</h2>
+        <button type="button" id="native-template-close" disabled={busy} onClick={close}>关闭</button>
+      </header>
       <p>仅保存在本浏览器、当前已加入的工作库。跨浏览器请显式导出和导入结构 JSON。使用模板只新建空稿，不套用到当前作品。</p>
       <p>保存下方轴标签、登记单位、方向和格式，以及分箱边界或区段名称、全图外观和可携外框；不包含原值、行、作品名、来源和本图专属标记。</p>
       <div className={styles.actions}><button type="button" disabled={busy||!isNativeObservationSpec(doc.spec)} onClick={current}>取当前图型结构</button>
@@ -104,7 +108,7 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
         <label>模板名称<input id="native-template-name" maxLength={48} value={name} onChange={e=>{if(sameCandidate())setName(e.target.value);}} /></label>
         <div className={styles.actions}><button type="button" disabled={busy||!shelf||!name.trim()} onClick={storeDraft}>保存为同库模板</button>
           <button type="button" disabled={busy} onClick={()=>{if(!sameCandidate())return;try{saveFile(draft);}catch(e){error(e);}}}>导出待存结构 JSON</button>
-          <button type="button" disabled={busy} onClick={()=>{if(!sameCandidate())return;generation.current++;setCandidate(undefined);setName("");setMessage("");}}>放弃候选</button></div></fieldset>}
+          <button type="button" disabled={busy} onClick={()=>{if(!sameCandidate())return;advance();setCandidate(undefined);setName("");setMessage("");}}>放弃候选</button></div></fieldset>}
       <fieldset><legend>已保存的模板</legend><button type="button" disabled={busy} onClick={refresh}>刷新模板架</button>
         <label>选择个人图型模板<select id="native-template-select" value={selected} disabled={busy||!shelf?.items.length} onChange={e=>select(e.target.value)}>
           {!shelf?.items.length && <option value="">暂无模板</option>}
@@ -113,6 +117,6 @@ export function NativeChartTemplatePanel({library,document:doc,currentLibrary,be
           <button type="button" disabled={busy} onClick={make}>用所选模板新建空图</button>
           <button type="button" disabled={busy} onClick={()=>{try{saveFile(chosen().payload);}catch(e){error(e);}}}>导出所选模板 JSON</button>
           <button type="button" disabled={busy} onClick={erase}>删除所选模板</button></div></>}
-      </fieldset><p role="status">{candidate==="reading"&&"正在读取所选结构 JSON。请核对新预览后，再保存或导出候选。"}{message}</p><button type="button" disabled={busy} onClick={close}>关闭图型模板</button>
+      </fieldset><p role="status">{candidate==="reading"&&"正在读取所选结构 JSON。请核对新预览后，再保存或导出候选。"}{message}</p>
     </dialog>}</>;
 }

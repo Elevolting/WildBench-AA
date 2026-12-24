@@ -1,7 +1,9 @@
+import { textDigest } from "../storage-receipts";
 import { apiPrefix } from "../../../shared/import-api";
 import { parseSnapshot, validId, workRoute, type WorkBoard, type WorkSnapshot, type WorkSummary } from "../../../shared/work-library";
 import { joinedHeaders } from "../work-session-headers";
 import { request, WorkConflict } from "./work-client";
+import { withWorkIntent, type IntentOperation } from "./work-intent";
 
 // File uploads keep their existing stage/commit protocol. A fresh board has
 // neither a file nor a revision to return to; persist only its request identity.
@@ -53,10 +55,8 @@ export function watchRankingCreates(notify: Check) {
   };
 }
 
-async function digest(value: unknown) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+function digest(value: unknown) {
+  return textDigest(JSON.stringify(value));
 }
 
 function signature(i: RankingCreateIntent, body: WorkBoard) {
@@ -64,31 +64,12 @@ function signature(i: RankingCreateIntent, body: WorkBoard) {
 }
 
 async function locked<T>(library: string, action: Action, prior: RankingCreateIntent | undefined, verify: Check,
-    run: (check: Check, stage: (intent: RankingCreateIntent) => void) => Promise<T>) {
-  if (!validId(library) || !actions.includes(action)) throw new WorkConflict(changed);
-  if (!navigator.locks) throw new WorkConflict("此浏览器无法协调多标签页创建单榜。");
-  const name = key(library, action);
-  return navigator.locks.request(name, { ifAvailable: true }, async lock => {
-    let expected = prior;
-    function check() {
-      verify();
-      if (!lock || joinedHeaders()["X-WildBench-Library"] !== library ||
-          JSON.stringify(read(library, action)) !== JSON.stringify(expected)) throw new WorkConflict(changed);
-    }
-    check();
-    const result = await run(check, intent => {
-      check();
-      try { localStorage.setItem(name, JSON.stringify(intent)); } catch { throw new WorkConflict(storage); }
-      expected = intent;
-      check();
-    });
-    check();
-    try {
-      localStorage.removeItem(name);
-      if (localStorage.getItem(name) !== null) throw new Error();
-    } catch { throw new WorkConflict(storage); }
-    return result;
-  }).finally(() => {
+    run: IntentOperation<RankingCreateIntent, T>) {
+  if (!actions.includes(action) || (prior && prior.action !== action)) throw new WorkConflict(changed);
+  return withWorkIntent({
+    library, key: key(library, action), prior, read: () => read(library, action), verify, changed, storage,
+    unsupported: "此浏览器无法协调多标签页创建单榜。",
+  }, run).finally(() => {
     if (typeof window !== "undefined") window.dispatchEvent(new Event(notice));
   });
 }

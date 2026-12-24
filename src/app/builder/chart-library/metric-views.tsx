@@ -1,5 +1,6 @@
 import { galleryColumnRosterLabels } from "./gallery-column-roster";
 import { galleryColumnEditorKey } from "../../../shared/charts/gallery-column-presentation";
+import { PaperTool } from "./paper-controls";
 import { useChartChoice, useLegendPosition, useStylePreview } from "./chart-preview";
 import { useState } from "react";
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -42,11 +43,15 @@ function LogoColumns({ rows, index, measure, plotId, valueAxis, rowColors, label
       ...(row.sourceObservation !== undefined && { sourceObservation: row.sourceObservation, rowId: `observation-${rowIndex}` }),
       ...(mark && mark.label ? { galleryLabel: mark.label } : {}),
       ...(edit ? { galleryTargetKey: galleryColumnEditorKey(row, sourcePosition) } : {}),
-      ...(edit ? { galleryEditLabel: `编辑柱子：${row.name} · ${row.provider} · 原表第 ${sourcePosition + 1} 行 · ${formatValue(score, measure.format)}` } : {}),
+      ...(edit ? { galleryEditLabel: `编辑柱子：${rosterLabels[rowIndex].full} · ${row.provider} · 原表第 ${sourcePosition + 1} 行 · ${formatValue(score, measure.format)}` } : {}),
     }];
   }).sort((a, b) => measure.better === "higher" ? b.score - a.score : a.score - b.score);
   if (!models.length) return <p className={styles.empty}>这一指标没有可绘制的值。</p>;
   return <ScoreChart styleOptions={{ labelPosition, dark, figureStyle: library?.settings.figureStyle }} models={models} metric={measure.label} selectedProvider={null} plotId={plotId} valueAxis={valueAxis} onActivateModel={galleryColumnView && onGalleryColumnActivate ? (id, trigger, paint) => onGalleryColumnActivate(id, trigger, paint, measure.label) : undefined} formatLabel={(value) => formatValue(value, measure.format)} />;
+}
+
+export function columnMeasureIndex(spec: Pick<MetricChartSpec, "measures">, metricLabel: string | undefined) {
+  return Math.max(0, spec.measures.findIndex(item => item.label === metricLabel));
 }
 
 function ColumnView({ spec, ...appearance }: MetricProps) {
@@ -54,7 +59,7 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
   const [localSelection, setLocalSelection] = useState(0);
   const { library } = appearance;
   const selected = library
-    ? Math.max(0, spec.measures.findIndex(item => item.label === library.settings.metricLabel))
+    ? columnMeasureIndex(spec, library.settings.metricLabel)
     : localSelection;
   function setSelected(index: number) {
     if (library) library.update({ metricLabel: spec.measures[index].label });
@@ -64,15 +69,18 @@ function ColumnView({ spec, ...appearance }: MetricProps) {
   return (
     <>
       {sample ? <p className={styles.inlineNote}>{measure.label} · {measure.better === "higher" ? "越高越好" : "越低越好"}</p> : <div className={styles.controls}>
-        <label>
-          指标
-          <select id="library-metric-select" data-export-selected-label="true" value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
-            {spec.measures.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
-          </select>
-        </label>
+        <PaperTool name="metric" caption={<label>指标<span style={{ overflowWrap: "anywhere" }}>{measure.label}</span></label>}>
+          <label>指标
+            <select id="library-metric-select" data-export-selected-label="true" value={selected} onChange={e => setSelected(Number(e.target.value))}>
+              {spec.measures.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
+            </select>
+          </label>
+        </PaperTool>
         <span>{measure.better === "higher" ? "越高越好" : "越低越好"} · 显示全部有效项</span>
       </div>}
-      {appearance.onGalleryColumnActivate && <p className={styles.inlineNote} data-export-exclude="true">点柱子可改颜色和显示标签，不改分数。</p>}
+      {appearance.onGalleryColumnActivate && <PaperTool name="column-hint">
+        <p className={styles.inlineNote} data-export-exclude="true">点柱子可改颜色和显示标签，不改分数。</p>
+      </PaperTool>}
       <LogoColumns {...appearance} galleryColumnView rows={spec.rows} index={selected} measure={measure} plotId={sample ? "preview-column-plot" : "library-column-plot"} />
     </>
   );

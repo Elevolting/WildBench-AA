@@ -96,6 +96,14 @@ test("panel-shaped second-page edit and undo hit the actual Hono/SQLite work rou
     applyCalibrationPanelEdits(original, new Map([[row22.rowId, { confidence: "0.0" }]])), "numeric-no-change");
   assert.deepEqual(noChange, accepted);
   assert.deepEqual(writes, []);
+  // Leave and rejoin the same library while the real pre-write GET is in flight.
+  const stale = saveStudioCalibrationItem(library, accepted,
+    applyCalibrationPanelEdits(original, new Map([[row22.rowId, { confidence: ".65" }]])), "calibration-previous-visit");
+  bindLibrary("other-library");
+  bindLibrary(library);
+  await assert.rejects(stale, /已变化/);
+  assert.deepEqual(writes, []);
+  assert.equal(store.get(target)?.version, 1);
   const changed = await saveStudioCalibrationItem(library, accepted,
     applyCalibrationPanelEdits(original, new Map([[row22.rowId, { confidence: ".55", result: "incorrect" }]])), "page-two-edit");
   assert.equal(changed.version, 2);

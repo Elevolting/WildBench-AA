@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { joinedHeaders } from "../work-session-headers";
+import { joinedHeaders, pinWorkVisit } from "../work-session-headers";
 import { isProtectedChartWorkText } from "../../../shared/charts/chart-work-document";
-import { CenterTimelineRequired } from "./center-timeline-open";
-import { CenterProtectedMatrixRequired, matchesPrivateOpenChallenge, privateOpenChallenge, type CenterPrivateOpenChallenge } from "./center-private-open-challenge";
+import { workMenuCodes } from "../project-menu-labels";
+import {
+  centerPrivateActions, matrixOpenRequirement, matchesPrivateOpenChallenge, privateOpenChallenge,
+  type CenterPrivateOpenChallenge,
+} from "./center-private-open-challenge";
 import { ordinaryCenterItem } from "./center-studio-open";
 import { readCenterVersion as fetchVersion, requestOrdinaryCenter as ordinaryCenterRequest,
   writeCenterDocument as write, exportCenterPortable as portable } from "./center-document-actions";
@@ -41,7 +44,13 @@ type Kind = keyof typeof kindNames;
 type NewRanking = { action: "center-create" | "center-copy" | "center-import"; entry: Entry; title?: string };
 type History = Awaited<ReturnType<typeof workClient.history>>["versions"];
 
-export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked, changeMetadata, run, refresh, refreshPrivateHandoff, afterRecovery, afterBatch, openItem, openStudioMatrix, openGalleryInterval, openGalleryLinked, openGalleryPaired, openStudioTimeline, openStudioLinked, openStudioCalibration, openStudioPaired, openStudioQuarter, openStudioRawMetric, openStudioBenchmarkEdition, openStudioPersonality, acceptAsset }: {
+type OpenWork = (target: WorkSummary, selected: () => boolean) => Promise<string>;
+
+export function WorkCenter({
+  acceptRankings, acceptCenterChart, library, acceptMatrix, initialId, list, busy, dirty, metadataLocked,
+  changeMetadata, run, refresh, refreshPrivateHandoff, afterRecovery, afterBatch,
+  openItem, openStudioMatrix, openProtected, acceptAsset,
+}: {
   acceptRankings: (rows: WorkSummary[]) => void;
   acceptCenterChart: (saved: Item, items: WorkSummary[]) => void;
   acceptAsset: (saved: Item) => Promise<void>;
@@ -50,23 +59,14 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
   afterBatch: (work: WorkSummary, receipt: HistoryReceipt) => Promise<void>;
   library: string; metadataLocked: boolean; changeMetadata: (locked: boolean) => void;
   openItem: (target: WorkSummary, failed?: () => void, purpose?: "phone-share") => Promise<string>;
-  openStudioMatrix: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openGalleryInterval: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openGalleryPaired: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openGalleryLinked: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioTimeline: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioLinked: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioPersonality: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioBenchmarkEdition: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioRawMetric: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioQuarter: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioPaired: (target: WorkSummary, selected: () => boolean) => Promise<string>;
-  openStudioCalibration: (target: WorkSummary, selected: () => boolean) => Promise<string>;
+  openStudioMatrix: OpenWork;
+  openProtected: (challenge: CenterPrivateOpenChallenge, target: WorkSummary, selected: () => boolean) => Promise<string>;
   initialId?: string; list: WorkSummary[]; busy: boolean; dirty: boolean;
   run: (action: () => Promise<string>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
   refreshPrivateHandoff: (id: string, active: () => boolean) => Promise<boolean>;
 }) {
+  const [verifyLibrary] = useState(() => pinWorkVisit(library || undefined));
   const [matrix, setMatrix] = useState(() => pendingMatrix(library));
   const [search, setSearch] = useState("");
   const [trash, setTrash] = useState(false);
@@ -123,6 +123,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     (metadata(b)?.editOrder ?? 0) - (metadata(a)?.editOrder ?? 0) || a.id.localeCompare(b.id) :
     (b.lastOpened ?? "").localeCompare(a.lastOpened ?? "") || b.updatedAt.localeCompare(a.updatedAt));
   // Never turn a filtered, recycled or stale selection into the next work.
+  const codes = workMenuCodes(filtered.map(row => row.id));
   const matches = filtered.filter(row => row.id === selected);
   const target = matches.length === 1 ? matches[0] : library ? undefined : filtered[0];
   const record = target && metadata(target);
@@ -166,17 +167,29 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     if (!dirty && !trash) resume?.();
   });
 
-  const offerProtectedInterval=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"interval-chart");
-  const offerNativePaired=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"paired-chart");
-  const offerNativeLinked=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"linked-chart");
-  const offerTimeline=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"timeline");
-  const offerLinked=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"linked");
-  const offerPersonality=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"personality");
-  const offerBenchmarkEdition=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"benchmark-editions");
-  const offerRawMetric=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"raw-metric");
-  const offerQuarter=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"quarter");
-  const offerPaired=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"paired");
-  const offerCalibration=matchesPrivateOpenChallenge(protectedChallenge,target,library,trash,"calibration");
+  const challenge = protectedChallenge && matchesPrivateOpenChallenge(
+    protectedChallenge, target, library, trash, protectedChallenge.kind,
+  ) ? protectedChallenge : undefined;
+
+  function offerExplicitOpen(error: unknown, row: WorkSummary): never {
+    verifyLibrary();
+    const offer = privateOpenChallenge(error, row, library);
+    if (!offer) throw error;
+    setProtectedChallenge(offer);
+    throw matrixOpenRequirement(offer) ?? error;
+  }
+
+  function openSelected(row: WorkSummary, action: OpenWork) {
+    const field = directory.current;
+    const selected = () => Boolean(field?.isConnected && field === directory.current &&
+      field.value === row.id && field.closest("dialog:modal"));
+    void run(() => action(row, selected));
+  }
+
+  const requestStudioMatrix: OpenWork = async (row, selected) => {
+    try { return await openStudioMatrix(row, selected); }
+    catch (error) { return offerExplicitOpen(error, row); }
+  };
 
   function open(event: MouseEvent<HTMLButtonElement>, purpose?: "phone-share") {
     if (!target) return;
@@ -187,13 +200,8 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     const ordinaryOpen = async (failed?: () => void) => {
       try { return await openItem(target, failed, purpose); }
       catch (error) {
-        const challenge=!purpose ? privateOpenChallenge(error,target,library) : undefined;
-        if(challenge){
-          // Refusal offers a second explicit action; it never sends a private header itself.
-          setProtectedChallenge(challenge);
-          if(challenge.kind==="timeline") throw new CenterTimelineRequired();
-          if(challenge.kind==="linked"||challenge.kind==="calibration"||challenge.kind==="paired"||challenge.kind==="quarter"||challenge.kind==="raw-metric"||challenge.kind==="benchmark-editions"||challenge.kind==="personality")throw new CenterProtectedMatrixRequired(challenge.kind);
-        }
+        // A refusal can offer a dedicated action. Only a second click reads private content.
+        if (!purpose) offerExplicitOpen(error, target);
         throw error;
       }
     };
@@ -212,12 +220,6 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
         }
       };
     }));
-  }
-
-  function verifyLibrary() {
-    if ((joinedHeaders()["X-WildBench-Library"] ?? "") !== library) {
-      throw new WorkConflict("工作库已切换，请回原库重新选择作品。");
-    }
   }
 
   async function saveRanking(input: NewRanking | RankingCreateIntent) {
@@ -399,7 +401,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
     setName("");
   }
   return <><fieldset className={styles.fields} disabled={disabled || metadataLocked}>
-    <h3>作品中心 · {edited ? "最近编辑优先" : "最近打开优先"}</h3>
+    <h3>{trash ? "回收站" : "作品目录"} · {filtered.length} 项</h3>
     {library && !trash && <WorkFoldersPanel key={"folder-panel-"+folders.epoch} index={folders.index} filter={folderFilter} choose={setFolderFilter}
       target={target} disabled={disabled||metadataLocked||folders.busy} reason={folders.reason} pending={folders.pending} abandon={folders.abandon}
       verify={()=>void folders.verify()} create={name=>void folders.create(name)}
@@ -461,7 +463,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
         }}>放弃本机记录</button>
       </div>
     </div>}
-    <div className={styles.inline}>
+    <div className={`${styles.inline} ${styles.centerInputs}`}>
       <select aria-label="新建类型" id="center-kind" value={kind} onChange={e => setKind(e.target.value as Kind)}>
         {Object.entries(kindNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select>
@@ -476,7 +478,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
         await show(entry.id);
         return "已从示例模板新建，打开后可以继续编辑。";
       })}>从模板新建</button>
-      <label className={styles.upload}>导入为副本<input hidden type="file" id="center-file" accept=".json" onChange={event => {
+      <label className={styles.upload}>导入为副本<input className="sr-only" type="file" id="center-file" accept=".json" onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = "";
         if (file) void run(async () => {
@@ -493,7 +495,7 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
         });
       }} /></label>
     </div>
-    <div className={styles.inline}>
+    <div className={`${styles.inline} ${styles.centerInputs}`}>
       <input ref={searchInput} id="center-search" type="search" aria-label="搜索作品" value={search} placeholder={library ? "搜索标题、类型、ID 或标签" : "搜索标题、类型或 ID"}
         onChange={e => { setSearch(e.target.value); choose(""); }} />
       <label><input type="checkbox" id="center-trash-view" checked={trash} onChange={e => { setTrash(e.target.checked); choose(""); }} /> 回收站</label>
@@ -505,81 +507,33 @@ export function WorkCenter({ acceptRankings, acceptCenterChart, library, acceptM
         <label><input id="center-favorites-only" type="checkbox" checked={favoritesOnly}
           onChange={event => { setFavoritesOnly(event.target.checked); choose(""); }} /> 仅收藏</label>
       </>}
-      <span>{filtered.length} 项</span>
     </div>
-    <select id="center-list" ref={directory} aria-label="全部作品" value={target?.id ?? ""} onChange={e => choose(e.target.value)}>
+    <select id="center-list" ref={directory} aria-label="全部作品" title={target?.title} value={target?.id ?? ""} onChange={e => choose(e.target.value)}>
       {(library || !target) && <option value="">{filtered.length ? "请选择作品" : "没有匹配的作品"}</option>}
-      {filtered.map(row => <option key={row.id} value={row.id}>
-        {metadata(row)?.favorite ? "★ " : ""}{kindNames[row.kind]} · {row.title} · v{row.version} · {row.id.slice(-6)}
+      {filtered.map((row, i) => <option key={row.id} value={row.id}>
+        {metadata(row)?.favorite ? "★ " : ""}{row.title} · {kindNames[row.kind]} · v{row.version} · {codes[i]}
       </option>)}
     </select>
-    {library && !trash && <p role="status">{index?.list !== list ? "正在读取收藏与标签…" :
+    {library && !trash && <div role="status" className={styles.selection}>{index?.list !== list ? "正在读取收藏与标签…" :
       !rows ? "未读取到标记和编辑时间，请刷新工作库。" :
       target && target.kind !== "asset" && !record ? "作品已变化，请刷新工作库后重新选择。" :
-      receipt || (target ? "当前选择：" + target.id : "请选择作品，搜索和排序不会自动打开。")}</p>}
+      receipt || (target ? <details key={target.id}>
+        <summary id="center-work-identity">作品 ID · {target.id.slice(-6)}</summary>
+        <code id="center-work-id">{target.id}</code>
+      </details> : "请选择作品，搜索和排序不会自动打开。")}</div>}
     {target && <>
-      <div className={styles.inline}>
+      <div className={`${styles.inline} ${styles.directoryActions}`}>
         {!trash && <>
           <button type="button" id="center-open" onClick={open}>打开</button>
-          {offerProtectedInterval && <button type="button" id="center-open-protected-interval" onClick={() => {
-            const field = directory.current;
-            void run(() => openGalleryInterval(target, () => Boolean(field?.isConnected &&
-              field === directory.current && field.value === target.id && field.closest("dialog:modal"))));
-          }}>在图表库打开受保护区间图</button>}
-          {offerNativePaired && <button type="button" id="center-open-protected-paired" onClick={()=>{
-            const field=directory.current;void run(()=>openGalleryPaired(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在图表库打开受保护配对图</button>}
-          {offerNativeLinked && <button type="button" id="center-open-protected-linked" onClick={()=>{
-            const field=directory.current;void run(()=>openGalleryLinked(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在图表库打开受保护档位连线</button>}
-          {offerPersonality && <button type="button" id="center-open-studio-personality" onClick={()=>{
-            const field=directory.current;void run(()=>openStudioPersonality(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开人格原值</button>}
-          {offerBenchmarkEdition && <button type="button" id="center-open-studio-benchmark-editions" onClick={()=>{
-            const field=directory.current;void run(()=>openStudioBenchmarkEdition(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开版本并排原值</button>}
-          {offerRawMetric && <button type="button" id="center-open-studio-raw-metric" onClick={()=>{
-            const field=directory.current;void run(()=>openStudioRawMetric(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开原始指标表</button>}
-          {offerQuarter && <button type="button" id="center-open-studio-quarter" onClick={()=>{
-            const field=directory.current;void run(()=>openStudioQuarter(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开季度原始观测</button>}
-          {offerPaired && <button type="button" id="center-open-studio-paired" onClick={()=>{
-            const field=directory.current;void run(()=>openStudioPaired(target,()=>Boolean(field?.isConnected&&field===directory.current&&field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开配对原值表</button>}
-          {offerCalibration && <button type="button" id="center-open-studio-calibration" onClick={()=>{
-            const field=directory.current;
-            void run(()=>openStudioCalibration(target,()=>Boolean(field?.isConnected&&field===directory.current&&
-              field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开校准原始观测</button>}
-          {offerLinked && <button type="button" id="center-open-studio-linked" onClick={()=>{
-            const field=directory.current;
-            void run(()=>openStudioLinked(target,()=>Boolean(field?.isConnected&&field===directory.current&&
-              field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开档位连线原值表</button>}
-          {offerTimeline && <button type="button" id="center-open-studio-timeline" onClick={()=>{
-            const field=directory.current;
-            void run(()=>openStudioTimeline(target,()=>Boolean(field?.isConnected&&field===directory.current&&
-              field.value===target.id&&field.closest("dialog:modal"))));
-          }}>在 Studio 打开时序原值表</button>}
-          {library && target.kind === "matrix" && <>
-            <button type="button" id="center-open-studio-matrix" onClick={() => {
-              const field = directory.current;
-              void run(async () => {
-                try { return await openStudioMatrix(target, () => Boolean(field?.isConnected &&
-                  field === directory.current && field.value === target.id && field.closest("dialog:modal"))); }
-                catch(error) {
-                  const challenge=privateOpenChallenge(error,target,library);
-                  if(challenge?.kind==="timeline"||challenge?.kind==="linked"||challenge?.kind==="calibration"||challenge?.kind==="paired"||challenge?.kind==="quarter"||challenge?.kind==="raw-metric"||challenge?.kind==="benchmark-editions"||challenge?.kind==="personality"){
-                    setProtectedChallenge(challenge);
-                    if(challenge.kind==="timeline")throw new CenterTimelineRequired();
-                    throw new CenterProtectedMatrixRequired(challenge.kind);
-                  }
-                  throw error;
-                }
-              });
-            }}>在 Studio 打开原值表</button>
-            <small>私有区间作品不支持普通便携 JSON 或历史恢复，须用此入口。</small>
+          {challenge && <button type="button" id={centerPrivateActions[challenge.kind].id}
+            onClick={() => openSelected(target, (row, selected) => openProtected(challenge, row, selected))}>
+            {centerPrivateActions[challenge.kind].label}
+          </button>}
+          {library && target.kind === "matrix" && !challenge && <>
+            <button type="button" id="center-open-studio-matrix" onClick={() => openSelected(target, requestStudioMatrix)}>
+              在 Studio 打开原值表
+            </button>
+            <small>私有区间作品请在 Studio 打开原值表。</small>
           </>}
           {library && target.kind === "ranking" && <button type="button" id="center-share-ranking"
             onClick={event => open(event, "phone-share")}>打开手机分享</button>}
