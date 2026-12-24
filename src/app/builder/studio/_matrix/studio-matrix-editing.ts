@@ -1,9 +1,11 @@
-import type { MetricChartSpec, MetricRow } from "../../chart-library/chart-spec";
+import type { MetricChartSpec, MetricRow } from "../../../../shared/charts/chart-spec";
 import type { MatrixAppearance, MatrixDraft, MatrixPosterSettings, NewMatrixParticipant } from "../../matrix-store";
-import type { MatrixPresentation } from "../../matrix-presentation";
+import type { MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixSession } from "./studio-matrix-session";
-import type { ModelPreset } from "../../model-preset-entries";
-import { withoutRow } from "./matrix-edits";
+import type { ModelPreset } from "../../../../shared/catalog/model-preset-entries";
+import { matrixRowAction, withoutRow, type MatrixRowAction } from "./matrix-edits";
+import { matrixEditAxesMatch } from "./matrix-record-lease";
+import { editMatrixCell, editMatrixRows } from "../../../../shared/matrix-value-edit";
 
 export function useMatrixEditing(session: MatrixSession, visibleIndices: readonly number[]) {
   const { saved, setError, commitDraft, currentDraft, presentationRef, replaceMatrix } = session;
@@ -16,7 +18,11 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function commitSpec(updater: (current: MetricChartSpec) => MetricChartSpec) {
     const current = currentDraft();
-    return commitDraft({ ...current, spec: updater(current.spec) });
+    const spec = updater(current.spec);
+    const append = current.rowIds && spec.rows.length === current.spec.rows.length + 1;
+    return commitDraft({ ...current, spec,
+      ...(append && current.rowIds && { rowIds: [...current.rowIds, crypto.randomUUID()] }),
+    });
   }
 
   function updateAppearance(patch: Partial<MatrixAppearance>) {
@@ -39,8 +45,7 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function editableParticipationDraft(metricIndex: number): MatrixDraft | null {
     const current = currentDraft();
-    if (!spec.measures[metricIndex] || current.spec.measures !== spec.measures ||
-        current.spec.rows.length !== spec.rows.length) {
+    if (!spec.measures[metricIndex] || !matrixEditAxesMatch(saved.draft, current)) {
       setError("指标列或模型行正在更新。请等待对比表更新后，再编辑。");
       return null;
     }
@@ -90,6 +95,7 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
     return commitDraft({
       ...current,
       spec: { ...current.spec, rows: [...rows, row] },
+      ...(current.rowIds && { rowIds: [...current.rowIds, crypto.randomUUID()] }),
       presentation: presentationRef.current,
       appearance: { ...current.appearance, participation: next },
     });
@@ -109,14 +115,12 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   function updateRow(rowIndex: number, patch: Partial<MetricRow>) {
     const current = currentDraft();
-    if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length || !spec.rows[rowIndex]) {
+    if (!matrixEditAxesMatch(saved.draft,current) || !current.spec.rows[rowIndex] || !spec.rows[rowIndex]) {
       setError("对比表结构正在更新。请等待对比表更新后，再编辑模型。");
       return Promise.resolve(false);
     }
-    return commitSpec(snapshot => ({
-      ...snapshot,
-      rows: snapshot.rows.map((row, index) => index === rowIndex ? { ...row, ...patch } : row),
-    }));
+    const rows = current.spec.rows;
+    return commitDraft(editMatrixRows(current, rows.with(rowIndex, { ...rows[rowIndex], ...patch })));
   }
 
   async function updateCellValue(metricIndex: number, rowIndex: number, score: number | null): Promise<boolean> {
@@ -126,15 +130,8 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
       setError("模型行已不存在，请确认当前对比表后再编辑分数。");
       return false;
     }
-    return commitDraft({
-      ...current,
-      spec: {
-        ...current.spec,
-        rows: current.spec.rows.map((row, index) => index === rowIndex
-          ? { ...row, values: row.values.map((value, column) => column === metricIndex ? score : value) }
-          : row),
-      },
-    });
+    const next = editMatrixCell(current, rowIndex, metricIndex, score);
+    return next === current || commitDraft(next);
   }
 
   function addRow() {
@@ -162,6 +159,12 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
 
   async function removeRow(index: number) {
     const current = currentDraft();
+    if (current.privateHandoff && current.spec.selection !== undefined) {
+      const id = saved.draft.rowIds?.[index];
+      if (!id) return setError("未找到同一行，未删除。");
+      await editStableRow(id, "delete");
+      return;
+    }
     if (current.spec.measures !== spec.measures || current.spec.rows.length !== spec.rows.length) {
       setError("对比表结构正在更新。请等待对比表更新后，再删除模型行。");
       return;
@@ -174,7 +177,33 @@ export function useMatrixEditing(session: MatrixSession, visibleIndices: readonl
     await commitDraft(withoutRow(current, index));
   }
 
+  async function editStableRow(rowId: string, action: MatrixRowAction | "visibility" | "delete") {
+    const current=currentDraft();
+    const index=current.rowIds?.indexOf(rowId)??-1;
+    if(current!==saved.draft||index<0||saved.issue||session.saveStatus.state!=="saved") {
+      setError("当前作品或该行已改变，请重新打开行操作。");
+      return false;
+    }
+    setError("");
+    try{
+      if(action==="delete"){
+        if(current.spec.rows.length<=1)throw new Error("对比表至少需要保留 1 行模型。");
+        return await commitDraft(withoutRow(current,index));
+      }
+      if(action==="visibility"){
+        const rows=current.spec.rows.map((row,i)=>i===index?{...row,hidden:row.hidden?undefined:true}:row);
+        return await commitDraft({...current,spec:{...current.spec,rows}});
+      }
+      const next=matrixRowAction(current,rowId,action,action==="up"||action==="down"?undefined:crypto.randomUUID());
+      return next===current||await commitDraft(next);
+    }catch(issue){
+      setError(issue instanceof Error?issue.message:"行操作未保存。");
+      return false;
+    }
+  }
+
   return {
+    editStableRow,
     commitSpec, updatePresentation, updateAppearance, selectHighlight,
     savePosterSettings, saveMetricParticipation, addMetricParticipant, setRowColor, updateRow, updateCellValue,
     addRow, addPresetModel, removeRow,

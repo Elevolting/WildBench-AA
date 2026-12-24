@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HISTORICAL_MODEL_CARDS } from "../src/app/builder/historical-model-library";
+import { HISTORICAL_MODEL_CARDS } from "../src/shared/catalog/historical-model-library";
 import { visibleBasePublishers } from "../src/app/builder/model-base-publishers";
 import { modelLineage } from "../src/app/builder/model-lineage";
 

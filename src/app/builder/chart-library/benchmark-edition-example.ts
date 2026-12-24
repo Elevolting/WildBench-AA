@@ -1,6 +1,6 @@
-import type { ChartExample } from "./chart-examples";
-import type { BenchmarkEditionMetric, BenchmarkEditionsChartSpec, ChartMeasure } from "./chart-spec";
-import results from "../omnidoc-library-data.json";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
+import type { BenchmarkEditionMetric, BenchmarkEditionsChartSpec, ChartMeasure } from "../../../shared/charts/chart-spec";
+import results from "../../../shared/catalog/omnidoc-library-data.json";
 
 const archived = "https://github.com/opendatalab/OmniDocBench/blob/59b103c4b47d3a01fada83491585d6512a40c0bc/README.md#end-to-end-evaluation";
 const full = "https://github.com/opendatalab/OmniDocBench/blob/3b9b0bb6c778fff2a28c9123e2616443f1888296/README.md#end-to-end-evaluation";

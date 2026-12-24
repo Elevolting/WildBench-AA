@@ -1,0 +1,14 @@
+.panel { min-width: 0; }
+.panel > button { width: 100%; justify-content: space-between; }
+.panel > button + .body { padding: 10px 2px; }
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.body p, .body h4 { margin: 0; }
+.body small { display: block; }
+.body table{text-align:start;border-collapse:collapse;width:100%;min-width:32rem}
+.body th,.body td{padding:.45rem;text-align:start;vertical-align:top}
+.body small{font-weight:400}.scroll{overflow:auto;max-inline-size:100%}
+.body textarea{width:100%}.body button{justify-self:start}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chartLabelsFor, withProvider } from "../src/app/builder/_leaderboards/ranking-chart-labels";
+import { chartLabelsFor, chartLabelsForObservations, withProvider } from "../src/app/builder/_leaderboards/ranking-chart-labels";
 import type { RankedModel } from "../src/shared/ranking";
 
 const astra: RankedModel = {
@@ -48,4 +48,16 @@ test("duplicate labels use stable identities and leave the editable source untou
   assert.notEqual(labels[0].compact, labels[1].compact);
   assert.ok(labels[1].full.endsWith("配置 1"));
   assert.equal(first.name, astra.name);
+});
+
+test("raw observation labels remain stable between charts with different ranks", () => {
+  const first = Object.freeze({ ...astra, sourceObservation: 1, rowId: "first", score: 0 });
+  const second = Object.freeze({ ...astra, sourceObservation: 2, rowId: "second", score: -2 });
+  const reordered = chartLabelsForObservations([second, first]);
+  assert.deepEqual(reordered.map(label => label.detail), ["原点 2", "原点 1"]);
+  assert.deepEqual(reordered, [...chartLabelsForObservations([first, second])].reverse());
+  const repeat = chartLabelsForObservations([first, {...first,rowId:"first-copy"}]);
+  assert.notEqual(repeat[0].full, repeat[1].full);
+  assert.ok(repeat.every(label=>label.detail.startsWith("原点 1")));
+  assert.deepEqual(chartLabelsForObservations([standard,fast]),chartLabelsFor([standard,fast]));
 });

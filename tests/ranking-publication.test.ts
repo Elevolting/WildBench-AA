@@ -1,15 +1,18 @@
 import { test } from "node:test";
+import { rankingToMarkdown } from "../src/app/builder/markdown-export";
+import { retainMeasurement } from "../src/shared/score-measurement";
+import type { BenchmarkParticipant } from "../src/shared/benchmark-participant";
 import assert from "node:assert/strict";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { readLeaderboardBackup, serializeLeaderboardBackup, serializeRankingProject, type RankingDataset } from "../src/shared/ranking";
-import { LEADERBOARD_PRESETS } from "../src/app/builder/leaderboard-presets";
+import { LEADERBOARD_PRESETS } from "../src/shared/catalog/leaderboard-presets";
 import { rankingChartData } from "../src/app/builder/_leaderboards/ranking-chart-data";
-import { publicationQuery, rankingPublicationFile } from "../src/app/builder/_overview/ranking-publication-file";
+import { publicationQuery, rankingPublicationFile, publicCombinationRankingFile } from "../src/app/builder/_overview/ranking-publication-file";
 import { changeRankingPair, chooseRankingSide, readRankingPair } from "../src/app/builder/_leaderboards/ranking-pair";
 import { overviewChartOptions, overviewData, publicationDataset } from "../src/app/builder/_overview/ranking-overview-data";
 import { rankingShareLink } from "../src/app/builder/_leaderboards/ranking-snapshot";
 import { meanScore, metricDirectionCaption, publicationOrderCaption, selectRankingPublication } from "../src/app/builder/ranking-publication";
-import { rankingFilter, taskMeasures } from "../src/app/builder/_leaderboards/ranking-filters-data";
+import { rankingFilter, taskMeasures } from "../src/shared/ranking-query";
 
 function rowsOf(dataset: RankingDataset) {
   return dataset.models.map((model, sourceIndex) => ({
@@ -188,4 +191,45 @@ test("a log chart with zero prices only offers the ordered table for publication
   const restored = readLeaderboardBackup(serializeRankingProject(file));
   assert.equal(restored.publishedView, "table");
   assert.deepEqual(restored.dataset.models.map(row => row.cost), [0, 0]);
+});
+
+test("local public-named JSON blocks current and historical private participant bindings only in selected rows", () => {
+  const participant = { schema:1 as const, id:"synthetic-pub", mode:"router" as const, displayName:"同名组合", members:[
+    {kind:"harness" as const,catalogId:"H",name:"H",provider:"合成",role:"route" as const,version:"1",endpoint:"private-endpoint",configuration:"private-configuration",effort:null,serviceTier:null},
+    {kind:"model" as const,catalogId:"A",name:"A",provider:"合成",role:"generate" as const,version:"1",endpoint:null,configuration:null,effort:"max",serviceTier:null} ] };
+  const [a,b]=example.models;
+  const dataset:RankingDataset={...example,models:[{...a,rowId:"visible-combo",participant},{...b,rowId:"legacy-plain"}]};
+  function file(d:RankingDataset,pick:number[]) {
+    const sorted=rowsOf(d).filter((_,i)=>pick.includes(i)), query=new URLSearchParams();
+    return rankingPublicationFile({dataset:d,sorted,activeBoard:{},customColors:{},activeTab:"table",chart:{canExportImage:true},comparison:readRankingPair(sorted.map(r=>r.selectionKey),"local",query),...overviewChartOptions(query)});
+  }
+  assert.throws(()=>file(dataset,[0,1]),/私有端点和配置/);
+  const historical:RankingDataset={...dataset,models:[{...dataset.models[0],participant:undefined,originalIdentity:{name:a.name,provider:a.provider,participant}},dataset.models[1]]};
+  assert.throws(()=>file(historical,[0,1]),/历史绑定/);
+  const text=serializeRankingProject(file(dataset,[1]));assert.doesNotMatch(text,/private-endpoint|private-configuration/);
+  assert.deepEqual(readLeaderboardBackup(text).dataset.models.map(r=>r.rowId),["legacy-plain"]);
+});
+
+test("combination readonly public file maps same-name selected identities and excludes private configuration", () => {
+  const make=(n:number):BenchmarkParticipant=>({schema:1,id:`private-id-${n}`,mode:"router",displayName:"同名",
+    members:[{kind:"harness",catalogId:"private-catalog",name:"共享框架",provider:"合成",role:"route",version:"1",endpoint:`private-endpoint-${n}`,configuration:`private-config-${n}`,effort:null,serviceTier:null},
+      {kind:"model",catalogId:"private-model",name:"A",provider:"合成",role:"generate",version:"2",endpoint:null,configuration:null,effort:"high",serviceTier:null}]});
+  const [a]=example.models;
+  const dataset:RankingDataset={...example,title:"合成",models:[0,1].map(i=>({...a,name:"同名",provider:"合成",rowId:`private-row-${i}`,endpoint:undefined,participant:make(i),score:[0,7][i],cost:i?null:0}))};
+  const query=new URLSearchParams({"local-left":"private-row-0","local-right":"private-row-1"}),sorted=rowsOf(dataset).reverse();
+  const view={dataset,sorted,activeBoard:{},customColors:{},activeTab:"compare" as const,chart:{canExportImage:true},comparison:readRankingPair(sorted.map(r=>r.selectionKey),"local",query),...overviewChartOptions(query)};
+  const file=publicCombinationRankingFile(view),text=JSON.stringify(file);
+  assert.deepEqual(file.rows.map(r=>[r.id,r.score,r.cost]),[["p2",7,null],["p1",0,0]]);
+  assert.deepEqual(file.pk,{left:"p1",right:"p2"});
+  assert.equal(file.rows[0].composition?.members[0].role,"route");
+  assert.equal(file.rows[0].composition?.members[1].effort,"high");
+  assert.match(file.rows[0].label,/同名方案 2/);assert.match(file.rows[1].label,/同名方案 1/);
+  assert.doesNotMatch(text,/private-id|private-row|private-catalog|private-endpoint|private-config|sourceUrl|originalMeasurement/);
+  assert.deepEqual(file.citations,[]);assert.equal(file.readOnly,true);
+  const one=[sorted[1]],filtered=publicCombinationRankingFile({...view,sorted:one,comparison:readRankingPair(one.map(r=>r.selectionKey),"local",query)});
+  assert.deepEqual(filtered.rows.map(r=>r.id),["p1"]);assert.equal(filtered.pk,null);
+  const changed={...dataset,models:dataset.models.map((r,i)=>({...retainMeasurement({...r,score:[7,9][i]},"合成来源","#"),score:10}))};
+  const notes=rankingToMarkdown(changed,[...changed.models].reverse()).split("\n").filter(l=>l.startsWith("- "));
+  assert.match(notes[0],/同名方案 2.*原始分数 9/);assert.match(notes[1],/同名方案 1.*原始分数 7/);
+  assert.doesNotMatch(notes.join("\n"),/private-endpoint|private-config|private-id/);
 });

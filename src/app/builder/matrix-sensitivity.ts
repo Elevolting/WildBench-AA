@@ -1,4 +1,4 @@
-import type { MetricChartSpec } from "./chart-library/chart-spec";
+import type { MetricChartSpec } from "../../shared/charts/chart-spec";
 import type { MatrixParticipation } from "./matrix-store";
 
 export interface SensitivityRow {

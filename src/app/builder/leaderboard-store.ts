@@ -1,3 +1,4 @@
+import { exampleWorkId } from "../../shared/catalog/ranking-snapshot-data";
 import { readDocumentJson, type JsonValue } from "../../shared/document-json";
 import {
   readDatasetFields, readLeaderboardColors, readRankingProjectFields, withRankingDirection, type RankingDataset, type RankingProject,
@@ -40,6 +41,7 @@ export interface LeaderboardRecovery {
 }
 
 export interface LeaderboardStoreState {
+  directory?: readonly import("../../shared/work-library").WorkSummary[];
   activeId: string;
   boards: StoredLeaderboard[];
   recovery?: LeaderboardRecovery;
@@ -64,9 +66,10 @@ function readStoredDataset(raw: JsonValue | undefined): RankingDataset {
 }
 
 export function defaultLeaderboardStore(example: RankingDataset, nowIso: string): LeaderboardStoreState {
+  const id = exampleWorkId(example);
   return {
-    activeId: "default-example",
-    boards: [{ id: "default-example", updatedAt: nowIso, dataset: assignLegacyRowIds(withRankingDirection(example)), customColors: {} }],
+    activeId: id,
+    boards: [{ id, updatedAt: nowIso, dataset: assignLegacyRowIds(withRankingDirection(example)), customColors: {} }],
   };
 }
 
@@ -170,7 +173,9 @@ export function createRankingCopy(
   state: LeaderboardStoreState, source: RankingProject, id: string, nowIso: string,
 ): LeaderboardStoreState {
   if (!source.dataset.title.trim()) throw new Error("请先填写榜单标题，再另存副本。");
-  const occupiedTitles = new Set(state.boards.map(board => board.dataset.title.trim().normalize()));
+  const occupiedTitles = new Set(state.directory
+    ? state.directory.map(item => item.title.trim().normalize())
+    : state.boards.map(board => board.dataset.title.trim().normalize()));
   let number = 1;
   let title: string;
   do {

@@ -1,7 +1,7 @@
-import { domains, omniscienceModels, omniscienceSource, omniscienceUrl } from "./omniscience-snapshot";
-import { brandExamples } from "../brand-examples";
-import type { ChartExample } from "./chart-examples";
-import type { ChartMeasure } from "./chart-spec";
+import { domains, omniscienceModels, omniscienceSource, omniscienceUrl } from "../../../shared/catalog/charts/omniscience-snapshot";
+import { brandExamples } from "../../../shared/catalog/brand-examples";
+import type { ChartExample } from "../../../shared/catalog/charts/chart-examples";
+import type { ChartMeasure } from "../../../shared/charts/chart-spec";
 
 const numberAxis: ChartMeasure = { label: "净分", format: "number", better: "higher", scale: "linear", reversed: false };
 const dateAxis: ChartMeasure = { label: "日期（UTC）", format: "date", better: "higher", scale: "linear", reversed: false };

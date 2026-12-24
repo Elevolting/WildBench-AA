@@ -1,0 +1,53 @@
+{
+  "title": "合成示例 · Agent 工具配置",
+  "metric": "模拟任务完成数",
+  "source": "合成样例",
+  "sourceUrl": "#",
+  "sortDirection": "desc",
+  "displayOrder": "manual",
+  "models": [
+    {
+      "rowId": "sample-agent-a",
+      "name": "Orbit v1.4 (low)",
+      "provider": "Synthetic Lab",
+      "score": 7,
+      "cost": null,
+      "publicApi": null,
+      "endpoint": "agent-demo",
+      "serviceTier": "basic",
+      "originalIdentity": {
+        "name": "Orbit v1.4 (max)",
+        "provider": "Synthetic Lab",
+        "endpoint": "agent-eval",
+        "serviceTier": "standard"
+      },
+      "originalMeasurement": {
+        "score": 7,
+        "cost": null,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Agent-R",
+          "datasetVersion": "2026.02",
+          "task": "离线检索与计算",
+          "date": "2026-02-23",
+          "sampleCount": 8,
+          "modelVersion": "1.4",
+          "reasoningEffort": "max",
+          "tools": [
+            {
+              "id": "search",
+              "version": "1.0",
+              "mode": "local"
+            },
+            {
+              "id": "calc",
+              "version": "2.0",
+              "mode": "sandbox"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

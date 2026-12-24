@@ -1,11 +1,11 @@
 import { changeRankingQuery } from "../ranking-browser-state";
-import { changeRankingPair, chooseRankingSide, readRankingPair, resolveRankingPair, type ComparisonSide, type RankingPair } from "./ranking-pair";
+import { changeRankingPair, chooseRankingSide, rankingPairQuery, readRankingPair, resolveRankingPair, type ComparisonSide, type RankingPair } from "./ranking-pair";
 
 export type { ComparisonSide } from "./ranking-pair";
 
 export function useRankingComparison(keys: readonly string[], prefix: string, query: URLSearchParams) {
-  return comparisonActions(keys, readRankingPair(keys, prefix, query), ({ left, right }) =>
-    changeRankingQuery({ [`${prefix}-left`]: left, [`${prefix}-right`]: right }));
+  return comparisonActions(keys, readRankingPair(keys, prefix, query), pair =>
+    changeRankingQuery(rankingPairQuery(prefix, query, pair)));
 }
 
 export function studioComparison(

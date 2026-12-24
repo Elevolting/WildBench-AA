@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { defaultLeaderboardStore } from "../src/app/builder/leaderboard-store";
 import { rankingChartData } from "../src/app/builder/_leaderboards/ranking-chart-data";
 import { afterCommittedAppearance, applyAppearance, originalAppearance } from "../src/app/builder/studio/_ranking/ranking-appearance";

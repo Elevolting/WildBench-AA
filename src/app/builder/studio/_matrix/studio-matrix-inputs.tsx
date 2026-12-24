@@ -1,10 +1,12 @@
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import type { ChartMeasure, MetricRow, ValueFormat } from "../../chart-library/chart-spec";
+import type { ChartMeasure, MetricRow, ValueFormat } from "../../../../shared/charts/chart-spec";
 import { parseMatrixCellEdit } from "../../../../shared/matrix-import";
 import { useUnsavedWarning } from "../../use-unsaved-warning";
+import { createUseCaseEnterGuard } from "../../_catalog/description-enter";
 import { ProviderCapsuleField } from "../../provider-capsule-picker";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 
 function editKey(event: KeyboardEvent<HTMLInputElement>, cancel: () => void) {
   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -19,7 +21,8 @@ function editKey(event: KeyboardEvent<HTMLInputElement>, cancel: () => void) {
   }
 }
 
-export function MatrixProviderInput({ index, value, onCommit }: {
+export function MatrixProviderInput({ index, identity, value, onCommit }: {
+  identity: string;
   index: number;
   value: string;
   onCommit: (provider: string) => void;
@@ -27,7 +30,7 @@ export function MatrixProviderInput({ index, value, onCommit }: {
   const [draft, setDraft] = useState<string | null>(null);
   useUnsavedWarning(draft !== null && draft !== value);
   return <ProviderCapsuleField id={`studio-matrix-provider-${index}`}
-    ariaLabel={`第 ${index + 1} 行厂商`} value={draft ?? value} required maxLength={60} compact
+    ariaLabel={`第 ${index + 1} 行厂商 · ${identity}`} value={draft ?? value} required maxLength={60} compact
     onChange={setDraft} onKeyDown={event => editKey(event, () => setDraft(null))}
     onCommit={text => {
       setDraft(null);
@@ -67,17 +70,29 @@ export function MatrixCellInput({
   label,
   value,
   format,
+  partial,
+  onNavigate,
   onCommit,
 }: {
   id: string;
   label: string;
   value: number | null | undefined;
   format: ValueFormat;
+  partial?: {
+    text: string | null;
+    issue: string;
+    edit: (text: string) => void;
+    cancel: (text: string) => void;
+    blur: (text: string, parse: () => number | null) => Promise<void>;
+  };
+  onNavigate?: (input: HTMLInputElement, rowDelta: number, columnDelta: number) => boolean;
   onCommit: (next: number | null) => void;
 }) {
   const normalized = value === undefined ? null : value;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [issue, setIssue] = useState("");
+  const [local, setDraft] = useState<string | null>(null);
+  const [localIssue, setIssue] = useState("");
+  const draft = partial ? partial.text : local;
+  const issue = partial ? partial.issue : localIssue;
   const issueId = `${id}-issue`;
   const storedText = normalized === null ? "" : String(normalized);
   useUnsavedWarning(draft !== null && draft !== storedText);
@@ -92,9 +107,46 @@ export function MatrixCellInput({
       placeholder="—"
       aria-invalid={issue ? true : undefined}
       aria-describedby={issue ? issueId : undefined}
-      onChange={event => { setDraft(event.target.value); setIssue(""); }}
-      onKeyDown={event => editKey(event, () => { setDraft(null); setIssue(""); })}
-      onBlur={() => {
+      onChange={event => {
+        if (partial) partial.edit(event.currentTarget.value);
+        else { setDraft(event.target.value); setIssue(""); }
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+        const input = event.currentTarget;
+        if (onNavigate && !event.altKey && !event.metaKey && !event.ctrlKey) {
+          let step: [number, number] | undefined;
+          if (!event.shiftKey && event.key === "Enter") step = [1, 0];
+          if (event.key === "Tab") step = [0, event.shiftKey ? -1 : 1];
+          // Leave native caret and text selection alone while typing.
+          if (!event.shiftKey && draft === null && input.selectionStart === input.selectionEnd) {
+            if (event.key === "ArrowUp") step = [-1, 0];
+            if (event.key === "ArrowDown") step = [1, 0];
+            if (event.key === "ArrowLeft" && input.selectionStart === 0) step = [0, -1];
+            if (event.key === "ArrowRight" && input.selectionEnd === input.value.length) step = [0, 1];
+          }
+          if (step) {
+            if (event.key === "Enter" && event.repeat) {
+              event.preventDefault();
+              return;
+            }
+            if (onNavigate(input, ...step)) {
+              event.preventDefault();
+              return;
+            }
+          }
+        }
+        editKey(event, () => {
+          if (partial) partial.cancel(input.value);
+          else { setDraft(null); setIssue(""); }
+        });
+      }}
+      onBlur={event => {
+        if (partial) {
+          const text = event.currentTarget.value;
+          void partial.blur(text, () => parseMatrixCellEdit(text, format));
+          return;
+        }
         if (draft === null) return;
         setDraft(null);
         let parsed: number | null;
@@ -107,7 +159,15 @@ export function MatrixCellInput({
         if (parsed !== normalized) onCommit(parsed);
       }}
     />
-    {issue && <small id={issueId} className={styles.matrixCellIssue} role="alert">{issue}</small>}
+    {partial ? (
+      <span style={{ display: "block", position: "relative", blockSize: "1.5em" }}>
+        {issue && <small id={issueId} role="alert" title={issue}
+          style={{ position: "absolute", inset: 0, lineHeight: 1.5, color: "var(--ui-danger)", whiteSpace: "nowrap" }}>
+          <span aria-hidden="true">未保存</span>
+          <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" }}>{issue}</span>
+        </small>}
+      </span>
+    ) : issue && <small id={issueId} className={fieldStyles.matrixCellIssue} role="alert">{issue}</small>}
   </>;
 }
 
@@ -150,6 +210,12 @@ export function MatrixColorInput({ rowIndex, name, color, baseColor, hasOverride
 
 export const matrixCapsulePrefix = "studio-matrix-capsules";
 
+// The provider field also contains a picker with its own search and keys.
+function isProviderName(target: EventTarget): target is HTMLInputElement {
+  return target instanceof HTMLInputElement && target.id === `${matrixCapsulePrefix}-provider` &&
+    target.name === "provider" && target.type === "text" && target.form?.id === `${matrixCapsulePrefix}-record`;
+}
+
 export function MatrixCapsuleFields({ row, measures, formRef, saving, status, onSave, onChange }: {
   row: MetricRow;
   measures: readonly ChartMeasure[];
@@ -159,14 +225,32 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
   onSave: () => Promise<boolean>;
   onChange: () => void;
 }) {
-  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={styles.editorSection}
-    onSubmit={event => { event.preventDefault(); void onSave(); }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
+  const nameEnter = useRef(createUseCaseEnterGuard<Element>());
+  return <form ref={formRef} id={`${matrixCapsulePrefix}-record`} className={fieldStyles.editorSection}
+    onSubmit={event => {
+      event.preventDefault();
+      if (!nameEnter.current.blocksSave(document.activeElement)) void onSave();
+    }} onChange={onChange} onReset={() => queueMicrotask(onChange)}>
     <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <div className={styles.metaGrid}>
-        <label className={styles.field}>模型 / Agent 名称
-          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name} />
+      <div className={fieldStyles.metaGrid}>
+        <label className={fieldStyles.field}>模型 / Agent 名称
+          <input id={`${matrixCapsulePrefix}-name`} name="name" required maxLength={120} defaultValue={row.name}
+            onCompositionStart={event => nameEnter.current.start(event.currentTarget)}
+            onCompositionEnd={() => nameEnter.current.end()}
+            onKeyDown={event => {
+              if (nameEnter.current.down(event.currentTarget, event.nativeEvent)) event.preventDefault();
+            }}
+            onKeyUp={event => nameEnter.current.up(event.nativeEvent)}
+            onBlur={() => nameEnter.current.blur()} />
         </label>
-        <div className={styles.field}>
+        <div className={fieldStyles.field}
+          onCompositionStart={event => { if (isProviderName(event.target)) nameEnter.current.start(event.target); }}
+          onCompositionEnd={event => { if (isProviderName(event.target)) nameEnter.current.end(); }}
+          onKeyDown={event => {
+            if (isProviderName(event.target) && nameEnter.current.down(event.target, event.nativeEvent)) event.preventDefault();
+          }}
+          onKeyUp={event => { if (isProviderName(event.target)) nameEnter.current.up(event.nativeEvent); }}
+          onBlur={event => { if (isProviderName(event.target)) nameEnter.current.blur(); }}>
           <label htmlFor={`${matrixCapsulePrefix}-provider`}>厂商</label>
           <ProviderCapsuleField id={`${matrixCapsulePrefix}-provider`} name="provider" required maxLength={60}
             defaultValue={row.provider} disabled={saving} onChange={onChange} />
@@ -174,15 +258,20 @@ export function MatrixCapsuleFields({ row, measures, formRef, saving, status, on
         {measures.map((measure, index) => {
           const date = measure.format === "date";
           const value = row.values[index];
-          return <label key={index} className={styles.field}>{measure.label}
+          return <label key={index} className={fieldStyles.field}>{measure.label}
             <input id={`${matrixCapsulePrefix}-score-${index}`} name={`score-${index}`} type={date ? "date" : "number"}
               step={date ? undefined : "any"} placeholder="未测"
               defaultValue={value == null ? "" : date ? new Date(value).toISOString().split("T")[0] : value} />
           </label>;
         })}
       </div>
-      <div className={styles.toolRow}>
-        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit">
+      <div className={fieldStyles.toolRow}>
+        <button id={`${matrixCapsulePrefix}-save`} className={styles.presetApplyBtn} type="submit"
+          onPointerDown={() => nameEnter.current.pointer()}
+          onClick={event => {
+            if (event.detail > 0) nameEnter.current.pointer();
+            else if (nameEnter.current.blocksSave(document.activeElement)) event.preventDefault();
+          }}>
           {saving ? "保存中…" : "保存此模型"}
         </button>
         <button id={`${matrixCapsulePrefix}-discard`} className={styles.chipBtn} type="reset">放弃本行修改</button>

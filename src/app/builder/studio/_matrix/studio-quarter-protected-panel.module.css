@@ -1,0 +1,78 @@
+.figure {
+  box-sizing: border-box;
+  display: grid;
+  min-inline-size: 0;
+  gap: .6rem;
+  inline-size: 100%;
+  padding: .8rem;
+  border: 1px solid #ccd0d8;
+  border-radius: .55rem;
+  background: #fff;
+  color: #202237;
+  --surface: #fff;
+  --ink: #202237;
+  --muted: #625d75;
+  --line: #e2dfec;
+}
+
+.figureHead {
+  display: grid;
+  min-inline-size: 0;
+  gap: .25rem;
+  border-block-start: .24rem solid #8842fd;
+  padding-block-start: .52rem;
+  overflow-wrap: anywhere;
+}
+
+.figureHead p {
+  line-height: 1.42;
+  white-space: pre-wrap;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  min-inline-size: 0;
+  align-items: baseline;
+  gap: .3rem;
+}
+
+.legend span {
+  display: inline-block;
+  flex: none;
+  inline-size: .72rem;
+  block-size: .56rem;
+  border-radius: .1rem;
+}
+
+.scroll {
+  min-inline-size: 0;
+  overflow: auto;
+}
+
+.plot {
+  min-inline-size: 600px;
+  block-size: 330px;
+}
+
+.exact {
+  min-inline-size: min(100%, 22rem);
+  margin-block-start: .35rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.exact th,
+.exact td {
+  padding: .35rem .46rem;
+  border: 1px solid var(--line, #b8bdd0);
+  text-align: left;
+}

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { MODEL_LABEL_MAX_LENGTH } from "./model-label";
+import { MODEL_LABEL_MAX_LENGTH } from "../../shared/catalog/model-label";
 import type { RankedModel } from "./model-ranking";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { parseRankingInput } from "./_leaderboards/ranking-input";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 
 interface RowDraft {
   name: string;
@@ -68,20 +69,20 @@ export function NewRankingRow({ metric, draft, onChange, onAdd, onCancel }: NewR
   }
 
   return <form id="studio-new-row-form" aria-label="新增模型" onSubmit={submit} noValidate>
-    <div className={styles.metaGrid}>
-      <label className={styles.field}>模型名称
+    <div className={fieldStyles.metaGrid}>
+      <label className={fieldStyles.field}>模型名称
         <input id="studio-new-row-name" value={name} maxLength={MODEL_LABEL_MAX_LENGTH} autoFocus
           onChange={event => onChange({ name: event.currentTarget.value })} />
       </label>
-      <div className={styles.field}>
+      <div className={fieldStyles.field}>
         <label htmlFor="studio-new-row-provider">厂商</label>
         <ProviderCapsuleField id="studio-new-row-provider" value={provider} maxLength={60} onChange={provider => onChange({ provider })} />
       </div>
-      <label className={styles.field}>{metric}
+      <label className={fieldStyles.field}>{metric}
         <input id="studio-new-row-score" type="number" step="any" value={score}
           onChange={event => onChange({ score: event.currentTarget.value })} />
       </label>
-      <label className={styles.field}>公开 API
+      <label className={fieldStyles.field}>公开 API
         <select id="studio-new-row-api" value={publicApi === null ? "null" : String(publicApi)}
           onChange={event => onChange({ publicApi: event.target.value === "null" ? null : event.target.value === "true" })}>
           <option value="null">未标注</option>
@@ -91,7 +92,7 @@ export function NewRankingRow({ metric, draft, onChange, onAdd, onCancel }: NewR
       </label>
     </div>
     {error && <p id="studio-new-row-error" className={styles.error} role="alert">{error}</p>}
-    <div className={styles.toolRow}>
+    <div className={fieldStyles.toolRow}>
       <button type="submit" id="studio-new-row-submit" className={styles.presetApplyBtn}>加入榜单</button>
       <button type="button" id="studio-new-row-cancel" className={styles.chipBtn} onClick={onCancel}>取消</button>
     </div>

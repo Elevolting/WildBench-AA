@@ -1,21 +1,15 @@
 .drawer,
+.panel,
 .confirm {
   position: fixed;
   inset: 0;
-  border: 0;
   padding: 0;
-  background: var(--surface);
-  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
-.drawer::backdrop,
-.confirm::backdrop {
-  background: rgba(15, 23, 42, 0.34);
-  backdrop-filter: blur(6px);
-}
-
 .drawer {
+  border: 0;
+  border-radius: 0;
   width: min(860px, 100vw);
   max-width: 100vw;
   height: 100dvh;
@@ -39,8 +33,6 @@
   width: min(390px, calc(100vw - 28px));
   margin: auto;
   padding: 22px;
-  border-radius: 18px;
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--soft-line);
 }
 
 .confirm select {
@@ -78,11 +70,25 @@
 
 .actions button {
   padding-inline: 14px;
-  min-height: 38px;
+  min-height: var(--editor-control-height);
   font-size: 13px;
-  border-radius: 9px;
+  border-radius: var(--ui-radius);
 }
 
-:global(html[data-ui-theme="dark"]) :is(.confirm, .drawer) {
-  background: var(--surface-subtle);
+.panel {
+  width: min(44rem, calc(100vw - 28px));
+  max-height: min(90dvh, 820px);
+  margin: auto;
+  padding: var(--ui-panel-padding);
+  overflow: auto;
+  text-align: start;
+  white-space: normal;
 }
+
+.panel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.panel > * + * { margin-top: 10px; }
+.panel > * { min-width: 0; max-width: 100%; }
+.panel h2 { font: var(--ui-title); color: var(--ink); }
+.panel > p { color: var(--ink-secondary); }
+.panel > p:empty { display: none; }
+.panel > section { border-top: 1px solid var(--line); padding-top: 12px; }

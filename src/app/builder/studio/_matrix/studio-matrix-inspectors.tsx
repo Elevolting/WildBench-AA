@@ -1,13 +1,15 @@
+import { paintValue } from "../../../../shared/figure-style";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { onBoardAction } from "../../board-action";
-import type { ChartMeasure, MetricChartSpec, ValueFormat } from "../../chart-library/chart-spec";
+import type { ChartMeasure, MetricChartSpec, ValueFormat } from "../../../../shared/charts/chart-spec";
 import type { ColorPaletteMode } from "../../color-palette";
-import { matrixThemes as MATRIX_THEMES, type MatrixPresentation } from "../../matrix-presentation";
+import { matrixThemes as MATRIX_THEMES, type MatrixPresentation } from "../../../../shared/matrix-presentation";
 import type { MatrixAppearance, MatrixDraft } from "../../matrix-store";
 import { MatrixTextInput } from "./studio-matrix-inputs";
 import type { MatrixVisuals } from "./studio-matrix-visuals";
 import { isScoreMeasure } from "../../weighted-ranking";
 import styles from "../../builder.module.css";
+import fieldStyles from "../../editor-fields.module.css";
 import motion from "../../motion.module.css";
 
 interface ColumnActions {
@@ -34,16 +36,16 @@ export function MatrixColumnInspector({ visuals, draftId, actions }: {
     resetWeights, updateWeight, updatePresentation, setError } = actions;
   return (
     <div className={`${motion.stackedContent} ${motion.panelSwitch}`}>
-      <section className={styles.editorSection}>
+      <section className={fieldStyles.editorSection}>
         <h3>
           <span>基准列配置（{spec.measures.length} 列）</span>
           <button type="button" id="studio-matrix-add-col" className={styles.chipBtn} onClick={addMeasure}>
             <Plus size={13} /> 添加基准列
           </button>
         </h3>
-        <div className={styles.matrixColList}>
+        <div className={fieldStyles.matrixColList}>
           {spec.measures.map((measure, idx) => (
-            <div key={idx} className={styles.matrixColRow}>
+            <div key={idx} className={fieldStyles.matrixColRow}>
               <MatrixTextInput maxLength={60}
                 id={`studio-matrix-measure-label-${idx}`}
                 label={`第 ${idx + 1} 列基准名`}
@@ -90,9 +92,9 @@ export function MatrixColumnInspector({ visuals, draftId, actions }: {
           ))}
         </div>
       </section>
-      <section className={styles.editorSection}>
+      <section className={fieldStyles.editorSection}>
         <h3>自定义加权排榜（实时重算）</h3>
-        <div className={styles.toolRow}>
+        <div className={fieldStyles.toolRow}>
           <label className={styles.chipBtn} style={{ cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -120,17 +122,17 @@ export function MatrixColumnInspector({ visuals, draftId, actions }: {
             显示加权分列
           </label>
         </div>
-        <p className={styles.note}>
+        <p className={styles.scoreCaption}>
           {completeOnly && "仅正权重计分列全部有值的行参与综合排名和综合分计算。"}
           {!isNormalizedWeighted
             ? "当前启用基准同单位且均为越高越好，按权重直接计算加权均分；拖至 0 可临时剔除该基准。"
-            : `混合单位或含“越低越好”指标，按${completeOnly ? "完整计分行" : "全部可见行"}逐列归一化至 0–100 后加权汇总。`}
+            : `${visuals.publication.weightedUnitNote ?? "混合单位或含“越低越好”指标，"}按${completeOnly ? "完整计分行" : "全部可见行"}逐列归一化至 0–100 后加权汇总。`}
         </p>
-        <div className={styles.weightGrid}>
+        <div className={fieldStyles.weightGrid}>
           {spec.measures.map((measure, idx) => {
             const pct = totalWeight > 0 ? Math.round((effectiveWeights[idx] / totalWeight) * 100) : 0;
             return (
-              <div key={idx} className={styles.weightRow}>
+              <div key={idx} className={fieldStyles.weightRow}>
                 <span title={measure.label}>{measure.label}</span>
                 <input
                   type="range"
@@ -163,40 +165,44 @@ interface StyleActions {
 export function MatrixStyleInspector({ visuals, actions }: { visuals: MatrixVisuals; actions: StyleActions }) {
   const { spec, appearance: { paletteMode, protagonistIndex, comparisonIndex } } = visuals.draft;
   const { theme, cellStyle, footerMode, showSubtitle } = visuals.presentation;
+  const customBackground = paintValue(visuals.comparisonProps.figureStyle, "background");
+  const customPalette = paintValue(visuals.comparisonProps.figureStyle, "palette");
   const { rowLabels } = visuals;
   const { updateMetadata, updatePresentation, updateAppearance, selectHighlight } = actions;
   return (
-    <section className={`${styles.editorSection} ${motion.panelSwitch}`}>
+    <section className={`${fieldStyles.editorSection} ${motion.panelSwitch}`}>
       <h3>对比表标题与来源（自动保存至本机）</h3>
-      <label className={styles.field}>
+      <label className={fieldStyles.field}>
         主标题
         <MatrixTextInput maxLength={100} id="studio-matrix-title" label="对比表标题" value={spec.title}
           onCommit={(title) => updateMetadata({ title })} />
       </label>
-      <label className={styles.field}>
+      <label className={fieldStyles.field}>
         数据来源说明
         <MatrixTextInput maxLength={200} id="studio-matrix-source" label="数据来源" value={spec.source}
           onCommit={(source) => updateMetadata({ source })} />
       </label>
-      <label className={styles.field}>
+      <label className={fieldStyles.field}>
         副标题 / 口径说明
         <MatrixTextInput maxLength={380} id="studio-matrix-description" label="对比表说明" value={spec.description}
           onCommit={(description) => updateMetadata({ description })} />
       </label>
-      <div className={styles.metaGrid}>
+      <div className={fieldStyles.metaGrid}>
         <select
-          id="studio-matrix-theme"
+          id="studio-matrix-theme" disabled={Boolean(customBackground)}
           aria-label="对比表主题皮肤"
           className={styles.boardSelect}
-          value={theme}
+          value={customBackground ? "figure" : theme}
           onChange={(e) => updatePresentation({ theme: e.target.value as MatrixPresentation["theme"] })}
         >
+          {customBackground && <option value="figure" disabled>作品底色 {customBackground}</option>}
           {MATRIX_THEMES.map((item) => (
             <option key={item.id} value={item.id}>皮肤：{item.label}</option>
           ))}
         </select>
-        <select id="studio-matrix-palette" className={styles.boardSelect} aria-label="配色" value={paletteMode}
+        <select id="studio-matrix-palette" disabled={Boolean(customPalette)} className={styles.boardSelect} aria-label="配色" value={customPalette ? "figure" : paletteMode}
           onChange={event => updateAppearance({ paletteMode: event.target.value as ColorPaletteMode })}>
+          {customPalette && <option value="figure" disabled>作品色板 · {customPalette.length} 色</option>}
           <option value="provider">配色：按厂商色</option><option value="distinct">配色：高区分度多彩</option><option value="protagonist">配色：主角撞色</option>
           <option value="protagonist-brand">配色：主模型与对照用厂商色，其余淡灰</option>
           <option value="duo">配色：主模型蓝 / 对照版本绿</option>

@@ -1,0 +1,26 @@
+.tools {
+  --tool-height: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-block: 8px;
+  border-block: 1px solid var(--soft-line);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.tools button[aria-expanded="true"] { color: var(--selected-ink); background: var(--accent-tint); }
+.tools button[aria-expanded="true"] > svg:last-child { rotate: 180deg; }
+.wrap { min-inline-size: 0; }
+@media (max-width: 760px) {
+  .tools { --tool-height: 44px; }
+}
+.form, .form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.form { margin-block: 10px; }
+.form fieldset { margin: 0; }
+.member p,.form p,.wrap p{margin:.35rem 0}.member small{display:block}.actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.wrap button{min-block-size:var(--tool-height);max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}

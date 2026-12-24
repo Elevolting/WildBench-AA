@@ -12,14 +12,14 @@ const output = new URL("../src/app/builder/generated/", import.meta.url);
 execFileSync(process.execPath, [
   require.resolve("typescript/bin/tsc"), "--noCheck", "--target", "es2022", "--module", "commonjs",
   "--resolveJsonModule", "--esModuleInterop", "--rootDir", "src", "--outDir", "build/catalog",
-  "src/app/builder/model-preset-catalog.ts", "src/app/builder/provider-catalog.ts",
+  "src/shared/catalog/model-preset-catalog.ts", "src/shared/catalog/provider-catalog.ts",
 ], { cwd: root, stdio: "inherit" });
 
-const { MODEL_CATEGORIES } = require("../build/catalog/app/builder/model-preset-catalog.js");
-const { findCatalogProvider } = require("../build/catalog/app/builder/provider-catalog.js");
-const { releasePresets } = require("../build/catalog/app/builder/chart-library/release-presets.js");
-const historicalResults = require("../src/app/builder/historical-model-library-data.json");
-const { baseRepos, entries, intermediateSources } = require("../src/app/builder/historical-model-lineage-data.json");
+const { MODEL_CATEGORIES } = require("../build/catalog/shared/catalog/model-preset-catalog.js");
+const { findCatalogProvider } = require("../build/catalog/shared/catalog/provider-catalog.js");
+const { releasePresets } = require("../build/catalog/shared/catalog/charts/release-presets.js");
+const historicalResults = require("../src/shared/catalog/historical-model-library-data.json");
+const { baseRepos, entries, intermediateSources } = require("../src/shared/catalog/historical-model-lineage-data.json");
 
 const providerGroups = MODEL_CATEGORIES.map(({ id, models }) => ({
   id,

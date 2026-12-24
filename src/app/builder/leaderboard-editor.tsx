@@ -1,7 +1,7 @@
 "use client";
 
 import { defaultTaskCostLabel } from "../../shared/ranking-measures";
-import { Plus, X } from "lucide-react";
+import { Plus, RotateCcw, X } from "lucide-react";
 import { onBoardAction } from "./board-action";
 import { DiscardDialog, EditorDrawer } from "./editor-dialog";
 import { type EditableRow, hasModelData } from "./_overview/editable-ranking-rows";
@@ -11,12 +11,13 @@ import { useModelColors } from "./model-colors";
 import { ModelLabelEditor } from "./model-label-editor";
 import { OverviewModelTable } from "./_overview/overview-model-table";
 import { LogoWriteFeedback } from "./use-provider-logo-writes";
-import { OverviewProviderSwatches } from "./_overview/overview-provider-swatches";
+import { ProviderSwatches } from "./provider-swatches";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { RankingPaste } from "./ranking-paste";
 import { RowDraftWarning } from "./_leaderboards/row-draft-store";
 import { type OverviewEditorProps, useOverviewEditor } from "./_overview/use-overview-editor";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import motion from "./motion.module.css";
 
 export function LeaderboardEditor(props: OverviewEditorProps) {
@@ -49,7 +50,7 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
         models={capsuleModels} selectedKey={selectedRow?.id ?? null} onSelect={setSelectedRowId}
         onClose={onClose} closeDisabled={saving} onBeforeClose={async () => canClose()}>
         {discardDialog}
-        <div className={styles.toolRow}>
+        <div className={fieldStyles.toolRow}>
           <button type="button" id="editor-open-batch-table" className={styles.chipBtn} onClick={() => setBatchMode(true)} disabled={saving}>
             打开批量表格
           </button>
@@ -62,39 +63,39 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
         </div>
         {invalidName && <p className={styles.error} role="alert">第 {invalidName.index + 1} 行模型名称尚未保存。{invalidName.error}</p>}
         {error && <p className={styles.error} role="alert">{error}</p>}
-        {selectedRow && <div key={selectedRow.id} className={`${styles.metaGrid} ${motion.detailReveal}`}>
-          <div className={styles.field}>
+        {selectedRow && <div key={selectedRow.id} className={`${fieldStyles.metaGrid} ${motion.detailReveal}`}>
+          <div className={fieldStyles.field}>
             <span>名称 / 思考档位</span>
             <ModelLabelEditor customEfforts={customEfforts} field={labels.field(selectedRow.id, selectedRow.name)} rowNumber={rows.indexOf(selectedRow) + 1}
               nameTestId="editor-capsule-name" effortTestId="editor-capsule-effort"
               onCommit={name => updateRow(selectedRow.id, { name })} />
           </div>
-          <div className={styles.field}>
+          <div className={fieldStyles.field}>
             <label htmlFor="editor-capsule-provider">厂商</label>
             <ProviderCapsuleField id="editor-capsule-provider" value={selectedRow.provider} maxLength={60}
               onChange={provider => updateRow(selectedRow.id, { provider })} />
           </div>
-          <label className={styles.field}>分数
+          <label className={fieldStyles.field}>分数
             <input type="text" inputMode="decimal" id="editor-capsule-score" value={selectedRow.score}
               onChange={event => updateRow(selectedRow.id, { score: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>{costLabel.trim() || defaultTaskCostLabel}
+          <label className={fieldStyles.field}>{costLabel.trim() || defaultTaskCostLabel}
             <input type="text" id="editor-capsule-cost" value={selectedRow.cost} placeholder="留空为无"
               onChange={event => updateRow(selectedRow.id, { cost: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>API 端点
+          <label className={fieldStyles.field}>API 端点
             <input id="editor-capsule-endpoint" value={selectedRow.endpoint ?? ""} maxLength={120}
               onChange={event => updateRow(selectedRow.id, { endpoint: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>服务档位
+          <label className={fieldStyles.field}>服务档位
             <input id="editor-capsule-service-tier" value={selectedRow.serviceTier ?? ""} maxLength={60}
               onChange={event => updateRow(selectedRow.id, { serviceTier: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>每任务耗时（分钟）
+          <label className={fieldStyles.field}>每任务耗时（分钟）
             <input id="editor-capsule-task-minutes" type="text" inputMode="decimal" value={selectedRow.taskMinutes ?? ""}
               onChange={event => updateRow(selectedRow.id, { taskMinutes: event.currentTarget.value })} />
           </label>
-          <label className={styles.field}>API 状态
+          <label className={fieldStyles.field}>API 状态
             <select id="editor-capsule-api" value={selectedRow.publicApi}
               onChange={event => updateRow(selectedRow.id, { publicApi: event.currentTarget.value as EditableRow["publicApi"] })}>
               <option value="true">公开 API</option>
@@ -102,13 +103,13 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
               <option value="null">未标注</option>
             </select>
           </label>
-          <label className={styles.field}>精选
+          <label className={fieldStyles.field}>精选
             <input type="checkbox" id="editor-capsule-featured" checked={Boolean(selectedRow.featured)}
               onChange={event => updateRow(selectedRow.id, { featured: event.currentTarget.checked })} />
           </label>
-          <div className={styles.field}>
+          <div className={fieldStyles.field}>
             <label htmlFor="editor-capsule-color">行色</label>
-            <div className={styles.toolRow}>
+            <div className={fieldStyles.toolRow}>
               <input id="editor-capsule-color" type="color"
                 value={rankingFieldColor(selectedRow, props.board.artwork, modelColors, colors[selectedRow.provider])}
                 onChange={event => updateRow(selectedRow.id, { customColor: event.currentTarget.value })} />
@@ -133,12 +134,12 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
   return (
     <EditorDrawer onCancel={requestClose}>
         {discardDialog}
-        <div className={styles.editorHead}>
+        <div className={fieldStyles.editorHead}>
           <div>
             <h2 id="editor-drawer-title">自定义榜单编辑器</h2>
             <LogoWriteFeedback writes={editor.logoWrites} />
           </div>
-          <div className={styles.toolRow}>
+          <div className={fieldStyles.toolRow}>
             <button type="button" id="editor-open-model-capsules" className={styles.chipBtn} onClick={() => setBatchMode(false)} disabled={saving}>
               编辑模型
             </button>
@@ -148,7 +149,7 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
           </div>
         </div>
 
-        <div className={styles.editorBody} inert={saving}>
+        <div className={fieldStyles.editorBody} inert={saving}>
           {invalidName && <p className={styles.error} role="alert">第 {invalidName.index + 1} 行模型名称尚未保存。{invalidName.error}</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           {feedback && (
@@ -158,18 +159,18 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
             </div>
           )}
 
-          <section className={styles.editorSection}>
+          <section className={fieldStyles.editorSection}>
             <h3>榜单元信息</h3>
-            <div className={styles.metaGrid}>
-              <label className={styles.field}>
+            <div className={fieldStyles.metaGrid}>
+              <label className={fieldStyles.field}>
                 榜单标题
                 <input id="editor-title" type="text" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} />
               </label>
-              <label className={styles.field}>
+              <label className={fieldStyles.field}>
                 核心指标名称
                 <input id="editor-metric" type="text" value={metric} onChange={(event) => setMetric(event.target.value)} maxLength={50} />
               </label>
-              <label className={styles.field}>
+              <label className={fieldStyles.field}>
                 排名方向
                 <select id="editor-sort-direction" value={sortDirection}
                   onChange={(event) => setSortDirection(event.target.value === "asc" ? "asc" : "desc")}>
@@ -177,15 +178,15 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
                   <option value="asc">越低越好</option>
                 </select>
               </label>
-              <label className={styles.field}>
+              <label className={fieldStyles.field}>
                 副轴名称与单位
                 <input id="editor-cost-label" type="text" value={costLabel} onChange={(event) => setCostLabel(event.target.value)} maxLength={60} placeholder="如 每任务成本（USD） / Latency (ms)" />
               </label>
-              <label className={styles.field}>
+              <label className={fieldStyles.field}>
                 数据来源说明
                 <input id="editor-source" type="text" value={source} onChange={(event) => setSource(event.target.value)} maxLength={160} />
               </label>
-              <label className={styles.field}>
+              <label className={fieldStyles.field}>
                 来源链接（无链接填 #）
                 <input id="editor-source-url" type="text" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} maxLength={2048} />
               </label>
@@ -197,7 +198,11 @@ export function LeaderboardEditor(props: OverviewEditorProps) {
             scoreSuffix="" onStart={() => { setError(""); setFeedback(""); }} onReady={applyPaste} />
 
           <OverviewModelTable editor={editor} />
-          <OverviewProviderSwatches editor={editor} />
+          <ProviderSwatches rows={rows} title="厂商配色与 Logo" artwork={editor.artwork} logos={editor.logoWrites}
+            palette={{ values: colors, update: (provider, color) => editor.setColors(previous => ({ ...previous, [provider]: color })) }}
+            actions={Object.keys(colors).length > 0 && <button type="button" className={styles.chipBtn} onClick={() => editor.setColors({})}>
+              <RotateCcw size={13} /> 恢复默认厂商色
+            </button>} />
         </div>
 
         <div className={styles.editorFoot}>

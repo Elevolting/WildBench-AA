@@ -1,7 +1,7 @@
 import { defaultTaskCostLabel } from "../../shared/ranking-measures";
 import { formatSecondaryValue, type RankedModel } from "./model-ranking";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import styles from "./builder.module.css";
+import scoreStyles from "./score-chart.module.css";
 
 export { ProviderMark } from "./provider-mark";
 
@@ -27,7 +27,7 @@ export function ChartReadout({ name, provider, values, note, displayName }: {
   note: string | null;
 }) {
   return (
-    <div className={styles.tooltip} data-testid="builder-chart-tooltip">
+    <div className={scoreStyles.tooltip} data-testid="builder-chart-tooltip">
       <strong>{provider && <ModelAttributionMark model={{ name, provider }} size={17} />}{displayName ?? name}</strong>
       <dl>
         {values.map((entry, index) => <div key={index}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}

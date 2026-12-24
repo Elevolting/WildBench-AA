@@ -1,4 +1,10 @@
-import { readDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
+import { readParticipantField, type BenchmarkParticipant } from "../benchmark-participant";
+import { checkBandObservation, type BandObservation } from "./band-line";
+import type { BubbleObservation } from "./area-bubble";
+import { readBulletBands, type BulletBand, type BulletObservation } from "./bullet";
+import { readHistogramEdges } from "./histogram";
+import { galleryColumnIdPattern } from "./gallery-column-presentation";
+import { readUniqueDocumentJson, type JsonObject, type JsonValue as Json } from "../document-json";
 import { calibrationPoints, thresholdPoints } from "./aggregate-series";
 import { chartDefinitions, chartKinds, type personalityKinds, tracksEditedValues } from "./chart-definitions";
 
@@ -29,11 +35,14 @@ export function isScoreMeasure(measure: ChartMeasure): boolean {
 }
 
 export interface MetricRow {
+  participant?: BenchmarkParticipant;
   name: string;
   provider: string;
   group: string;
   values: (number | null)[];
   publicApi?: boolean | null;
+  sourceObservation?: number;
+  galleryRowId?: string;
   hidden?: boolean;
 }
 
@@ -144,7 +153,36 @@ export interface BoxChartSpec extends ChartInfo {
   rows: BoxRow[];
 }
 
-export type ChartSpec = BenchmarkEditionsChartSpec | MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec;
+export interface BandLineChartSpec extends ChartInfo {
+  kind: "band-line";
+  x: ChartMeasure;
+  measure: ChartMeasure;
+  rows: BandObservation[];
+}
+
+export interface AreaBubbleChartSpec extends ChartInfo {
+  kind: "area-bubble";
+  x: ChartMeasure;
+  y: ChartMeasure;
+  measure: ChartMeasure;
+  rows: BubbleObservation[];
+}
+
+export interface BulletChartSpec extends ChartInfo {
+  kind: "bullet";
+  measure: ChartMeasure;
+  bands: BulletBand[];
+  rows: BulletObservation[];
+}
+
+export interface HistogramChartSpec extends ChartInfo {
+  kind: "histogram";
+  measure: ChartMeasure;
+  edges: number[];
+  rows: { id: string; name: string; provider: string; value: number | null }[];
+}
+
+export type ChartSpec = BenchmarkEditionsChartSpec | MetricChartSpec | XYChartSpec | IntervalChartSpec | BoxChartSpec | HistogramChartSpec | BulletChartSpec | AreaBubbleChartSpec | BandLineChartSpec;
 
 const decimal = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const smallDecimal = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 5, useGrouping: false });
@@ -232,6 +270,14 @@ function chartInfo(raw: JsonObject): ChartInfo {
     source: string(raw.source, "source", 200),
     referenceUrl: url,
   };
+}
+
+function observationId(value: Json | undefined, path: string, seen: Set<string>): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value) || seen.has(value)) {
+    throw new TypeError(path + ".id 须为唯一、稳定的观测标识。");
+  }
+  seen.add(value);
+  return value;
 }
 
 function rowName(row: JsonObject, path: string) {
@@ -328,7 +374,10 @@ function readBenchmarkEditions(info: ChartInfo, raw: JsonObject, measures: Chart
 }
 
 export function readChartSpec(text: string): ChartSpec {
-  const parsed = readDocumentJson(text);
+  return readChartFields(readUniqueDocumentJson(text, "图表文件含有重复字段，请核对原件。"));
+}
+
+export function readChartFields(parsed: Json): ChartSpec {
   const raw = object(parsed, "图表");
   const kind = choice(raw.kind, chartKinds, "kind");
   const info = chartInfo(raw);
@@ -369,6 +418,60 @@ export function readChartSpec(text: string): ChartSpec {
       }
       return { ...info, kind, x, y, points, seriesRole };
     }
+    case "band-line": {
+      const x = measure(raw.x, "x"), y = measure(raw.measure, "measure");
+      if (x.scale !== "linear" || y.scale !== "linear" || y.format === "date") throw new TypeError("区间带折线使用线性轴，纵轴须为数值。");
+      const ids = new Set<string>(), positions = new Set<number>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path="rows[" + i + "]", row=object(item,path), xValue=number(row.x,path+".x");
+        if (positions.has(xValue)) throw new RangeError(path + ".x 与另一观测重复，不能确定一条连续轨迹。");
+        positions.add(xValue);
+        if (row.breakBefore !== undefined && typeof row.breakBefore !== "boolean") throw new TypeError(path + ".breakBefore 应为布尔值。");
+        const val=(key:string) => row[key]===null ? null : number(row[key],path+"."+key);
+        const entry={id:observationId(row.id,path,ids), ...rowName(row,path), x:xValue, low:val("low"), value:val("value"), high:val("high"),
+          ...(row.breakBefore===undefined ? {} : {breakBefore:row.breakBefore}) };
+        checkBandObservation(entry,path);
+        return entry;
+      });
+      return {...info,kind,x,measure:y,rows};
+    }
+    case "area-bubble": {
+      const x = measure(raw.x, "x"), y = measure(raw.y, "y"), size = measure(raw.measure, "measure");
+      if ([x,y,size].some(m => m.scale !== "linear" || m.format === "date") || size.reversed) throw new TypeError("气泡的三个量须用线性数值轴；面积不可反转。");
+      const ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path = "rows[" + i + "]", row = object(item, path);
+        const val = (key: string) => row[key] === null ? null : number(row[key], path + "." + key);
+        const area = val("area");
+        if (area !== null && area < 0) throw new RangeError(path + ".area 不能为负。");
+        return { id: observationId(row.id, path, ids), ...rowName(row, path), x: val("x"), y: val("y"), area };
+      });
+      return { ...info, kind, x, y, measure: size, rows };
+    }
+    case "bullet": {
+      const axis = measure(raw.measure, "measure");
+      if (axis.scale !== "linear" || axis.format === "date") throw new TypeError("子弹图使用线性数值轴。");
+      const bands = readBulletBands(raw.bands), ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((item, i) => {
+        const path = "rows[" + i + "]", row = object(item, path);
+        return { id: observationId(row.id, path, ids), ...rowName(row, path),
+          actual: row.actual === null ? null : number(row.actual, path + ".actual"),
+          target: row.target === null ? null : number(row.target, path + ".target") };
+      });
+      return { ...info, kind, measure: axis, bands, rows };
+    }
+    case "histogram": {
+      const axis = measure(raw.measure, "measure");
+      if (axis.scale !== "linear" || axis.format === "date") throw new TypeError("自定义直方图使用线性数值轴。");
+      const edges = readHistogramEdges(raw.edges);
+      const ids = new Set<string>();
+      const rows = array(raw.rows, "rows", 1, 500).map((input, index) => {
+        const path = `rows[${index}]`, row = object(input, path);
+        return { id: observationId(row.id, path, ids), ...rowName(row, path),
+          value: row.value === null ? null : number(row.value, path + ".value") };
+      });
+      return { ...info, kind, measure: axis, edges, rows };
+    }
     case "interval": {
       const axis = measure(raw.measure, "measure");
       const rows = array(raw.rows, "rows", 1, 100).map((value, index) => {
@@ -377,7 +480,7 @@ export function readChartSpec(text: string): ChartSpec {
         const low = number(row.low, `${path}.low`);
         const middle = number(row.value, `${path}.value`);
         const high = number(row.high, `${path}.high`);
-        if (low > middle || middle > high) throw new RangeError(`${path} 须满足 low ≤ value ≤ high。`);
+        if (low > middle || middle > high) throw new RangeError(`${path} 须满足低值 ≤ 均值 ≤ 高值。`);
         if (axis.scale === "log" && low < 1e-15) throw new RangeError(`${path}.low 须至少为 10⁻¹⁵。`);
         const samples = row.samples === null ? null : number(row.samples, `${path}.samples`);
         if (samples !== null && (!Number.isInteger(samples) || samples < 0)) throw new RangeError(`${path}.samples 须为非负整数或 null。`);
@@ -427,9 +530,11 @@ export function readChartSpec(text: string): ChartSpec {
       if (["group", "stack", "share", "radar"].includes(kind) && measures.some((item) => item.format !== measures[0].format || item.format === "date")) {
         throw new TypeError("同一图中共用数值轴的指标须使用相同的单位格式。");
       }
+      const participants = new Map<string,string>();
       const rows = array(raw.rows, "rows", 1, 200).map((input, index) => {
         const path = `rows[${index}]`;
         const row = object(input, path);
+        if (row.participant !== undefined && kind !== "matrix") throw new TypeError(`${path} 的参评配置不能转为此图型；请保留原矩阵。`);
         const values = array(row.values, `${path}.values`, measures.length, measures.length).map((value, i) => value === null ? null : number(value, `${path}.values[${i}]`));
         if (kind === "cumulative" && measures[0].scale === "log" && values[0] !== null && values[0] <= 0) {
           throw new RangeError(`${path} 的累计分布对数轴需要正值，可改用线性尺度显示零和负值。`);
@@ -439,9 +544,22 @@ export function readChartSpec(text: string): ChartSpec {
         }
         if (row.publicApi !== undefined && row.publicApi !== null && typeof row.publicApi !== "boolean") throw new TypeError(`${path}.publicApi 须是布尔值或 null。`);
         if (row.hidden !== undefined && typeof row.hidden !== "boolean") throw new TypeError(`${path}.hidden 须是布尔值。`);
+        if (row.sourceObservation !== undefined &&
+            (typeof row.sourceObservation !== "number" || !Number.isInteger(row.sourceObservation) ||
+              row.sourceObservation < 1 || row.sourceObservation > 500)) {
+          throw new TypeError(`${path}.sourceObservation 须为 1 至 500 的原观测序号。`);
+        }
+        if (row.galleryRowId !== undefined && (kind !== "column" || typeof row.galleryRowId !== "string" || !galleryColumnIdPattern.test(row.galleryRowId))) {
+          throw new TypeError(`${path}.galleryRowId 不是有效的柱子标识。`);
+        }
         return { ...rowName(row, path), group: string(row.group, `${path}.group`, 70), values, publicApi: row.publicApi,
+          ...readParticipantField(row.participant, path + ".participant", participants),
+          ...(row.galleryRowId === undefined ? {} : { galleryRowId: row.galleryRowId }),
+          ...(row.sourceObservation === undefined ? {} : { sourceObservation: row.sourceObservation }),
           ...(row.hidden === undefined ? {} : { hidden: row.hidden }) };
       });
+      const rowIds = rows.flatMap(row => row.galleryRowId === undefined ? [] : [row.galleryRowId]);
+      if (new Set(rowIds).size !== rowIds.length) throw new TypeError("同一图的柱子标识不能重复。");
       if (kind === "benchmark-editions") return { ...readBenchmarkEditions(info, raw, measures, rows), ...provenance };
       if (kind === "baseline") {
         const ref = object(raw.reference, "reference");

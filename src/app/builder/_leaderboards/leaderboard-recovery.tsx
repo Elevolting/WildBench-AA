@@ -7,6 +7,7 @@ import {
 import { restoreReadableLeaderboards } from "../leaderboard-storage";
 import type { LeaderboardRecovery as Recovery } from "../leaderboard-store";
 import styles from "../builder.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 interface Props {
   prefix: "studio-ranking" | "builder";
@@ -44,7 +45,7 @@ function RestoreOptions({ prefix, example, recovery }: Props & { recovery: Recov
         <summary>查看原因</summary>
         <p>{recovery.reason}</p>
       </details>
-      <div className={styles.toolRow}>
+      <div className={fieldStyles.toolRow}>
         <button id={originalId} type="button" className={styles.chipBtn}
           onClick={() => downloadJson(recovery.raw, "leaderboard-recovery.json")}>下载完整原件</button>
         {counts && counts.readable > 0 && <button id={`${prefix}-restore-readable`} type="button"
@@ -76,7 +77,7 @@ export const LeaderboardRecovery = memo(function LeaderboardRecovery({ prefix, e
     {archive.keys.length > 0 && <div className={styles.notice}>
       <details>
         <summary id={`${prefix}-preserved-files`}>已保全的榜单原件（{archive.keys.length}）</summary>
-        <div className={styles.toolRow}>
+        <div className={fieldStyles.toolRow}>
           {archive.keys.map((key, index) => <button key={key} type="button" id={`${prefix}-export-preserved-${index}`}
             className={styles.chipBtn} title={key} onClick={() => exportOriginal(key)}>
             下载 {archiveDate(key).toLocaleString("zh-CN", { hour12: false })} 的原件

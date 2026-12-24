@@ -1,5 +1,6 @@
-import { chartSurfaceTokens } from "../../chart-theme";
-import { selectWaterfallRow, type MatrixRowPair } from "./matrix-chart-selections";
+import { useStylePreview } from "../../chart-library/chart-preview";
+import { figureSurface } from "../../figure-paint";
+import { selectWaterfallRow, type MatrixRowPair } from "../../../../shared/matrix-chart-selections";
 import { MatrixImageNotice } from "./matrix-image-notice";
 import type { MatrixAppearance } from "../../matrix-store";
 import { MatrixDeltaBaselineView } from "../../studio-matrix-extra-views";
@@ -11,10 +12,11 @@ export function MatrixRowComparison({ visuals, updateAppearance }: {
   visuals: MatrixVisuals;
   updateAppearance: (patch: Partial<MatrixAppearance>) => Promise<boolean>;
 }) {
+  const sample = useStylePreview();
   const { draft, presentation, publication, visibleIndexByRow, rowLabels, previewLabels, comparisonProps } = visuals;
   const { visibleIndices, effectiveWeights } = publication;
   const { baselineIndex, waterfallPair } = draft.appearance;
-  const tokens = chartSurfaceTokens(comparisonProps.dark);
+  const tokens = figureSurface(comparisonProps.dark, comparisonProps.figureStyle);
 
   // Persist source indices. Only the chart receives indices into the filtered rows.
   function picker(id: string, label: string, source: number | null, select: (index: number) => void) {
@@ -31,9 +33,9 @@ export function MatrixRowComparison({ visuals, updateAppearance }: {
     const source = baselineIndex === undefined ? visibleIndices[0] : baselineIndex;
     const index = source === null ? undefined : visibleIndexByRow.get(source);
     return <>
-      <div data-export-exclude="true" style={{ marginBottom: 14 }}>
+      {!sample && <div data-export-exclude="true" style={{ marginBottom: 14 }}>
         {picker("studio-matrix-baseline", "Baseline / 对照模型", source, row => void updateAppearance({ baselineIndex: row }))}
-      </div>
+      </div>}
       {index === undefined ? <MatrixImageNotice>请重新显示或选择对照模型。</MatrixImageNotice>
         : <MatrixDeltaBaselineView {...comparisonProps} baselineIndex={index} rowLabels={previewLabels} />}
     </>;
@@ -45,12 +47,12 @@ export function MatrixRowComparison({ visuals, updateAppearance }: {
   const pair: MatrixRowPair = waterfallPair ?? [visibleIndices[0], visibleIndices[1]];
   const [a, b] = pair.map(index => index === null ? undefined : visibleIndexByRow.get(index));
   return <>
-    <div data-export-exclude="true" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+    {!sample && <div data-export-exclude="true" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
       {([0, 1] as const).map(role => <span key={role}>
         {picker(role === 0 ? "studio-waterfall-a" : "studio-waterfall-b", role === 0 ? "基准模型 A" : "对比模型 B",
           pair[role], row => void updateAppearance({ waterfallPair: selectWaterfallRow(pair, role, row) }))}
       </span>)}
-    </div>
+    </div>}
     {a === undefined || b === undefined ? <MatrixImageNotice>请重新显示或选择要比较的两个模型。</MatrixImageNotice>
       : <MatrixWaterfallDeltaView {...comparisonProps} weights={effectiveWeights} a={a} b={b} rowLabels={previewLabels} />}
   </>;

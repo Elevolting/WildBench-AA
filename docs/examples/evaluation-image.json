@@ -1,0 +1,35 @@
+{
+  "title": "合成示例 · 图像种子与样图引用",
+  "metric": "模拟样图达标数",
+  "source": "合成样例",
+  "sourceUrl": "#",
+  "sortDirection": "desc",
+  "displayOrder": "manual",
+  "models": [
+    {
+      "rowId": "sample-image-a",
+      "name": "Canvas v1.0",
+      "provider": "Synthetic Lab",
+      "score": 3,
+      "cost": 0,
+      "publicApi": null,
+      "endpoint": "image-eval",
+      "originalMeasurement": {
+        "score": 3,
+        "cost": 0,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Canvas-R",
+          "datasetVersion": "v1",
+          "task": "构图一致性",
+          "date": "2026-03-01",
+          "sampleCount": 4,
+          "modelVersion": "1.0",
+          "seed": 0,
+          "sampleRef": "sample-img-000"
+        }
+      }
+    }
+  ]
+}

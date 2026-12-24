@@ -1,0 +1,367 @@
+import { useChartChoice, useLegendPosition, useStylePreview } from "./chart-preview";
+import { useId } from "react";
+import motion from "../motion.module.css";
+import {
+  Bar, BarChart, CartesianGrid, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { paints as uses } from "../../../shared/figure-style";
+import { figureRows, figureInk } from "../figure-paint";
+import { barOutline, metricKey } from "./metric-paint";
+import { ChartReadout } from "../chart-tooltip";
+import { chartSurfaceTokens, chartTheme } from "../chart-theme";
+import { ModelAxisTick, modelAxisLayout, type AxisTickPosition } from "../model-axis-tick";
+import { splitModelLabel } from "../../../shared/catalog/model-label";
+import { scoreAxis } from "../model-ranking";
+import { ApiPattern } from "../score-chart";
+import { CenteredSvgModelAttribution } from "../svg-model-attribution";
+import { formatValue, type MetricChartSpec, type MetricRow } from "../../../shared/charts/chart-spec";
+import { chartBarFill } from "./chart-bar-fill";
+import { SeriesLegend } from "./series-legend";
+import styles from "./library.module.css";
+import type { MetricProps } from "./metric-view-types";
+
+interface SegmentShape {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  payload?: MetricRow & { color: string; total: number | null; authored: boolean };
+}
+
+// Keep strokes inside the bar so they cannot imply a value at zero or a
+// larger value for a tiny nonzero measurement.
+function InsetBarEdge({ x, y, width, height, color, rounded = true }: {
+  x: number; y: number; width: number; height: number; color: string; rounded?: boolean;
+}) {
+  const stroke = Math.min(2, Math.abs(height) / 3, width / 3);
+  if (!(stroke > 0)) return null;
+  const deltaY = Math.sign(height) * stroke;
+  return <Rectangle x={x + stroke / 2} y={y + deltaY / 2} width={width - stroke} height={height - deltaY}
+    radius={!rounded ? 0 : height < 0 ? [0, 0, stroke, stroke] : [stroke, stroke, 0, 0]} fill="none" stroke="currentColor" color={color} strokeWidth={stroke} />;
+}
+
+function segmentAxis(spec: MetricChartSpec, totals: (number | null)[]): { domain: [number, number]; ticks?: number[] } {
+  if (spec.kind === "share") return { domain: [0, 100], ticks: [0, 25, 50, 75, 100] };
+  const values = spec.rows.flatMap((row) => row.values.map((value) => value ?? 0));
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...(spec.kind === "stack" ? totals.filter((value): value is number => value !== null) : values));
+  if (spec.kind === "group" && spec.measures[0].format === "percent" && min === 0 && max <= 100) {
+    return { domain: [0, 100], ticks: [0, 20, 40, 60, 80, 100] };
+  }
+  const upper = max > 0 || min === 0 ? scoreAxis(max) : undefined;
+  return { domain: [min < 0 ? -scoreAxis(-min).maximum : 0, upper?.maximum ?? 0], ticks: min === 0 ? upper?.ticks : undefined };
+}
+
+const benchmarkColors: Record<string, string> = {
+  "FrontierCode-AA 2.0": "#2563EB",
+  "Terminal-Bench 4.1": "#14B8A6",
+  "SWE-Atlas-QnA-AA": "#F59E0B",
+  "AutomationBench-AA": "#9E456D",
+  "HLE-Diamond": "#755096",
+};
+const otherBenchmarkColors = ["#0E7490", "#8F6622", "#4D7C0F", "#4338CA", "#B45309", "#334155"];
+
+export function segmentTotal(values: readonly (number | null)[]) {
+  return values.some(value => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+export function segmentShare(value: number, total: number | null) {
+  return total !== null && total > 0 ? (value / total) * 100 : null;
+}
+
+export function SegmentedColumns({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const sample = useStylePreview();
+  const [highlight, setSelected] = useChartChoice("measureHighlight", null);
+  const position = useLegendPosition();
+  const selected = position === "hidden" ? null : highlight;
+  const texture = useId();
+  const [localColor, setLocalColor] = useChartChoice("groupColor", "brand");
+  const colorMode = library?.settings.groupColor ?? localColor;
+  function setColorMode(groupColor: "brand" | "benchmark") {
+    if (library) library.update({ groupColor });
+    else setLocalColor(groupColor);
+  }
+  const percentage = spec.kind === "share";
+  const stacked = spec.kind !== "group";
+  const component = stacked && library?.settings.showRegisteredAxisUnits ? spec.measures[0] : undefined;
+  const unit = percentage ? "percent" : spec.measures[0].format;
+  const rows = spec.rows.map((row, index) => ({
+    ...row,
+    color: rowColors[index],
+    authored: authoredRows?.[index] === true,
+    total: segmentTotal(row.values),
+  }));
+  const labels = modelAxisLayout(rows);
+  const axisHeight = Math.max(115, labels.height);
+  const right = Math.max(24, labels.right);
+  const longestGroupLabel = stacked ? 0 : Math.max(0, ...rows.flatMap(row => row.values.map((value, index) =>
+    value === null ? 0 : formatValue(value, spec.measures[index].format).length)));
+  const groupPitch = Math.ceil(spec.measures.length * (Math.min(48, longestGroupLabel * 5.4 + 5) + 4) / 0.8);
+  const minPlotWidth = Math.max(490, rows.length * Math.max(stacked ? 57 : Math.max(92, groupPitch), labels.pitch) + 80 + right);
+  const style = library?.settings.figureStyle ?? figureStyle;
+  const customRows = uses(style, "palette");
+  const { surface, ink } = style ? { surface: style.background, ink: figureInk(style, style.text) } : chartSurfaceTokens(dark === true);
+  const tones = spec.measures.map((_, index) => 0.39 + 0.61 * (index + 1) / spec.measures.length);
+  const extraLabels = spec.measures.map(measure => measure.label).filter(label => !Object.hasOwn(benchmarkColors, label)).sort();
+  const byMeasure = style && uses(style, "palette") && !stacked && colorMode === "benchmark"
+    ? figureRows(style, spec.measures.map(item => item.label)).colors : undefined;
+  const benchmarkColor = (label: string) => byMeasure?.get(label) ?? (Object.hasOwn(benchmarkColors, label)
+    ? benchmarkColors[label] : otherBenchmarkColors[extraLabels.indexOf(label) % otherBenchmarkColors.length]);
+  const legend = spec.measures.map((item, index) => ({
+    label: item.label,
+    swatchEdge: byMeasure ? barOutline(benchmarkColor(item.label), surface, ink) : undefined,
+    color: stacked || colorMode === "brand" ? `color-mix(in srgb, var(--ink) ${tones[index] * 100}%, transparent)` : benchmarkColor(item.label),
+  }));
+  const readingOrder = position === "hidden" ? "指标" : "图例";
+  const axis = segmentAxis(spec, rows.map((row) => row.total));
+  const valueFor = (row: MetricRow & { total: number | null }, index: number) => {
+    const value = row.values[index];
+    if (stacked && row.total === null) return null;
+    return percentage && value !== null ? segmentShare(value, row.total) : value;
+  };
+  return (
+    <>
+      {!stacked && !sample && <div className={styles.controls} data-export-exclude="true"><label>柱色
+        <select id="group-color-mode" value={colorMode} onChange={(event) => setColorMode(event.target.value as "brand" | "benchmark")}>
+          <option value="brand">按模型配色</option><option value="benchmark">按基准</option>
+        </select></label></div>}
+      {position === "top" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />}
+      <p className={styles.inlineNote}>{stacked ? `柱色表示模型，成分按${readingOrder}顺序由浅到深。` : colorMode === "brand" ? `柱色表示模型；每组从左到右按${readingOrder}顺序由浅到深。` : "柱色表示基准；模型厂商由标志和名称识别。"}</p>
+      {spec.source.includes("演示数据") && <p className={styles.inlineNote}>模拟数据 · 模型身份仅用于展示</p>}
+      {component?.componentOf && component.unit &&
+        <p className={styles.inlineNote}>组成总量：{component.componentOf} · {percentage ? "原值单位" : "单位"}：{component.unit}</p>}
+      {rows.some((row) => row.publicApi === false) && <p className={styles.textureKey}><span /> 无公开 API</p>}
+      {percentage && rows.some((row) => row.total === 0 || row.total === null) && <p className={styles.inlineNote}>总量为零或成分缺失的项目没有可定义的占比。</p>}
+      {stacked && !percentage && rows.some((row) => row.total === null) && <p className={styles.inlineNote}>成分缺失的项目不绘制总量。</p>}
+      <div className={styles.scrollChart} tabIndex={sample ? undefined : 0} role="group" aria-label={`横向滚动图表 · ${spec.title}`} data-frame-plot-min-width={minPlotWidth}>
+        <div className={styles.plot} style={{ minWidth: minPlotWidth, minHeight: 235 + axisHeight }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} margin={{ top: 30, left: 18, right, bottom: 5 }} barCategoryGap={stacked ? "22%" : "10%"} barGap={3}>
+              <defs><ApiPattern id={texture} /></defs>
+              <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
+              <XAxis
+                dataKey="name" interval={0} height={axisHeight} tickLine={false} axisLine={false}
+                tick={(tick: AxisTickPosition) => {
+                  const row = rows[tick.index ?? 0];
+                  const mark = spec.kind === "stack" && row
+                    ? row.total === null ? "缺测" : row.total === 0 ? formatValue(0, unit) : null
+                    : null;
+                  return <g>
+                    <ModelAxisTick {...tick} model={row} />
+                    {mark !== null && tick.x !== undefined && tick.y !== undefined && <text x={tick.x} y={tick.y - 17} textAnchor="middle"
+                      fontSize={11} fontWeight={650} fill="var(--ink)" stroke="var(--surface)" strokeWidth={3}
+                      paintOrder="stroke" data-stack-total-state={row.total === null ? "missing" : "zero"}>
+                      {mark}
+                    </text>}
+                  </g>;
+                }}
+              />
+              <YAxis domain={axis.domain} ticks={axis.ticks} allowDataOverflow tickFormatter={(value: number) => formatValue(value, unit)} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} width={62} tickLine={false} axisLine={false} />
+              <Tooltip
+                cursor={false} isAnimationActive={false}
+                content={({ active, payload }) => {
+                  const row: (MetricRow & { total: number | null }) | undefined = payload?.[0]?.payload;
+                  if (!active || !row) return null;
+                  const values = spec.measures.map((item, index) => {
+                    const raw = row.values[index];
+                    const amount = raw === null ? "—" : formatValue(raw, item.format);
+                    return { label: item.label, value: percentage && raw !== null ? `${valueFor(row, index) === null ? "占比未定义" : formatValue(valueFor(row, index)!, "percent")} · ${amount}` : amount };
+                  });
+                  if (stacked) values.push({ label: "合计", value: row.total === null ? "成分缺失" : formatValue(row.total, spec.measures[0].format) });
+                  return <ChartReadout name={row.name} provider={row.provider} values={values} note={row.publicApi === false ? "无公开 API" : null} />;
+                }}
+              />
+              {spec.measures.map((item, index) => (
+                <Bar
+                  key={index} stackId={stacked ? "stack" : undefined} name={item.label}
+                  dataKey={(row: MetricRow & { total: number | null }) => valueFor(row, index)}
+                  fill={benchmarkColor(item.label)} isAnimationActive={false} maxBarSize={48}
+                  shape={({ x, y, width, height, payload: row }: SegmentShape) => {
+                    if (x === undefined || y === undefined || width === undefined || height === undefined || !row) return <g />;
+                    const value = valueFor(row, index);
+                    if (value === null) return <g />;
+                    const top = Math.min(y, y + height);
+                    const bottom = Math.max(y, y + height);
+                    const last = row.values.findLastIndex((entry) => entry !== null && entry > 0);
+                    const topOfStack = stacked && index === last;
+                    const caps: [number, number, number, number] = height < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0];
+                    const radius = !stacked || topOfStack ? caps : 0;
+                    const dims = { x, y, width, height, radius };
+                    const label = formatValue(value, percentage ? "percent" : item.format);
+                    const room = width >= label.length * 5.4 + 5;
+                    const segmentLabel = room && (!stacked || (Math.abs(height) >= 23 && value > 0));
+                    const exactGroup = !stacked && colorMode === "brand" && (customRows || row.authored);
+                    const toneByRow = stacked || exactGroup;
+                    const fill = toneByRow ? row.color : colorMode === "brand"
+                      ? chartBarFill(row.color, tones[index], surface, ink)
+                      : byMeasure ? benchmarkColor(item.label) : chartBarFill(benchmarkColor(item.label), 1, surface, ink);
+                    const border = exactGroup || byMeasure || (stacked && (customRows || uses(style, "background")))
+                      ? barOutline(fill, surface, ink, exactGroup && tones[index] < 1) : undefined;
+                    return (
+                      <g data-benchmark-bar={item.label} opacity={selected && selected !== item.label ? 0.23 : 1}>
+                        <Rectangle {...dims} fill={fill} fillOpacity={toneByRow ? tones[index] : 1} />
+                        {border && <InsetBarEdge x={x} y={y} width={width} height={height} color={border} rounded={!stacked || topOfStack} />}
+                        {row.publicApi === false && <Rectangle {...dims} fill={`url(#${texture})`} />}
+                        {segmentLabel && <text x={x + width / 2} y={stacked ? (top + bottom) / 2 : height < 0 ? bottom + 9 : top - 8} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={550} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2.4} paintOrder="stroke" pointerEvents="none">{label}</text>}
+                        {spec.kind === "stack" && topOfStack && <text x={x + width / 2} y={top - 8} textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={650} fill="var(--ink)" pointerEvents="none">{row.total === null ? "—" : formatValue(row.total, unit)}</text>}
+                      </g>
+                    );
+                  }}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      {percentage && <div className={styles.scrollChart} tabIndex={0} role="region" aria-label="各组成项的原值和占比">
+        <table className={styles.shareDetail} data-testid="library-share-details" data-png-measure-table="">
+          <caption>组成明细 · 原值及占比</caption>
+          <thead><tr><th scope="col">对象</th>{spec.measures.map(item => <th scope="col" key={item.label}>{item.label}</th>)}<th scope="col">合计</th></tr></thead>
+          <tbody>{rows.map((row, index) => <tr key={index}>
+            <th scope="row">{row.name}</th>
+            {spec.measures.map((measure, col) => {
+              const raw = row.values[col];
+              const share = valueFor(row, col);
+              return <td key={measure.label}>{raw === null ? "缺测" : <>{formatValue(raw, measure.format)}
+                {share !== null && <small>{formatValue(share, "percent")}</small>}</>}</td>;
+            })}
+            <td>{row.total === null ? "成分缺失" : row.total === 0 ? "0（无占比）" : formatValue(row.total, spec.measures[0].format)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      {position === "bottom" && <SeriesLegend sample={sample} selected={selected} onSelect={setSelected} items={legend} />}
+    </>
+  );
+}
+
+export function GroupView({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const sample = useStylePreview();
+  const [localAxis, setLocalAxis] = useChartChoice("groupAxis", "model");
+  const axisMode = library?.settings.groupAxis ?? localAxis;
+  function setAxisMode(groupAxis: "model" | "benchmark") {
+    if (library) library.update({ groupAxis });
+    else setLocalAxis(groupAxis);
+  }
+  const byBenchmark = axisMode === "benchmark";
+  return <>
+    {!sample && <div className={styles.controls} data-export-exclude="true" role="group" aria-label="横坐标">
+      <button type="button" id="group-axis-model" className={motion.interactivePill} aria-pressed={!byBenchmark}
+        onClick={() => { if (byBenchmark) setAxisMode("model"); }}>横坐标：按模型（柱=测评）</button>
+      <button type="button" id="group-axis-benchmark" className={motion.interactivePill} aria-pressed={byBenchmark}
+        onClick={() => setAxisMode("benchmark")}>横坐标：按测评榜单（柱=模型）</button>
+    </div>}
+    <div key={axisMode} className={axisMode === null ? undefined : motion.panelSwitch}>
+      {byBenchmark ? <BenchmarkGroups spec={spec} rowColors={rowColors} dark={dark} library={library} figureStyle={figureStyle} authoredRows={authoredRows} /> : <SegmentedColumns spec={spec} rowColors={rowColors} dark={dark} library={library} figureStyle={figureStyle} authoredRows={authoredRows} />}
+    </div>
+  </>;
+}
+
+function BenchmarkGroups({ spec, rowColors, dark, library, figureStyle, authoredRows }: MetricProps) {
+  const style = library?.settings.figureStyle ?? figureStyle;
+  const { surface, ink } = style ? { surface: style.background, ink: figureInk(style, style.text) } : chartSurfaceTokens(dark === true);
+  const sample = useStylePreview();
+  const [highlight, setSelected] = useChartChoice("modelHighlight", null);
+  const position = useLegendPosition();
+  const selected = position === "hidden" ? null : highlight;
+  const axis = segmentAxis(spec, []);
+  const measures = spec.measures.map((measure, index) => ({ ...measure, index, values: spec.rows.map(row => row.values[index]) }));
+  const legend = spec.rows.map((row, index) => ({
+    label: row.name, choiceKey: metricKey(row), provider: row.provider, color: rowColors[index],
+    swatchEdge: authoredRows?.[index] || uses(style, "palette") || uses(style, "background") ? barOutline(rowColors[index], surface, ink) : undefined,
+  }));
+  const groupWidth = Math.max(...measures.map(measure => {
+    const labelWidth = Math.max(36, ...spec.rows.map(row => {
+      const value = row.values[measure.index];
+      return value === null ? 0 : formatValue(value, measure.format).length * 7 + 8;
+    }));
+    return Math.max(measure.label.length * 10, (labelWidth + 4) * spec.rows.length / 0.82);
+  }));
+  return <>
+    {position === "top" && <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />}
+    <div className={styles.scrollChart}>
+      <div className={styles.plot} style={{ minWidth: Math.max(490, groupWidth * measures.length + 110), minHeight: 410 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={measures} margin={{ top: 44, left: 14, right: 24, bottom: 10 }} barCategoryGap="10%" barGap={4}>
+            <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray={chartTheme.gridDash} />
+            <XAxis dataKey="label" interval={0} height={122} tick={{ ...chartTheme.tick, fill: "var(--ink)", fontWeight: 650, fontSize: 12, dy: 96 }} tickLine={false} />
+            <YAxis domain={axis.domain} ticks={axis.ticks} tickFormatter={value => formatValue(value, measures[0].format)} tick={{ ...chartTheme.tick, fill: "var(--muted)" }} tickLine={false} axisLine={false} />
+            <Tooltip cursor={false} isAnimationActive={false} content={({ active, label }) => {
+              const measure = measures.find(item => item.label === label);
+              if (!active || !measure) return null;
+              return <ChartReadout name={measure.label} provider="" note={null} values={spec.rows.map(row => {
+                const value = row.values[measure.index];
+                return { label: row.name, value: value === null ? "—" : formatValue(value, measure.format) };
+              })} />;
+            }} />
+            {spec.rows.map((row, index) => {
+              const shortLabel = splitModelLabel(row.name).name;
+              const trimmedLabel = shortLabel.length > 18 ? shortLabel.slice(0, 17) + "…" : shortLabel;
+              return (
+                <Bar
+                  key={index}
+                  name={row.name}
+                  dataKey={`values[${index}]`}
+                  fill={rowColors[index]}
+                  isAnimationActive={false}
+                  shape={({ x, y, width, height, payload }: {
+                    x?: number;
+                    y?: number;
+                    width?: number;
+                    height?: number;
+                    payload?: typeof measures[number];
+                  }) => {
+                    if (x === undefined || y === undefined || width === undefined || height === undefined || !payload) return <g />;
+                    const value = payload.values[index];
+                    if (value === null) return <g />;
+                    const top = Math.min(y, y + height);
+                    const bottom = Math.max(y, y + height);
+                    const cx = x + width / 2;
+                    const logoSize = width >= 24 ? 16 : 14;
+                    const formatted = formatValue(value, payload.format);
+                    const faded = Boolean(selected && selected !== legend[index].choiceKey);
+                    return (
+                      <g opacity={faded ? 0.23 : 1}>
+                        <Rectangle x={x} y={y} width={width} height={height} radius={[3, 3, 0, 0]} fill={rowColors[index]} />
+                        {legend[index].swatchEdge && <InsetBarEdge x={x} y={y} width={width} height={height} color={legend[index].swatchEdge} />}
+                        <text
+                          x={cx}
+                          y={top - 7}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          fill="var(--ink)"
+                          stroke="var(--surface)"
+                          strokeWidth={2}
+                          paintOrder="stroke"
+                          pointerEvents="none"
+                        >
+                          {formatted}
+                        </text>
+                        <CenteredSvgModelAttribution model={row} x={cx} y={top - 16 - logoSize} size={logoSize} />
+                        <text
+                          x={cx}
+                          y={bottom + 8}
+                          transform={`rotate(-40, ${cx}, ${bottom + 8})`}
+                          textAnchor="end"
+                          dominantBaseline="central"
+                          fontSize={10}
+                          fontWeight={500}
+                          fill="var(--ink)"
+                          pointerEvents="none"
+                        >
+                          {trimmedLabel}
+                        </text>
+                      </g>
+                    );
+                  }}
+                />
+              );
+            })}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+    {position === "bottom" && <SeriesLegend sample={sample} items={legend} selected={selected} onSelect={setSelected} />}
+  </>;
+}

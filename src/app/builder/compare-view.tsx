@@ -1,11 +1,13 @@
 "use client";
 
+import { useStylePreview } from "./chart-library/chart-preview";
+
 import { modelBrand } from "./model-brand";
 import { ArrowLeftRight, Trophy } from "lucide-react";
 
 import { ModelAttributionMark } from "./model-attribution-mark";
 import { compareMetric, competitionRanks, formatSecondaryEfficiency, formatSecondaryValue, secondaryMeasure, formatScore, formatScorePercent, relativeScorePercent, scoreScale, type RankedModel, type RankingDataset } from "./model-ranking";
-import { displayedSecondary, serviceLabel, taskReader } from "./_leaderboards/ranking-filters-data";
+import { displayedSecondary, rankingLabelFor, taskReader } from "../../shared/ranking-query";
 import { TaskQuote } from "./_overview/task-quote";
 import { hasMeasurementEdit } from "../../shared/score-measurement";
 import styles from "./builder.module.css";
@@ -41,6 +43,8 @@ export function CompareView({
   emptySelectionMessage?: string;
   selection: { left: number; right: number; change: (left: number, right: number) => void };
 }) {
+  const sample = useStylePreview();
+  const labelFor=rankingLabelFor(dataset.models);
   if (sorted.length < 2) {
     return <p className={styles.empty}>当前榜单不足 2 个对象，添加更多条目后即可进行正面 PK 对比。</p>;
   }
@@ -50,10 +54,15 @@ export function CompareView({
   const right = sorted[safeRight];
   const ranks = competitionRanks(sorted, dataset.sortDirection ?? "desc");
   const score = scoreFormat ?? plainScoreFormat;
+  const options = !sample && sorted.map((model, index) => (
+    <option key={model.rowId ?? index} value={index}>
+      #{ranks.get(model.score)} {labelFor(model)} · {model.provider}（{score.value(model.score)}）
+    </option>
+  ));
   return (
-    <div className={styles.compareWrap}>
-      <div className={styles.comparePickers} data-export-exclude="true">
-        <label className={styles.comparePicker}>
+    <div className={card.compareWrap}>
+      {!sample && <div className={card.comparePickers} data-export-exclude="true">
+        <label className={card.comparePicker}>
           <span>模型 A</span>
           <select
             id="compare-select-left"
@@ -61,11 +70,7 @@ export function CompareView({
             onChange={(event) => changeSides(Number(event.target.value), safeRight)}
           >
             <option value="" disabled>请选择可见模型</option>
-            {sorted.map((model, index) => (
-              <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
-              </option>
-            ))}
+            {options}
           </select>
         </label>
 
@@ -73,7 +78,7 @@ export function CompareView({
           <ArrowLeftRight size={15} /> 交换
         </button>
 
-        <label className={styles.comparePicker}>
+        <label className={card.comparePicker}>
           <span>模型 B</span>
           <select
             id="compare-select-right"
@@ -81,18 +86,14 @@ export function CompareView({
             onChange={(event) => changeSides(safeLeft, Number(event.target.value))}
           >
             <option value="" disabled>请选择可见模型</option>
-            {sorted.map((model, index) => (
-              <option key={`${model.name}-${index}`} value={index}>
-                #{ranks.get(model.score)} {serviceLabel(model)} · {model.provider}（{score.value(model.score)}）
-              </option>
-            ))}
+            {options}
           </select>
         </label>
-      </div>
+      </div>}
 
       {left && right ? <ComparisonCards left={left} right={right} ranks={ranks} dataset={dataset}
         customColors={customColors} score={score} /> :
-        <p id="compare-selection-unavailable" className={styles.empty}>{emptySelectionMessage ?? "已选模型不在当前范围。可调整筛选或重新选择。"}</p>}
+        <p id={sample ? undefined : "compare-selection-unavailable"} className={styles.empty}>{emptySelectionMessage ?? "已选模型不在当前范围。可调整筛选或重新选择。"}</p>}
     </div>
   );
 }
@@ -105,6 +106,8 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
   dataset: RankingDataset;
   customColors: Record<string, string>;
 }) {
+  const sample = useStylePreview();
+  const labelFor=rankingLabelFor(dataset.models);
   const { metric } = dataset;
   const sortDirection = dataset.sortDirection ?? "desc";
   const costLabel = dataset.costLabel ?? "每任务成本（USD）";
@@ -124,7 +127,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
   const leftValue = displayedSecondary(left, leftMeasures);
   const rightValue = displayedSecondary(right, rightMeasures);
   return (<>
-      <div className={styles.compareGrid}>
+      <div className={card.compareGrid}>
         {[
           { side: "A", model: left, color: leftColor, measures: leftMeasures, value: leftValue, other: rightValue },
           { side: "B", model: right, color: rightColor, measures: rightMeasures, value: rightValue, other: leftValue },
@@ -135,7 +138,7 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
               <div className={card.identity}>
                 <span className={card.logo}><ModelAttributionMark model={model} size={26} /></span>
                 <div>
-                  <h3>{serviceLabel(model)}</h3>
+                  <h3>{labelFor(model)}</h3>
                   <span>{model.provider}</span>
                 </div>
                 <span className={card.rank}>#{String(ranks.get(model.score)).padStart(2, "0")}</span>
@@ -177,17 +180,17 @@ function ComparisonCards({ left, right, ranks, dataset, customColors, score }: {
         })}
       </div>
 
-      <div id="compare-verdict" className={styles.compareVerdict}>
+      <div id={sample ? undefined : "compare-verdict"} className={card.compareVerdict}>
         <strong>正面结论：</strong>
         {scoreDiff === 0 ? (
           <span>
-            <b>{serviceLabel(left)}</b> 与 <b>{serviceLabel(right)}</b> 在 {metric} 上持平（{score.value(left.score)}）。
+            <b>{labelFor(left)}</b> 与 <b>{labelFor(right)}</b> 在 {metric} 上持平（{score.value(left.score)}）。
           </span>
         ) : (
           <span>
-            <b>{serviceLabel(winningSide === "A" ? left : right)}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
+            <b>{labelFor(winningSide === "A" ? left : right)}</b> 的 {metric} {sortDirection === "asc" ? "低" : "高"}{" "}
             <b>{score.difference(Math.abs(scoreDiff))}</b>
-            {relativeDifference !== null ? `（以${serviceLabel(trailing)}为基准，差 ${formatScorePercent(relativeDifference)}）。`
+            {relativeDifference !== null ? `（以${labelFor(trailing)}为基准，差 ${formatScorePercent(relativeDifference)}）。`
               : /(?:\bIPS\b|净分)/i.test(metric) ? "（参照池净分差）。" : "。"}
           </span>
         )}

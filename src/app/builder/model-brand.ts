@@ -1,9 +1,9 @@
 import { getCustomProvider } from "./custom-logos";
-import { splitModelLabel } from "./model-label";
-import type { ModelIdentity } from "./model-preset-entries";
+import { splitModelLabel } from "../../shared/catalog/model-label";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { providerBrand } from "./model-ranking";
-import { AGENT_PROJECT_CARDS } from "./published-model-details";
-import { ADDITIONAL_AGENT_CARDS } from "./agent-library-entries";
+import { AGENT_PROJECT_CARDS } from "../../shared/catalog/published-model-details";
+import { ADDITIONAL_AGENT_CARDS } from "../../shared/catalog/agent-library-entries";
 import { historicalPublisherMark } from "./historical-publisher-marks";
 
 const toolsByName = new Map([

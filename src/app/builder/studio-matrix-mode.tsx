@@ -1,292 +1,248 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
-import {
-  ClipboardPaste,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  RotateCcw,
-} from "lucide-react";
-
-import { MATRIX_PRESETS } from "./studio/_matrix/matrix-documents";
+import { MatrixChartChoices } from "./studio/_matrix/matrix-chart-choices";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { useJoinedLibrary } from "./work-session";
+import { JoinedMatrices } from "./studio/_matrix/joined-matrices";
 import { useMatrixDocuments } from "./studio/_matrix/studio-matrix-documents";
 import { MatrixImageNoticeRef } from "./studio/_matrix/matrix-image-notice";
-import { StudioMatrixPublish } from "./studio/_matrix/studio-matrix-publish";
 import { matrixColumnActions } from "./studio/_matrix/studio-matrix-columns";
 import { useMatrixEditing } from "./studio/_matrix/studio-matrix-editing";
 import { MatrixRecordEditor } from "./studio/_matrix/studio-matrix-record-editor";
 import { type MatrixWrite, useMatrixSession } from "./studio/_matrix/studio-matrix-session";
-import { downloadJson } from "./download-json";
 import { useStudioDrawer } from "./use-studio-drawer";
 import { useModelColors } from "./model-colors";
 import { ModelLibraryPicker } from "./model-library-picker";
-import { StudioHiddenRows } from "./studio-table-controls";
-import { MAX_SPLIT_WIDTH, MIN_SPLIT_WIDTH, type useStudioSplitWidth } from "./use-studio-split";
+import { StudioPanes } from "./studio-panes";
+import { type useStudioSplitWidth } from "./use-studio-split";
 import type { useMatrixPasteDrafts } from "./studio/_matrix/studio-matrix-paste-drafts";
-import { MatrixBatchTable } from "./studio/_matrix/studio-matrix-batch-table";
-import { MatrixColumnInspector, MatrixStyleInspector } from "./studio/_matrix/studio-matrix-inspectors";
+import { EntrantJump } from "./studio/entrant-navigation";
+import { useBatchPartials } from "./studio/_matrix/studio-matrix-batch-table";
+import { MatrixColumnInspector } from "./studio/_matrix/studio-matrix-inspectors";
 import { StudioMatrixPreview } from "./studio/_matrix/studio-matrix-preview";
+import { matrixPreviewPropertyScope, type MatrixPreviewPropertiesTarget } from "./studio/_matrix/matrix-preview-context";
+import contextStyle from "./studio/_matrix/matrix-preview-properties.module.css";
 import { useMatrixVisuals } from "./studio/_matrix/studio-matrix-visuals";
 import styles from "./builder.module.css";
-import toolbar from "./studio-toolbar.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import { navigateChartTabs } from "./chart-tab-navigation";
 import motion from "./motion.module.css";
+import { matrixEditorState } from "./studio/_matrix/matrix-editor-state";
+import { MatrixToolbar } from "./studio/_matrix/matrix-toolbar";
+import { MatrixNotices } from "./studio/_matrix/matrix-notices";
+import { MatrixDataInspector } from "./studio/_matrix/matrix-data-inspector";
+import { MatrixStyleTools } from "./studio/_matrix/matrix-style-tools";
+import { MatrixRawFields } from "./studio/_matrix/matrix-raw-fields";
 
 const MATRIX_INSPECTOR_TABS = [["data", "数据表"], ["columns", "基准与权重"], ["style", "标题与样式"]] as const;
 
-export function StudioMatrixMode({ modeSwitch, split, initialView, writes, pasteDrafts }: {
+interface MatrixModeProps {
   modeSwitch: ReactNode;
   split: ReturnType<typeof useStudioSplitWidth>;
   initialView: "poster" | "table";
+  initialId?: string;
   writes: RefObject<Map<string | null, MatrixWrite>>;
   pasteDrafts: ReturnType<typeof useMatrixPasteDrafts>;
-}) {
+}
+
+export function StudioMatrixMode(props: MatrixModeProps) {
+  const library = useJoinedLibrary();
+  if (!library) return <MatrixEditor {...props} />;
+  return <JoinedMatrixEditor key={JSON.stringify([library.identity.id, props.initialId])} {...props} library={library.identity.id} />;
+}
+
+function JoinedMatrixEditor({ library, ...props }: MatrixModeProps & { library: string }) {
+  const [attempt, retry] = useState(0);
+  const [directoryId, setDirectoryId] = useState("");
+  const [directoryBusy, setDirectoryBusy] = useState(false);
+  const directoryAction = useRef(false);
+  const directoryLifetime = useRef({ active: false });
+  const initialId = props.initialId;
+  const [result, setResult] = useState<{ joined?: JoinedMatrices; issue?: string }>({});
+  useEffect(() => {
+    const lifetime = { active: true };
+    directoryLifetime.current = lifetime;
+    void JoinedMatrices.open(library, initialId, () => lifetime.active).then(joined => {
+      if (lifetime.active) setResult({ joined });
+    }, error => {
+      if (lifetime.active) setResult({ issue: error instanceof Error ? error.message : String(error) });
+    });
+    return () => { lifetime.active = false; };
+  }, [library, initialId, attempt]);
+  const joined = result.joined;
+  async function browse(action: (stillCurrent: () => boolean) => Promise<void> | void) {
+    if (!joined || directoryAction.current) return;
+    directoryAction.current = true;
+    setDirectoryBusy(true);
+    const lifetime = directoryLifetime.current;
+    const stillCurrent = () => lifetime.active && directoryLifetime.current === lifetime;
+    try {
+      await action(stillCurrent);
+      if (stillCurrent()) setResult({ joined });
+    } catch (error) {
+      if (stillCurrent()) setResult({ joined, issue: error instanceof Error ? error.message : String(error) });
+    } finally {
+      directoryAction.current = false;
+      if (stillCurrent()) setDirectoryBusy(false);
+    }
+  }
+  if (joined?.entryIssue) return <section className={fieldStyles.toolRow} aria-label="工作库矩阵目录" id="studio-matrix-initial-directory">
+    {props.modeSwitch}
+    <p role="alert" className={styles.error}>{result.issue ?? joined.entryIssue}</p>
+    <label>选择工作库矩阵 <select className={styles.boardSelect} value={directoryId}
+      disabled={directoryBusy} onChange={event => setDirectoryId(event.target.value)}>
+      <option value="">未打开任何矩阵</option>
+      {joined.documents.map(item => <option key={item.id} value={item.id}>{item.title} · {item.id.slice(-12)}</option>)}
+    </select></label>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy || !joined.documents.some(item => item.id === directoryId)}
+      onClick={() => void browse(stillCurrent => joined.select(directoryId, stillCurrent))}>打开所选普通矩阵</button>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy}
+      onClick={() => void browse(() => joined.refresh())}>刷新目录</button>
+    <button type="button" className={styles.chipBtn} disabled={directoryBusy}
+      onClick={() => void browse(() => joined.startOrdinaryDraft())}>准备新普通矩阵</button>
+  </section>;
+  if (joined) return <MatrixEditor joined={joined} {...props} />;
+  return <div className={styles.boardSwitcherRow}>
+    {props.modeSwitch}
+    {result.issue ? <>
+      <span role="alert" className={styles.error}>{result.issue}</span>
+      <button type="button" className={styles.chipBtn} onClick={() => { setResult({}); retry(n => n + 1); }}>重新读取</button>
+    </> : <span role="status">正在读取工作库矩阵…</span>}
+  </div>;
+}
+
+function MatrixEditor({ modeSwitch, split, initialView, writes, pasteDrafts, joined }: MatrixModeProps & { joined?: JoinedMatrices }) {
   const [inspectorTab, setInspectorTab] = useState<typeof MATRIX_INSPECTOR_TABS[number][0]>("data");
+  const [propertyChoice,setPropertyChoice]=useState<{
+    library:string;id:string;session:number;target:MatrixPreviewPropertiesTarget;returnTab:typeof inspectorTab;returnCollapsed:boolean;
+  }>();
+  const propertyTrigger=useRef<HTMLButtonElement|null>(null);
+  const propertyEpoch=useRef(0);
   const { colors: savedModelColors, error: modelColorsError } = useModelColors();
-  const session = useMatrixSession(writes, initialView);
-  const { draftId, saved, error, setError, recovery, conflict, saveStatus, currentDraft, commitDraft, presentation } = session;
-  const unreadableList = recovery.unreadable?.raw;
-  const { spec, presetId } = saved.draft;
-  const drawer = useStudioDrawer();
-  const collapsed = drawer.collapsed;
+  const session = useMatrixSession(writes, initialView, joined);
+  const { draftId, saved, review, cellFiles, saveStatus, currentDraft, commitDraft, presentation, setError } = session;
+  const { spec } = saved.draft;
   const [modelLibOpen, setModelLibOpen] = useState(false);
   const [batchTableOpen, setBatchTableOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  const partials = useBatchPartials(session);
   const previewRef = useRef<HTMLElement>(null);
+  const originalCellAction = useRef<HTMLButtonElement>(null);
   const [imageUnavailable, setImageUnavailable] = useState(false);
   const reportImageNotice = useCallback((notice: HTMLParagraphElement | null) => setImageUnavailable(notice !== null), []);
 
   const visuals = useMatrixVisuals(saved.draft, presentation, savedModelColors);
-  const { hiddenCount, publication: { visibleIndices } } = visuals;
-  const {
-    commitSpec, updatePresentation, updateAppearance, selectHighlight,
-    savePosterSettings, saveMetricParticipation, addMetricParticipant, setRowColor, updateRow, updateCellValue,
-    addRow, addPresetModel, removeRow,
-  } = useMatrixEditing(session, visibleIndices);
-  const { updateMeasure, editMeasureLabel, addMeasure, removeMeasure, updateWeight, resetWeights } = matrixColumnActions(session);
-  const {
-    directory, documents, activeTemplate, missing, removed, creating, restoringDraft,
-    notice, setNotice, matrixPasteWarnings, paste, pastePending, applyPaste,
-    openMatrix, refreshDocuments, loadPreset, applyMatrixPreset, createDocument,
-    createBlankTable, discardRecovery, restoreMatrixCopy,
-  } = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
-  const { open: pasteOpen, text: pasteText, keepMeasures: keepPasteMeasures } = paste;
+  const editing = useMatrixEditing(session, visuals.publication.visibleIndices);
+  const columns = matrixColumnActions(session);
+  const docs = useMatrixDocuments(session, pasteDrafts, () => setRecordOpen(false));
+  const { creating, missing, removed, paste, directionReview } = docs;
+  const view = matrixEditorState(session, docs, partials);
+  const { switching, rawOnly, blocked, canDerive } = view;
+  const dataOpen = !rawOnly && inspectorTab === "data" && !missing && !removed;
+  const drawer = useStudioDrawer(undefined, joined ? {
+    library: joined.library, id: joined.id, version: joined.version, sessionKey: session.sessionKey,
+    draft: saved.draft, paste, review: directionReview,
+    active: dataOpen && joined.id === draftId && paste.open && !switching,
+    batchActive: dataOpen && joined.id === draftId && batchTableOpen && !switching && saveStatus.state === "saved" && !review,
+  } : undefined);
+  const collapsed = drawer.collapsed;
+  // A cell may publish a notice on blur between pointer down and click.
+  // Keep a stable space for notices so both the toolbar and preview stay put.
+  const noticesInTable = dataOpen && !collapsed && batchTableOpen && !(joined && creating);
+  const sameProperties = propertyChoice && joined && propertyChoice.library === joined.library && propertyChoice.id === joined.id &&
+    joined.id === draftId && propertyChoice.session === session.sessionKey;
+  const selectedProperties = sameProperties ? matrixPreviewPropertyScope(saved.draft, presentation, propertyChoice.target) : null;
+  const allowProperties = canDerive && !rawOnly && !saved.draft.boxTransfer && presentation.viewMode === "table";
+
+  function chooseProperties(target:MatrixPreviewPropertiesTarget,trigger:HTMLButtonElement){
+    if(!joined||!allowProperties||currentDraft()!==saved.draft||!matrixPreviewPropertyScope(saved.draft,presentation,target))return;
+    const epoch=++propertyEpoch.current;
+    propertyTrigger.current=trigger;
+    const prior=sameProperties?propertyChoice:undefined;
+    setPropertyChoice({library:joined.library,id:joined.id,session:session.sessionKey,target,
+      returnTab:prior?.returnTab??inspectorTab,returnCollapsed:prior?.returnCollapsed??collapsed});
+    setInspectorTab("style");
+    drawer.expand();
+    requestAnimationFrame(()=>{
+      if(propertyEpoch.current===epoch)document.getElementById("studio-matrix-context-heading")?.focus({preventScroll:true});
+    });
+  }
+  function closeProperties(){
+    if(!selectedProperties||!propertyChoice)return;
+    const epoch=++propertyEpoch.current, trigger=propertyTrigger.current;
+    propertyTrigger.current=null;
+    setPropertyChoice(undefined);
+    setInspectorTab(propertyChoice.returnTab);
+    if(propertyChoice.returnCollapsed)drawer.collapse();
+    requestAnimationFrame(()=>{
+      if(propertyEpoch.current!==epoch)return;
+      (trigger?.isConnected?trigger:document.getElementById("studio-matrix-toggle-drawer"))?.focus({preventScroll:true});
+    });
+  }
+
+  function revealTable() {
+    drawer.expand();
+    setInspectorTab("data");
+    setBatchTableOpen(true);
+  }
 
   return (
-    <>
-      <div className={`${styles.studioTopBar} ${toolbar.bar}`} data-format="matrix" id="studio-matrix-toolbar">
-        <div className={styles.boardSwitcherRow}>
-          <div className={toolbar.mode}>
-            <button
-              type="button"
-              id="studio-matrix-toggle-drawer"
-              title={collapsed ? "展开编辑区" : "收起编辑区"}
-              aria-expanded={!collapsed}
-              className={styles.iconBtn}
-              onClick={() => drawer.toggle(previewRef)}
-            >
-              {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-              <span className={styles.mobileDrawerLabel}>{collapsed ? "编辑" : "预览"}</span>
-            </button>
-            {modeSwitch}
-            <small id="studio-matrix-save-status" role="status" className={toolbar.status}
-              data-state={removed || saved.issue ? "failed" : saveStatus.state}>
-              {removed ? "原稿已删除" : saveStatus.label}
-            </small>
-          </div>
-          <select id="studio-matrix-document" aria-label="打开矩阵作品" className={styles.boardSelect}
-            value={draftId ?? ""} onFocus={refreshDocuments} onPointerDown={refreshDocuments}
-            onChange={(event) => openMatrix(event.target.value || null)}>
-            {documents.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </select>
-          <select
-            id="studio-matrix-preset-select" disabled={missing || Boolean(removed)}
-            aria-label="选择论文发布对比表预设"
-            className={styles.boardSelect}
-            value={presetId}
-            onChange={(event) => loadPreset(event.target.value)}
-          >
-            {MATRIX_PRESETS.map((item) => (
-              <option key={item.id} value={item.id} disabled={activeTemplate !== undefined && !item.separateDraft}>
-                预设：{item.label}（{item.spec.rows.length}×{item.spec.measures.length}）
-              </option>
-            ))}
-            {activeTemplate && <option value="return-to-main">返回主对比表</option>}
-            {presetId === "custom-saved" && <option value="custom-saved">已保存的自定义表</option>}
-            {presetId === "custom-blank" && <option value="custom-blank">空白自定义对比表</option>}
-          </select>
-          <button type="button" id="studio-matrix-reset-preset" disabled={missing || Boolean(removed)} className={styles.chipBtn}
-            onClick={() => applyMatrixPreset(activeTemplate?.id ?? (presetId.startsWith("custom-") ? MATRIX_PRESETS[0].id : presetId))}>
-            <RotateCcw size={13} /> 重置
-          </button>
-          <button type="button" id="studio-matrix-new" className={styles.chipBtn} onClick={event => { if (event.detail <= 1) void createBlankTable(); }} disabled={creating}>
-            <Plus size={13} /> 新建
-          </button>
-        </div>
-        <div className={styles.toolRow}>
-          <StudioMatrixPublish key={session.sessionKey} imageUnavailable={imageUnavailable} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
-            issue={saved.issue} onError={setError} creating={creating} createCopy={createDocument} />
-        </div>
-      </div>
-
-      {error && <p id="studio-matrix-error" className={styles.error} role="alert">{error}</p>}
-      {directory.issue && <p className={styles.error} role="alert">读取矩阵作品列表失败。{directory.issue}</p>}
-      {modelColorsError && <p id="studio-matrix-model-colors-error" className={styles.error} role="alert">{modelColorsError}</p>}
-      {conflict && !removed && (
-        <button type="button" id="studio-matrix-reload-draft" className={styles.chipBtn} onClick={() => openMatrix(draftId)}>
-          读取最新草稿
-        </button>
-      )}
-      {recovery.issue && <p id="studio-matrix-recovery-warning" className={styles.error} role="alert">
-        {recovery.issue}
-        {recovery.unreadable && "新待保存稿仅保留在当前页面内存中，刷新或关闭前请及时下载或保存为独立副本。"}
-        {typeof unreadableList === "string" && (
-          <button type="button" id="studio-matrix-export-recovery-list" className={styles.chipBtn}
-            onClick={() => downloadJson(unreadableList, "matrix-recovery-list.json")}>
-            下载清单原文
-          </button>
-        )}
-      </p>}
-      {recovery.files.map((file, index) => (
-        <div key={index} className={styles.error}>
-          {file.deletedId
-            ? <span id={file.deletedId === draftId ? "studio-matrix-deleted" : undefined}>「{file.title}」已在其他标签页删除。可将本页内容保存为副本。</span>
-            : <span>「{file.title}」有待保存的更改。</span>}
-          <button type="button" id={`studio-matrix-export-unsaved-${index}`} className={styles.chipBtn}
-            onClick={() => downloadJson(file.text, "matrix-draft-unsaved.json")}>
-            下载未保存稿
-          </button>
-          <button type="button" id={`studio-matrix-restore-unsaved-${index}`} className={styles.chipBtn}
-            disabled={creating || restoringDraft !== null} onClick={() => void restoreMatrixCopy(file)}>
-            {restoringDraft === file ? "正在保存…" : "保存为独立副本"}
-          </button>
-          <button type="button" id={`studio-matrix-discard-unsaved-${index}`} className={styles.chipBtn}
-            disabled={creating || restoringDraft !== null} onClick={event => { if (event.detail <= 1) discardRecovery(file); }}>
-            {file.deletedId && pasteDrafts.read(file.deletedId).text.trim() ? "清除待保存稿和粘贴内容" : "清除待保存稿"}
-          </button>
-        </div>
-      ))}
-      {saved.issue !== null && !removed && (
-        <div className={styles.error} role="alert">
-          <p>{!missing && "本地草稿无法读取，原稿已保留。"}{saved.issue}</p>
-          {saved.raw !== null && <button type="button" id="studio-matrix-export-recovery" className={styles.chipBtn}
-            onClick={() => { if (saved.raw !== null) downloadJson(saved.raw, "matrix-draft-recovery.json"); }}>
-            下载原稿
-          </button>}
-        </div>
-      )}
-      {notice && (
-        <div className={styles.notice}>
-          <span>{notice}</span>
-          {matrixPasteWarnings.length > 0 && <details id="studio-matrix-paste-warnings">
-            <summary>{matrixPasteWarnings.length} 条粘贴提示</summary>
-            <ul>{matrixPasteWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-          </details>}
-          <button type="button" className={styles.chipBtn} onClick={() => setNotice("")}>知道了</button>
-        </div>
-      )}
-
-      <div hidden={missing} inert={Boolean(removed)}
-        className={`${styles.studioGrid} ${motion.panelSwitch} ${collapsed ? styles.studioGridCollapsed : ""}`}
-        style={!collapsed ? ({ "--studio-left-width": `${split.width}px` } as CSSProperties) : undefined}
-      >
-        {!collapsed && (
-          <div className={`${styles.studioEditorPane} ${motion.detailReveal}`} onFocusCapture={drawer.remember}>
-            <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板" onKeyDown={navigateChartTabs}>
+    <MatrixChartChoices visuals={visuals} library={joined?.library} work={draftId} session={session.sessionKey}>
+      {joined && joined.id === draftId && !rawOnly && !selectedProperties && !switching && !missing && !removed &&
+        spec.rows.some(row => row.participant) && <EntrantJump key={draftId} prefix="studio-matrix"
+          reveal={revealTable} />}
+      <MatrixToolbar view={view} visuals={visuals} previewRef={previewRef} colors={savedModelColors}
+        modeSwitch={modeSwitch} collapsed={collapsed} imageUnavailable={imageUnavailable}
+        toggle={() => selectedProperties ? closeProperties() : drawer.toggle(previewRef)} />
+      {partials.shelf(blocked || !!review || !!cellFiles.length, (row, column) => {
+        revealTable();
+        requestAnimationFrame(() => document.getElementById(`studio-matrix-score-${row}-${column}`)?.focus());
+      })}
+      {!noticesInTable && partials.notices}
+      <MatrixNotices view={view} writes={writes} pasteDrafts={pasteDrafts}
+        originalCellAction={originalCellAction} modelColorsError={modelColorsError} />
+      <StudioPanes separatorId="studio-matrix-split-resizer" split={split} collapsed={collapsed}
+        hidden={missing} inert={Boolean(removed || (joined && creating))} inspector={
+          <div data-studio-editor="" className={`${styles.studioEditorPane} ${motion.detailReveal}${selectedProperties?" "+contextStyle.sheet:""}`}
+            data-matrix-properties={selectedProperties?.focus.kind} role={selectedProperties?"region":undefined}
+            aria-labelledby={selectedProperties?"studio-matrix-context-heading":undefined} onFocusCapture={drawer.remember}
+            onKeyDown={event=>{
+              if(selectedProperties&&event.key==="Escape"&&!event.defaultPrevented){
+                event.stopPropagation();closeProperties();
+              }
+            }}>
+            <h2 className="sr-only">矩阵编辑</h2>
+            {rawOnly ? <MatrixRawFields view={view} /> : <>
+            {selectedProperties ? <header className={contextStyle.head}>
+              <h3 id="studio-matrix-context-heading" tabIndex={-1}>所选属性：{selectedProperties.label}</h3>
+              <button type="button" className={styles.chipBtn} onClick={closeProperties}>收起属性</button>
+            </header> : <div className={styles.studioInspectorTabs} role="tablist" aria-label="对比表编辑面板" onKeyDown={navigateChartTabs}>
               {MATRIX_INSPECTOR_TABS.map(([id, label]) => (
                 <button key={id} id={`studio-matrix-inspector-${id}`} type="button" role="tab" className={motion.interactivePill}
                   aria-selected={inspectorTab === id} tabIndex={inspectorTab === id ? 0 : -1} onClick={() => setInspectorTab(id)}>{label}</button>
               ))}
-            </div>
-            {inspectorTab === "data" && (
-              <section className={`${styles.editorSection} ${motion.panelSwitch}`}>
-                <div className={styles.editorActionHeader}>
-                  <h3>数据表 · {spec.rows.length} 行</h3>
-                  <div className={styles.toolRow}>
-                    <StudioHiddenRows id="studio-matrix-show-all" count={hiddenCount} onShowAll={() => commitSpec(current => ({
-                      ...current, rows: current.rows.map(row => row.hidden ? { ...row, hidden: undefined } : row),
-                    }))} />
-                    <button type="button" id="studio-matrix-edit-models" className={styles.presetApplyBtn}
-                      aria-haspopup="dialog" onClick={() => setRecordOpen(true)}>编辑模型 / Agent</button>
-                    <button type="button" id="studio-matrix-toggle-batch-table" className={styles.chipBtn}
-                      aria-expanded={batchTableOpen} aria-controls={batchTableOpen ? "studio-matrix-batch-table" : undefined}
-                      onClick={() => setBatchTableOpen(open => !open)}>
-                      {batchTableOpen ? "收起批量表格" : "批量表格"}
-                    </button>
-                    <button type="button" id="studio-matrix-add-row" className={styles.chipBtn} onClick={addRow}>
-                      <Plus size={13} /> 添加模型行
-                    </button>
-                    <button type="button" id="studio-matrix-open-model-library" className={styles.chipBtn} onClick={() => setModelLibOpen(true)}>
-                      模型库
-                    </button>
-                    <button type="button" id="studio-matrix-toggle-paste" className={styles.chipBtn} aria-expanded={pasteOpen} onClick={() => pasteDrafts.change(draftId, { open: !pasteOpen })}>
-                      <ClipboardPaste size={13} /> {pasteOpen ? "收起粘贴" : "批量粘贴"}
-                    </button>
-                  </div>
-                </div>
-                {pasteOpen && (
-                  <div className={`${motion.stackedContent} ${motion.detailReveal}`}>
-                    <textarea
-                      id="studio-matrix-paste-input"
-                      className={styles.pasteBox}
-                      value={pasteText}
-                      onChange={(e) => pasteDrafts.change(draftId, { text: e.target.value })}
-                      placeholder={"直接粘贴论文表格或 Excel（首行为表头，如：模型, 厂商, AIME 2025, GPQA, SWE-bench）"}
-                    />
-                    <div className={styles.toolRow}>
-                      <label className={styles.chipBtn}>
-                        <input id="studio-matrix-paste-keep-measures" type="checkbox" checked={keepPasteMeasures}
-                          onChange={event => pasteDrafts.change(draftId, { keepMeasures: event.target.checked })} /> 保留同名指标的单位、方向和权重
-                      </label>
-                      <button type="button" id="studio-matrix-paste-apply" className={styles.presetApplyBtn} onClick={applyPaste} disabled={pastePending}>
-                        {pastePending ? "正在导入…" : "解析并替换当前对比表"}
-                      </button>
-                    </div>
-                    <small>表头明示的列设置优先。其余列按勾选项沿用同名设置，或按列名和数值识别，计分列默认权重 50。</small>
-                  </div>
-                )}
-                {batchTableOpen && <MatrixBatchTable key={session.sessionKey} visuals={visuals} colorKey={draftId ?? presetId}
-                  actions={{ editMeasureLabel, updateRow, setRowColor, updateCellValue, removeRow,
-                    currentProvider: index => currentDraft().spec.rows[index]?.provider }} />}
-              </section>
-            )}
+            </div>}
+            {inspectorTab === "data" && <MatrixDataInspector view={view} visuals={visuals} editing={editing}
+              columns={columns} pasteDrafts={pasteDrafts} noticesInTable={noticesInTable} originalCellAction={originalCellAction}
+              modelLibOpen={modelLibOpen} openLibrary={() => setModelLibOpen(true)} openRecords={() => setRecordOpen(true)}
+              batchTableOpen={batchTableOpen} toggleBatch={() => setBatchTableOpen(open => !open)} />}
             {inspectorTab === "columns" && <MatrixColumnInspector key={session.sessionKey} visuals={visuals} draftId={draftId}
-              actions={{ addMeasure, removeMeasure, editMeasureLabel, updateMeasure, resetWeights, updateWeight,
-                updatePresentation, setError, updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
-            {inspectorTab === "style" && <MatrixStyleInspector key={session.sessionKey} visuals={visuals}
-              actions={{ updatePresentation, updateAppearance, selectHighlight,
-                updateMetadata: patch => commitSpec(current => ({ ...current, ...patch })) }} />}
+              actions={{ ...columns, updatePresentation: editing.updatePresentation, setError,
+                updateScoring: patch => commitDraft({ ...currentDraft(), ...patch }) }} />}
+            {inspectorTab === "style" && <MatrixStyleTools view={view} visuals={visuals} editing={editing}
+              previewRef={previewRef} selectedProperties={selectedProperties} expand={drawer.expand} />}
+            </>}
           </div>
-        )}
-
-        {!collapsed && (
-          <div
-            id="studio-matrix-split-resizer"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="拖动调整左右分区宽度（双击恢复默认）"
-            aria-valuenow={split.width}
-            aria-valuemin={MIN_SPLIT_WIDTH}
-            aria-valuemax={MAX_SPLIT_WIDTH}
-            tabIndex={0}
-            className={styles.studioResizer}
-            data-dragging={split.isDragging}
-            title="左右拖动调节编辑区宽度，双击恢复默认"
-            onPointerDown={split.handlePointerDown}
-            onDoubleClick={split.handleDoubleClick}
-            onKeyDown={split.handleKeyDown}
-          />
-        )}
+        }>
         <MatrixImageNoticeRef.Provider value={reportImageNotice}>
-          <StudioMatrixPreview visuals={visuals} previewRef={previewRef}
-            actions={{ updatePresentation, updateAppearance, savePosterSettings, saveMetricParticipation,
-              addMetricParticipant, updateCellValue }} />
+          <StudioMatrixPreview visuals={visuals} previewRef={previewRef} library={joined?.library} work={draftId}
+            properties={allowProperties?{open:chooseProperties,selected:selectedProperties?propertyChoice?.target:undefined}:undefined}
+            actions={editing} />
         </MatrixImageNoticeRef.Provider>
-      </div>
-      {modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={addPresetModel} onClose={() => setModelLibOpen(false)} />}
-      {recordOpen && spec.rows.length > 0 && <MatrixRecordEditor key={session.sessionKey} session={session}
-        updateRow={updateRow} onClose={() => setRecordOpen(false)} />}
-    </>
+      </StudioPanes>
+      {!rawOnly && modelLibOpen && <ModelLibraryPicker mode="matrix" onAdd={editing.addPresetModel} onClose={() => setModelLibOpen(false)} />}
+      {!rawOnly && recordOpen && spec.rows.length > 0 && <MatrixRecordEditor key={session.sessionKey} session={session}
+        updateRow={editing.updateRow} onClose={() => setRecordOpen(false)} />}
+    </MatrixChartChoices>
   );
 }

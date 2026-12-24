@@ -1,6 +1,7 @@
 import { modelBrand } from "./model-brand";
 
-export type ColorPaletteMode = "provider" | "distinct" | "protagonist" | "protagonist-brand" | "duo";
+import type { ColorPaletteMode } from "../../shared/matrix-document";
+export type { ColorPaletteMode } from "../../shared/matrix-document";
 
 // High-distinction editorial palette designed to keep adjacent bars legible in both light and dark themes.
 export const DISTINCT_PALETTE: readonly string[] = [

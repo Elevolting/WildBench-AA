@@ -1,14 +1,14 @@
 import { checkMeasurementContext } from "../src/app/builder/ranking-merge";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import {
   createBlankDataset, createBoard, defaultLeaderboardStore, deleteBoard, duplicateBoard, parseLeaderboardStore, readableLeaderboards, restoreRemovedBoard,
 } from "../src/app/builder/leaderboard-store";
-import { captureRemovedEndpoints, previewBoardUndo, previewRankingUndo } from "../src/app/builder/leaderboard-undo";
+import { captureRankingRedo, captureRemovedEndpoints, previewBoardRedo, previewBoardUndo, previewRankingUndo } from "../src/app/builder/leaderboard-undo";
 import { applyRankingEdit } from "../src/app/builder/ranking-edit";
 import {
-  consumeRankingHistory, emptyRankingHistory, recordRankingHistory,
+  acknowledgeRankingRedo, acknowledgeRankingUndo, consumeRankingHistory, emptyRankingHistory, recordRankingHistory,
 } from "../src/app/builder/studio/_ranking/studio-ranking-history";
 import { parseRankingInput } from "../src/app/builder/_leaderboards/ranking-input";
 import {
@@ -371,4 +371,25 @@ test("a concurrent edit cannot reinterpret a measurement under a different metri
   assert.doesNotThrow(() => checkMeasurementContext(base, priced, elapsed));
   assert.doesNotThrow(() => checkMeasurementContext(base, scored, perToken));
   assert.doesNotThrow(() => checkMeasurementContext(base, priced, { ...base, costLabel: "每任务成本(USD)" }));
+});
+
+test("ranking redo restores the exact undone step, never replacing a divergent dataset", () => {
+  const original = initial.boards[0];
+  const a = { ...base, title: "合成甲" };
+  const b = { ...a, metric: "合成乙" };
+  const ea = { before: base, after: a }, eb = { before: a, after: b };
+  const board = (dataset: typeof base) => ({ ...original, dataset });
+  const rb = captureRankingRedo(eb, board(b), board(a));
+  const ra = captureRankingRedo(ea, board(a), board(base));
+  const h0 = recordRankingHistory(recordRankingHistory(emptyRankingHistory, ea, 1), eb, 2);
+  const h1 = acknowledgeRankingUndo(acknowledgeRankingUndo(h0, rb), ra);
+  assert.equal(h1.available, 0);
+  assert.deepEqual(h1.future, [rb, ra]);
+  assert.deepEqual(previewBoardRedo(ra, board(base)), { value: board(a), conflict: false });
+  const h2 = acknowledgeRankingRedo(h1, ra);
+  assert.deepEqual(previewBoardRedo(rb, board(a)), { value: board(b), conflict: false });
+  assert.equal(acknowledgeRankingRedo(h2, rb).available, 2);
+  const divergent = board({ ...a, source: "另一标签独立来源" });
+  assert.deepEqual(previewBoardRedo(rb, divergent), { value: divergent, conflict: true });
+  assert.deepEqual(recordRankingHistory(h1, { before: base, after: divergent.dataset }, 9).future, []);
 });

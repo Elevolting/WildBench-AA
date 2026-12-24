@@ -12,10 +12,11 @@ import { getCustomLogo } from "./custom-logos";
 import { resolveModelBrandColor, useModelColors } from "./model-colors";
 import claudeMark from "./model-marks/claude-color.svg";
 import grokMark from "./model-marks/grok.svg";
-import type { ModelIdentity } from "./model-preset-entries";
-import { findCatalogProvider } from "./provider-catalog";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
+import { findCatalogProvider } from "../../shared/catalog/provider-catalog";
 import styles from "./model-capsule-editor.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const pageSize = 12;
 const productMarks = { Grok: grokMark, Claude: claudeMark } as const;
@@ -74,6 +75,7 @@ export function ModelCapsuleContent({ name, provider, showProvider, disambiguati
 export interface ModelCapsuleEntry extends ModelIdentity {
   key: string;
   keywords?: string;
+  participantCaption?: string;
 }
 
 interface ModelCapsuleEditorProps {
@@ -87,25 +89,59 @@ interface ModelCapsuleEditorProps {
   children: ReactNode;
   closeDisabled?: boolean;
   onBeforeClose?: () => Promise<boolean>;
+  /** Opt in to a read-only cancel path, distinct from explicit save-and-close. */
+  canCancel?: () => boolean;
 }
 
-export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose }: ModelCapsuleEditorProps) {
+export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedKey, onSelect, onClose, children, closeDisabled, onBeforeClose, canCancel }: ModelCapsuleEditorProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLElement>(null);
+  const locateRequest = useRef<string | null>(null);
+  const composing = useRef<EventTarget | null>(null);
+  const imeEscape = useRef(false);
   const [query, setQuery] = useState("");
   const [requestedPage, setPage] = useState(0);
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
     searchRef.current?.focus({ preventScroll: true });
-    return () => { dialog?.close(); };
+    return () => {
+      releaseEntrance();
+      dialog.close();
+    };
   }, []);
 
   async function closeEditor() {
     if (closeDisabled) return;
     if (onBeforeClose && !await onBeforeClose()) return;
+    dialogRef.current?.close();
+    onClose();
+  }
+
+  function revealPendingEdit() {
+    // The header can stay visible while the action row is below the fold.
+    const dialog = dialogRef.current;
+    const form = formRef.current?.querySelector("form");
+    const focus = document.activeElement;
+    requestAnimationFrame(() => {
+      if (!dialog?.open || dialogRef.current !== dialog || !form || formRef.current?.querySelector("form") !== form ||
+          !document.hasFocus() || document.activeElement !== focus || form.closest("[inert]")) return;
+      const status = document.getElementById(`${idPrefix}-status`);
+      if (status && form.contains(status)) status.scrollIntoView({ behavior: "instant", block: "nearest" });
+    });
+  }
+
+  function cancelEditor(source: "keyboard" | "button" = "keyboard") {
+    if (!canCancel) return closeEditor();
+    if (closeDisabled || (source === "keyboard" && imeEscape.current) || composing.current) return;
+    if (!canCancel()) {
+      if (source === "button") revealPendingEdit();
+      return;
+    }
     dialogRef.current?.close();
     onClose();
   }
@@ -119,25 +155,68 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
   const byIdentity = new Map<string, number>();
   const numbered = models.map(model => {
     const nameKey = model.name.trim().toLowerCase();
-    const identityKey = JSON.stringify([nameKey, model.provider.trim().toLowerCase()]);
+    const identityKey = JSON.stringify([nameKey, model.provider.trim().toLowerCase(), ...(model.participantCaption?[model.participantCaption]:[])]);
     const ordinal = (byIdentity.get(identityKey) ?? 0) + 1;
     byName.set(nameKey, (byName.get(nameKey) ?? 0) + 1);
     byIdentity.set(identityKey, ordinal);
     return { model, nameKey, identityKey, ordinal };
   });
+  const hasParticipants=models.some(model=>model.participantCaption);
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = numbered.filter(({ model }) => tokens.every(token =>
     `${model.name} ${model.provider} ${model.keywords ?? ""}`.toLowerCase().includes(token)));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(requestedPage, pages - 1);
-  const selected = models.find(model => model.key === selectedKey);
+  const selectedIndex = models.findIndex(model => model.key === selectedKey);
+  const selected = models[selectedIndex];
+  const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const offPage = selected && !visible.some(item => item.model.key === selected.key);
+
+  function locateSelected() {
+    locateRequest.current = selected.key;
+    setQuery("");
+    setPage(Math.floor(selectedIndex / pageSize));
+  }
+
+  function focusLocated(node: HTMLButtonElement | null) {
+    if (node && locateRequest.current === selectedKey && selectedKey !== null) {
+      locateRequest.current = null;
+      node.focus();
+    }
+  }
 
   return <dialog ref={dialogRef} id={`${idPrefix}-dialog`} className={`${styles.dialog} ${motion.dialogEnter}`} data-export-exclude="true"
-    aria-labelledby={`${idPrefix}-title`} onKeyDown={event => closeDialogFromSearch(event, closeEditor)}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); closeEditor(); }}>
+    aria-labelledby={`${idPrefix}-title`}
+    onCompositionStart={event => {
+      if (canCancel && event.target instanceof Element && event.target.closest("dialog") === event.currentTarget) {
+        composing.current = event.target;
+      }
+    }}
+    onCompositionEnd={event => { if (composing.current === event.target) composing.current = null; }}
+    onBlur={event => { if (composing.current === event.target) composing.current = null; }}
+    onKeyDown={event => {
+      if (canCancel) {
+        if (!(event.target instanceof Element) || event.target.closest("dialog") !== event.currentTarget) return;
+        // Let the IME handle Escape. The following native cancel may arrive after compositionend.
+        imeEscape.current = (event.key === "Escape" || event.code === "Escape") &&
+          (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current === event.target ||
+            (event.repeat && imeEscape.current));
+        if (imeEscape.current) return;
+      }
+      closeDialogFromSearch(event, cancelEditor);
+    }}
+    onKeyUp={event => {
+      if (event.key === "Escape" || event.code === "Escape") imeEscape.current = false;
+    }}
+    onCancel={event => {
+      if (canCancel && event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEditor();
+    }}>
     <header className={styles.header}>
       <h2 id={`${idPrefix}-title`}>{title}</h2>
-      <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={closeEditor}>
+      <button type="button" id={`${idPrefix}-close`} className={styles.iconButton} aria-label="关闭编辑模型" disabled={closeDisabled} onClick={canCancel ? () => cancelEditor("button") : closeEditor}>
         <X size={20} aria-hidden="true" />
       </button>
     </header>
@@ -145,7 +224,7 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
       <section className={styles.list} inert={closeDisabled} aria-label="选择要编辑的模型">
         <label className={styles.search}>
           <Search size={17} aria-hidden="true" />
-          <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label="搜索模型或厂商" placeholder="搜索模型全名、厂商或版本"
+          <input ref={searchRef} id={`${idPrefix}-search`} type="search" aria-label={hasParticipants?"搜索模型、厂商、成员、角色或档位":"搜索模型或厂商"} placeholder={hasParticipants?"搜索名称、成员、角色或档位":"搜索模型全名、厂商或版本"}
             value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
         </label>
         <div className={styles.listToolbar}>
@@ -161,13 +240,14 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
           </nav>}
         </div>
         {filtered.length > 0 ? <ul className={styles.capsules}>
-          {filtered.slice(page * pageSize, (page + 1) * pageSize).map(({ model, nameKey, identityKey, ordinal }) => (
+          {visible.map(({ model, nameKey, identityKey, ordinal }) => (
             <li key={model.key}>
               <button type="button" data-testid={`${idPrefix}-model-${model.key}`} className={`${styles.capsule} ${motion.interactiveCard}`}
+                ref={model.key === selectedKey ? focusLocated : undefined}
                 aria-pressed={model.key === selectedKey} aria-controls={`${idPrefix}-form`} onClick={() => selectModel(model.key)}>
                 <MatrixArtworkContext.Provider value={artwork}>
                   <ModelCapsuleContent name={model.name} provider={model.provider} showProvider={(byName.get(nameKey) ?? 0) > 1}
-                    disambiguation={(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined} />
+                    disambiguation={[model.participantCaption,(byIdentity.get(identityKey) ?? 0) > 1 ? `#${ordinal}` : undefined].filter(Boolean).join(" · ") || undefined} />
                 </MatrixArtworkContext.Provider>
               </button>
             </li>
@@ -175,8 +255,12 @@ export function ModelCapsuleEditor({ idPrefix, title, models, artwork, selectedK
         </ul> : <p className={styles.empty} role="status">{models.length ? "没有匹配的模型。" : "当前没有可编辑的模型。"}</p>}
       </section>
       <section ref={formRef} inert={closeDisabled} aria-busy={closeDisabled} id={`${idPrefix}-form`} className={styles.form} aria-labelledby={`${idPrefix}-form-title`}>
+        {offPage && <button id={idPrefix + "-locate"} type="button" className={styles.locate} onClick={locateSelected}>
+          正在编辑的模型不在本页，定位到该模型
+        </button>}
         <h3 id={`${idPrefix}-form-title`}>{selected?.name ?? "模型设置"}</h3>
         {selected?.provider && <p className={styles.caption}>{selected.provider}</p>}
+        {selected?.participantCaption && <p className={styles.caption}>{selected.participantCaption}</p>}
         {children}
       </section>
     </div>

@@ -1,9 +1,27 @@
 import { sameDocumentValue as sameRankingValue } from "../../shared/document-json";
 import { defaultTaskCostLabel } from "../../shared/ranking-measures";
-import { applyMeasurement } from "../../shared/score-measurement";
+import { evaluationBinding } from "../../shared/evaluation-record";
+import { applyMeasurement, sameMeasurementIdentity } from "../../shared/score-measurement";
 import type { RankedModel, RankingDataset } from "./model-ranking";
+import type { RankingProject } from "../../shared/ranking";
 
 export { sameRankingValue };
+
+/** Check the actual result of a Studio edit, not the row index or the stale page.
+ * The overview is a different surface that explicitly renders the base colors. */
+export function changedCoveredRows(current: RankingProject, proposal: RankingDataset): ReadonlySet<string> {
+  const overrides = current.studioPresentation?.figureStyle?.rowColors;
+  if (!overrides?.length || current.dataset.models === proposal.models) return new Set<string>();
+  const covered = new Set(overrides.map(item => item.id));
+  const bases = new Map(current.dataset.models.flatMap(row =>
+    row.rowId && covered.has(row.rowId) ? [[row.rowId, row.customColor] as const] : []));
+  return new Set(proposal.models.flatMap(row =>
+    row.rowId && bases.has(row.rowId) && row.customColor !== bases.get(row.rowId) ? [row.rowId] : []));
+}
+
+export function changesCoveredColor(current: RankingProject, proposal: RankingDataset): boolean {
+  return changedCoveredRows(current, proposal).size > 0;
+}
 
 function mergeValue<T>(base: T, draft: T, latest: T, label: string): T {
   if (sameRankingValue(base, draft)) return latest;
@@ -64,9 +82,39 @@ function changedMeasurements(base: RankingDataset, edited: RankingDataset, field
   });
 }
 
+function editedResult(before: RankedModel, next: RankedModel) {
+  return before.score !== next.score || before.cost !== next.cost || before.taskMinutes !== next.taskMinutes ||
+    !sameMeasurementIdentity(before, next);
+}
+
+// Guard both save and undo. An unrelated edit (e.g. row color) may still merge.
+function checkEvaluations(base: RankedModel[], edited: RankedModel[], latest: RankedModel[]) {
+  if (base === edited || base === latest) return;
+  const groups = [base, edited, latest];
+  if (!groups.some(rows => rows.some(row => row.originalMeasurement?.evaluation))) return;
+  if (groups.some(rows => rows.some(row => row.originalMeasurement?.evaluation && !row.rowId))) {
+    if (sameRankingValue(base, edited) || sameRankingValue(base, latest)) return;
+    throw new Error("评测记录缺少固定行标识，不能合并并发修改。请先核对原榜。");
+  }
+  const ours = new Map(edited.map(row => [row.rowId, row]));
+  const theirs = new Map(latest.map(row => [row.rowId, row]));
+  for (const row of base) {
+    const draft = ours.get(row.rowId), saved = theirs.get(row.rowId);
+    if (!draft || !saved || !row.rowId) continue;
+    const a = evaluationBinding(draft), b = evaluationBinding(saved);
+    if (sameRankingValue(a, b)) continue;
+    const initial = evaluationBinding(row);
+    if ((editedResult(row, draft) && !sameRankingValue(initial, b)) ||
+        (editedResult(row, saved) && !sameRankingValue(initial, a))) {
+      throw new Error("原始评测记录已变更，不能把旧数值或配置套入新记录。请先核对原榜。");
+    }
+  }
+}
+
 /** A number entered under one heading cannot silently become a measurement of another metric. */
 export function checkMeasurementContext(base: RankingDataset, edited: RankingDataset, latest: RankingDataset): void {
   if (base === latest || base === edited) return;
+  checkEvaluations(base.models, edited.models, latest.models);
   for (const field of ["score", "cost"] as const) {
     const heading = (board: RankingDataset) =>
       (field === "score" ? board.metric : board.costLabel || defaultTaskCostLabel).trim().normalize("NFKC");

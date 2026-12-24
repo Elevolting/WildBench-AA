@@ -1,0 +1,60 @@
+{
+  "title": "合成示例 · OCR 版本记录（口径不同，不作增减比较）",
+  "metric": "文档识别示例分",
+  "source": "合成样例",
+  "sourceUrl": "#",
+  "sortDirection": "desc",
+  "displayOrder": "manual",
+  "models": [
+    {
+      "rowId": "sample-ocr-a",
+      "name": "Quartz v2.1 (max)",
+      "provider": "Synthetic Lab",
+      "score": 0,
+      "cost": 0,
+      "publicApi": null,
+      "endpoint": "ocr-alpha",
+      "serviceTier": "standard",
+      "originalMeasurement": {
+        "score": 82,
+        "cost": null,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "OCR-R",
+          "datasetVersion": "v1.5",
+          "task": "页面文字识别",
+          "date": "2026-01-10",
+          "sampleCount": 24,
+          "modelVersion": "2.1",
+          "reasoningEffort": "max"
+        }
+      }
+    },
+    {
+      "rowId": "sample-ocr-b",
+      "name": "Quartz v2.1 (low)",
+      "provider": "Synthetic Lab",
+      "score": 0,
+      "cost": null,
+      "publicApi": null,
+      "endpoint": "ocr-beta",
+      "serviceTier": "standard",
+      "originalMeasurement": {
+        "score": 0,
+        "cost": null,
+        "source": "合成样例",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "OCR-R",
+          "datasetVersion": "v1.6_full",
+          "task": "页面文字与版面识别",
+          "date": "2026-02-12",
+          "sampleCount": 36,
+          "modelVersion": "2.1",
+          "reasoningEffort": "low"
+        }
+      }
+    }
+  ]
+}

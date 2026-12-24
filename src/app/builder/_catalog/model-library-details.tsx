@@ -1,22 +1,31 @@
+import type { CatalogSelect } from "./participant-member";
 import { useUnsavedWarning } from "../use-unsaved-warning";
 import { changedCatalogField, type CatalogEditGuard } from "./catalog-edit-guard";
-import { canRank, descriptionOverrideFor, isFirstParty, recordSectionIds } from "./model-library-filter";
+import { archivedFallbackRecordNotice, canRank, descriptionOverrideFor, isFirstParty, participantCatalogKind, recordSectionIds } from "../../../shared/catalog/model-library-filter";
+import type { CombinationEvidenceLink } from "./combination-evidence-links";
+import { combinationObservationsForCard } from "../../../shared/catalog/public-combination-observations";
 import { modelBrand } from "../model-brand";
 import { ModelAttributionMark } from "../model-attribution-mark";
-import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
+import { catalogDisplayName, catalogPublisherLabel } from "../../../shared/catalog/catalog-display-name";
 import { modelLineage } from "../model-lineage";
-import { Fragment, useRef, useState, type FormEvent } from "react";
-import { splitModelLabel } from "../model-label";
-import { benchmarksForModel } from "../model-benchmark-library";
-import { ModelBenchmarkPanel } from "../model-benchmark-panel";
-import { relatedOpenRouterEndpoints } from "../openrouter-directory";
+import { Fragment, useState } from "react";
+import { splitModelLabel } from "../../../shared/catalog/model-label";
+import { benchmarksForModel, isEndpointRecord, usageStatisticsForModel } from "../../../shared/catalog/model-benchmark-library";
+import { astraReferenceForCard } from "../../../shared/catalog/astra-standard-observations";
+import { AstraObservationPanel } from "./astra-observation-panel";
+import { AstraArchivedPanel } from "./astra-archived-panel";
+import { EndpointModelReferences, ModelBenchmarkPanel, ModelUsageReferences } from "../model-benchmark-panel";
+import { relatedOpenRouterEndpoints } from "../../../shared/catalog/openrouter-directory";
 import { ArrowLeft, ArrowUpRight, Pencil, Plus } from "lucide-react";
-import { setModelDescriptionOverride, updateCustomModelDescription } from "../custom-models";
-import { modelDescription, type ModelDescriptionOverride, type ModelDescriptionOverrides } from "./model-card-records";
+import { ActionDownload } from "./action-backups";
+import type { ActionFile, ActionSource } from "./action-recovery";
+import { actionSource, prepareAction } from "../custom-models";
+import { modelDescription, type ModelDescriptionOverrides } from "./model-card-records";
+import { descriptionFacts, ModelDescriptionSettings } from "./model-description-settings";
 import { modelColorOverride, saveModelColor, type ModelColorsSnapshot } from "../model-colors";
 import { ModelLibraryRankingAdd } from "../model-library-ranking-add";
-import type { ModelPreset } from "../model-preset-entries";
-import { UNIVERSITY_CATEGORY } from "../university-entries";
+import type { ModelPreset } from "../../../shared/catalog/model-preset-entries";
+import { UNIVERSITY_CATEGORY } from "../../../shared/catalog/university-entries";
 import styles from "../model-library.module.css";
 import motion from "../motion.module.css";
 
@@ -58,7 +67,8 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   const baseColorLabel = baseColorSource === "provider" ? "厂商色" : "通用色";
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [draft, setDraft] = useState<{ original: string | undefined; base: string } | null>(null);
+  const [draft, setDraft] = useState<{ original: string | undefined; base: string; source: ActionSource | null } | null>(null);
+  const [file, setFile] = useState<ActionFile>();
   const [revision, setRevision] = useState(0);
   const original = draft ? draft.original : customColor;
   useUnsavedWarning(Boolean(draft) || pending);
@@ -66,6 +76,7 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   function reset() {
     setError("");
     setDraft(null);
+    setFile(undefined);
     setRevision(value => value + 1);
   }
 
@@ -74,7 +85,10 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
     setPending(true);
     setError("");
     try {
-      await saveModelColor(model, color, original);
+      const next = model.id.startsWith("custom:") ? prepareAction(draft ? draft.source : file?.entry ?? actionSource(model),
+        { kind: "color", color }, file) : undefined;
+      setFile(next);
+      await saveModelColor(model, color, original, next);
       reset();
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
@@ -85,7 +99,7 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
   return <form ref={colorRef} className={styles.modelColorSettings} aria-busy={pending}
     onReset={event => { event.preventDefault(); reset(); }}
     onChange={event => {
-      setDraft(changedCatalogField(event.currentTarget) ? { original, base: draft?.base ?? resolved } : null);
+      setDraft(changedCatalogField(event.currentTarget) ? { original, base: draft?.base ?? resolved, source: draft ? draft.source : file?.entry ?? actionSource(model) } : null);
     }} onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
@@ -102,103 +116,15 @@ function ModelColorSettings({ model, settings, guard: { colorRef } }: { model: M
       {draft && <button id={`${prefix}-detail-color-cancel`} type="reset" className={styles.customToggle}>取消改色</button>}
       {customColor && <button id={`${prefix}-detail-color-reset`} type="button" className={styles.customToggle} onClick={() => write(null)}>恢复{baseColorLabel}</button>}
     </fieldset>
+    {file?.issue && <ActionDownload file={file} />}
     {(error || settings.error) && <p id={`${prefix}-detail-color-error`} role="alert" className={styles.error}>{error || settings.error}</p>}
   </form>;
 }
 
-function ModelDescriptionSettings({ model, override, isCustom, storageError, guard: { formRef, leaveForm: leave } }: {
-  guard: CatalogEditGuard;
-  model: ModelPreset;
-  override: ModelDescriptionOverride | undefined;
-  isCustom: boolean;
-  storageError: string;
-}) {
-  const [editing, setEditing] = useState<{ model: ModelPreset; override: ModelDescriptionOverride | undefined } | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const editButton = useRef<HTMLButtonElement>(null);
-  const { summary, useCase } = modelDescription(model, override);
-
-  const initial = editing && modelDescription(editing.model, editing.override);
-  useUnsavedWarning(dirty || pending);
-
-  function closeEditor() {
-    setEditing(null);
-    setDirty(false);
-    setError("");
-    editButton.current?.focus({ preventScroll: true });
-  }
-
-  async function saveDescription(description: ModelDescriptionOverride | null) {
-    if (!editing || pending) return;
-    setPending(true);
-    setError("");
-    try {
-      if (isCustom && description) {
-        await updateCustomModelDescription(editing.model, description);
-      } else {
-        await setModelDescriptionOverride(editing.model.id, description, editing.override);
-      }
-      closeEditor();
-    } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const fields = new FormData(event.currentTarget);
-    const nextSummary = String(fields.get("summary") ?? "").trim();
-    const nextUseCase = String(fields.get("useCase") ?? "").trim();
-    const defaults = modelDescription(model, undefined);
-    const description = {
-      summary: isCustom || nextSummary !== (defaults.summary ?? "") ? nextSummary : undefined,
-      useCase: isCustom || nextUseCase !== (defaults.useCase ?? "") ? nextUseCase : undefined,
-    };
-    void saveDescription(description.summary === undefined && description.useCase === undefined ? null : description);
-  }
-
-  return <section aria-label="模型简介" onKeyDown={event => {
-    if (!editing || event.key !== "Escape" || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!pending) leave(closeEditor);
-  }}>
-    {(summary || useCase) && <dl className={styles.detailFacts}>
-      {useCase && <><dt>用途</dt><dd id={`${prefix}-detail-use-case`}>{useCase}</dd></>}
-      {summary && <><dt>简介</dt><dd id={`${prefix}-detail-summary`}>{summary}</dd></>}
-    </dl>}
-    <div className={styles.controls}>
-      <button ref={editButton} id={`${prefix}-description-edit`} type="button" className={styles.customToggle}
-        aria-expanded={Boolean(editing)} aria-controls={editing ? `${prefix}-description-form` : undefined}
-        aria-disabled={pending} onClick={() => {
-          if (pending) return;
-          if (editing) leave(closeEditor);
-          else setEditing({ model, override });
-        }}><Pencil size={15} aria-hidden="true" /> 编辑简介</button>
-    </div>
-    {editing && <form ref={formRef} id={`${prefix}-description-form`} className={`${styles.customForm} ${motion.detailReveal}`} aria-busy={pending}
-      onChange={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} onSubmit={handleSubmit}>
-      <label htmlFor={`${prefix}-description-use-case`}>用途</label>
-      <input id={`${prefix}-description-use-case`} name="useCase" defaultValue={initial?.useCase} disabled={pending} autoFocus />
-      <label htmlFor={`${prefix}-description-summary`}>简介</label>
-      <textarea id={`${prefix}-description-summary`} name="summary" rows={3} defaultValue={initial?.summary} disabled={pending} />
-      <div className={styles.controls}>
-        <button type="submit" id={`${prefix}-description-save`} className={styles.customToggle} disabled={pending || Boolean(storageError)}>保存简介</button>
-        {editing.override && <button type="button" id={`${prefix}-description-reset`} className={styles.customToggle}
-          disabled={pending || Boolean(storageError)} onClick={() => leave(() => void saveDescription(null))}>恢复默认</button>}
-        <button type="button" id={`${prefix}-description-cancel`} className={styles.customToggle} disabled={pending} onClick={() => leave(closeEditor)}>取消</button>
-      </div>
-      {(error || storageError) && <p role="alert" className={styles.error}>{error || storageError}</p>}
-    </form>}
-  </section>;
-}
-
-export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, guard, removed, variantId, onVariant }: {
+export function ModelLibraryDetails({ card, settings, onBack, onSelect, participantOnly=false, onEdit, guard, removed, variantId, onVariant, evidenceLinks=[], onEvidence, evidenceCurrent }: {
+  evidenceCurrent?:()=>boolean;
+  evidenceLinks?:readonly CombinationEvidenceLink[];
+  onEvidence?:(link:CombinationEvidenceLink)=>void;
   variantId: string;
   onVariant: (id: string) => void;
   guard: CatalogEditGuard;
@@ -206,7 +132,8 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
   card: CatalogCard;
   settings: ModelColorsSnapshot & { descriptions: ModelDescriptionOverrides };
   onBack: () => void;
-  onSelect: ((model: ModelPreset) => void) | null;
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   onEdit: (model: ModelPreset) => void;
 }) {
   const { model: parent, category, categoryLabel } = card;
@@ -214,12 +141,28 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
   const variant = family?.variants.find(item => item.id === variantId);
   const model = variant ?? family?.base ?? parent;
   const selectable = !family || Boolean(variant || family.base);
+  const astraReference = astraReferenceForCard(category, parent, variantId);
+  const hasRunMode = astraReference?.generation === "6.3";
+  const familyLabel = hasRunMode ? "推理档位与运行模式" : "思考强度";
   const details = model.details;
   const isUniversity = category === UNIVERSITY_CATEGORY;
+  const combinationRefs = isUniversity ? [] : combinationObservationsForCard(model);
+  const fallbackContext = !removed ? archivedFallbackRecordNotice(category,model) : "";
+  // The current catalogue can report whether it has an exact association, not whether a model ever ran in a combination.
+  const showCombinationAvailability = !removed && selectable && !!participantCatalogKind(category) &&
+    (isFirstParty(model) || isFirstParty(parent) || Boolean(astraReference));
   const lineage = isUniversity ? [] : modelLineage(model);
   const references = model.references ?? parent.references;
   const endpoints = references?.endpoints ?? (isUniversity || recordSectionIds.has(category) ? [] : relatedOpenRouterEndpoints(model));
-  return <section id={`${prefix}-details`} className={`${styles.details} ${motion.detailReveal}`} aria-labelledby={`${prefix}-detail-title`}>
+  return <section id={`${prefix}-details`} className={`${styles.details} ${motion.detailReveal}`} aria-labelledby={`${prefix}-detail-title`}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 ||
+          !(event.target instanceof Element) || event.target.closest("dialog") !== event.currentTarget.closest("dialog") ||
+          event.target.closest("input, textarea, select, [contenteditable=true], [role=combobox]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) guard.leave(onBack);
+    }}>
     <div className={styles.detailToolbar}>
       <button id={`${prefix}-detail-back`} type="button" className={styles.customToggle} onClick={() => guard.leave(onBack)}><ArrowLeft size={16} /> 返回预设库</button>
       {category === "custom" && <span className={styles.sourceBadge}>自建卡</span>}
@@ -228,16 +171,25 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
       <ModelAttributionMark model={model} size={36} />
       <div><h2 id={`${prefix}-detail-title`}>{catalogDisplayName(variant ?? parent)}</h2><p>{!isUniversity && `${catalogPublisherLabel(model)} · `}{categoryLabel}{modelBrand(model).sourceOnly && " · Hugging Face 来源标"}</p></div>
     </div>
-    {family && <div className={styles.efforts} role="group" aria-label="思考强度">
-      <strong>思考强度</strong>
+    {family && <div className={styles.efforts} role="group" aria-label={familyLabel}>
+      <strong>{familyLabel}</strong>
       {family.base && <button type="button" className={motion.interactivePill} aria-pressed={!variant} onClick={() => { if (variant) guard.leave(() => onVariant("")); }}>基础卡</button>}
-      {family.variants.map(item => <button type="button" key={item.id} data-testid={`model-effort-${item.id}`}
+      {family.variants.map(item => {
+        const effort = splitModelLabel(item.name).effort;
+        const sameTier = family.variants.filter(other => splitModelLabel(other.name).effort.toLowerCase() === effort.toLowerCase());
+        const label = sameTier.length > 1 ? `${effort} · ${sameTier.indexOf(item) + 1}` : effort;
+        return <button title={item.name} type="button" key={item.id} data-testid={`model-effort-${item.id}`}
         className={motion.interactivePill}
-        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{splitModelLabel(item.name).effort}</button>)}
+        aria-pressed={item.id === variantId} onClick={() => { if (item.id !== variantId) guard.leave(() => onVariant(item.id)); }}>{label}{hasRunMode && effort.toLowerCase() === "persistent" && "（运行模式）"}</button>;
+      })}
     </div>}
     {removed && <p role="alert" id={`${prefix}-removed`} className={styles.error}>此卡已更名或移除。请复制需要的内容后返回列表。</p>}
-    <ModelDescriptionSettings key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
-      isCustom={category === "custom"} storageError={settings.error} />
+    {participantOnly || category === "public-combination" ?
+      <section aria-label="模型简介">{descriptionFacts(modelDescription(model, category === "public-combination" ?
+        undefined : descriptionOverrideFor(settings.descriptions, model.id)), prefix)}</section> :
+      <ModelDescriptionSettings prefix={prefix} key={model.id} guard={guard} model={model} override={descriptionOverrideFor(settings.descriptions, model.id)}
+        isCustom={category === "custom"} page={!onSelect && !removed} storageError={settings.error} />}
+    {fallbackContext && <p className={styles.notice} id={`${prefix}-fallback-context`} role="note">{fallbackContext}</p>}
     {references?.releases?.length ? <details className={`${styles.measurements} ${motion.detailsDisclosure}`} id="studio-model-release-links">
       <summary>发布记录 · {references.releases.length}</summary>
       <ul>{references.releases.map(release => <li key={release.id}>
@@ -253,9 +205,14 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
         <span>{endpoint.details?.purpose}</span>
         <dl className={styles.detailFacts}>{endpoint.details?.facts?.map(({ label, value }) => <Fragment key={JSON.stringify([label, value])}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>
         <a href={endpoint.details?.sourceUrl} target="_blank" rel="noopener noreferrer">OpenRouter 端点资料</a>
+        <EndpointModelReferences endpoint={endpoint} />
       </details></li>)}</ul>
     </details>}
-    {!selectable && <p>选择一个思考档位，即可查看对应成绩或将它加入榜单。</p>}
+    {astraReference && <>
+      <AstraObservationPanel source={astraReference} className={styles.measurements} />
+      <AstraArchivedPanel source={astraReference} className={styles.measurements} />
+    </>}
+    {!selectable && <p>选择一个{hasRunMode ? "配置" : "思考档位"}，即可查看对应成绩或将它加入榜单。</p>}
     {selectable && <Fragment key={`details:${model.id}`}>
     {lineage.length > 0 && <section className={styles.measurements} id="studio-model-base-lineage">
       <h3>基座模型</h3>
@@ -273,20 +230,42 @@ export function ModelLibraryDetails({ card, settings, onBack, onSelect, onEdit, 
       {details?.facts?.map(({ label, value }) => <Fragment key={JSON.stringify([label, value])}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       {details?.sourceUrl && <><dt>来源</dt><dd>
         <a id={`${prefix}-detail-source`} href={details.sourceUrl} target="_blank" rel="noopener noreferrer">
-          {isUniversity ? "学校官网" : isFirstParty(model) ? "官方页面" : category === "custom" ? "打开来源" : "查看来源"} <ArrowUpRight size={14} />
+          {isUniversity ? "学校官网" : isFirstParty(model) ? "官方页面" : category === "custom" ? "打开作者登记来源" : "查看来源"} <ArrowUpRight size={14} />
         </a>
       </dd></>}
       {details?.relatedSources?.map(link => <Fragment key={link.url}><dt>补充来源</dt><dd>
         <a href={link.url} target="_blank" rel="noopener noreferrer">{link.label} <ArrowUpRight size={14} /></a>
       </dd></Fragment>)}
     </dl>
-    {!isUniversity && <ModelBenchmarkPanel records={benchmarksForModel(model)} />}
-    {canRank(category) && <ModelColorSettings key={model.id} model={model} settings={settings} guard={guard} />}
+    {!onSelect && !participantOnly && !removed && onEvidence && evidenceLinks.length>0 && <section className={styles.measurements} aria-label="站内已核目录关联">
+      <h3>{category==="public-combination"?"查看已核成员资料":"查看关联组合资料"}</h3>
+      <p>只打开本地目录卡，不选用配置或写入作品。未核的成员与档位不提供跳转。</p>
+      <ul>{evidenceLinks.map(link=><li key={link.parent.id+":"+link.variantId}>
+        <button type="button" className={styles.customToggle} data-catalog-evidence-target={link.variantId||link.parent.id}
+          onClick={()=>guard.leave(()=>onEvidence(link),evidenceCurrent)}>{link.view==="objects"?"查看成员资料：":"查看组合资料："}{link.label}</button>
+      </li>)}</ul>
+    </section>}
+    {(combinationRefs.length > 0 || showCombinationAvailability) && <section className={styles.measurements} aria-label="关联公开组合参考">
+      <h3>关联公开组合参考 · {combinationRefs.length || "暂无"}</h3>
+      {combinationRefs.length ? <>
+        <p>以下为公开组合聚合或动态路由参考，非已绑定的单次实测。成绩属于组合，不代表本成员单项测量。可在评测记录库查同名公开组合卡。</p>
+        <ul>{combinationRefs.map(record => <li key={record.id}>
+          <strong>{record.name}</strong><span>AA Coding Agent Index v2.1 · 核验 {record.checked}</span>
+          <span>{record.caveat}</span>
+          <a href={record.sourceUrl} target="_blank" rel="noopener noreferrer">查看组合评测原页</a>
+        </li>)}</ul>
+      </> : <p>当前目录暂无与所选卡明确关联的公开组合参考；实际组合测次、运行构建及端点未核。不表示该配置从未参与组合。</p>}
+    </section>}
+    {!isUniversity && <ModelBenchmarkPanel records={benchmarksForModel(model)} independentCard={category === "custom"}
+      scope={isEndpointRecord(model) ? "endpoint" : "model"} />}
+    {!isUniversity && <ModelUsageReferences records={usageStatisticsForModel(model)} />}
+    {!isUniversity && isEndpointRecord(model) && <EndpointModelReferences endpoint={model} />}
+    {!participantOnly && canRank(category) && <ModelColorSettings key={model.id} model={model} settings={settings} guard={guard} />}
     {!removed && canRank(category) && (onSelect || category === "custom") && <div className={styles.controls}>
-      {category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onEdit(model))}><Pencil size={15} /> 编辑自建卡</button>}
-      {onSelect && <button id={`${prefix}-detail-use`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onSelect(model))}><Plus size={15} /> 使用此预设</button>}
+      {!participantOnly && category === "custom" && <button id={`${prefix}-detail-edit`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => onEdit(model))}><Pencil size={15} /> 编辑自建卡</button>}
+      {onSelect && <button id={`${prefix}-detail-use`} type="button" className={styles.customToggle} onClick={() => guard.leave(() => participantOnly?onSelect(model,{category,effort:variant?splitModelLabel(variant.name).effort||null:null}):onSelect(model))}><Plus size={15} /> 使用此预设</button>}
     </div>}
-    {canRank(category) && !onSelect && <ModelLibraryRankingAdd key={`add-${model.id}`} model={model} removed={removed} guard={guard} />}
+    {!participantOnly && canRank(category) && !onSelect && <ModelLibraryRankingAdd key={`add-${model.id}`} model={model} removed={removed} guard={guard} />}
     </Fragment>}
     {guard.confirmation}
   </section>;

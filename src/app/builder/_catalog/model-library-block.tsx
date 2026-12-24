@@ -1,18 +1,20 @@
+import type { CatalogSelect } from "./participant-member";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ArrowUpRight, Info, Trash2 } from "lucide-react";
-import { dateLabels, type CatalogItem, type Subgroup } from "../catalog-browse-groups";
-import { catalogDisplayName, catalogPublisherLabel } from "../catalog-display-name";
+import { dateLabels, type CatalogItem, type Subgroup } from "../../../shared/catalog/catalog-browse-groups";
+import { catalogDisplayName, catalogPublisherLabel } from "../../../shared/catalog/catalog-display-name";
 import { modelDescription, type ModelDescriptionOverrides } from "./model-card-records";
-import { historicalAverage } from "../historical-model-library";
+import { historicalAverage } from "../../../shared/catalog/historical-model-library";
 import { ModelAttributionMark, visibleBasePublishers } from "../model-attribution-mark";
 import { modelBrand } from "../model-brand";
 import { ModelCapsuleMark } from "../model-capsule-editor";
 import { resolveModelBrandColor, type ModelColorsSnapshot } from "../model-colors";
-import { splitModelLabel } from "../model-label";
-import { canRank, descriptionOverrideFor } from "./model-library-filter";
+import { observationFamily } from "../../../shared/catalog/astra-standard-observations";
+import { splitModelLabel } from "../../../shared/catalog/model-label";
+import { canRank, descriptionOverrideFor } from "../../../shared/catalog/model-library-filter";
 import { modelLineage } from "../model-lineage";
-import type { ModelPreset } from "../model-preset-entries";
-import { UNIVERSITY_CATEGORY, universityByName, type UniversityEntry } from "../university-entries";
+import type { ModelPreset } from "../../../shared/catalog/model-preset-entries";
+import { UNIVERSITY_CATEGORY, universityByName, type UniversityEntry } from "../../../shared/catalog/university-entries";
 import { UniversityCardLabel } from "../university-card-label";
 import capsuleStyles from "../model-capsule-editor.module.css";
 import styles from "../model-library.module.css";
@@ -67,7 +69,20 @@ export function createCatalogObserver() {
   };
 }
 
-export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, colors, descriptions, onSelect, onDetail, onDelete, initialCard }: {
+// A publisher block can contain up to 24 small groups. Building a separate
+// heading + CSS grid for each offscreen group dominates layout when clearing a
+// search. Reserve the same rows at each responsive width until intersection.
+// Keep native headings/grid for single groups, the picker and mixed school sizes.
+function reserveBlock(groups: readonly Subgroup[]) {
+  if (groups.length < 2 || groups.some(({ items }) => items[0]?.category === UNIVERSITY_CATEGORY)) return;
+  const rows = (columns: number) => groups.reduce((n, group) => n + Math.ceil(group.items.length / columns), 0);
+  return {
+    "--rows-1": rows(1), "--rows-2": rows(2), "--rows-3": rows(3), "--rows-4": rows(4),
+    "--headings": groups.filter(group => group.label).length,
+  } as CSSProperties;
+}
+
+export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, colors, descriptions, onSelect, participantOnly=false, onDetail, onDelete, initialCard }: {
   observe: ReturnType<typeof createCatalogObserver>;
   initialCard: string | null;
   scrollRoot: RefObject<HTMLDivElement | null> | null;
@@ -75,7 +90,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
   showDate: boolean;
   colors: ModelColorsSnapshot["colors"];
   descriptions: ModelDescriptionOverrides;
-  onSelect: ((model: ModelPreset) => void) | null;
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   onDetail: (model: ModelPreset, section: string, trigger: string) => void;
   onDelete: (model: ModelPreset) => void;
 }) {
@@ -118,7 +134,7 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     const base = basePublishers.length ? modelLineage(model).find(item => item.publisher === basePublishers[0]) : undefined;
     return <li key={category + ":" + model.id} className={styles.modelItem}>
       <button type="button" className={`${onSelect ? styles.pickerCapsule : styles.model} ${motion.interactiveCard}`} data-testid={mainId} data-catalog-card={model.id} data-university={university ? "" : undefined}
-        onClick={() => onSelect && !model.family && canRank(category) ? onSelect(model) : onDetail(model, category, mainId)}>
+        onClick={() => onSelect && !model.family && canRank(category) ? (participantOnly?onSelect(model,{category,effort:null}):onSelect(model)) : onDetail(model, category, mainId)}>
         {onSelect ? <CatalogPickerContent model={model} descriptions={descriptions} university={university} /> : <>
           <span className={styles.cardMark}><ModelAttributionMark model={model} size={university ? 33 : 28} /></span>
           {university ? <UniversityCardLabel university={university} /> : <>
@@ -129,7 +145,7 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
             </span>
             <span className={styles.cardContent}>
               <strong>{catalogDisplayName(model)}</strong>
-              {model.family && <small className={styles.effortCount}>{model.family.variants.length} 个思考档位</small>}
+              {model.family && <small className={styles.effortCount}>{observationFamily(category, model) === "6.3" ? "5 个推理档位 · 1 种运行模式" : `${model.family.variants.length} 个思考档位`}</small>}
               {category === "custom" && <small>自建卡</small>}
               {base && <small>基座 {base.repo.split("/").at(-1)}{basePublishers.length > 1 ? " 等" : ""}</small>}
               {average !== undefined && <span className={styles.historical} title="Hugging Face Open LLM Leaderboard v2 · 2025-03-20 快照 · 0–100">
@@ -151,7 +167,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     </li>;
   }
 
-  const mounted = !renderCards && size ? groups.slice(0, 1) : groups;
+  const reserve = !renderCards && !size && !scrollRoot ? reserveBlock(groups) : undefined;
+  const mounted = !renderCards && (size || reserve) ? groups.slice(0, 1) : groups;
   return <div ref={list} className={styles.modelBlock} data-mounted={renderCards ? "" : undefined}
     style={!renderCards && size ? { height: size.height } : undefined}
     onFocus={() => setFocused(true)}
@@ -165,8 +182,8 @@ export function CatalogModelBlock({ observe, scrollRoot, groups, showDate, color
     {mounted.map(({ items, label }, groupIndex) => {
       const dimensions: CSSProperties & { "--card-count": number } = { "--card-count": size ? 1 : items.length };
       return <Fragment key={label}>
-        {label && <h4 className={styles.subgroup}>{label}</h4>}
-        <ul style={renderCards ? undefined : dimensions} data-schools={items[0]?.category === UNIVERSITY_CATEGORY || undefined}>
+        {label && !reserve && <h4 className={styles.subgroup}>{label}</h4>}
+        <ul className={reserve ? styles.blockReserve : undefined} style={reserve ?? (renderCards ? undefined : dimensions)} data-schools={items[0]?.category === UNIVERSITY_CATEGORY || undefined}>
           {renderCards ? items.map(renderItem) : items.slice(0, scrollRoot && !size ? items.length : 1).map(({ model }, index) =>
             <li key={model.id} aria-hidden={index !== 0 || groupIndex !== 0 || undefined} className={styles.blockPlaceholder}>
               {groupIndex === 0 && index === 0 && <button type="button" className={styles.blockFocus}

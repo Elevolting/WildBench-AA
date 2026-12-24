@@ -9,6 +9,7 @@ import { PasteNumberFormatField } from "./paste-number-format";
 import { PasteScoreMappingField, usePasteError, usePasteScoreMapping } from "./paste-score-mapping";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import styles from "./builder.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import motion from "./motion.module.css";
 
 interface PasteDraft {
@@ -188,7 +189,7 @@ export function RankingPaste({
     }
   }
 
-  return <section className={styles.editorSection}>
+  return <section className={fieldStyles.editorSection}>
     <h3>
       <span>{copy.title}</span>
       <button type="button" id={copy.toggleId} className={styles.chipBtn} aria-expanded={open} onClick={() => change({ open: !open })}>
@@ -201,7 +202,7 @@ export function RankingPaste({
     </p>}
     {error.message && <p id={error.id} className={styles.error} role="alert">{error.message}</p>}
     {open && <div className={`${motion.stackedContent} ${motion.detailReveal}`} aria-busy={pending}>
-      <textarea id={`${prefix}-paste-input`} className={styles.pasteBox} value={text} aria-label="粘贴表格"
+      <textarea id={`${prefix}-paste-input`} className={fieldStyles.pasteBox} value={text} aria-label="粘贴表格"
         aria-invalid={error.errorFor("input") ? true : undefined} aria-describedby={error.errorFor("input")}
         onChange={event => edit({ text: event.target.value })} placeholder={copy.placeholder} />
       <PasteNumberFormatField id={`${prefix}-paste-number-format`} value={format} onChange={format => edit({ format })} />
@@ -210,7 +211,7 @@ export function RankingPaste({
         columnError={error.errorFor("score-column")} directionError={error.errorFor("score-column-direction")}
         onChange={column => { score.choose(column); error.clear(); }}
         onDirection={direction => { score.chooseDirection(direction); error.clear(); }} />}
-      <div className={styles.toolRow}>
+      <div className={fieldStyles.toolRow}>
         <button type="button" className={styles.chipBtn} id={`${copy.actionId}-replace`} disabled={pending} onClick={() => submit("replace")}>{copy.replace}</button>
         <button type="button" className={styles.chipBtn} id={`${copy.actionId}-append`} disabled={pending} onClick={() => submit("append")}>{copy.append}</button>
         {text && <button id={`${prefix}-paste-clear`} type="button" className={styles.chipBtn}

@@ -4,7 +4,7 @@ import { nativeValue, type ComparisonProps } from "./studio/_matrix/matrix-compa
 import { toolsSuffix, type PosterBarScores } from "./studio/_matrix/matrix-poster-layout";
 import type { MatrixPosterSettings } from "./matrix-store";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import styles from "./builder.module.css";
+import matrixStyles from "./studio/_matrix/matrix-presentation.module.css";
 
 interface PosterBarBandsProps {
   order: readonly number[];
@@ -89,14 +89,14 @@ export function PosterVerticalBars({ spec, dark, rowColors, protagonistIndex, co
           {enhanced !== null && base !== null && !extension && enhanced !== base &&
             <span aria-hidden="true" style={{ position: "absolute", ...barStyle, bottom: enhancedEndpoint, height: 2, background: accent }} />}
           {value === 0 && <span aria-hidden="true" style={{ position: "absolute", bottom: baseline - 2, left: 0, right: 0, marginInline: "auto", width: 5, height: 5, borderRadius: "50%", background: color }} />}
-          <div className={styles.posterBarLabel} style={{ bottom: scoreBottom, color: value === null ? "var(--muted)" : undefined }}>
+          <div className={matrixStyles.posterBarLabel} style={{ bottom: scoreBottom, color: value === null ? "var(--muted)" : undefined }}>
             {enhancedLabel && caption && <span data-poster-overlay-caption title={enhancedMeasure?.label}>{caption}</span>}
             <strong data-poster-score>{enhancedLabel ?? label}</strong>
             {enhancedLabel && base !== null && !baseLabelInside && <small data-poster-base-score>{label} 基础</small>}
           </div>
-          {enhancedLabel && base !== null && baseLabelInside && <span data-poster-base-score className={styles.posterBaseLabel}
+          {enhancedLabel && base !== null && baseLabelInside && <span data-poster-base-score className={matrixStyles.posterBaseLabel}
             style={{ bottom: drawLogo ? logoBottom - 15 : top - 15 }}>{label}</span>}
-          {drawLogo && <span data-poster-top-logo data-poster-logo-inside={logoInside} className={styles.posterLogo} style={{ bottom: logoBottom }}>
+          {drawLogo && <span data-poster-top-logo data-poster-logo-inside={logoInside} className={matrixStyles.posterLogo} style={{ bottom: logoBottom }}>
             <ModelAttributionMark model={row} size={logoSize} />
           </span>}
         </div>

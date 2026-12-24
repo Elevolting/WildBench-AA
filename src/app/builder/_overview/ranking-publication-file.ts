@@ -1,3 +1,7 @@
+import { participantNameFor } from "../../../shared/participant-display";
+import { competitionRanks } from "../../../shared/ranking";
+import { defaultTaskCostLabel } from "../../../shared/ranking-measures";
+import { hasParticipantBinding } from "../../../shared/score-measurement";
 import type { PublishedView, RankingFile } from "../../../shared/ranking";
 import { defaultPresentation } from "../../../shared/ranking-presentation";
 import { assignLegacyRowIds } from "../leaderboard-store";
@@ -23,6 +27,9 @@ export function publicationView({ activeTab, chart }: Pick<Publication, "activeT
 export function rankingPublicationFile(view: Publication): RankingFile {
   const { sorted, comparison, customColors, xScaleMode, yBaselineMode, labelPreference } = view;
   const dataset = assignLegacyRowIds(publicationDataset(view.dataset, sorted));
+  if (dataset.models.some(hasParticipantBinding)) {
+    throw new TypeError("当前发布范围含参评配置或其历史绑定，旧发布 JSON 无法安全剥离私有端点和配置。请使用明确的本地完整备份，不要公开分享完整文件。");
+  }
   const providers = new Set(dataset.models.flatMap(model => [model.provider, modelBrand(model).colorProvider]));
   const colors = Object.fromEntries(Object.entries(customColors).filter(([provider]) => providers.has(provider)));
   const publishedView = publicationView(view);
@@ -41,6 +48,34 @@ export function rankingPublicationFile(view: Publication): RankingFile {
       footerMode: view.showSource ? "show" : "export-hide",
     },
   };
+}
+
+/** A local, read-only publication projection. Do not use it for editing, restoring,
+ * server publication, or importing a verified evaluation. The public format has no
+ * private configuration or original measurement slots; references are opt-in elsewhere. */
+export function publicCombinationRankingFile(view: Publication) {
+  const {sorted, dataset, comparison} = view;
+  const selected = publicationDataset(dataset, sorted).models;
+  if (!selected.some(hasParticipantBinding)) throw new TypeError("当前名单没有参评配置，请使用普通发布文件。");
+  const displayName = participantNameFor(dataset.models);
+  const ids = sorted.map(row => "p" + (row.sourceIndex + 1));
+  if(new Set(ids).size !== ids.length) throw new TypeError("发布名单有重复记录，请重新选择。");
+  const direction = dataset.sortDirection ?? "desc", ranks = competitionRanks(selected,direction);
+  const rows = selected.map((row, index) => ({
+    id: ids[index], name: row.name, label: row.participant ? displayName(row) : row.name,
+    provider: row.provider,
+    composition: row.participant ? {mode:row.participant.mode,displayName:row.participant.displayName,
+      members:row.participant.members.map(m=>({kind:m.kind,name:m.name,role:m.role,version:m.version,
+        effort:m.effort,serviceTier:m.serviceTier}))} : null,
+    historicalBindingWithheld: !row.participant && hasParticipantBinding(row),
+    score:row.score, cost:row.cost, rank:ranks.get(row.score),
+  }));
+  const left=ids[comparison.leftIndex],right=ids[comparison.rightIndex];
+  const pk=comparison.canCompare&&(comparison.hasPicks||publicationView(view)==="compare")&&left&&right&&left!==right ? {left,right}:null;
+  return {type:"wildbench-public-ranking" as const,version:1 as const,readOnly:true as const,
+    title:dataset.title,metric:{label:dataset.metric,better:direction==="asc"?"lower":"higher"},
+    secondaryMetric:{label:dataset.costLabel??defaultTaskCostLabel},
+    valueStatus:"作者登记值；未独立核验" as const,rows,pk,citations:[]};
 }
 
 export function publicationQuery(project: RankingFile, boardId: string): Record<string, string> {

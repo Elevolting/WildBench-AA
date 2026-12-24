@@ -5,15 +5,14 @@
 .selectionPanel label { display: flex; gap: 8px; align-items: center; min-height: 26px; }
 .selectionPanel button { text-align: left; color: var(--accent); cursor: pointer; }
 .selectionPanel > input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
-.content { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 16px 0 48px; }
-.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
+.dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
 .navigation {
   display: grid;
-  gap: 12px;
-  padding: 14px;
+  gap: var(--editor-gap);
+  padding: var(--editor-gap);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-subtle, #fafbfe);
+  border-radius: var(--ui-card-radius);
+  background: var(--surface-subtle);
   box-shadow: var(--shadow-xs);
 }
 .groupPicker, .releasePicker, .navGroup {
@@ -26,33 +25,28 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--soft-line);
 }
-.navigation button {
+:is(.navigation, .groupPicker) button {
   border: 1px solid transparent;
-  border-radius: 8px;
-  min-height: 34px;
+  border-radius: var(--ui-radius);
+  min-height: var(--ui-tool-height);
   padding: 6px 12px;
   color: var(--ink-secondary);
-  font-size: 13px;
+  font: var(--ui-control-font);
   overflow-wrap: anywhere;
   text-align: start;
-  font-weight: 500;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
-.navigation button:hover { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
-.navigation button:active { transform: scale(0.98); }
-.groupPicker button { border-color: var(--line); background: var(--surface); }
+:is(.navigation, .groupPicker) button:hover { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
+:is(.navigation, .groupPicker) button:active { transform: scale(0.98); }
+.groupPicker button { border-color: var(--action-edge); background: var(--action-fill); }
 .groupPicker button span { margin-inline-start: 4px; font-size: 0.88em; font-variant-numeric: tabular-nums; opacity: 0.72; }
-.groupPicker button[aria-pressed="true"] {
-  background: #171a24;
-  color: var(--surface);
-  border-color: #171a24;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
-}
-.releasePicker button[aria-pressed="true"], .navGroup button[aria-current="true"] {
+.groupPicker button[aria-pressed="true"],
+.releasePicker button[aria-pressed="true"],
+.navGroup button[aria-current="true"] {
   background: var(--accent-tint);
+  color: var(--selected-ink);
   border-color: #d5c2ff;
-  color: #5b21b6;
   font-weight: 600;
 }
 .card {
@@ -64,6 +58,15 @@
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
+.card.styleSample {
+  min-height: auto;
+  padding-bottom: 8px;
+  font-family: var(--body-face);
+  font-size: 16px;
+}
+.styleSample .plot { height: 265px; }
+.styleSample .cardHead { padding: 12px; margin-bottom: 10px; }
+.styleSample .seriesLegend { padding-inline: 12px; }
 .card[data-theme="dark"] { --svg-logo-backplate: #fff; }
 .cardHead {
   display: flex;
@@ -78,28 +81,56 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font: 500 clamp(20px, 2vw, 24px)/1.333 var(--heading-face);
+  font: 500 var(--gallery-title-size, clamp(20px, 2vw, 24px))/1.333 var(--heading-face);
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .cardHead h2 {
+  font-size: calc(var(--figure-size) + 8px);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) .cardHead h2 {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) :is(.cardHead p, .source) {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) :is(.cardHead p, .source) {
+  font-weight: var(--figure-weight);
+}
 .cardHead h2 > span { width: 11px; height: 11px; flex: 0 0 11px; background: var(--accent); border-radius: 1px; }
 .cardHead p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.cardHeadTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cardHeadTools :is(button, select) { min-height: 36px; }
+.cardImageError {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-danger-line);
+  border-radius: 8px;
+  background: var(--ui-control, #fef2f2);
+  color: var(--ui-danger);
+  font: 500 13px/1.55 var(--font-suisse-intl);
+  overflow-wrap: anywhere;
+}
 .cardBody { min-width: 0; padding: 18px 6px 12px; }
 .card :global(.recharts-tooltip-wrapper) [data-testid="builder-chart-tooltip"] { background: var(--surface); color: var(--ink); }
+.rowDelete { white-space: nowrap; }
+.jsonEditorPanel th[data-break-before-heading] { white-space: nowrap; }
+.jsonEditorPanel td:has(> input[type="text"], > select) { min-width: 7rem; }
+.jsonEditorPanel td:first-child:has(> input) { min-width: 13rem; }
 .jsonEditorPanel table :is(input[type="text"], select) { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .jsonEditorPanel :is(section, fieldset, label) { min-width: 0; }
 .jsonEditorPanel {
+  --tool-height: 36px;
   grid-template-columns: minmax(0, 1fr);
-  margin: 0 20px 14px;
-  padding: 14px;
+  padding: clamp(10px, 2vw, 16px);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--control);
+  border-radius: 12px;
+  background: var(--surface-subtle);
   display: grid;
-  gap: 10px;
+  gap: 14px;
 }
+.jsonEditorPanel .groupPicker button { min-height: var(--tool-height); text-align: center; }
 .jsonEditorPanel textarea {
   width: 100%;
   min-height: 220px;
@@ -123,19 +154,41 @@
 .source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; color: var(--muted); border-top: 1px solid var(--soft-line); font-size: 12px; overflow-wrap: anywhere; }
 .source a { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-secondary); text-underline-offset: 3px; text-decoration: underline; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 15px; padding: 3px 21px 0; font-size: 12px; color: var(--muted); }
-.controls label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.controls label, .metricCaption { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.metricCaption { min-inline-size: 0; overflow-wrap: anywhere; }
 .controls button { cursor: pointer; }
 .controls button[aria-pressed="true"] { font-weight: 650; box-shadow: inset 0 0 0 1px currentColor; }
 .controls button, .controls select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--control); color: var(--ink); }
 .seriesLegend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 2px 20px 8px; }
 .seriesLegend button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; border: 1px solid transparent; border-radius: 5px; color: var(--ink-secondary); font-size: 13px; cursor: pointer; }
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"]) .seriesLegend button {
+  font-family: var(--body-face);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) .seriesLegend button {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) .seriesLegend button {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style] .seriesLegend button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.card[data-figure-style] .seriesLegend button > :is(svg, span, img) { flex-shrink: 0; }
 .seriesLegend button:hover { background: var(--control); }
 .seriesLegend button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--control); font-weight: 650; }
 .seriesLegend button span { width: 8px; height: 8px; border-radius: 50%; }
 .plotKey { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 5px 20px; color: var(--muted); font-size: 12px; }
+.boxAxisTitle { margin: 8px 20px 0; color: var(--ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.boxAxisTitle small { display: block; color: var(--muted); font-size: 12px; }
 .areaKey { width: 16px; height: 10px; background: rgba(144, 238, 144, 0.25); border: 1px solid rgba(144, 238, 144, 0.4); border-radius: 2px; }
 .lineKey { width: 19px; border-top: 2px dotted var(--ink); }
 .inlineNote { margin: 3px 20px 1px; color: var(--muted); font-size: 12px; }
+.inlineNote[role="alert"] { font-size: 14px; color: var(--ink); }
+.inlineNote button {
+  margin-inline-start: 4px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); border-radius: 7px; font-weight: 600; cursor: pointer;
+}
 .scrollChart { overflow-x: auto; max-width: 100%; }
 .plot { width: 100%; height: 405px; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 15px 12px; }
@@ -146,14 +199,70 @@
 .matrix { border-collapse: separate; border-spacing: 3px; width: calc(100% - 28px); margin: 0 14px 12px; min-width: 595px; font-size: 12px; }
 .matrix :is(th, td) { padding: 8px; border-radius: 4px; }
 .matrix thead th { text-align: center; color: var(--ink); background: var(--control); font-weight: 600; }
+/* Browser zoom snaps borders to device pixels. Reserve the logical CSS
+   space in padding so it cannot change the fitted sheet by a ratio step. */
+.card:has([data-rank-table]) {
+  &:not([data-figure-frame]) {
+    border: 0;
+    padding: 1px;
+    box-shadow: inset 0 0 0 1px var(--line), var(--shadow-sm);
+  }
+  .modelSelection summary {
+    border: 0;
+    padding: 6px 11px;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .viewChoices {
+    border: 0;
+    padding: 4px;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .cardHead {
+    border-bottom: 0;
+    box-shadow: inset 0 -1px var(--soft-line);
+    padding-bottom: 15px;
+  }
+  .source {
+    border-top: 0;
+    box-shadow: inset 0 1px var(--soft-line);
+    padding-top: 13px;
+  }
+  &[data-figure-frame] .cardHead { padding-bottom: 9px; }
+  &[data-figure-frame] .source { padding-top: 9px; }
+  &[data-figure-frame][data-frame-source="top"] .source {
+    padding-block: 0 9px;
+    box-shadow: inset 0 -1px var(--soft-line);
+    border-bottom: 0;
+  }
+}
+:global([data-png-capture]) .card:has([data-rank-table]) {
+  &:not([data-figure-frame]) .cardHead {
+    --gallery-title-size: 24px;
+    padding-inline: 24px;
+  }
+  /* The encoder paints the final frame once around the complete bitmap. */
+  &[data-figure-frame] {
+    border-width: 0;
+    padding: calc(var(--frame-pad) + var(--frame-border));
+  }
+}
 .matrix thead th:first-child { text-align: left; min-width: 150px; }
-.matrix thead button { min-width: 60px; cursor: pointer; color: inherit; }
+.matrix thead button:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.matrix thead button { min-width: 60px; cursor: pointer; color: inherit; overflow-wrap: anywhere; white-space: normal; }
 .matrix thead button[aria-pressed="true"] { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
 .matrix tbody th { overflow-wrap: anywhere; text-align: left; font-weight: 600; background: var(--control); }
 .matrix tbody th > span { display: inline-grid; margin-right: 5px; vertical-align: middle; }
 .matrix td { text-align: center; font-variant-numeric: tabular-nums; }
-.matrix td span { display: block; color: var(--muted); }
+.matrix td > span { display: block; color: var(--ink-secondary); }
+.matrix[data-rank-tint] td :is(b, span) { color: var(--ink); }
+.rankColumnUnit { display: block; color: var(--muted); font-size: .9em; font-weight: 500; }
 .matrix td b { font-weight: 700; color: var(--ink-secondary); }
+.matrix[data-authored-density] { border-spacing: var(--table-gap); font-size: var(--table-font); line-height: var(--table-line); }
+.matrix[data-authored-density] :is(th, td) { padding: var(--table-pad-y) var(--table-pad-x); }
+.matrix[data-authored-density] tbody tr { height: var(--table-row); }
+.matrix[data-authored-density] thead tr { height: var(--table-header); }
+.matrix[data-authored-density] td b + span { margin-block-start: var(--table-rank-gap); }
+.matrix[data-authored-density] td span { overflow-wrap: anywhere; }
 .timeRange { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; align-items: center; gap: 12px; padding: 0 20px 13px; color: var(--muted); font-size: 12px; }
 .timeRange output { font-variant-numeric: tabular-nums; }
 .timeTrack { position: relative; height: 5px; margin-inline: 6px; border-radius: 4px; background: var(--line); }
@@ -172,6 +281,7 @@
 .intervalValue { display: grid; gap: 1px; font-variant-numeric: tabular-nums; }
 .intervalValue span { font-size: 11px; color: var(--muted); }
 .intervalMeta { font-variant-numeric: tabular-nums; color: var(--muted); }
+.protectedIntervalRank { min-width: 0; overflow-wrap: anywhere; }
 .intervalAxis { border-top: 1px solid var(--line); padding: 7px 9px 0; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11px; }
 .intervalAxis > div { display: flex; justify-content: space-between; }
 .glyphTrack { position: relative; min-width: 0; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); }
@@ -190,54 +300,63 @@
 .rankTooltip { position: absolute; right: 17px; top: 22px; pointer-events: none; z-index: 3; }
 
 @media (max-width: 985px) {
-  .content { width: calc(100% - 32px); }
   .dashboard { gap: 16px; }
 }
 
+/* Let the chart controls and local feedback use the viewport when the
+   compact landscape toolbar would cover them. Portrait already flows. */
+@media (min-width: 681px) and (max-width: 985px) and (max-height: 420px) and (orientation: landscape) {
+  .workspace > header { position: static; }
+}
+
+/* A sticky toolbar must not cover the focused export or its card feedback.
+   Keep the bar in flow during capture, even if the user tabs away. */
+@media (min-width: 681px) and (max-width: 985px) and (orientation: landscape) {
+  .workspace:has(
+    .cardImageError,
+    .frameTools :is([id="library-copy-png"], [id="library-card-png"]):is(:focus, [aria-busy="true"])
+  ) > header { position: static; }
+}
+
 @media (max-width: 690px) {
-  .content { width: calc(100% - 24px); }
-  .navigation { gap: 8px; padding: 10px; }
+  .navigation { gap: 6px; padding: 6px; }
   .releasePicker { padding-bottom: 8px; }
-  .navigation button, .cardHeadTools :is(button, select) { min-height: 40px; }
-  .navigation button { padding-inline: 9px; }
+  :is(.navigation, .groupPicker) button { min-height: 44px; padding-inline: 7px; }
+  .navigation .groupPicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jsonEditorPanel .groupPicker button { flex: 1; }
+  .groupPicker button { text-align: center; font-size: 12px; }
+  .groupPicker button span { display: none; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cardHead { padding-inline: 15px; }
   .plot { height: 350px; }
 }
 
+/* A reference paper keeps desktop type and insets at every viewport width. */
+:global([data-local-chart-batch-render]) .card:not([data-figure-frame]) .cardHead {
+  --gallery-title-size: 24px;
+  padding-inline: 24px;
+}
+
+/* An authored aspect lock controls the plot, not the current browser width. */
+@media (min-width: 691px) {
+  .plot[data-frame-aspect-plot] { height: var(--frame-aspect-plot-height, 405px); }
+}
+@media (max-width: 690px) {
+  .plot[data-frame-aspect-plot] { height: var(--frame-aspect-plot-height, 350px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .navigation button { transition: none; }
+  :is(.navigation, .groupPicker) button { transition: none; }
 }
 
-:global(html[data-ui-theme="dark"]) .navigation button:hover {
+:global(html[data-ui-theme="dark"]) :is(.frameTools, .jsonEditorPanel) { color-scheme: dark; }
+:global(html[data-ui-theme="dark"]) :is(.navigation, .groupPicker) button:hover {
   background: var(--control-hover);
 }
 
-:global(html[data-ui-theme="dark"]) .navigation :is(button[aria-pressed="true"], button[aria-current="true"]) {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-  color: var(--accent-plum);
-}
-
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"],
-:global(html[data-ui-theme="dark"]) .card [data-export-exclude="true"] .jsonEditorPanel {
-  --surface: var(--ui-surface);
-  --control: var(--ui-control);
-  --control-hover: var(--ui-control-hover);
-  --ink: var(--ui-ink);
-  --line: var(--ui-line);
-  color: var(--ink);
-  color-scheme: dark;
-}
-
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] :is(button, select) {
-  background: var(--control);
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-:global(html[data-ui-theme="dark"]) .cardHeadTools[data-export-exclude="true"] button:hover:not(:disabled) {
-  background: var(--control-hover);
+:global(html[data-ui-theme="dark"]) :is(.navigation, .groupPicker) :is(button[aria-pressed="true"], button[aria-current="true"]) {
+  background: var(--selected-fill);
+  border-color: var(--action-edge);
 }
 
 .shareDetail { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -245,3 +364,287 @@
 .shareDetail th, .shareDetail td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
 .shareDetail th:first-child { text-align: left; }
 .shareDetail small { display: block; color: var(--muted); font-size: 11px; }
+
+.joined label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.joined select { min-width: 0; max-width: min(100%, 330px); }
+.joined details { min-width: 0; max-width: 100%; }
+.joined summary {
+  color: var(--ink-secondary);
+  padding: 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.joined summary:hover { background: var(--action-hover); }
+.joined details[open] { flex-basis: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.joined details[open] summary { margin-bottom: 6px; }
+.joined span { overflow-wrap: anywhere; }
+.joined [data-state="conflict"], .joined [data-state="failed"] { color: var(--danger, #b45309); }
+:global(html[data-ui-theme="dark"]) .joined :is([data-state="conflict"], [data-state="failed"]) {
+  color: var(--ui-danger);
+}
+
+/* Author settings win over the generic dark skin inside this chart only.
+   Keep fixed SVG scales and tick labels at their measured sizes. */
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="font"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-family: var(--body-face);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontSize"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-size: var(--figure-size);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="fontWeight"]) :is(.inlineNote, .plotKey, .textureKey) {
+  font-weight: var(--figure-weight);
+}
+.card[data-figure-style] :is(.inlineNote, .plotKey, .textureKey) {
+  overflow-wrap: anywhere;
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(th, td) {
+  color: var(--ink);
+  border-color: var(--line);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody :is(thead th, tbody th, tbody td:first-child:not([style])):not(:where(table[data-figure-table-group] th[scope="colgroup"], tr[data-figure-row-highlight] > th:first-child)) {
+  background-color: var(--surface-subtle);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody .seriesLegend button {
+  color: var(--ink);
+}
+.card[data-figure-style]:is(:not([data-figure-channels]), [data-figure-channels~="text"], [data-figure-channels~="background"]) .cardBody .seriesLegend button[aria-pressed="true"] {
+  background-color: var(--control);
+  border-color: var(--line);
+}
+
+.radarIndex {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20em), 1fr));
+  gap: 5px 24px;
+  padding: 10px 20px;
+  list-style: none;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+/* Real text rather than ::marker: exported SVG foreign objects omit
+   counters in some engines, leaving the axes and key impossible to match. */
+.radarIndex li { display: grid; grid-template-columns: 2em minmax(0, 1fr); gap: .45em; }
+.radarIndex [data-radar-key] { text-align: end; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seriesLegend button [data-mark-fallback] {
+  min-width: max-content;
+  grid-template-columns: max-content;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+/* The authored paper uses its own typography, not the phone's viewport.
+   Keep explicit figure styles and table-specific title sizes as overrides. */
+.card[data-figure-frame][data-frame-title="normal"] { --gallery-title-size: 24px; }
+
+/* Keep the gallery's own actions outside the authored paper. */
+.frameTools, .editGroup, .imageGroup, .moreTools, .toolGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.editGroup { flex: 1 1 auto; }
+.imageGroup { margin-inline-start: auto; }
+.frameTools > .inlineNote { flex-basis: 100%; margin-inline: 0; }
+.moreTools { flex: 1 0 100%; gap: 8px 16px; }
+.toolGroup:last-child { margin-inline-start: auto; }
+.editGroup > button[aria-expanded="true"] {
+  background: var(--ui-active);
+  color: var(--ui-active-ink);
+  border-color: var(--accent);
+}
+
+@media (max-width: 760px), (max-width: 985px) and (max-height: 480px) {
+  .editGroup, .imageGroup { display: contents; }
+  .toolGroup { flex-basis: 100%; }
+  .toolGroup + .toolGroup { border-top: 1px solid var(--line); padding-block-start: 8px; }
+  .toolGroup > :is(button, select) { flex: 1 1 auto; }
+}
+
+@media (max-width: 760px) {
+  .jsonEditorPanel { --tool-height: var(--ui-tool-height); }
+  .jsonEditorPanel :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, button, label:has(input[type="file"])) {
+    min-height: var(--tool-height);
+  }
+  .jsonEditorPanel [data-compact] > button { min-width: var(--tool-height); }
+  .jsonEditorPanel td [data-compact] > input[type="text"] { min-height: var(--tool-height); }
+  .joined > label { flex-basis: 100%; }
+  .joined > label select { flex: 1; width: 0; max-width: none; }
+  .joined > button, :is(.frameTools, .editGroup, .imageGroup, .toolGroup) > button {
+    flex: 1 1 auto;
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .joined > details summary { min-height: 44px; padding: 10px 3px; }
+  .joined > details[open] > * + * { margin-top: 8px; }
+  .joined > details[open] label { align-items: stretch; flex-direction: column; gap: 4px; }
+  .joined > details[open] select { max-width: 100%; }
+  .editSuffix { display: none; }
+}
+@media (max-width: 359px) {
+  .frameTools, .groupPicker { gap: 4px; }
+  :is(.frameTools, .editGroup, .imageGroup, .toolGroup) > button { padding-inline: 5px; }
+  .groupPicker button { padding-inline: 2px; }
+}
+
+.card[data-figure-frame] .cardHead { padding: 0 0 8px; }
+.card[data-figure-frame] .cardHead > div { min-width: 0; }
+.card[data-figure-frame] .cardBody { padding-inline: 0; }
+.card[data-figure-frame] .source { padding: 8px 0 0; }
+.card[data-figure-frame][data-frame-source="top"] .source { padding-block: 0 8px; border-top: 0; border-bottom: 1px solid var(--soft-line); }
+.card[data-figure-frame="poster"] .cardHead { justify-content: center; text-align: center; }
+.card[data-figure-frame] .timeRange:not(:has(.timeTrack)) { grid-template-columns: 1fr auto; }
+
+.scrollChart[data-editor-freeze-first] > .matrix > :is(thead, tbody) > tr > th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--figure-row-highlight-fill, var(--surface));
+  box-shadow: var(--figure-row-outline, inset 0 0 transparent), 2px 0 var(--line);
+}
+
+.scrollChart[data-editor-freeze-first]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.scrollChart[data-editor-freeze-first] { isolation: isolate; }
+.scrollChart[data-editor-freeze-first] :is(th, td):first-child { min-inline-size: 0; overflow-wrap: anywhere; }
+.scrollChart[data-editor-freeze-first] > .matrix > :is(thead, tbody) > tr > th:first-child { border-start-start-radius: 0; border-end-start-radius: 0; }
+
+.card:has(.matrix) [data-typed-title-size] { font-size: var(--typed-table-title-size); line-height: 1.3; }
+.card:has(.matrix) [data-typed-title-weight] { font-weight: var(--typed-table-title-weight); }
+
+.cumulativePaperTools:not(:empty) { display: grid; gap: .45rem; min-inline-size: 0; max-inline-size: min(100%, 42rem); padding-block: .375rem; }
+.cumulativePaperTools > * { min-inline-size: 0; max-inline-size: 100%; }
+.cumulativePaperTools .modelSelection { margin-inline: 0; }
+.cumulativePaperTools :is(summary, button) { box-sizing: border-box; min-block-size: 44px; max-inline-size: 100%; overflow-wrap: anywhere; }
+.cumulativePaperTools summary { align-content: center; }
+.cumulativePaperTools :is(input:not([type="checkbox"]), textarea) { box-sizing: border-box; max-inline-size: 100%; }
+.cumulativePaperTools table { max-inline-size: 100%; table-layout: fixed; }
+
+.tightPaperControls:not(:empty) {
+  max-inline-size: min(100%, 640px);
+  padding-block: 6px;
+}
+.tightPaperDateRange {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.matrix thead th [data-rank-fit-text] { text-wrap: balance; word-break: normal; }
+.matrix td [data-figure-numeric-token] { white-space: nowrap; overflow-wrap: normal; }
+.rankReaderNote { margin: 4px 14px 8px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+
+.matrix thead th button { text-wrap: balance; }
+
+.editableCopyDialog { width: min(31rem, calc(100% - 2rem)); }
+.editableCopySourceMetric {
+  overflow-wrap: anywhere;
+}
+
+.observationRoster {
+  max-height: 30dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.observationRoster > label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.observationRoster > label + label { border-top: 1px solid var(--soft-line); }
+.observationRoster label:has(input:checked) { background: var(--accent-tint); color: var(--selected-ink); }
+.observationRoster input { flex: none; accent-color: var(--accent); }
+.editableCopyRoster {
+  max-height: 27vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: 1.65rem;
+}
+.editableCopyRoster small {
+  display: block;
+  color: var(--muted);
+}
+
+.paperTools {
+  --tool-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.paperTools:empty { display: none; }
+.paperTools > *, .paperTools .selectionPanel { min-width: 0; max-width: 100%; }
+.paperTools > :has(.modelSelection[open], .inlineTitleForm) { flex-basis: 100%; }
+:is(.paperTools, .jsonEditorPanel) .modelSelection, .paperTools .inlineNote { margin: 0; padding: 0; }
+.paperTools .inlineNote { color: var(--muted); font: inherit; }
+.paperTools label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.paperTools select, .paperTools input:not([type="checkbox"]), :is(.paperTools, .jsonEditorPanel) .modelSelection summary {
+  min-height: var(--tool-height);
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 9px;
+  align-content: center;
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  background: var(--action-fill);
+  box-shadow: none;
+}
+:is(.paperTools, .jsonEditorPanel) .modelSelection summary:hover { background: var(--action-hover); }
+:is(.paperTools, .jsonEditorPanel) .selectionPanel :is(label, button) { min-height: var(--tool-height); overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .paperTools { --tool-height: 44px; gap: 6px; }
+  .paperTools .modelSelection summary { padding-inline: 6px; font-size: 12px; }
+}
+
+.inlineTitleForm { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.inlineTitleForm > textarea { min-inline-size: 10ch; flex: 1 1 100%; font: inherit; resize: vertical; }
+.inlineTitleForm > :where(textarea, button) {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding: .4rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--control);
+  color: var(--ink);
+}
+.inlineTitleForm .inlineTitleLabel { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+.inlineTitleForm > button:last-child:enabled { background: var(--accent); color: var(--ui-on-accent); }
+
+.inlineTitleHint { flex: 1 1 100%; color: var(--muted); }
+.authoredTitleBreaks { min-inline-size: 0; font: inherit; white-space: pre-line; overflow-wrap: anywhere; }
+
+.columnEditor[open] { width: min(420px, calc(100vw - 28px)); --tool-height: 44px; }
+.columnEditor form { display: grid; gap: 10px; }
+.columnEditor form label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.columnEditor form button { min-height: var(--tool-height); }
+.columnEditor input[type="color"]:enabled { cursor: pointer; }
+
+.observationPagination {
+  margin-block: 8px;
+  gap: 8px;
+}
+.observationPagination button {
+  min-height: 40px;
+}
+.observationPagination span {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

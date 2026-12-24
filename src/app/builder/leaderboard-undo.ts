@@ -2,7 +2,7 @@ import type { RankedModel, RankingDataset, StudioSubtitle } from "./model-rankin
 import type { StoredLeaderboard } from "./leaderboard-store";
 import { availableGenerationArrow, type GenerationArrow } from "../../shared/ranking-presentation";
 import { applyMeasurement, hasIdentityChange, hasMeasurementEdit } from "../../shared/score-measurement";
-import { checkMeasurementContext, sameRankingValue as equal } from "./ranking-merge";
+import { changedCoveredRows, checkMeasurementContext, sameRankingValue as equal } from "./ranking-merge";
 
 export interface RankingEdit {
   before: RankingDataset;
@@ -173,9 +173,22 @@ export function captureRemovedEndpoints(edits: readonly RankingEdit[], arrow: Ge
 }
 
 export function previewBoardUndo(edits: readonly RankingEdit[], board: StoredLeaderboard): UndoResult<StoredLeaderboard> {
-  const { value: dataset, conflict } = previewRankingUndo(edits, board.dataset);
+  const { value: dataset, conflict: stale } = previewRankingUndo(edits, board.dataset);
+  const covered = changedCoveredRows(board, dataset);
+  const conflict = stale || covered.size > 0;
+  const proposal = { ...board, dataset };
+  const appearance = board.studioPresentation;
+  const style = appearance?.figureStyle;
+  if (covered.size && appearance && style?.rowColors) {
+    // Always a conflict: this proposal is available ONLY to an explicit copy.
+    // Reveal the undo target, without clearing another row's own override.
+    const rows = style.rowColors.filter(item => !covered.has(item.id));
+    const figureStyle = style.localOnly && !rows.length && !style.series?.length
+      ? undefined : { ...style, rowColors: rows.length ? rows : undefined };
+    proposal.studioPresentation = { ...appearance, figureStyle };
+  }
   const current = board.generationArrow;
-  if (!current) return { value: { ...board, dataset }, conflict };
+  if (!current) return { value: proposal, conflict };
   const retained = availableGenerationArrow(current, dataset);
   // Never remove a newly selected endpoint just because its row was added in our earlier edit.
   const removesSelection = retained.from !== current.from || retained.to !== current.to;
@@ -186,5 +199,32 @@ export function previewBoardUndo(edits: readonly RankingEdit[], board: StoredLea
     const to = arrow.to || (removed.to !== from ? removed.to : "");
     return availableGenerationArrow({ ...arrow, from, to }, dataset);
   }, retained);
-  return { value: { ...board, dataset, generationArrow }, conflict: conflict || removesSelection };
+  return { value: { ...proposal, generationArrow }, conflict: conflict || removesSelection };
+}
+
+type RedoBody = Pick<StoredLeaderboard, "dataset" | "generationArrow">;
+export interface RankingRedo {
+  edit: RankingEdit;
+  from: RedoBody;
+  to: RedoBody;
+}
+
+export function captureRankingRedo(edit: RankingEdit, beforeUndo: StoredLeaderboard, afterUndo: StoredLeaderboard): RankingRedo {
+  const take = ({ dataset, generationArrow }: StoredLeaderboard): RedoBody => ({ dataset, generationArrow });
+  return { edit, from: take(afterUndo), to: take(beforeUndo) };
+}
+
+/** Redo cannot infer which concurrent changes are safe. An exact content match
+ * makes restoration scoped to data + the recorded arrow; all other artwork stays. */
+export function previewBoardRedo(step: RankingRedo, current: StoredLeaderboard): UndoResult<StoredLeaderboard> {
+  const { dataset, generationArrow } = current;
+  const targetRows = new Set(step.to.dataset.models.map(row => row.rowId));
+  const removesCovered = current.studioPresentation?.figureStyle?.rowColors?.some(item =>
+    !targetRows.has(item.id) && dataset.models.some(row => row.rowId === item.id));
+  if (removesCovered || !equal(dataset, step.from.dataset) || !equal(generationArrow, step.from.generationArrow) ||
+      changedCoveredRows(current, step.to.dataset).size > 0) return { value: current, conflict: true };
+  const value = { ...current, dataset: step.to.dataset };
+  if (step.to.generationArrow === undefined) delete value.generationArrow;
+  else value.generationArrow = step.to.generationArrow;
+  return { value, conflict: false };
 }

@@ -1,7 +1,7 @@
 import { LogoWriteFeedback } from "../../use-provider-logo-writes";
 import type { RowTextField } from "../../_leaderboards/model-label-drafts";
 import { useRowDrafts } from "../../_leaderboards/row-draft-store";
-import { invalidNumberFor } from "../../studio-number-drafts";
+import { invalidNumberFor, RankingNumberPartials } from "../../studio-number-drafts";
 import { StudioUnsavedRankings } from "./studio-unsaved-rankings";
 import { StudioRankingOrphans } from "./studio-ranking-orphans";
 import { useRankingPasteDraft } from "../../ranking-paste";
@@ -17,7 +17,7 @@ interface StatusProps {
   paste: ReturnType<typeof useRankingPasteDraft>;
   boardBusy: boolean;
   onReveal: () => void;
-  onEditField: (index: number, field: RowTextField) => void;
+  onEditField: (index: number, field: RowTextField | "score" | "cost") => void;
   error: string;
   modelColorsError: string;
   notice: string;
@@ -50,6 +50,7 @@ export function StudioRankingStatus({
     {invalidNumber && <p id="studio-invalid-number" className={styles.error} role="alert">
       {invalidNumber.label}尚未通过校验，请修正或取消输入后再导出。
     </p>}
+    <RankingNumberPartials {...rows.numberInputProps} blocked={boardBusy} onReveal={onEditField} />
     <StudioUnsavedRankings editor={editor} appearance={appearance} notifyBoard={notifyBoard} />
     {[...appearance.reference.drafts].filter(([id]) => !store.boards.some(board => board.id === id)).map(([id, draft]) =>
       <div key={id} data-testid="studio-removed-reference" className={styles.notice} role="status">
@@ -79,7 +80,7 @@ export function StudioRankingStatus({
     <LogoWriteFeedback writes={editor.logoWrites} />
     {error && <p id="studio-ranking-error" className={styles.error} role="alert">{error}</p>}
     {undo.conflict && <div id="studio-undo-conflict" className={styles.notice} role="alert">
-      <span>另一个标签页已修改同一处数据。当前榜单已保留，可将撤销结果另存为副本。</span>
+      <span>另一个标签页已修改同一处数据。当前榜单已保留，可将撤销结果另存为副本。若撤销的行色被覆盖，仅在副本中解除该行覆盖。</span>
       <button type="button" id="studio-undo-save-copy" className={styles.chipBtn} disabled={boardBusy} onClick={undo.saveCopy}>另存撤销副本</button>
       <button type="button" id="studio-undo-keep-current" className={styles.chipBtn} disabled={undo.applying} onClick={undo.keepCurrent}>保留当前版本</button>
     </div>}

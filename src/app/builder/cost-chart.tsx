@@ -1,3 +1,4 @@
+import { useStylePreview } from "./chart-library/chart-preview";
 import {
   CartesianGrid,
   Customized,
@@ -17,8 +18,9 @@ import { chartTheme } from "./chart-theme";
 import { modelBrand } from "./model-brand";
 import { type CostedModel, formatSecondaryValue, formatScore, isTokenVolume, paretoFrontier, providerBrand, scoreAxis, signedScoreAxis, type SortDirection } from "./model-ranking";
 import { PointLabels, type PlotGeometry } from "./point-labels";
-import { ChartSubBar, type ChartWatermarkOptions } from "./score-chart";
+import { ChartSubBar, type ChartWatermarkOptions } from "./chart-sub-bar";
 import styles from "./builder.module.css";
+import scoreStyles from "./score-chart.module.css";
 
 type CostPoint = CostedModel & { pointIndex: number; chartLabel: ChartLabel; color?: string };
 
@@ -64,6 +66,7 @@ export function CostChart({
   styleOptions?: ChartWatermarkOptions;
 }) {
   const { rows, hiddenZeroCount, scale } = plot;
+  const sample = useStylePreview();
   const isLinearX = scale === "linear";
   if (!rows.length) {
     return <>
@@ -134,7 +137,7 @@ export function CostChart({
     linked.has(model) ? { ...model, name: model.chartLabel.name } : model)) : null;
 
   return (
-    <div className={styles.chartScroll}>
+    <div className={scoreStyles.chartScroll}>
       {(onLabelModeChange || onConnectEffortsChange) && (
         <div role="group" aria-label="散点标签显示模式" data-export-exclude="true"
           style={{ display: "flex", justifyContent: "flex-end", gap: 4, marginBottom: 6 }}>
@@ -156,9 +159,9 @@ export function CostChart({
           <span style={{ color: customColors?.[provider] ?? providerBrand(provider).color }}>●</span> {provider}
         </span>)}
       </div>}
-      <div id="builder-cost-plot" className={styles.plot} aria-label={`${metric} vs. ${axisCostLabel}`}>
+      <div id={sample ? undefined : "builder-cost-plot"} className={scoreStyles.plot} aria-label={`${metric} vs. ${axisCostLabel}`}>
         <ResponsiveContainer width="100%" height="100%">
-          <ScatterChart margin={{ top: 18, right: 28, bottom: 38, left: 22 }}>
+          <ScatterChart accessibilityLayer={!sample} margin={{ top: 18, right: 28, bottom: 38, left: 22 }}>
             <CartesianGrid vertical={false} stroke={dark ? "rgba(148, 163, 184, 0.16)" : chartTheme.grid} strokeDasharray={chartTheme.gridDash} />
             <ReferenceArea
               x1={xMin} x2={midpointCost} y1={lowerScoreIsBetter ? yMin : yMid} y2={lowerScoreIsBetter ? yMid : yMax}
@@ -228,12 +231,12 @@ export function CostChart({
                 />
               )} />
             )}
-            <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
+            {!sample && <Tooltip cursor={false} isAnimationActive={false} content={({ active, payload }) => {
               const model: CostPoint | undefined = payload?.[0]?.payload;
               return active && model ? <ChartReadout name={model.name} displayName={model.chartLabel.full} provider={model.provider}
                 values={[{ label: metric, value: formatScore(model.score) }, { label: costLabel ?? "每任务成本", value: formatX(model.cost) }]}
                 note={model.publicApi === false ? "无公开 API" : null} /> : null;
-            }} />
+            }} />}
           </ScatterChart>
         </ResponsiveContainer>
       </div>

@@ -1,0 +1,38 @@
+.figure {
+  display: grid;
+  gap: .55rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  border: 1px solid #c2c5d0;
+  border-radius: .65rem;
+  padding: .85rem;
+  color: #242941;
+  background: #fff;
+  --ink: #242941;
+  --ink-secondary: #483d74;
+  --muted: #615c76;
+  --line: #d6d5e2;
+  --control: #f5f4fa;
+}
+
+.figureHead {
+  display: grid;
+  min-inline-size: 0;
+  gap: .5rem;
+  border-block-start: .22rem solid #6844d6;
+  padding-block-start: .5rem;
+}
+
+.figure p {
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.noBins {
+  border: 1px solid #d6d5e2;
+  border-radius: .45rem;
+  background: #f5f4fa;
+  color: #483d74;
+  padding: .6rem;
+}

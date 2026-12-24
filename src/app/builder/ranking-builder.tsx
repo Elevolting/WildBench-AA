@@ -13,6 +13,8 @@ import { LeaderboardEditor } from "./leaderboard-editor";
 import { useOverviewBoards } from "./_overview/use-overview-boards";
 import type { StoredLeaderboard } from "./leaderboard-store";
 import { type RankingDataset, formatSecondaryValue, formatScore } from "./model-ranking";
+import { datedIntelligencePreset } from "../../shared/catalog/leaderboard-presets";
+import { HISTORICAL_EXAMPLE_WORK } from "../../shared/catalog/ranking-snapshot-data";
 import { PresetGallery } from "./preset-gallery";
 import panel from "./ranking-overview.module.css";
 import { RankingFileInput } from "./_leaderboards/ranking-file-input";
@@ -20,7 +22,7 @@ import { LeaderboardRecovery } from "./_leaderboards/leaderboard-recovery";
 import { changeRankingQuery, useRankingQuery } from "./ranking-browser-state";
 import { builtinSnapshot } from "./_leaderboards/ranking-snapshot";
 import { publicationAttribution, publicationSource } from "./ranking-publication";
-import { newBoardQuery, serviceLabel } from "./_leaderboards/ranking-filters-data";
+import { newBoardQuery, serviceLabel } from "../../shared/ranking-query";
 import { useOverviewPublication } from "./_overview/use-overview-publication";
 import { RankingOverviewSettings } from "./_overview/ranking-overview-settings";
 import { RankingOverviewCard } from "./_overview/ranking-overview-card";
@@ -32,7 +34,7 @@ import motion from "./motion.module.css";
 export function RankingBuilder({ example }: { example: RankingDataset }) {
   const query = useRankingQuery();
   const id = query.get("snapshot");
-  const dataset = id !== null ? builtinSnapshot(id, example) : undefined;
+  const dataset = id !== null ? builtinSnapshot(id) : undefined;
   const snapshot = useMemo(() => id && dataset ? { id, dataset, updatedAt: "", customColors: {} } : undefined, [id, dataset]);
   if (id !== null && !dataset) return (
     <WorkspaceMain className={styles.workspace}>
@@ -59,7 +61,7 @@ function RankingOverview({ example, query, snapshot }: {
     editorBoard, openEditor, closeEditor, handleSaveEditor, presetOpen, setPresetOpen,
     handleApplyPreset, handleCreateBlank, importFile, saveEditorCopy,
   } = boards;
-  const view = useOverviewPublication(example, localBoard, snapshot, query);
+  const view = useOverviewPublication(localBoard, snapshot, query);
   const { activeBoard, shared, dataset, sorted, providers, best, cheapest, setActiveTab, sortDirection, modelColorsError, blank } = view;
   const { sourceUrl } = publicationAttribution(dataset, sorted);
   const source = publicationSource(dataset, sorted);
@@ -82,7 +84,10 @@ function RankingOverview({ example, query, snapshot }: {
             <button id="builder-new-board" type="button" disabled={changingBoard} onClick={() => setPresetOpen(true)}>
               <LayoutGrid size={15} /> 预设模板 / 新建
             </button>
-            <button id="builder-provider-lib" type="button" onClick={() => setProviderLibOpen(true)}>
+            {!shared && (store.directory ?? store.boards).some(board => board.id === HISTORICAL_EXAMPLE_WORK) &&
+              <button id="builder-open-dated-copy" type="button" disabled={changingBoard}
+                onClick={() => void handleApplyPreset(datedIntelligencePreset)}>打开新版副本</button>}
+            <button id="builder-provider-lib" type="button" aria-haspopup="dialog" aria-expanded={providerLibOpen} onClick={() => setProviderLibOpen(true)}>
               <Palette size={15} /> 厂商库
             </button>
             <button id="builder-edit-board" type="button" disabled={editingBlocked} className={styles.darkBtn} onClick={openEditor}>
@@ -112,12 +117,15 @@ function RankingOverview({ example, query, snapshot }: {
                 onChange={event => { void switchRanking(event.target.value); }}
               >
                 {shared && <option value="shared-snapshot">{shared.title}</option>}
-                <RankingBoardOptions boards={store.boards} />
+                <RankingBoardOptions boards={store.boards} directory={store.directory} />
               </select>
               <button type="button" id="builder-duplicate-board" disabled={editingBlocked} className={styles.chipBtn} onClick={onBoardAction(duplicateRanking)} title="复制当前榜单为新副本">
                 <Copy size={13} /> 复制一份
               </button>
-              {store.boards.length > 1 ? (
+              {store.directory ? (
+                <button type="button" id="builder-work-refresh" disabled={editingBlocked} className={styles.chipBtn}
+                  onClick={onBoardAction(boards.refresh)}><RotateCcw size={13} /> 刷新工作库</button>
+              ) : store.boards.length > 1 ? (
                 <button type="button" id="builder-delete-board" className={`${styles.chipBtn} ${styles.dangerBtn}`} disabled={editingBlocked} onClick={onBoardAction(deleteRanking)} title="删除当前榜单">
                   <Trash2 size={13} /> 删除
                 </button>

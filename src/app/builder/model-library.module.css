@@ -6,16 +6,6 @@
   padding: 0;
   margin: auto;
   overflow: hidden;
-  color: var(--ink, #111318);
-  background: var(--surface, #fff);
-  border: 0;
-  border-radius: 18px;
-  box-shadow: 0 28px 72px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.08);
-}
-
-.dialog::backdrop {
-  background: rgba(15, 23, 42, 0.34);
-  backdrop-filter: blur(6px);
 }
 
 .dialog[open] {
@@ -58,19 +48,20 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   cursor: pointer;
 }
 
 .close:hover {
-  background: var(--control, #f5f5f5);
+  background: var(--control);
 }
 
 .filters {
+  gap: var(--editor-gap);
   flex: none;
   flex-wrap: wrap;
   padding: 0 20px 14px;
-  border-bottom: 1px solid var(--soft-line, #ececec);
+  border-bottom: 1px solid var(--soft-line);
 }
 
 .search {
@@ -79,13 +70,13 @@
   flex: 1 1 210px;
   gap: 8px;
   padding: 0 10px;
-  color: var(--muted, #52525b);
+  color: var(--muted);
 }
 
 .search input {
   flex: 1;
   min-width: 0;
-  color: var(--ink, #161629);
+  color: var(--ink);
   outline: none;
 }
 
@@ -95,18 +86,25 @@
 .customForm input,
 .customForm textarea,
 .customToggle {
-  min-height: 40px;
-  border: 1px solid var(--line, #d9d9d9);
-  border-radius: 8px;
-  background: var(--surface, #fff);
-  font: inherit;
-  font-size: 14px;
+  min-height: var(--editor-control-height);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--surface);
+  font: var(--editor-label);
+}
+
+.search input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .search:focus-within {
-  outline: 2px solid var(--accent, #8842fd);
-  outline-offset: -2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
+/* The labelled wrapper is the one visible focus indicator. Avoid a second
+   workspace ring inside the field while keeping focus on the native input. */
+.filters .search input:focus-visible { outline: none; }
 
 .filters select,
 .scoreForm input,
@@ -124,6 +122,7 @@
 }
 
 .results {
+  grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -156,6 +155,7 @@
 }
 
 .sectionRail {
+  grid-area: 1 / 2;
   align-self: start;
   z-index: 2;
   display: flex;
@@ -163,15 +163,15 @@
   padding-block: 7px;
   margin-inline: 3px;
   max-height: calc(84dvh - 30px);
-  border-inline-start: 1px solid var(--soft-line, #ececec);
+  border-inline-start: 1px solid var(--soft-line);
   touch-action: none;
   user-select: none;
 }
 
 .libraryPage .sectionRail {
   position: sticky;
-  top: 88px;
-  max-height: calc(100dvh - 108px);
+  top: var(--catalog-rail-top, 88px);
+  max-height: max(0px, calc(100dvh - var(--catalog-rail-top, 88px) - 20px));
 }
 
 .pickerBrowser .sectionRail {
@@ -197,13 +197,13 @@
   width: 10px;
   height: 3px;
   border-radius: 999px;
-  background: var(--muted, #52525b);
+  background: var(--muted);
   opacity: .55;
 }
 
 .sectionRail button:is(:hover, :focus-visible, [aria-current], [data-scrubbing]) .railTick {
   width: 17px;
-  background: var(--accent, #8842fd);
+  background: var(--accent);
   opacity: 1;
 }
 
@@ -213,10 +213,10 @@
   width: max-content;
   max-width: min(270px, calc(100vw - 64px));
   padding: 4px 8px;
-  border: 1px solid var(--line, #d9d9d9);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--surface, #fff);
-  color: var(--ink, #161629);
+  background: var(--surface);
+  color: var(--ink);
   box-shadow: 0 2px 8px #17122928;
   font-size: 12px;
   visibility: hidden;
@@ -257,12 +257,12 @@
   }
 }
 
-.section h3,
+.section :is(h2, h3),
 .empty {
   margin: 12px 0 8px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--muted, #52525b);
+  color: var(--muted);
 }
 
 .section.pickerSection ul {
@@ -278,23 +278,29 @@
 }
 
 .pickerCapsule {
+  min-height: var(--editor-control-height);
+  font: var(--editor-label);
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   min-width: 0;
   padding: 4px 13px 4px 5px;
   gap: 8px;
-  border: 1px solid var(--line, #d9d9d9);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface, #fff);
-  color: var(--ink, #161629);
+  background: var(--surface);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
 }
 
+:global(#studio-model-library-dialog) .pickerCapsule:not([data-university]) [data-model-capsule-color] [data-mark-fallback] {
+  --catalog-monogram-ink: #334155;
+}
+
 .pickerCapsule:hover,
 .pickerCapsule:focus-visible {
-  border-color: var(--accent, #8842fd);
+  border-color: var(--accent);
 }
 
 .section ul {
@@ -387,6 +393,17 @@
   border-radius: 12px;
 }
 
+/* The plate stays white in both themes. Preserve the real chart colour in the swatch. */
+.libraryPage .model:not([data-university]) .cardMark,
+.libraryPage .detailIdentity [data-mark-fallback] {
+  --catalog-monogram-ink: #334155;
+}
+
+.libraryPage .detailIdentity [data-mark-fallback] {
+  background: #fff;
+  border-radius: 50%;
+}
+
 .model[data-university] .cardMark {
   border-radius: 50%;
   padding: 0;
@@ -453,9 +470,9 @@
   flex: 0 0 36px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--line, #e2e5ec);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface, #fff);
+  background: var(--surface);
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
@@ -467,7 +484,7 @@
 .remove:hover,
 .itemAction:hover {
   border-color: currentColor;
-  background: var(--control, #f5f6fa);
+  background: var(--control);
 }
 
 .model:hover {
@@ -508,8 +525,8 @@
   gap: 6px;
   margin-top: 10px;
   padding: 12px;
-  border: 1px solid var(--soft-line, #ececec);
-  border-radius: 8px;
+  border: 1px solid var(--soft-line);
+  border-radius: var(--ui-radius);
   font-size: 14px;
 }
 
@@ -540,17 +557,61 @@
   scroll-behavior: auto;
 }
 
-.libraryPage {
-  width: min(1240px, calc(100% - 36px));
-  margin: 0 auto;
-  padding-bottom: 48px;
+.catalogTools > [role="status"] {
+  display: flex;
+  align-items: center;
+  margin-inline-end: auto;
+  gap: 6px;
 }
 
-.libraryTitle {
-  margin: 30px 0 20px;
-  font-size: clamp(27px, 4vw, 40px);
-  font-weight: 700;
-  line-height: 1.15;
+.catalogTools > [role="status"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.catalogTools > details {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-inline: 12px;
+  border: 1px solid var(--ui-panel-edge);
+  border-radius: var(--ui-card-radius);
+  background: var(--ui-panel);
+  overflow-wrap: anywhere;
+}
+
+.catalogTools summary {
+  min-height: var(--ui-tool-height);
+  padding-block: calc((var(--ui-tool-height) - 20px) / 2);
+  font: var(--ui-control-font);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.catalogTools details > p { margin-bottom: 8px; }
+.catalogTools details > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-block: 8px;
+  border-top: 1px solid var(--ui-panel-edge);
+}
+.catalogTools details > div > span { margin-inline-end: auto; }
+.catalogTools > [data-state="saving"] { color: var(--accent-plum); }
+.catalogTools > :is([data-state="conflict"], [data-state="failed"]) { color: var(--ui-danger); }
+
+@media (max-width: 760px) {
+  .libraryPage { --editor-control-height: 44px; }
+  .libraryPage .catalogViews button { min-height: 44px; }
+  .libraryPage .catalogTools > [role="status"] { flex-basis: 100%; }
+  .catalogTools > button { flex: 1; padding-inline: 5px; font-size: 12px; white-space: nowrap; }
+  .catalogTools > button svg { display: none; }
+  .catalogTools details > div > span { flex-basis: 100%; }
+  .catalogTools details button { flex: 1; }
 }
 
 .libraryPage .filters,
@@ -566,7 +627,7 @@
 .inventory,
 .notice {
   margin: 10px 0;
-  color: var(--muted, #52525b);
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -574,9 +635,9 @@
   margin-top: 24px;
 }
 
-.libraryPage .section h3 {
+.libraryPage .section :is(h2, h3) {
   margin-bottom: 10px;
-  color: var(--ink, #161629);
+  color: var(--ink);
   font-size: 17px;
 }
 
@@ -635,6 +696,9 @@
   margin-block: 22px;
 }
 
+.libraryPage .detailIdentity > div { min-width: 0; }
+.libraryPage .detailIdentity p { overflow-wrap: anywhere; }
+
 .detailIdentity h2 {
   font-size: 24px;
   font-weight: 700;
@@ -644,15 +708,15 @@
 .detailIdentity p {
   margin-top: 4px;
   font-size: 13px;
-  color: var(--muted, #52525b);
+  color: var(--muted);
 }
 
 .sourceBadge {
   padding: 4px 7px;
   border-radius: 5px;
   font-size: 12px;
-  color: var(--muted, #52525b);
-  background: var(--control, #f5f5f5);
+  color: var(--muted);
+  background: var(--control);
 }
 
 .detailFacts {
@@ -663,7 +727,7 @@
 }
 
 .detailFacts dt {
-  color: var(--muted, #52525b);
+  color: var(--muted);
 }
 
 .detailFacts dd {
@@ -675,15 +739,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--accent-plum, #741a66);
+  color: var(--accent-plum);
   text-decoration: underline;
 }
 
 .confirmDelete {
   padding: 8px;
   margin-bottom: 8px;
-  border: 1px solid var(--line, #d9d9d9);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
   font-size: 13px;
 }
 
@@ -701,8 +765,8 @@
 .modelColorSettings {
   margin-top: 18px;
   padding: 12px;
-  border: 1px solid var(--line, #d9d9d9);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
   font-size: 13px;
 }
 
@@ -722,9 +786,9 @@
 .colorOptions select {
   min-height: 36px;
   padding: 0 8px;
-  border: 1px solid var(--line, #d9d9d9);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--surface, #fff);
+  background: var(--surface);
 }
 
 .colorPicker input[type="color"] {
@@ -733,7 +797,7 @@
   height: 32px;
   min-height: 0;
   padding: 2px;
-  border: 1px solid var(--line, #d9d9d9);
+  border: 1px solid var(--line);
   border-radius: 5px;
   cursor: pointer;
 }
@@ -761,14 +825,14 @@
   align-items: center;
   gap: 6px;
   padding: 9px 12px;
-  border-radius: 8px;
-  background: var(--control, #f5f5f5);
+  border-radius: var(--ui-radius);
+  background: var(--control);
   cursor: pointer;
 }
 
 .controls button[type="submit"] {
   color: #fff;
-  background: var(--accent, #8842fd);
+  background: var(--accent);
 }
 
 .efforts {
@@ -782,8 +846,8 @@
 .efforts button,
 .measurements input {
   padding: 6px 12px;
-  border: 1px solid var(--line, #e2e5ec);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
@@ -798,6 +862,16 @@
   margin-block: 18px;
 }
 
+.pickerPages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .measurements h3 { margin-bottom: 8px; }
 .measurements input { width: 100%; }
 .measurements ul { margin: 0; padding: 0; list-style: none; }
@@ -805,7 +879,7 @@
   display: grid;
   gap: 3px;
   padding-block: 9px;
-  border-bottom: 1px solid var(--soft-line, #ececec);
+  border-bottom: 1px solid var(--soft-line);
 }
 .measurements a { text-decoration: underline; }
 .measurements span, .measurements a, .detailFacts dd { overflow-wrap: anywhere; }
@@ -821,36 +895,36 @@
   flex-wrap: wrap;
   padding: 4px;
   margin: 0 20px 14px;
-  border: 1px solid var(--soft-line, #eff1f5);
+  border: 1px solid var(--soft-line);
   border-radius: 11px;
-  background: var(--control, #f5f6fa);
+  background: var(--control);
 }
 .libraryPage .catalogViews { margin-inline: 0; }
 .providerPanel {
-  border: 1px solid var(--line, #e2e5ec);
+  border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--surface, #fff);
+  background: var(--surface);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 .catalogViews button {
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   padding: 6px 14px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--muted, #646b7a);
+  color: var(--muted);
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
 .catalogViews button:active { transform: scale(0.98); }
 .catalogViews button[aria-pressed="true"] {
-  background: var(--surface, #ffffff);
-  color: var(--ink, #111318);
+  background: var(--surface);
+  color: var(--ink);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
 }
 .catalogViews button:not([aria-pressed="true"]):hover {
-  color: var(--ink, #111318);
+  color: var(--ink);
   background: rgba(255, 255, 255, 0.55);
 }
 
@@ -863,12 +937,6 @@
 }
 .baseMark { display: inline-flex; align-self: end; border-radius: 50%; background: #ffffff; }
 .attributionMarks small { font-size: 10px; }
-
-:global(html[data-ui-theme="dark"]) .dialog {
-  background: #121216;
-  box-shadow: var(--ui-dialog-shadow);
-}
-:global(html[data-ui-theme="dark"]) .dialog::backdrop { background: var(--ui-backdrop); }
 
 :global(html[data-ui-theme="dark"]) .model,
 :global(html[data-ui-theme="dark"]) .pickerCapsule,
@@ -900,7 +968,12 @@
 }
 
 :global(html[data-ui-theme="dark"]) :is(.remove, .error) { color: var(--ui-danger); }
-:global(html[data-ui-theme="dark"]) .controls button[type="submit"] { color: var(--ui-on-accent); }
+/* Keep the primary foreground and fill paired. The generic dark input
+   and toggle surface above must not replace the submit's accent fill. */
+:global(html[data-ui-theme="dark"]) .controls button[type="submit"] {
+  background: var(--accent);
+  color: var(--ui-on-accent);
+}
 
 :global(html[data-ui-theme="dark"]) .efforts button[aria-pressed="true"] {
   background: var(--accent-tint);
@@ -923,3 +996,50 @@
   background: rgba(255, 255, 255, 0.06);
   color: #f4f4f6;
 }
+
+/* Sum height across groups: each later heading's 14px top margin cancels
+   the preceding grid's trailing gap. 1lh tracks the actual subgroup line. */
+.libraryPage .section ul.blockReserve {
+  display: block;
+  font-size: 14px;
+  --rows: var(--rows-1);
+  min-height: calc(var(--rows) * (var(--card-height) + var(--card-gap)) - var(--card-gap) + var(--headings) * (1lh + 5px));
+}
+@container (min-width: 526px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-2); }
+}
+@container (min-width: 796px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-3); }
+}
+@container (min-width: 1066px) {
+  .libraryPage .section ul.blockReserve { --rows: var(--rows-4); }
+}
+
+/* The participation editor lives under an authored poster, but is workspace chrome. */
+.dialog.posterParticipation {
+  --ink: var(--ui-ink);
+  --ink-secondary: var(--ui-ink-secondary);
+  --muted: var(--ui-muted);
+  --line: var(--ui-line);
+  --soft-line: var(--ui-soft-line);
+  --control: var(--ui-control);
+  --control-hover: var(--ui-control-hover);
+  --accent: var(--ui-accent);
+  --accent-plum: var(--ui-accent-plum);
+  --accent-tint: var(--ui-accent-tint);
+  --surface: var(--ui-surface);
+  --surface-subtle: var(--ui-surface-subtle);
+  color-scheme: light;
+  accent-color: var(--accent);
+}
+
+.dialog.posterParticipation :is(button, select, textarea, input:not([type="search"])):focus-visible:not(:where(dialog dialog *)) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dialog.posterParticipation > header small {
+  color: var(--muted);
+}
+
+:global(html[data-ui-theme="dark"]) .dialog.posterParticipation { color-scheme: dark; }

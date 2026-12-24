@@ -1,6 +1,6 @@
 import catalogIndex from "./generated/catalog-index.json";
-import publisherProfiles from "./historical-publisher-profiles.json";
-import type { ModelIdentity } from "./model-preset-entries";
+import publisherProfiles from "../../shared/catalog/historical-publisher-profiles.json";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { providerBrand } from "./model-ranking";
 
 interface HistoricalPublisherMark {

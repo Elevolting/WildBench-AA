@@ -9,8 +9,8 @@
   color: var(--ink, #171717);
   background: var(--surface, #fff);
   border: 1px solid var(--line, #d9d9d9);
-  border-radius: 16px;
-  box-shadow: 0 24px 72px #1712293d;
+  border-radius: 18px;
+  box-shadow: var(--ui-dialog-shadow, var(--shadow-md));
   font-family: var(--font-suisse-intl, system-ui);
 }
 
@@ -20,7 +20,8 @@
 }
 
 .dialog::backdrop {
-  background: #17122973;
+  background: var(--ui-backdrop, rgb(15 23 42 / 35%));
+  backdrop-filter: blur(6px);
 }
 
 .header,
@@ -91,6 +92,8 @@
   outline-offset: 2px;
 }
 
+.dialog .search input:focus-visible { outline: none; }
+
 .search input {
   flex: 1;
   width: 100%;
@@ -112,8 +115,8 @@
 .iconButton {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--soft-line, #ececec);
   border-radius: 8px;
   background: var(--surface, #fff);
@@ -212,7 +215,22 @@
   padding-block: 10px;
 }
 
+.locate {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 10px;
+  text-align: start;
+  background: var(--accent-tint);
+  color: var(--selected-ink);
+  font-size: 13px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
 @media (max-width: 760px) {
+  .iconButton { width: 44px; height: 44px; }
+  .locate { min-height: 44px; }
   .body {
     display: block;
     overflow: auto;
@@ -231,5 +249,43 @@
 
   .capsules {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
+  }
+
+  /* Keep the matrix actions in flow, outside the scrolling score fields. */
+  .dialog[id="studio-matrix-capsules-dialog"] .body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog[id="studio-matrix-capsules-dialog"] .list {
+    flex-shrink: 0;
+    max-height: min(28dvh, 240px);
+    overflow: auto;
+  }
+
+  .dialog[id="studio-matrix-capsules-dialog"] .form {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] {
+    min-height: 200px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] > fieldset {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .form > form[id="studio-matrix-capsules-record"] > fieldset > :first-child {
+    overflow: auto;
+    margin: -4px;
+    padding: 4px;
+    scroll-padding: 4px;
   }
 }

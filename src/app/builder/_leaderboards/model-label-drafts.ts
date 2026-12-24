@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { RANKING_TEXT_LIMITS } from "../../../shared/ranking";
 import { useRowDraft, useRowDraftStore } from "./row-draft-store";
-import { formatModelLabel, MODEL_LABEL_MAX_LENGTH, splitModelLabel } from "../model-label";
+import { formatModelLabel, MODEL_LABEL_MAX_LENGTH, splitModelLabel } from "../../../shared/catalog/model-label";
 
 export type RowTextField = "name" | "provider";
 
@@ -30,7 +30,7 @@ export function providerIssue(text: string, original: string, current: string) {
 
 export function labelIssue(name: string, effort: string, original: string, current: string): string {
   if (!name.trim()) return "请填写模型名称。";
-  const next = formatModelLabel(name.trim(), effort);
+  const next = formatModelLabel(name.trim(), effort, original);
   if (next.length > MODEL_LABEL_MAX_LENGTH) return `模型名称和档位合计最多 ${MODEL_LABEL_MAX_LENGTH} 个字符。`;
   return conflictIssue(original, current, next);
 }

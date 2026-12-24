@@ -1,5 +1,6 @@
+import { participantCompact, participantCaption, participantLabelScope } from "../../../shared/participant-display";
 import type { RankedModel } from "../../../shared/ranking";
-import { splitModelLabel } from "../model-label";
+import { splitModelLabel } from "../../../shared/catalog/model-label";
 
 export interface ChartLabel {
   name: string;
@@ -33,6 +34,10 @@ function joinDetails(fields: (string | undefined)[]): string {
 }
 
 function labelFor(model: RankedModel, peers: readonly RankedModel[]): ChartLabel {
+  const caption=participantCaption(model);
+  if(caption){
+    return {name:model.name,effort:"",detail:caption,full:model.name+" · "+caption,compact:participantCompact(model)};
+  }
   const provider = peers.some(peer => peer.provider !== model.provider) ? model.provider : undefined;
   const detail = joinDetails([model.serviceTier, model.endpoint, provider]);
   const compactDetail = (["serviceTier", "endpoint", "provider"] as const)
@@ -63,6 +68,7 @@ function groupBy<T>(items: readonly T[], keyFor: (item: T) => string): Map<strin
 
 /** Keep chart text separate from source names used for icons, grouping and export. */
 export function chartLabelsFor(models: readonly RankedModel[]): readonly ChartLabel[] {
+  models=participantLabelScope(models);
   const byName = groupBy(models, model => model.name);
   const labels = models.map(model => labelFor(model, byName.get(model.name) ?? []));
   const groups = groupBy([...labels.keys()], index => labels[index].compact);
@@ -77,9 +83,30 @@ export function chartLabelsFor(models: readonly RankedModel[]): readonly ChartLa
         ...label,
         detail: joinDetails([label.detail, ordinal]),
         full: joinDetails([label.full, ordinal]),
-        compact: compactName(models[index].name, joinDetails([label.detail, ordinal])),
+        compact: models[index].participant
+          ? shorten(label.compact,pointLimit-ordinal.length-3)+" · "+ordinal
+          : compactName(models[index].name, joinDetails([label.detail, ordinal])),
       };
     });
   }
   return labels;
+}
+
+
+/** Preserve a saved observation token across independent chart sorts. */
+export function chartLabelsForObservations<T extends RankedModel & { sourceObservation?: number }>(models: readonly T[]): readonly ChartLabel[] {
+  const labels = chartLabelsFor(models);
+  if (!models.some(model => model.sourceObservation !== undefined)) return labels;
+  const observation = (model: T) => JSON.stringify([model.sourceObservation, model.name, model.provider]);
+  const byObservation = groupBy(models, observation);
+  return labels.map((original, index) => {
+    const model = models[index];
+    if (model.sourceObservation === undefined) return original;
+    const token = "原点 " + model.sourceObservation;
+    if(model.participant) return {...original,detail:joinDetails([original.detail,token]),full:joinDetails([original.full,token]),
+      compact:shorten(original.compact,pointLimit-token.length-3)+" · "+token};
+    const peers = byObservation.get(observation(model))!;
+    const detail = peers.length > 1 ? joinDetails([token, original.detail]) : token;
+    return { ...splitModelLabel(model.name), detail, full: joinDetails([model.name, detail]), compact: compactName(model.name, detail) };
+  });
 }

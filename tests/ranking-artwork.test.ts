@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import {
   createRankingCopy, createRankingProject, defaultLeaderboardStore, duplicateBoard, parseLeaderboardStore, readableLeaderboards,
 } from "../src/app/builder/leaderboard-store";

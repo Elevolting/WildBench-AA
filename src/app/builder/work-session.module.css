@@ -1,0 +1,48 @@
+@media (max-width: 410px), (min-width: 681px) and (max-width: 985px) {
+  .controls :global(#workspace-theme-toggle) { width: 34px; padding-inline: 6px; }
+  .controls :global(#workspace-theme-toggle) > [data-ui-theme-label] { display: none; }
+}
+.controls { grid-area: theme; display: flex; align-items: center; gap: 6px; }
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 11px; min-height: 34px; max-width: 185px; color: var(--ink); background: var(--control);
+  border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px;
+}
+.pill:hover { background: var(--control-hover); }
+.pill svg { color: var(--accent); flex: none; }
+.pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog {
+  width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 18px;
+  padding: 22px; background: var(--surface); color: var(--ink); margin: auto; overflow-wrap: anywhere;
+}
+.dialog[open], .guard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.dialog > * { margin: 0; min-width: 0; max-width: 100%; }
+.dialog h2 { font-size: 18px; }
+.dialog p, .guard { font-size: 14px; line-height: 1.6; }
+.dialog::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 36%)); backdrop-filter: blur(6px); }
+.options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.guard { max-width: 480px; margin: 15vh auto; padding: 20px; }
+@media (max-width: 985px) {
+  .pill { width: 34px; padding: 6px; }
+  .pill span { display: none; }
+}
+
+@media (max-width: 680px) {
+  .controls > button { min-width: 44px; min-height: 44px; }
+}
+
+/* Reveal only a long-running identity check, without motion or a delay in joining. */
+.startupMessage {
+  display: block;
+  margin: clamp(48px, 13vh, 108px) auto 0;
+  padding-inline: 16px;
+  color: var(--ui-ink, #111318);
+  font: 400 14px/1.5 var(--font-suisse-intl);
+  text-align: center;
+  visibility: hidden;
+  animation: showStartupMessage 0s 160ms forwards;
+}
+
+@keyframes showStartupMessage {
+  to { visibility: visible; }
+}

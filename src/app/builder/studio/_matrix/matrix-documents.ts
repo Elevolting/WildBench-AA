@@ -1,6 +1,6 @@
 import { checkArtworkImages } from "../../matrix-artwork";
-import { releasePresets } from "../../chart-library/release-presets";
-import type { MetricChartSpec } from "../../chart-library/chart-spec";
+import { releasePresets } from "../../../../shared/catalog/charts/release-presets";
+import type { MetricChartSpec } from "../../../../shared/charts/chart-spec";
 import { defaultMeasureWeights } from "../../weighted-ranking";
 import { listMatrixDocuments } from "./matrix-directory";
 import { decodeMatrixDraft, defaultMatrixAppearance, loadSavedMatrix, type MatrixDraft, type SavedMatrix } from "../../matrix-store";

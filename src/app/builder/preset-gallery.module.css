@@ -1,0 +1,280 @@
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.themeOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.themeOption:disabled { cursor: not-allowed; color: var(--muted); }
+
+.themeOption[aria-pressed="true"] {
+  border-color: #000000;
+  box-shadow: 0 0 0 1px #000000;
+  font-weight: 600;
+}
+
+.themeSwatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  flex-shrink: 0;
+}
+
+/* Preset Gallery Modal */
+.presetModal {
+  width: min(920px, 100%);
+  max-height: min(86dvh, 760px);
+  background: var(--surface);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 28px 72px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.07);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.presetDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1040px, calc(100% - 32px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 28px 72px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.07);
+}
+
+.presetDialog::backdrop {
+  background: rgba(15, 23, 42, 0.34);
+  backdrop-filter: blur(6px);
+}
+
+.presetDialog[open] {
+  animation: preset-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.presetGallery {
+  width: 100%;
+  max-height: min(88dvh, 860px);
+  box-shadow: none;
+}
+
+.presetBar {
+  display: grid;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--soft-line);
+  background: var(--surface-subtle);
+}
+
+.presetTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.presetTabs button,
+.presetTools > button {
+  min-height: 36px;
+}
+
+.presetTabs button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.presetTabs button > span {
+  font-size: 0.86em;
+  font-variant-numeric: tabular-nums;
+}
+
+.presetTools {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.presetSearch {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.presetSearch input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.presetResults {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px 22px 24px;
+}
+
+.presetSection + .presetSection {
+  margin-top: 28px;
+}
+
+.presetSection h3 {
+  margin: 0 0 10px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.presetEmpty {
+  margin: 14px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 276px), 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.presetCard {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.presetCard:hover {
+  border-color: #9e9e9e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+
+.presetCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.presetBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.presetMeta {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.presetCard h4 {
+  margin: 0;
+  font: 600 16px/1.3 var(--heading-face);
+  color: var(--ink);
+}
+
+.presetCard p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.presetCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--soft-line);
+}
+
+.presetSource {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+@media (max-width: 680px) {
+  .presetBar,
+  .presetResults,
+  .presetGallery > :first-child {
+    padding-inline: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presetDialog[open] {
+    animation: none;
+  }
+  .presetCard {
+    transition: none;
+  }
+}
+
+:global(html[data-ui-theme="dark"]) :is(.presetDialog, .presetModal) {
+  border-color: var(--line);
+  box-shadow: var(--ui-dialog-shadow);
+}
+
+:global(html[data-ui-theme="dark"]) .presetCard:hover,
+:global(html[data-ui-theme="dark"]) .themeOption[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--control);
+}
+
+:global(html[data-ui-theme="dark"]) .themeOption[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+:global(html[data-ui-theme="dark"]) .presetTabs button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-plum);
+}
+
+:global(html[data-ui-theme="dark"]) .presetDialog::backdrop {
+  background: var(--ui-backdrop);
+}

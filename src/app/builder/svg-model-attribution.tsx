@@ -1,8 +1,10 @@
 import { useContext } from "react";
+import { markContrast } from "./chart-library/chart-bar-fill";
+import { insideLabelColor, tint } from "./figure-paint";
 import { localArtworkBrand, MatrixArtworkContext } from "./matrix-artwork";
 import { modelBrand } from "./model-brand";
 import { visibleBasePublishers } from "./model-attribution-mark";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import { providerBrand, providerMonogram } from "./model-ranking";
 
 const upstreamLimit = 1;
@@ -24,13 +26,18 @@ export function CenteredSvgModelAttribution({ model, x, y, size }: {
     y={y} size={size} publisherColor={undefined} />;
 }
 
-export function SvgModelAttribution({ model, upstreams, x, y, size, publisherColor }: {
+function labelInk(color: string, background: string | undefined) {
+  return background && markContrast(color, background) < 4.5 ? insideLabelColor(background) : color;
+}
+
+export function SvgModelAttribution({ model, upstreams, x, y, size, publisherColor, textContrastSurface }: {
   model: ModelIdentity;
   upstreams: readonly string[];
   x: number;
   y: number;
   size: number;
   publisherColor: string | undefined;
+  textContrastSurface?: string;
 }) {
   const artwork = useContext(MatrixArtworkContext);
   const primary = localArtworkBrand(artwork, model, modelBrand(model));
@@ -58,13 +65,13 @@ export function SvgModelAttribution({ model, upstreams, x, y, size, publisherCol
         </g>
         : <g key={index}>
           <rect x={left} y={0} width={size} height={size} rx={3} fill={color} opacity={0.14} />
-          <text x={left + size / 2} y={size * 0.72} fill={color} textAnchor="middle" fontSize={size * 0.59} fontWeight={700}>
+          <text x={left + size / 2} y={size * 0.72} fill={labelInk(color, textContrastSurface && tint(color, textContrastSurface, 0.14))} textAnchor="middle" fontSize={size * 0.59} fontWeight={700}>
             {providerMonogram(mark)}
           </text>
         </g>;
     })}
     {overflow > 0 && <text x={marks.length * (size + logoGap) + size / 2} y={size * 0.72}
-      fill={publisherColor ?? primary.color} textAnchor="middle" fontSize={size * 0.57} fontWeight={700}>
+      fill={labelInk(publisherColor ?? primary.color, textContrastSurface)} textAnchor="middle" fontSize={size * 0.57} fontWeight={700}>
       +{overflow}
     </text>}
   </g>;

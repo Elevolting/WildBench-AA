@@ -76,10 +76,11 @@ function capturePosition(results: HTMLElement, modal: boolean): CardPosition | n
 
 export function useModelLibraryPosition(modal: boolean, detailId: string | undefined, editing: boolean, filterKey: string, searching: boolean) {
   const resultsRef = useRef<HTMLDivElement>(null);
-  const [navigation, setNavigation] = useState<{ action: "filter" | "detail"; lastDetail: CardPosition | null } | null>(null);
+  const [navigation, setNavigation] = useState<{ action: "filter" | "detail" | "search"; lastDetail: CardPosition | null } | null>(null);
   const [positions, setPositions] = useState<readonly FilterPosition[]>([]);
   const previous = searching ? undefined : positions.find(position => position.key === filterKey);
-  const destination = navigation?.action === "detail" ? navigation.lastDetail
+  const destination = navigation?.action === "search" ? null
+    : navigation?.action === "detail" ? navigation.lastDetail
     : searching ? null : previous ?? navigation?.lastDetail;
 
   function rememberCard(position: CardPosition) {
@@ -92,6 +93,12 @@ export function useModelLibraryPosition(modal: boolean, detailId: string | undef
     if (searching || !results || (modal ? results.scrollTop : window.scrollY) <= 0) return;
     const position = capturePosition(results, modal);
     if (position) rememberCard(position);
+  }
+
+  // A typed query is a new view, not a return to a prior card position.
+  // Keep filter positions for real filter changes and the browser history.
+  function markSearchEdit() {
+    setNavigation({ action: "search", lastDetail: null });
   }
 
   function rememberDetail(modelId: string, trigger: string) {
@@ -159,5 +166,5 @@ export function useModelLibraryPosition(modal: boolean, detailId: string | undef
     };
   }, [modal, detailId, editing, filterKey]);
 
-  return { resultsRef, rememberFilters, rememberDetail, restoreDetail, forgetDetail, returnModelId: destination?.modelId ?? null };
+  return { resultsRef, rememberFilters, markSearchEdit, rememberDetail, restoreDetail, forgetDetail, returnModelId: destination?.modelId ?? null };
 }

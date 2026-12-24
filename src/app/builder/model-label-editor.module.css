@@ -210,3 +210,52 @@
     animation: none;
   }
 }
+
+
+.recordIdentity {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .editor[data-phone-tier-layout="true"] .recordIdentity {
+    display: block;
+    margin-block-end: 3px;
+    color: var(--muted, #475569);
+    font-size: 11px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  /* Stack inside the existing column. Name length must not shrink the tier
+     or its independent clear target, even when the table is scrolled. */
+  .editor[data-phone-tier-layout="true"] .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .editor[data-phone-tier-layout="true"] .name[type="text"] {
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .editor[data-phone-tier-layout="true"] .pill {
+    justify-self: start;
+    max-width: 100%;
+  }
+
+  .editor[data-phone-tier-layout="true"] .trigger,
+  .editor[data-phone-tier-layout="true"] .clearPill {
+    min-height: 29px;
+  }
+
+  .editor[data-phone-tier-layout="true"] .clearPill {
+    width: 27px;
+  }
+
+  .editor[data-phone-tier-layout="true"] .pillLabel {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

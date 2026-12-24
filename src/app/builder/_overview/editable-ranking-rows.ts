@@ -6,6 +6,7 @@ import { parseRankingInput } from "../_leaderboards/ranking-input";
 export interface EditableRow {
   id: string;
   rowId?: string;
+  participant?: RankedModel["participant"];
   customColor?: string;
   hidden?: boolean;
   name: string;
@@ -29,6 +30,7 @@ export function toEditableRows(models: readonly RankedModel[], group: string): E
   return models.map((model, index) => ({
     id: `${group}-${index}`,
     rowId: model.rowId,
+    ...(model.participant ? { participant:model.participant } : {}),
     customColor: model.customColor,
     hidden: model.hidden,
     name: model.name,
@@ -37,7 +39,7 @@ export function toEditableRows(models: readonly RankedModel[], group: string): E
     cost: model.cost === null ? "" : String(model.cost),
     endpoint: model.endpoint,
     serviceTier: model.serviceTier,
-    taskMinutes: model.taskMinutes === undefined ? undefined : String(model.taskMinutes),
+    taskMinutes: model.taskMinutes === undefined ? undefined : model.taskMinutes === null ? "" : String(model.taskMinutes),
     publicApi: model.publicApi === null ? "null" : model.publicApi ? "true" : "false",
     featured: model.featured,
     ci: model.ci,
@@ -84,6 +86,7 @@ export function parseEditableRows(rows: readonly EditableRow[], dataset: Ranking
     }
     const publicApi = row.publicApi === "null" ? null : row.publicApi === "true";
     const next: RankedModel = {
+      ...(row.participant ? { participant:row.participant } : {}),
       ...(row.rowId === undefined ? {} : { rowId: row.rowId }),
       ...(row.customColor === undefined ? {} : { customColor: row.customColor }),
       ...(row.hidden === undefined ? {} : { hidden: row.hidden }),
@@ -94,7 +97,7 @@ export function parseEditableRows(rows: readonly EditableRow[], dataset: Ranking
       publicApi,
       ...(row.endpoint?.trim() ? { endpoint: row.endpoint.trim() } : {}),
       ...(row.serviceTier?.trim() ? { serviceTier: row.serviceTier.trim() } : {}),
-      ...(taskMinutes === null ? {} : { taskMinutes }),
+      ...(row.taskMinutes === undefined ? {} : { taskMinutes }),
       ...(row.featured === undefined ? {} : { featured: row.featured }),
       ...(row.ci !== undefined ? { ci: row.ci } : {}),
       ...(row.votes !== undefined ? { votes: row.votes } : {}),

@@ -1,9 +1,19 @@
-.mode {
+.board, .mode, .presets, .publish, .images {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
+
+.board > select, .presets > select {
+  flex: 1 1 175px;
+  max-width: 260px;
+}
+
+.board, .presets, .publish { flex: 1 1 auto; }
+.mobileLabel { display: none; }
 
 .status {
   display: inline-flex;
@@ -57,130 +67,81 @@
   grid-area: 1 / 1;
 }
 
-.bar[data-format] > :last-child {
-  flex-shrink: 0;
-}
-
-@media (min-width: 1281px) and (max-width: 1500px) {
-  .bar[data-format] :is(button, select) {
-    padding-inline: 8px;
-  }
-
-  .bar[data-format="matrix"] > :last-child button svg {
-    display: none;
-  }
-
-  .bar[data-format] :global(#studio-matrix-document) {
-    flex: 1 1 170px;
-  }
+@media (max-width: 985px) and (max-height: 480px) {
+  .board, .presets { flex-basis: auto; }
+  .board > button svg, .presets > button svg { display: none; }
 }
 
 @media (max-width: 760px) {
-  .bar[data-format] {
-    gap: 6px;
-    margin-bottom: 8px;
-  }
-
-  .bar[data-format] > :first-child {
-    display: grid;
-    width: 100%;
-    gap: 6px 4px;
-    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
-  }
-
-  .bar[data-format="matrix"] > :first-child {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+  .board, .mode, .presets, .publish {
+    flex-basis: 100%;
+    gap: 5px;
   }
 
   .mode {
-    grid-column: 1 / -1;
+    justify-content: space-between;
+    column-gap: 4px;
   }
 
-  .status {
-    margin-left: auto;
-    justify-content: flex-end;
+  .mode [role="tablist"] button {
+    min-height: 44px;
+    padding-inline: clamp(4px, 2vw, 10px);
   }
 
-  .bar[data-format] > :first-child select {
-    min-width: 0;
-    width: 100%;
+  .status { margin-left: auto; min-width: 0; }
+  .mobileLabel { display: inline; }
+  .secondary, .board > button svg, .presets > button svg { display: none; }
+  .board > select, .presets > select {
+    flex: 1 1 84px;
     max-width: none;
-    padding-left: 9px;
+    width: 0;
   }
 
-  .bar[data-format] :global(#studio-matrix-document) {
-    grid-column: 1 / -1;
-  }
-
-  .bar[data-format] :is(button, select) {
-    min-height: 36px;
-    height: auto;
-  }
-
-  .bar[data-format] > :first-child > button {
-    padding-inline: 6px;
-  }
-
-  .bar[data-format] > :last-child {
-    display: grid;
-    width: 100%;
-    gap: 5px 4px;
-    grid-template-columns: auto auto auto auto minmax(max-content, 1fr);
-  }
-
-  .bar[data-format="matrix"] > :last-child {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .bar[data-format="matrix"] > :last-child :is(:global(#studio-matrix-export-project), :global(#studio-matrix-import-project)) {
-    grid-column: span 2;
-  }
-
-  .bar[data-format] > :last-child button {
+  .board > button, .mode > button, .presets > button, .publish > button, .images > button {
+    min-width: 44px;
+    min-height: 44px;
     padding-inline: 7px;
-    font-size: 12px;
-    justify-content: center;
-  }
-
-  .bar[data-format] .secondary,
-  .bar[data-format="ranking"] > :first-child > button svg,
-  .bar[data-format] > :last-child button:not(:last-child) svg {
-    display: none;
-  }
-
-  .charts[role="tablist"] {
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: nowrap;
     gap: 4px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
-    padding: 6px 8px;
+    font-size: 12px;
   }
 
-  .charts[role="tablist"] > button {
-    flex: 0 0 auto;
-    min-height: 36px;
-    white-space: nowrap;
-  }
+  .board > small { flex-basis: 100%; }
+  .images, .publish > button, .images > button { flex: 1 1 auto; }
+
+}
+
+.charts {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 3px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+  padding: 3px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--strip-start, 0px), #000 calc(100% - var(--strip-end, 0px)), transparent);
+}
+
+.charts[data-more-before] { --strip-start: 14px; }
+.charts[data-more-after] { --strip-end: 14px; }
+
+.charts[role="tablist"] > button {
+  flex: none;
+  min-height: var(--ui-tool-height);
+  white-space: nowrap;
+  scroll-margin-inline: 4px;
+}
+
+@media (max-width: 440px) {
+  .board[data-ranking="browser"] > select { flex-basis: 100%; }
+  .board[data-ranking="browser"] > button { flex-grow: 1; }
 }
 
 @media (max-width: 380px) {
-  .mode [role="tablist"] button {
-    padding-inline: 4px;
-  }
-
-  .status {
-    min-width: 0;
-    font-size: 11px;
-  }
-
-  .bar[data-format] > :last-child button {
-    padding-inline: 4px;
-  }
-
-  .bar[data-format] > :last-child button svg {
-    display: none;
-  }
+  .board[data-ranking="library"] > select { flex-basis: 100%; }
+  .board[data-ranking="library"] > button { flex-grow: 1; }
+  .status { font-size: 11px; }
+  .publish > button svg, .images > button svg { display: none; }
+  .mode [role="tablist"] button { padding-inline: 4px; }
 }

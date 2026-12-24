@@ -4,15 +4,18 @@ import dynamic from "next/dynamic";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
+import { selectedParticipantMember, type PickOrigin } from "./_catalog/participant-member";
+import type { BenchmarkMember } from "../../shared/benchmark-participant";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useCatalogEditGuard, useDescriptionGuard } from "./_catalog/catalog-edit-guard";
 import { ModelAttributionMark } from "./model-attribution-mark";
-import { catalogDisplayName } from "./catalog-display-name";
+import { catalogDisplayName } from "../../shared/catalog/catalog-display-name";
 import { closeDialogFromSearch } from "./dialog-search";
-import type { ModelPreset } from "./model-preset-entries";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { parseRankingInput, type PresetTarget } from "./_leaderboards/ranking-input";
 import styles from "./model-library.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const ModelLibraryBrowser = dynamic(() => import("./model-library-browser").then(module => module.ModelLibraryBrowser), {
   loading: () => <p role="status">正在加载模型库…</p>,
@@ -20,6 +23,7 @@ const ModelLibraryBrowser = dynamic(() => import("./model-library-browser").then
 
 type ModelLibraryPickerProps = { onClose: () => void } & (
   | { mode: "ranking"; target: PresetTarget; onAdd: (model: ModelPreset, score: number, target: PresetTarget) => Promise<void> }
+  | { mode: "participant"; onChoose:(member:BenchmarkMember)=>void }
   | { mode: "matrix"; onAdd: (model: ModelPreset) => void }
 );
 
@@ -40,8 +44,13 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => { dialog?.close(); };
+    if (!dialog) return;
+    const releaseEntrance = retainDialogEntrance(dialog);
+    dialog.showModal();
+    return () => {
+      releaseEntrance();
+      dialog.close();
+    };
   }, []);
 
   function closePicker() {
@@ -54,7 +63,12 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
     else descriptionGuard.leave(closePicker);
   }
 
-  function select(model: ModelPreset) {
+  function select(model: ModelPreset, origin?:PickOrigin) {
+    if (props.mode==="participant") {
+      try { props.onChoose(selectedParticipantMember(model,origin)); closePicker(); }
+      catch(e){ setScoreError(e instanceof Error?e.message:"此卡不能作为参评成员。"); }
+      return;
+    }
     if (props.mode === "matrix") {
       props.onAdd(model);
       closePicker();
@@ -95,7 +109,9 @@ export function ModelLibraryPicker(props: ModelLibraryPickerProps) {
       <button type="button" id="studio-model-library-close" disabled={pending} className={styles.close} aria-label="关闭模型库" onClick={requestClose}><X size={20} /></button>
     </header>
     <div className={styles.pickerBrowser} hidden={selected !== null}>
-      <ModelLibraryBrowser onSelect={select} pickerGuard={descriptionGuard} />
+      {props.mode==="participant" && <p>从实体模型或 Harness 库选择成员；有档位的卡请选择具体版本。不会导入这张卡的分数。</p>}
+      {props.mode==="participant" && scoreError && <p role="alert">{scoreError}</p>}
+      <ModelLibraryBrowser onSelect={select} pickerGuard={descriptionGuard} participantOnly={props.mode==="participant"} />
     </div>
     {selected && props.mode === "ranking" && <form ref={scoreForm} aria-busy={pending}
       onInput={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))} className={`${styles.scoreForm} ${motion.detailReveal}`} onSubmit={addRankedModel}>

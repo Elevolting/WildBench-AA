@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { visibleBasePublishers } from "./model-base-publishers";
 import { modelBrand } from "./model-brand";
 import { ProviderMark } from "./provider-mark";
-import type { ModelIdentity } from "./model-preset-entries";
+import type { ModelIdentity } from "../../shared/catalog/model-preset-entries";
 import styles from "./model-library.module.css";
 
 export { visibleBasePublishers };

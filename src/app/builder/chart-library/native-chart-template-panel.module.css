@@ -1,0 +1,10 @@
+.dialog fieldset { margin-block: 12px; }
+.dialog label { margin-block: 8px; }
+.actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+.summary p,.summary ul{margin:.3rem 0}.summary ul{padding-inline-start:1.3rem}
+
+.paintDetails summary{box-sizing:border-box;min-block-size:44px;padding-block:.55rem;cursor:pointer}
+.paintDetails dl{margin:.25rem 0}.paintDetails dl>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .75rem;margin-block:.25rem}
+.paintDetails dt{font-weight:600}.paintDetails dd{margin:0;min-inline-size:0;max-inline-size:100%}
+.paintPalette{display:flex;flex-wrap:wrap;gap:.25rem .65rem;list-style:none;margin:0;padding:0}
+.paintColor{display:inline-flex;align-items:center;gap:.3em;color:inherit}.paintSwatch{inline-size:.9em;block-size:.9em;border:1px solid currentColor;flex:none}

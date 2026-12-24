@@ -1,0 +1,310 @@
+.scoreKey {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chartScroll {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 4px;
+}
+
+.scorePlot {
+  height: 368px;
+  width: 100%;
+}
+
+.bar[data-texture="true"] {
+  background-image: conic-gradient(#fff5 25%, transparent 0 50%, #fff5 0 75%, transparent 0);
+  background-size: 8px 8px;
+}
+
+.plot {
+  width: 100%;
+  min-width: 680px;
+  height: 460px;
+  padding-right: 4px;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+/* Tooltip */
+.tooltip {
+  display: grid;
+  gap: 6px;
+  max-width: 260px;
+  padding: 11px 14px;
+  overflow-wrap: anywhere;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  font-size: 12px;
+}
+
+.tooltip > strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tooltip dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.tooltip dl > div {
+  display: contents;
+}
+
+.tooltip dt {
+  color: var(--muted);
+}
+
+.tooltip dd {
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltip > span {
+  color: var(--muted);
+}
+
+[data-theme="dark"] .tooltip {
+  color: var(--ink);
+  background: var(--control);
+}
+
+/* Horizontal Bar Chart */
+.hbarList {
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  padding: 6px 10px 10px;
+}
+
+.hbarRefBadge {
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: right;
+  padding-bottom: 2px;
+}
+
+.hbarRow {
+  display: grid;
+  grid-template-columns: 24px var(--hbar-logo-column, 20px) minmax(0, min(165px, 45%)) minmax(0, 1fr) var(--hbar-value-column, 54px);
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.hbarRank {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hbarLogo {
+  display: inline-grid;
+  place-items: center;
+  width: var(--hbar-logo-column, 18px);
+  height: 18px;
+}
+
+.hbarLogo img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.hbarMono {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+.hbarName {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.hbarEffort {
+  display: block;
+  font-size: 11px;
+}
+
+@container (max-width: 520px) {
+  .hbarRow {
+    grid-template-columns: 18px var(--hbar-logo-column, 18px) minmax(0, 3fr) minmax(0, 2fr) var(--hbar-value-column, 54px);
+    gap: 5px;
+  }
+}
+
+.hbarTrack {
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  overflow: visible;
+}
+
+.hbarFill {
+  display: block;
+  height: 100%;
+}
+
+.hbarFill[data-texture="true"] {
+  background-image: conic-gradient(#fff5 25%, transparent 0 50%, #fff5 0 75%, transparent 0);
+  background-size: 8px 8px;
+}
+
+.hbarRefLine {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-left: 2px dashed;
+  pointer-events: none;
+}
+
+.hbarValue {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 400px) {
+  .hbarRow {
+    grid-template-columns: 21px var(--hbar-logo-column, 18px) minmax(0, 1fr) min(48cqi, var(--hbar-value-column, 54px));
+    gap: 4px 6px;
+    padding-block: 3px;
+  }
+
+  .hbarName {
+    grid-column: 3 / -1;
+  }
+
+  .hbarTrack {
+    grid-column: 2 / 4;
+    height: 12px;
+  }
+
+  .hbarValue {
+    max-width: 48cqi;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+  }
+}
+
+/* Extra room only for explicitly sized, long values. All tracks in the
+   same plot still use one scale and one start/end position. */
+.hbarList[data-wide-value] .hbarRow {
+  grid-template-columns: 24px var(--hbar-logo-column, 20px) 165px minmax(0, 1fr) min(44cqi, var(--hbar-value-column));
+}
+.hbarList[data-wide-value] .hbarValue {
+  font-size: min(var(--hbar-font), calc(44cqi / var(--hbar-token)));
+  max-width: none;
+  overflow-wrap: normal;
+}
+.hbarList[data-wide-value] .hbarValue > span {
+  white-space: nowrap;
+}
+@container (max-width: 720px) {
+  .hbarList[data-wide-value] .hbarRow {
+    grid-template-columns: 21px var(--hbar-logo-column, 18px) minmax(0, 1fr);
+    gap: 4px 6px;
+    padding-block: 3px;
+  }
+  .hbarList[data-wide-value] .hbarName {
+    grid-column: 3 / -1;
+  }
+  .hbarList[data-wide-value] .hbarTrack {
+    grid-area: 3 / 2 / 4 / -1;
+  }
+  .hbarList[data-wide-value] .hbarValue {
+    grid-area: 2 / 2 / 3 / -1;
+    font-size: min(var(--hbar-font), calc((100cqi - 31px) / var(--hbar-token)));
+  }
+}
+
+@media (max-width: 680px) {
+  .plot {
+    height: 360px;
+  }
+}
+
+.rankingReorderList {
+  display: grid;
+  gap: 3px;
+  max-height: 17rem;
+  overflow: auto;
+  margin: 8px 14px;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.rankingReorderList > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  border-radius: 5px;
+}
+
+.rankingReorderList > li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rankingReorderHandle {
+  display: inline-grid;
+  place-items: center;
+  padding: 5px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 4px;
+}
+
+.rankingReorderHandle:disabled { opacity: 0.35; }
+.rankingReorderHandle:not(:disabled):hover { background: color-mix(in srgb, currentColor 11%, transparent); }
+
+@media (any-pointer: coarse) {
+  [data-author-canvas-viewport] :is(.scorePlot, .hbarList) [data-ranking-grip]:not(button) {
+    touch-action: pan-x pan-y;
+  }
+}
+
+.rankingColumnIndicator {
+  stroke: #8842fd;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+[data-applied-figure][data-theme="dark"] .hbarLogo img {
+  background: var(--svg-logo-backplate);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--svg-logo-backplate);
+}
+
+[data-figure-style] .hbarValue {
+  line-height: 1.3;
+}

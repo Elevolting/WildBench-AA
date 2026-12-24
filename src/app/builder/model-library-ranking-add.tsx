@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
+import { useJoinedLibrary } from "./work-session";
+import { joinedHeaders } from "./work-session-headers";
+import { modelColorOverride, useModelColors } from "./model-colors";
+import { collectMatrixArtwork } from "./matrix-artwork";
+import { rankingPublishers } from "./_leaderboards/ranking-artwork";
 import { changedCatalogField, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { confirmWorkspaceExit, useUnsavedWarning } from "./use-unsaved-warning";
-import type { ModelPreset } from "./model-preset-entries";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { appendPresetModel, parseRankingInput, presetTarget, type PresetTarget } from "./_leaderboards/ranking-input";
 import styles from "./model-library.module.css";
 
@@ -11,9 +16,9 @@ const prefix = "studio-model-library-detail";
 
 async function loadRankingActions() {
   const [store, storage, example] = await Promise.all([
-    import("./leaderboard-store"), import("./leaderboard-storage"), import("./example.json"),
+    import("./leaderboard-store"), import("./leaderboard-storage"), import("../../shared/catalog/ranking-snapshot-data"),
   ]);
-  return { ...store, ...storage, example: example.default };
+  return { ...store, ...storage, example: example.currentExample };
 }
 
 export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leaveScore } }: {
@@ -21,6 +26,8 @@ export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leav
   removed: boolean;
   guard: CatalogEditGuard;
 }) {
+  const library = useJoinedLibrary();
+  const { colors } = useModelColors();
   const [target, setTarget] = useState<PresetTarget | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
@@ -44,15 +51,34 @@ export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leav
     }
   }
 
+  async function readTarget({ example, loadLeaderboardStore }: Awaited<ReturnType<typeof loadRankingActions>>) {
+    // The score belongs to the form's original board, not to a later tab selection.
+    const expected = target?.id ?? library?.snapshot().id;
+    if (library && library.snapshot().id !== expected) {
+      throw new Error("当前单榜已切换。请保留分数，取消后在工作台重新选择目标。");
+    }
+    const state = library
+      ? await library.refresh(expected, "exact").catch(issue => {
+        const reason = issue instanceof Error ? issue.message : String(issue);
+        throw new Error(`未能核对目标单榜（${expected}）：${reason}请核对或恢复原榜后重新读取。`);
+      })
+      : loadLeaderboardStore(example, "");
+    if (state.readError) throw new Error(state.readError);
+    if (state.recovery) throw new Error(`榜单需要先恢复。请打开工作台处理恢复提示。${state.recovery.reason}`);
+    if (expected && state.activeId !== expected) throw new Error("原目标单榜已移除或切换。请保留分数，取消后在工作台重新选择。");
+    const board = state.boards.find(({ id }) => id === state.activeId);
+    if (!board) throw new Error("没有可用的当前单榜。请在工作台选定一个榜单。");
+    const next = presetTarget(board);
+    if (target && (next.metric !== target.metric || next.title !== target.title)) {
+      throw new Error("目标榜单名称或评分指标已变化。请保留分数，取消后重新确认榜单和指标再填写。");
+    }
+    return next;
+  }
+
   function prepare() {
     return run(async () => {
-      const { example, loadLeaderboardStore } = await loadRankingActions();
-      const state = loadLeaderboardStore(example, "");
-      if (state.readError) throw new Error(state.readError);
-      if (state.recovery) throw new Error(`榜单需要先恢复。请打开工作台处理恢复提示。${state.recovery.reason}`);
-      const board = state.boards.find(({ id }) => id === state.activeId);
-      if (!board) throw new Error("没有可用的当前单榜。请在工作台选定一个榜单。");
-      setTarget(presetTarget(board));
+      const next = await readTarget(await loadRankingActions());
+      if (!target) setTarget(next);
     });
   }
 
@@ -68,10 +94,25 @@ export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leav
     }
     const score = parsed.value;
     return run(async () => {
-      const { example, updateLeaderboardStore, updateBoardDataset } = await loadRankingActions();
-      await updateLeaderboardStore(example, state => {
+      const actions = await loadRankingActions();
+      if (library) await readTarget(actions);
+      const { example, updateLeaderboardStore, updateBoardDataset } = actions;
+      const update = library?.update ?? updateLeaderboardStore;
+      await update(example, state => {
+        if (library && joinedHeaders()["X-WildBench-Library"] !== library.identity.id) {
+          throw new Error("工作库已切换，请保留输入并核对原工作库。");
+        }
         const dataset = appendPresetModel(state, target, model, score);
-        return updateBoardDataset(state, target.id, dataset, new Date().toISOString());
+        const next = updateBoardDataset(state, target.id, dataset, new Date().toISOString());
+        if (!library) return next;
+        // The selected card may belong to a migrated source. Bind its provider
+        // artwork to the work, even if another tab uses a different source.
+        return { ...next, boards: next.boards.map(board => {
+          if (board.id !== target.id) return board;
+          const artwork = collectMatrixArtwork(board.dataset.models, board.artwork,
+            row => modelColorOverride(row, colors), rankingPublishers);
+          return artwork.entries.length ? { ...board, artwork } : board;
+        }) };
       });
       setDirty(false);
       setSaved(true);
@@ -88,7 +129,7 @@ export function ModelLibraryRankingAdd({ model, removed, guard: { scoreRef, leav
     {error && <p id={`${prefix}-error`} className={styles.error} role="alert">{error}</p>}
     {target ? <form ref={scoreRef} onInput={event => setDirty(Boolean(changedCatalogField(event.currentTarget)))}
       onSubmit={submit} id={`${prefix}-add-form`} className={styles.customForm} aria-busy={pending}>
-      <p>目标榜单「{target.title}」</p>
+      <p data-work-id={target.id}>目标榜单「{target.title}」{library && " · " + library.identity.name}</p>
       <label htmlFor={`${prefix}-score`}>分数 · {target.metric}</label>
       <input id={`${prefix}-score`} name="score" aria-describedby={removed ? "studio-model-library-removed" : error ? `${prefix}-error` : undefined}
         type="number" step="any" min={-1e9} max={1e9} required autoFocus disabled={pending} readOnly={removed} />

@@ -1,4 +1,4 @@
-import { UNIVERSITY_MEMBERSHIPS, universityFilter, type UniversityFilter } from "./university-entries";
+import { UNIVERSITY_MEMBERSHIPS, universityFilter, type UniversityFilter } from "../../shared/catalog/university-entries";
 import styles from "./icon-library.module.css";
 
 export function UniversityMembershipSelect({ id, value, onChange }: {

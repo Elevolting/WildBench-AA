@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { alignCatalogTarget, catalogTop } from "./_catalog/use-model-library-position";
 import styles from "./model-library.module.css";
 
@@ -24,6 +24,31 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
   const rail = useRef<HTMLElement>(null);
 
   useEffect(() => () => scrubController.current?.abort(), []);
+
+  // The page header can wrap after joining a library. Picker rails use their own scroll container.
+  useLayoutEffect(() => {
+    const nav = rail.current;
+    if (!nav || scrollRoot) return;
+    const page = nav.closest("#studio-model-library-page");
+    if (!page) return;
+    const header = page.previousElementSibling;
+    const breakpoint = window.matchMedia("(max-width: 680px)");
+    const fit = () => {
+      const bottom = header && getComputedStyle(header).visibility === "visible" ? catalogTop(null) : 0;
+      const top = `${bottom > 0 ? Math.max(88, Math.ceil(bottom) + 8) : 8}px`;
+      if (nav.style.getPropertyValue("--catalog-rail-top") !== top) nav.style.setProperty("--catalog-rail-top", top);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (header) observer.observe(header, { box: "border-box" });
+    // Crossing this breakpoint can unpin the header without changing its size.
+    breakpoint.addEventListener("change", fit);
+    return () => {
+      observer.disconnect();
+      breakpoint.removeEventListener("change", fit);
+      nav.style.removeProperty("--catalog-rail-top");
+    };
+  }, [scrollRoot]);
 
   useEffect(() => {
     const root = scrollRoot?.current ?? null;
@@ -101,6 +126,7 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
   }
 
   function step(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
     const offset = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!offset && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
@@ -110,12 +136,17 @@ export function ModelLibraryNavigator({ sections, scrollRoot }: {
     jumpTo(target.id);
   }
 
+  const tabStop = sections.some(section => section.id === active) ? active : sections[0]?.id;
   return <nav ref={rail} id="studio-model-library-section-nav" aria-label="模型库分类导航" className={styles.sectionRail}
     onPointerDown={startScrub}>
     {sections.map(({ id, label }, index) => <button key={id} id={`studio-model-library-jump-${id}`} type="button"
-      aria-label={label} aria-controls={modelLibrarySectionId(id)} aria-current={active === id ? "location" : undefined}
+      tabIndex={id === tabStop ? 0 : -1} aria-label={label} aria-controls={modelLibrarySectionId(id)} aria-current={active === id ? "location" : undefined}
       data-section-jump={id} data-scrubbing={scrubbing === id ? "" : undefined}
-      onKeyDown={event => step(event, index)} onClick={event => { if (event.detail === 0) jumpTo(id); }}>
+      onKeyDown={event => step(event, index)} onClick={event => {
+        if (event.detail !== 0) return;
+        jumpTo(id);
+        document.getElementById(modelLibrarySectionId(id))?.focus({ preventScroll: true });
+      }}>
       <span className={styles.railTick} aria-hidden="true" />
       <span className={styles.railLabel} aria-hidden="true">{label}</span>
     </button>)}

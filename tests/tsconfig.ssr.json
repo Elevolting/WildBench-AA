@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Check the actual app imports with the same resolution used by Next.
+    // The test command then separately emits checked sources as Node16 JS.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "noEmit": true
+  },
+  "include": ["./*.test.tsx", "./css-modules.d.ts"]
+}

@@ -1,0 +1,38 @@
+[data-ranking-drag-zone] [data-ranking-grip] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: opacity 140ms ease, filter 140ms ease, transform 140ms ease;
+}
+
+[data-ranking-drag-zone] [data-ranking-row-id] {
+  transition: opacity 140ms ease, filter 140ms ease, transform 140ms ease, background-color 140ms ease;
+}
+
+[data-ranking-drag-zone] :is([data-ranking-grip]:active, [data-ranking-dragging], [data-ranking-dragging] [data-ranking-grip]) {
+  cursor: grabbing;
+}
+
+[data-ranking-drag-zone] [data-ranking-dragging] {
+  transform: translate(var(--ranking-drag-x), var(--ranking-drag-y));
+  opacity: 0.82;
+  filter: drop-shadow(0 3px 5px rgb(15 23 42 / 24%));
+  transition-property: opacity, filter;
+}
+
+[data-ranking-drag-zone]:not([data-ranking-drag-axis="x"]) [data-ranking-dragging] {
+  position: relative;
+  z-index: 1;
+}
+
+[data-ranking-drag-zone]:not([data-ranking-drag-axis="x"]) [data-ranking-drop-target] {
+  outline: 2px solid #8842fd;
+  outline-offset: -2px;
+  background-color: rgb(136 66 253 / 9%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ranking-drag-zone] :is([data-ranking-row-id], [data-ranking-grip]) {
+    transition: none;
+  }
+}

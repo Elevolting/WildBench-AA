@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { createServerApp } from "../src/backend/server";
 import { readRankingImportResult, type RankingImportRequest } from "../src/shared/ranking-import";
 

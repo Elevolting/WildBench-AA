@@ -1,7 +1,7 @@
 import { RANKING_MODEL_LIMIT, type RankedModel, type RankingDataset } from "../../../../shared/ranking";
 import { manualSource, retainMeasurement } from "../../../../shared/score-measurement";
 import { updateBoardDataset } from "../../leaderboard-store";
-import type { ModelPreset } from "../../model-preset-entries";
+import type { ModelPreset } from "../../../../shared/catalog/model-preset-entries";
 import { useModelLabelDrafts } from "../../_leaderboards/model-label-drafts";
 import { useSyncExternalStore } from "react";
 import { useNewRankingRows } from "../../new-ranking-row";
@@ -19,7 +19,7 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
     const draft = saves.get(board.id)?.draft;
     return draft ? { ...board, dataset: draft.dataset } : board;
   });
-  const numericDrafts = useRankingNumberDrafts();
+  const numericDrafts = useRankingNumberDrafts(editor.numberScope);
   const labels = useModelLabelDrafts(activeBoard.id);
   const hasNameError = () => Boolean(labels.invalidFor(editor.dataset.models));
   const hasNumberError = () => Boolean(invalidNumberFor(numericDrafts.snapshot(), activeBoard.id));
@@ -34,15 +34,16 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
   function updateRow(rowId: string | undefined, patch: Partial<Omit<RankedModel, "rowId">>) {
     try {
       if (!rowId) throw new Error("模型行缺少行 ID，无法保存。");
-      void patchDataset({ models: editRankingRow(currentDataset(), rowId, patch) });
+      return patchDataset({ models: editRankingRow(currentDataset(), rowId, patch) });
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : String(issue));
+      return Promise.resolve(false);
     }
   }
 
   function commitNumber(rowId: string, field: RankingNumberField, value: number | null) {
-    if (field === "cost") updateRow(rowId, { cost: value });
-    else if (value !== null) updateRow(rowId, { score: value });
+    if (field === "cost") return updateRow(rowId, { cost: value });
+    return value !== null ? updateRow(rowId, { score: value }) : Promise.resolve(false);
   }
 
   function showAllModels() {
@@ -50,9 +51,13 @@ export function useStudioRankingRows(editor: StudioRankingEditor) {
     void patchDataset({ models: models.map(row => row.hidden ? { ...row, hidden: undefined } : row) });
   }
 
-  function resetRowColors() {
+  function resetRowColors(covered: ReadonlySet<string>) {
     const { models } = currentDataset();
-    void patchDataset({ models: models.map(row => row.customColor ? { ...row, customColor: undefined } : row) });
+    // The batch action must follow exactly the same boundary as the row
+    // controls. Resetting an invisible base color is a destructive edit.
+    const next = models.map(row => row.customColor && !(row.rowId && covered.has(row.rowId))
+      ? { ...row, customColor: undefined } : row);
+    if (next.some((row, i) => row !== models[i])) void patchDataset({ models: next });
   }
 
   function moveRows(rows: readonly RankedModel[], from: string, to: string) {

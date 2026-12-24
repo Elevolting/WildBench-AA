@@ -1,7 +1,9 @@
 import type { chartSurfaceTokens } from "../../chart-theme";
-import { formatValue, type ChartMeasure, type MetricChartSpec } from "../../chart-library/chart-spec";
+import { formatValue, type ChartMeasure, type MetricChartSpec } from "../../../../shared/charts/chart-spec";
+import type { FigureStyle } from "../../../../shared/figure-style";
 
 export interface MatrixViewProps {
+  figureStyle?: FigureStyle;
   spec: MetricChartSpec;
   dark: boolean;
   rowColors?: readonly string[];
@@ -30,6 +32,7 @@ export function modelOrder(spec: MetricChartSpec, protagonist: number | null): n
 
 export function numericUnit(measure: ChartMeasure): string {
   if (measure.format !== "number") return "";
+  if (measure.unit) return measure.unit;
   return measure.label.match(/[（(]\s*(tok\/s|tokens?\/s|ms|s|秒|毫秒)\s*[)）]/i)?.[1] ?? "";
 }
 

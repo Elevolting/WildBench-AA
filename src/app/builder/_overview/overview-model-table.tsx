@@ -11,6 +11,8 @@ import { sameRankingValue } from "../ranking-merge";
 import { useRankingDrag } from "../ranking-reorder";
 import type { OverviewEditor } from "./use-overview-editor";
 import styles from "../builder.module.css";
+import scoreStyles from "../score-chart.module.css";
+import fieldStyles from "../editor-fields.module.css";
 
 interface RowProps {
   previous: string | undefined;
@@ -35,7 +37,7 @@ const OverviewRow = memo(function OverviewRow({
   const { colors: modelColors } = useModelColors();
   return (
     <tr {...drag.rowProps(row.id)}>
-      <td><button type="button" className={styles.rankingReorderHandle} {...drag.handleProps(row.id)} disabled={saving || (!previous && !next)}
+      <td><button type="button" className={scoreStyles.rankingReorderHandle} {...drag.handleProps(row.id)} disabled={saving || (!previous && !next)}
         id={`editor-move-row-${index}`} aria-label={`拖动第 ${index + 1} 行，或按方向键移动`}
         onKeyDown={event => {
           const target = event.key === "ArrowUp" ? previous : event.key === "ArrowDown" ? next : undefined;
@@ -125,10 +127,10 @@ export function OverviewModelTable({ editor }: { editor: OverviewEditor }) {
   const drag = useRankingDrag(saving ? undefined : moveRows);
 
   return (
-    <section className={styles.editorSection}>
+    <section className={fieldStyles.editorSection}>
       <h3>
         <span>模型数据表（共 {rows.length} 条）</span>
-        <span className={styles.toolRow}>
+        <span className={fieldStyles.toolRow}>
           {rows.some(({ customColor }) => customColor !== undefined) && (
             <button type="button" id="editor-reset-model-colors" className={styles.chipBtn}
               onClick={resetRowColors}>
@@ -143,8 +145,8 @@ export function OverviewModelTable({ editor }: { editor: OverviewEditor }) {
           </button>
         </span>
       </h3>
-      <div className={styles.editorTableWrap}>
-        <table className={styles.editorTable} data-ranking-drag-zone>
+      <div className={fieldStyles.editorTableWrap}>
+        <table className={fieldStyles.editorTable} data-ranking-drag-zone>
           <thead>
             <tr>
               <th style={{ width: 32 }}>序</th>

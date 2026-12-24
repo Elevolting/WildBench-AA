@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { aaTaskSnapshot } from "./aa-task-snapshot";
+import { aaTaskSnapshot } from "../../shared/catalog/aa-task-snapshot";
 import { copyChartPng, exportChartPng } from "./chart-library/export-chart-png";
 import { chartSurfaceTokens } from "./chart-theme";
 import { ModelAttributionMark, visibleBasePublishers } from "./model-attribution-mark";
@@ -63,7 +63,7 @@ function MetricBars({ metric, observations, hoveredModel, onHover }: ChartProps)
       <span>● Answer</span><span><b style={{ opacity: .72 }}>●</b> Reasoning</span>
       {observations.some(({ row }) => row.publicApi === false) && <span><i style={{ display: "inline-block", width: 12, height: 12, background: `repeating-linear-gradient(135deg,${tokens.muted} 0 3px,${tokens.surface} 3px 4px)` }} /> No publicly available API</span>}
     </div>}
-    <div style={{ overflowX: "auto" }}>
+    <div id="aa-suite-bars" role="region" tabIndex={0} aria-label={metrics[metric].title + " · 柱状图"} style={{ overflowX: "auto" }}>
       <svg fill={tokens.ink} role="img" aria-label={metrics[metric].title} width={width} height={435} style={{ display: "block", minWidth: width, width: "100%" }} viewBox={`0 0 ${width} 435`}>
         <defs><pattern id={pattern} patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(40)">
           <path d="M0 0v6" stroke="#ffffff" strokeWidth="2" />
@@ -154,7 +154,8 @@ function EfficiencyScatter({ metric, observations, hoveredModel, onHover }: Char
     <h3 style={heading}>{title}</h3>
     <div style={legend}><span><b style={{ color: tokens.focusArea }}>■</b> Most attractive quadrant</span>
       <span><span style={{ display: "inline-block", width: 20, verticalAlign: "middle", borderTop: `2px dotted ${tokens.frontier}` }} /> Pareto line</span></div>
-    <div style={{ overflowX: "auto" }}><svg fill={tokens.ink} role="img" aria-label={title} viewBox="0 0 970 400" style={{ display: "block", width: "100%", minWidth: 720 }}>
+    <div id="aa-suite-scatter" role="region" tabIndex={0} aria-label={title + " · 散点图"} style={{ overflowX: "auto" }}>
+      <svg fill={tokens.ink} role="img" aria-label={title} viewBox="0 0 970 400" style={{ display: "block", width: "100%", minWidth: 720 }}>
       <rect x={62} y={20} width={roundCoord(x(median) - 62)} height={roundCoord(y(35) - 20)} fill={tokens.focusArea} />
       {[0, 10, 20, 30, 40, 50, 60, 70].map(tick => <g key={tick}>
         <line x1={62} x2={946} y1={y(tick)} y2={y(tick)} stroke={tick ? tokens.grid : tokens.baseline} strokeDasharray={tick ? tokens.gridDash : undefined} />
@@ -267,7 +268,8 @@ export function AaTaskSuiteCard() {
     <div role="tabpanel" tabIndex={0} id="aa-suite-charts" aria-labelledby={`aa-suite-tab-${metric}`}>
       <h2 style={heading}>{metrics[metric].title}</h2>
       <p style={{ color: tokens.muted, fontSize: 13, margin: "0 0 15px" }}>{metrics[metric].subtitle}</p>
-      <div data-export-exclude="true" style={{ display: "flex", alignItems: "center", height: 30, overflowX: "auto", overflowY: "hidden", whiteSpace: "nowrap", fontSize: 12 }}>
+      <div id="aa-suite-inspector" data-export-exclude="true" role="region" aria-label="模型效率明细"
+        tabIndex={inspected ? 0 : undefined} style={{ display: "flex", alignItems: "center", height: 30, overflowX: "auto", overflowY: "hidden", whiteSpace: "nowrap", fontSize: 12 }}>
         {inspected ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 9px", borderRadius: 999, background: tokens.subtleSurface }}>
           <ModelAttributionMark model={inspected.row} size={15} />
           <strong>{inspected.row.name}</strong> · Index {inspected.row.rawIndex.toFixed(1)} · {formatMetric(metric, inspected.value)}{metric === "time" && " min"}

@@ -1,0 +1,151 @@
+.workspace {
+  min-inline-size: 0;
+}
+
+.page {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: min(100%, 1100px);
+  margin: 0 auto;
+  padding: clamp(.65rem, 2.5vw, 1.4rem);
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.page p,
+.page h1,
+.page h2 {
+  margin: 0;
+}
+
+.panelHead,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+.actions {
+  justify-content: flex-start;
+}
+
+.actions button,
+.panelHead button {
+  white-space: normal;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+}
+
+.edits,
+.fields,
+.rows,
+.figureHead {
+  display: grid;
+  gap: .5rem;
+  min-inline-size: 0;
+}
+
+.fields {
+  border: 0;
+  padding: 0;
+  margin: .3rem 0;
+}
+
+.editRow,
+.record {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  border: 1px solid var(--line, #aeb4c2);
+  border-radius: .5rem;
+  padding: .62rem;
+}
+
+.editRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(6.3rem, .42fr);
+  align-items: center;
+  gap: .45rem;
+}
+
+.editRow label {
+  min-inline-size: 0;
+  font-size: .85em;
+}
+
+.editRow input {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 44px;
+  display: block;
+  margin-block-start: .15rem;
+  border: 1px solid var(--line, #aeb4c2);
+  border-radius: .3rem;
+  color: inherit;
+  background: var(--control, Canvas);
+  padding: .3rem .45rem;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.editRow input[aria-invalid="true"] {
+  outline: 2px solid #bc2850;
+  outline-offset: 1px;
+}
+
+.figure {
+  display: grid;
+  gap: .7rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+  margin-block-start: .6rem;
+  border: 1px solid #c2c5d0;
+  border-radius: .65rem;
+  padding: .85rem;
+  color: #242941;
+  background: #fff;
+}
+
+.figureHead {
+  border-block-start: .22rem solid #6844d6;
+  padding-block-start: .5rem;
+}
+
+.figure p {
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.figure .record {
+  border-color: #d6d5e0;
+  background: #f7f6fc;
+}
+
+.utc,
+.paired strong {
+  color: #4c2e93;
+}
+
+.sourceMark {
+  display: block;
+  font-size: .85em;
+}
+
+.paired {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .35rem .65rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.paired strong {
+  display: block;
+}
+
+@media (max-width: 360px) {
+  .editRow { grid-template-columns: minmax(0, 1fr); }
+}

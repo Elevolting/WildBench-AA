@@ -1,24 +1,30 @@
 "use client";
 
+import type { CatalogSelect } from "./_catalog/participant-member";
+import { useCatalogResults } from "./_catalog/use-catalog-results";
+import { JoinedCatalogControls } from "./joined-catalog-controls";
 import { useUnsavedWarning } from "./use-unsaved-warning";
 import { changedCatalogField, useDescriptionGuard, type CatalogEditGuard } from "./_catalog/catalog-edit-guard";
 import { CatalogModelBlock, createCatalogObserver } from "./_catalog/model-library-block";
-import { catalogSearchIndex, filterCatalog, isFirstParty, libraryPublisher, objectTypes, searchCatalog } from "./_catalog/model-library-filter";
+import { combinationEvidenceLinks, type CombinationEvidenceLink } from "./_catalog/combination-evidence-links";
+import { libraryPublisher, objectTypes, participantCatalogKind } from "../../shared/catalog/model-library-filter";
 import { useModelLibraryPosition } from "./_catalog/use-model-library-position";
 import { initialCatalogSearch, useCatalogHistory, type CatalogSearch } from "./_catalog/use-catalog-history";
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { browseGroups, catalogBlocks, catalogPublishers, dateLabels, type DateKind } from "./catalog-browse-groups";
+import { dateLabels, type DateKind } from "../../shared/catalog/catalog-browse-groups";
 import { Plus, Search } from "lucide-react";
 import { useCustomProviders } from "./custom-logos";
-import { addCustomModel, deleteCustomModel, updateCustomModel, useCustomModelLibrary } from "./custom-models";
+import { ActionDownload } from "./_catalog/action-backups";
+import type { ActionFile, ActionSource } from "./_catalog/action-recovery";
+import { actionSource, prepareAction, addCustomModel, deleteCustomModel, updateCustomModel, useCustomModelLibrary } from "./custom-models";
 import { modelColorOverride, modelIdentityKey } from "./_catalog/model-card-records";
 import { ModelLibraryNavigator, modelLibrarySectionId } from "./model-library-navigator";
-import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "./model-preset-catalog";
-import type { ModelPreset } from "./model-preset-entries";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../../shared/catalog/model-preset-catalog";
+import type { ModelPreset } from "../../shared/catalog/model-preset-entries";
 import { providerBrand } from "./model-ranking";
 import { ProviderCapsuleField } from "./provider-capsule-picker";
 import { ProviderLibraryPanel, type ProviderLibraryExit } from "./provider-library-modal";
-import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, UNIVERSITY_LABEL, universityByName, universityCount } from "./university-entries";
+import { UNIVERSITY_CATEGORY, UNIVERSITY_SEARCH_HINT, UNIVERSITY_LABEL, universityByName, universityCount } from "../../shared/catalog/university-entries";
 import { UniversityMembershipSelect } from "./university-membership-select";
 import { ModelColorFields, ModelLibraryDetails, modelLibraryPrefix as prefix } from "./_catalog/model-library-details";
 import styles from "./model-library.module.css";
@@ -38,8 +44,9 @@ function catalogSections(view: CatalogSearch["view"], custom: ModelPreset[]) {
   return view === "evaluations" ? evaluationSections : [];
 }
 
-export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
-  onSelect: ((model: ModelPreset) => void) | null;
+export function ModelLibraryBrowser({ onSelect, pickerGuard, participantOnly=false }: {
+  onSelect: CatalogSelect | null;
+  participantOnly?:boolean;
   pickerGuard?: CatalogEditGuard;
 }) {
   const interactive = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -51,51 +58,31 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   const providers = useCustomProviders();
   const [search, setCurrentSearch] = useState(initialCatalogSearch);
   const { query, category, membership, view, modelScope, browseMode, publisher, dateKind, sourceScope } = search;
+  const variants = useRef(new Map<string, string>());
   const [variantId, setVariantId] = useState("");
   const [detail, setDetail] = useState<{ original: ModelPreset; category: string } | null>(null);
-  const [editing, setEditing] = useState<{ model: ModelPreset | null; color: string | undefined } | null>(null);
+  const [editing, setEditing] = useState<{ model: ModelPreset | null; color: string | undefined; source: ActionSource | null; file?: ActionFile } | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [editingProvider, setEditingProvider] = useState("");
-  const [deleting, setDeleting] = useState<ModelPreset | null>(null);
+  const [deleting, setDeleting] = useState<{ model: ModelPreset; source: ActionSource | null; file?: ActionFile } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [customPending, setCustomPending] = useState(false);
   useUnsavedWarning(customPending || (editing !== null && (formDirty || editingProvider !== (editing.model?.provider ?? ""))));
   const modal = onSelect !== null;
-  const categories = useMemo(() => catalogSections(view, custom.models), [view, custom.models]);
-  const firstParty = useMemo(() => new Set(categories.flatMap(section => section.models.filter(isFirstParty).map(modelIdentityKey))).size, [categories]);
-  const publishers = useMemo(() => browseMode === "publisher" ? catalogPublishers(categories) : [], [browseMode, categories]);
-  const filters = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
-  const searching = filters.length > 0;
-  const filtered = useMemo(() => filterCatalog(categories, {
-    category, membership, sourceScope, browseMode, publisher, dateKind, view, modelScope,
-  }), [categories, category, membership, sourceScope, browseMode, publisher, dateKind, view, modelScope]);
-  const index = useMemo(() => searching ? catalogSearchIndex(filtered, custom.descriptions, providers) : null,
-    [filtered, custom.descriptions, providers, searching]);
-  const unsearched = useMemo(() => {
-    const sections = searchCatalog(filtered, sourceScope, null, []);
-    return { sections, groups: browseGroups(sections, browseMode, dateKind) };
-  }, [filtered, sourceScope, browseMode, dateKind]);
-  const { sections, groups } = useMemo(() => {
-    if (!filters.length) return unsearched;
-    const sections = searchCatalog(filtered, sourceScope, index, filters);
-    return { sections, groups: browseGroups(sections, browseMode, dateKind) };
-  }, [filtered, sourceScope, index, filters, unsearched, browseMode, dateKind]);
-  const blocks = useMemo(() => groups.map(({ id, label, groups }) => ({
-    id, label, pages: catalogBlocks(groups),
-  })), [groups]);
-  const resultCount = sections.reduce((count, section) => count + section.models.length, 0);
+  const categories = useMemo(() => participantOnly?catalogSections("objects",[]).filter(s=>participantCatalogKind(s.id)):catalogSections(view, custom.models), [view, custom.models,participantOnly]);
+  const { sections, groups, blocks, resultCount, searching, filters, identityNotice, publishers, firstParty, filterKey } =
+    useCatalogResults(search, categories, custom.descriptions, providers);
   const detailSection = detail && categories.find(section => section.id === detail.category);
   const liveModel = detailSection && detailSection.models.find(model => model.id === detail?.original.id);
   const detailModel = liveModel ?? detail?.original;
   const detailId = detailModel?.id;
+  const shownId=detailModel?.family?.variants.find(v=>v.id===variantId)?.id ?? detailModel?.family?.base?.id ?? detailId;
+  const evidenceLinks=useMemo(()=>!modal && !participantOnly && liveModel && detailSection && shownId ?
+    combinationEvidenceLinks(detailSection.id,shownId,MODEL_CATEGORIES):[],[modal,participantOnly,liveModel,detailSection,shownId]);
   const editingBrand = providerBrand(editingProvider.trim());
 
-  const filterKey = JSON.stringify([
-    view, category, category === UNIVERSITY_CATEGORY ? membership : "all", modelScope, browseMode,
-    browseMode === "publisher" ? publisher : "", browseMode === "date" ? dateKind : "all", sourceScope,
-  ]);
-  const { resultsRef, rememberFilters, rememberDetail, restoreDetail, forgetDetail, returnModelId } =
+  const { resultsRef, rememberFilters, markSearchEdit, rememberDetail, restoreDetail, forgetDetail, returnModelId } =
     useModelLibraryPosition(modal, detailId, Boolean(editing), filterKey, searching);
   const scrollRoot = modal ? resultsRef : null;
   const firstCard = returnModelId ?? (interactive ? groups[0]?.groups[0]?.items[0]?.model.id : null);
@@ -136,28 +123,39 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
   }
 
   function chooseVariant(id: string) {
+    if (detailId) variants.current.set(detailId, id);
     history.choose(id);
     setVariantId(id);
   }
 
-  function showEditor(model: ModelPreset | null) {
+  function showEditor(model: ModelPreset | null, source: ActionSource | null = null) {
     setError("");
     setNotice("");
     setDetail(null);
     setFormDirty(false);
     setDeleting(null);
-    setEditing({ model, color: model ? modelColorOverride(model, custom.colors) : undefined });
+    setEditing({ model, source, color: model ? modelColorOverride(model, custom.colors) : undefined });
     setEditingProvider(model?.provider ?? "");
   }
 
   function showDetail(model: ModelPreset, section: string, trigger: string, list?: CatalogSearch) {
     const position = rememberDetail(model.id, trigger);
-    history.open(list ?? search, section, position);
-    setVariantId("");
+    const selected = variants.current.get(model.id) ?? "";
+    history.open(list ?? search, section, position, selected);
+    setVariantId(selected);
     setError("");
     setNotice("");
     setEditing(null);
     setDetail({ original: model, category: section });
+  }
+
+  function followEvidence(link:CombinationEvidenceLink) {
+    if(modal||participantOnly||!detailSection||!detailId||!evidenceLinks.includes(link))return;
+    const next:CatalogSearch={...initialCatalogSearch,view:link.view,category:link.section,modelScope:"all"};
+    const position={modelId:link.parent.id,trigger:"studio-model-detail-"+link.parent.id,offset:0};
+    if(!history.followEvidence({section:detailSection.id,modelId:detailId,variant:variantId},next,link.section,position,link.variantId))return;
+    setCurrentSearch(next); setDetail({original:link.parent,category:link.section}); setVariantId(link.variantId);
+    setNotice(""); setError("");
   }
 
   async function saveModel(event: FormEvent<HTMLFormElement>) {
@@ -177,8 +175,11 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
       const color = value("colorMode") === "custom" ? value("color") : previous ? null : undefined;
       const input = { name, provider, color, details: { version: value("version"), purpose: value("purpose"),
         description: value("description"), sourceUrl: value("sourceUrl") } };
-      if (previous) await updateCustomModel(previous, editing.color, input);
-      else await addCustomModel(input);
+      if (previous) {
+        const file = prepareAction(editing.source, { kind: "edit", input }, editing.file);
+        setEditing({ ...editing, file });
+        await updateCustomModel(previous, editing.color, input, file);
+      } else await addCustomModel(input);
       forgetDetail();
       resultsRef.current?.scrollTo({ top: 0, behavior: "instant" });
       setSearch({ ...initialCatalogSearch, category: "custom" });
@@ -192,11 +193,14 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     }
   }
 
-  async function removeModel(model: ModelPreset) {
-    if (customPending) return;
+  async function removeModel() {
+    if (customPending || !deleting) return;
+    const { model, source } = deleting;
     setCustomPending(true);
     try {
-      await deleteCustomModel(model);
+      const file = prepareAction(source, { kind: "remove" }, deleting.file);
+      setDeleting({ ...deleting, file });
+      await deleteCustomModel(model, file);
       setDeleting(null);
       setError("");
       setNotice(`已从自建模型卡移除「${model.name}」。`);
@@ -207,11 +211,18 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
     }
   }
 
-  if (detailModel && detailSection) return <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
-    onBack={closeDetail} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} onEdit={model => history.returnToList(() => showEditor(model))} />;
+  if (detailModel && detailSection) return <>
+    {!modal && <JoinedCatalogControls disabled />}
+    <ModelLibraryDetails key={detailModel.id} guard={guard} removed={!liveModel} card={{ model: detailModel, category: detailSection.id, categoryLabel: detailSection.label }} settings={custom}
+    onBack={closeDetail} evidenceLinks={evidenceLinks} onEvidence={followEvidence}
+    evidenceCurrent={()=>history.evidenceCurrent({section:detailSection.id,modelId:detailModel.id,variant:variantId})} variantId={variantId} onVariant={chooseVariant} onSelect={onSelect} participantOnly={participantOnly} onEdit={model => {
+      const source = actionSource(model);
+      history.returnToList(() => showEditor(model, source));
+    }} />
+  </>;
 
   const viewNavigation = <nav className={styles.catalogViews} aria-label="资料视图">
-    {libraryViews.filter(item => !modal || item.id !== "providers").map(item =>
+    {libraryViews.filter(item => participantOnly?item.id==="objects":!modal || item.id !== "providers").map(item =>
       <button type="button" key={item.id} id={`${prefix}-view-${item.id}`} disabled={!interactive}
         className={motion.interactivePill}
         aria-pressed={view === item.id} onClick={() => {
@@ -228,6 +239,7 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   if (!modal && view === "providers") return <>
     {viewNavigation}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing || !!deleting} />}
     <div className={`${styles.providerPanel} ${motion.panelSwitch}`}>
       <ProviderLibraryPanel ref={providerPanel}
         onBrowseModels={(providerName) => {
@@ -247,12 +259,18 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
 
   return <>
     {viewNavigation}
+    {!modal && <JoinedCatalogControls disabled={customPending || !!editing || !!deleting} />}
     <div className={styles.filters} onChangeCapture={rememberFilters} inert={!interactive} aria-busy={!interactive}>
       <label className={styles.search}>
         <Search size={17} aria-hidden="true" />
         <input id={`${prefix}-search`} disabled={!interactive} aria-label={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型名称、厂商、版本或用途"} type="search" value={query}
           placeholder={category === UNIVERSITY_CATEGORY ? UNIVERSITY_SEARCH_HINT : "搜索模型、厂商、高校或评测"}
-          onChange={event => updateSearch({ query: event.target.value })} autoFocus={modal && returnModelId === null} />
+          onChange={event => {
+            const next = event.currentTarget.value;
+            if (next === query) return;
+            markSearchEdit();
+            updateSearch({ query: next });
+          }} autoFocus={modal && returnModelId === null} />
       </label>
       <select id={`${prefix}-browse-mode`} disabled={!interactive} aria-label="浏览方式" value={browseMode} onChange={event => {
         const next = event.target.value;
@@ -307,20 +325,23 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           <option value="omnidoc">来源 · OmniDocBench</option>
         </>}
       </select>
-      <button type="button" id={`${prefix}-custom-toggle`} className={`${styles.customToggle} ${motion.interactivePill}`}
+      {!participantOnly && <button type="button" id={`${prefix}-custom-toggle`} className={`${styles.customToggle} ${motion.interactivePill}`}
         aria-expanded={editing !== null} aria-controls={editing ? `${prefix}-custom-form` : undefined}
-        disabled={customPending || Boolean(custom.error)} onClick={() => editing ? leave(() => setEditing(null)) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>
+        disabled={customPending || Boolean(custom.error)} onClick={() => editing ? leave(() => setEditing(null)) : showEditor(null)}><Plus size={15} aria-hidden="true" /> 新建模型卡</button>}
     </div>
     <div className={styles.catalogBody} inert={!interactive} data-has-section-rail={!editing && sections.length > 0 ? "" : undefined}>
+    {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}
     <div ref={resultsRef} className={styles.results} id={`${prefix}-results`}>
-      <p className={styles.inventory} id={`${prefix}-counts`}>{category === UNIVERSITY_CATEGORY ? universityCount(resultCount) : `${view === "objects" ? "当前对象" : "当前记录"} ${resultCount} 项`}
+      <p className={styles.inventory} id={`${prefix}-counts`} role="status">{category === UNIVERSITY_CATEGORY ? universityCount(resultCount) : `${view === "objects" ? "当前对象" : "当前记录"} ${resultCount} 项`}
         {view === "evaluations" && ` · 历史模型快照 ${historicalCount} 个仓库`}</p>
+      {!editing && identityNotice && <p className={styles.notice} id={`${prefix}-identity-search`} role="status">{identityNotice}</p>}
       {(custom.error || error) && <p className={styles.error} role="alert">{error || custom.error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {deleting && <div className={styles.confirmDelete} role="group" aria-label="确认删除自建模型卡">
-        <p>从自建模型卡移除「{deleting.name}」？</p>
+        <p>从自建模型卡移除「{deleting.model.name}」？</p>
         <button type="button" id={`${prefix}-delete-cancel`} disabled={customPending} className={styles.customToggle} onClick={() => setDeleting(null)}>取消</button>
-        <button type="button" id={`${prefix}-delete-confirm`} disabled={customPending} className={styles.customToggle} onClick={() => removeModel(deleting)}>移除</button>
+        <button type="button" id={`${prefix}-delete-confirm`} disabled={customPending} className={styles.customToggle} onClick={() => void removeModel()}>{deleting.file ? "核对并重试移除" : "移除"}</button>
+        {deleting.file?.issue && <ActionDownload file={deleting.file} />}
       </div>}
       {editing && <form ref={formRef} aria-busy={customPending}
         onChange={event => setFormDirty(Boolean(changedCatalogField(event.currentTarget)))} key={editing.model?.id ?? "new"} id={`${prefix}-custom-form`} className={`${styles.customForm} ${motion.detailReveal}`} onSubmit={saveModel}>
@@ -343,26 +364,31 @@ export function ModelLibraryBrowser({ onSelect, pickerGuard }: {
           baseColor={editingBrand.color} baseColorLabel={editingBrand.colorSource === "provider" ? "厂商色" : "通用色"} />
         <div className={styles.controls}>
           <button type="button" id={`${prefix}-custom-cancel`} className={styles.customToggle} disabled={customPending} onClick={() => leave(() => setEditing(null))}>取消</button>
-          <button type="submit" id={`${prefix}-custom-save`} className={styles.customToggle} disabled={customPending || Boolean(custom.error)}>保存模型卡</button>
+          <button type="submit" id={`${prefix}-custom-save`} className={styles.customToggle} disabled={customPending || Boolean(custom.error)}>{editing.file ? "核对并保存模型卡" : "保存模型卡"}</button>
+          {editing.file?.issue && <ActionDownload file={editing.file} />}
         </div>
       </form>}
-      {!editing && <div key={filterKey + searching} data-catalog-grid="" className={motion.gridSwitch} data-restoring={returnModelId ? "" : undefined}>
-        {sections.length === 0 && <p className={styles.empty} role="status">
-          {category === UNIVERSITY_CATEGORY ? "没有匹配的高校。" : category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
-          {view === "objects" && category !== UNIVERSITY_CATEGORY && modelScope !== "all" && <button id={`${prefix}-search-all-models`} type="button" className={styles.customToggle}
-            onClick={() => { rememberFilters(); updateSearch({ modelScope: "all" }); }}>搜索全部模型（含社区微调）</button>}
-        </p>}
-        {blocks.map(({ id, label, pages }) => <section key={id}
-          aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
-          <h3 id={modelLibrarySectionId(id)}>{label}</h3>
-          {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
-            groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
-            descriptions={custom.descriptions} onSelect={onSelect} onDetail={showDetail}
-            onDelete={model => { setDeleting(model); setNotice(""); setError(""); }} />)}
-        </section>)}
+      {/* Reset virtual blocks on entering/leaving search without replaying the
+          category entrance. Real category, scope and grouping changes still animate. */}
+      {!editing && <div key={filterKey} data-catalog-motion="" className={motion.gridSwitch} data-restoring={returnModelId ? "" : undefined}>
+        <div key={searching ? "search" : "browse"} data-catalog-grid="">
+          {sections.length === 0 && <p className={styles.empty} role="status">
+            {category === UNIVERSITY_CATEGORY ? "没有匹配的高校。" : category === "custom" && filters.length === 0 ? "还没有自建模型卡。" : "没有匹配的模型卡。"}
+            {view === "objects" && category !== UNIVERSITY_CATEGORY && modelScope !== "all" && <button id={`${prefix}-search-all-models`} type="button" className={styles.customToggle}
+              onClick={() => { rememberFilters(); updateSearch({ modelScope: "all" }); }}>搜索全部模型（含社区微调）</button>}
+          </p>}
+          {blocks.map(({ id, label, pages }) => <section key={id}
+            aria-labelledby={modelLibrarySectionId(id)} className={modal ? `${styles.section} ${styles.pickerSection}` : styles.section}>
+            {modal ? <h3 tabIndex={-1} id={modelLibrarySectionId(id)}>{label}</h3>
+              : <h2 tabIndex={-1} id={modelLibrarySectionId(id)}>{label}</h2>}
+            {pages.map((groups, index) => <CatalogModelBlock key={index} observe={observe} initialCard={firstCard}
+              groups={groups} showDate={browseMode === "date"} scrollRoot={scrollRoot} colors={custom.colors}
+              descriptions={custom.descriptions} onSelect={onSelect} participantOnly={participantOnly} onDetail={showDetail}
+              onDelete={model => { setDeleting({ model, source: actionSource(model) }); setNotice(""); setError(""); }} />)}
+          </section>)}
+        </div>
       </div>}
     </div>
-    {!editing && groups.length > 0 && <ModelLibraryNavigator sections={groups} scrollRoot={scrollRoot} />}
     </div>
     {confirmation}
   </>;

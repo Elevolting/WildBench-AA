@@ -2,11 +2,37 @@
 .table { width: 100%; border-collapse: collapse; text-align: left; color: var(--ink); font-size: 13px; }
 .table th, .table td { padding: 8px 12px; vertical-align: middle; }
 .table thead th { background: var(--control); color: var(--ink-secondary); white-space: nowrap; }
+/* The live sort indicator gives directional feedback without putting another
+   interface affordance into the existing white paper PNG. */
+.sortCaptureIcon { display: none; }
+:global([data-png-capture]) .sortCaptureIcon { display: block !important; }
+.sortActiveIcon { color: var(--accent-plum); flex: none; }
 .table tbody tr { border-top: 1px solid var(--soft-line); }
-.table tbody tr[data-dimmed="true"] { opacity: .4; }
+/* Highlight matching live rows without fading readable text or active controls. */
+.table:has(> tbody > tr[data-dimmed="true"]) > tbody > tr[data-dimmed="false"] > td:first-child {
+  box-shadow: inset 3px 0 var(--accent-plum);
+}
+/* Keep the established table image: original row fade, no live selection stripe. */
+:global([data-png-capture]) .table tbody tr[data-dimmed="true"] { opacity: .4; }
+:global([data-png-capture]) .table:has(> tbody > tr[data-dimmed="true"]) > tbody > tr[data-dimmed="false"] > td:first-child {
+  box-shadow: none;
+}
 .table tbody th { font-weight: 500; }
 .identity, .pick { display: flex; align-items: center; gap: 8px; }
-.identity { min-width: 160px; }
+.identity {
+  min-width: 160px;
+  max-width: min(320px, 62vw);
+  min-height: 36px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border-radius: 6px;
+  scroll-margin-block: 140px 190px;
+}
+.identity > svg { flex: none; color: var(--muted); }
+.identity:hover strong, .identity:focus-visible strong { text-decoration: underline; text-underline-offset: 3px; }
 .pick button[aria-pressed="true"] { outline: 2px solid var(--ink-secondary); }
 .selection {
   position: sticky;

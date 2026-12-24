@@ -1,0 +1,99 @@
+.dialog {
+  --tool-height: var(--ui-tool-height);
+  margin: auto; width: min(1100px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 32px));
+  padding: 0;
+  overflow-wrap: anywhere; font-size: 14px;
+}
+.dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.dialog > *, .layout > *, .fields > * { min-width: 0; max-width: 100%; }
+.dialog header, .inline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--editor-gap); }
+.folders, .folderTools:not([hidden]) { display: grid; gap: var(--editor-gap); grid-template-columns: minmax(0, 1fr); }
+.folders .inline > label { min-width: 0; flex: 1 1 14rem; font: var(--editor-label); }
+.folders .inline > .folderFilter { flex-basis: 0; flex-wrap: nowrap; }
+.folders .inline > label > select { flex: 1; }
+.folderTools, .pending { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
+.pending { display: grid; gap: var(--editor-gap); overflow-wrap: anywhere; font: var(--editor-label); }
+.pending small { color: var(--muted); }
+.centerInputs > input { flex: 1 1 13rem; }
+.centerInputs > label { cursor: pointer; }
+.selection { color: var(--muted); font-size: 13px; }
+.selection summary { width: fit-content; color: var(--ink-secondary); }
+.selection code { display: block; user-select: all; font-size: 12px; color: var(--ink); }
+.dialog header, .dialog footer { padding: 14px 20px; }
+.dialog header { border-bottom: 1px solid var(--line); }
+.dialog footer { background: var(--surface-subtle); border-top: 1px solid var(--line); }
+.dialog h2:not(:where([data-chart-kind] *)) { font: var(--ui-title); flex: 1; }
+.dialog h3 { font-size: 15px; }
+.dialog :is(h2,h3):not(:where([data-chart-kind] *)) { font-weight: 650; margin: 0; }
+.layout { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); grid-template-areas: "tools works"; overflow: auto; }
+.side { grid-area: tools; background: var(--surface-subtle); border-right: 1px solid var(--line); }
+.main { grid-area: works; }
+.fields, .main { display: flex; flex-direction: column; align-items: stretch; gap: 14px; min-width: 0; border: 0; }
+.side .fields, .main { padding: 20px; }
+.side .fields + .fields { border-top: 1px solid var(--line); }
+.fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fields label > input:not([type=checkbox]) { flex: 1; }
+.dialog :is(button,select,input:not([type=checkbox])):not(:where([data-chart-kind] *, [data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload {
+  padding: 5px 10px;
+  color: var(--ink-secondary);
+  border: 1px solid var(--action-edge);
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font: 500 13px/1.4 var(--body-face);
+}
+.dialog :is(input:not([type=checkbox]), select):not(:where([data-chart-kind] *, [data-figure-frame] *, [data-testid^="matrix-metric-"])) {
+  min-height: var(--editor-control-height);
+  background: var(--control);
+  text-overflow: ellipsis;
+}
+.dialog button:not(:where([data-chart-kind] *, [data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: var(--tool-height);
+  background: var(--action-fill);
+}
+.upload:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dialog .upload input[type=file] { min-width: 0; min-height: 0; padding: 0; border: 0; }
+.dialog :disabled { cursor: not-allowed; }
+.dialog button[aria-disabled="true"] { cursor: progress; }
+.dialog summary { cursor: pointer; }
+.dialog :is(button,select):disabled:not(:where([data-chart-kind] *, [data-figure-frame] *, [data-testid^="matrix-metric-"])) { opacity: .5; }
+.dialog button:hover:enabled:not(:where([data-chart-kind] *, [data-figure-frame] *, [data-testid^="matrix-metric-"])), .upload:hover { background: var(--action-hover); border-color: var(--action-hover-edge); }
+.dialog :is(:global(#legacy-commit), :global(#work-save), :global(#center-open), :global(#combination-download)):enabled {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ui-on-accent);
+}
+.dialog li, .dialog p:not(:where([data-chart-kind] *, [data-figure-frame] *)) { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.dialog li { padding: 5px 0; border-top: 1px solid var(--line); }
+.dialog li strong { color: var(--ink); }
+.scroll { max-width: 100%; overflow: auto; }
+.scroll table { width: 100%; text-align: left; }
+.scroll :is(th,td) { padding: 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scroll input[type=number] { width: 88px; }
+.fields input[type=color] { width: 65px; height: 36px; padding: 3px; }
+@media (max-width: 760px) {
+  .dialog { --tool-height: 44px; --editor-control-height: 44px; }
+  .layout { display: block; }
+  .dialog header, .dialog footer, .side .fields, .main { padding: 12px; }
+  .dialog > header > button, .folders button { min-width: 44px; padding-inline: 7px; }
+  .fields > div > details > summary, .selection summary { min-height: 44px; padding-block: 10px; }
+  .centerInputs > input { flex-basis: 60%; }
+  .centerInputs > input[type="search"] { flex-basis: 100%; }
+  .centerInputs > :is(button, label), .directoryActions > button { flex: 1 1 auto; }
+  .centerInputs > label { min-height: 44px; justify-content: center; }
+  .directoryActions > small { flex-basis: 100%; }
+}
+@media (max-width: 420px) {
+  .libraryName { display: none; }
+  .folders > .inline { gap: 5px; }
+  .dialog .folderFilter select { padding-inline: 6px; }
+}
+@media (max-width: 359px) {
+  .folderFilter > span { display: none; }
+  .centerInputs { gap: 6px; }
+}

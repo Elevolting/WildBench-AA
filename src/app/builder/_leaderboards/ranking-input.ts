@@ -1,8 +1,8 @@
 import { RANKING_MODEL_LIMIT } from "../../../shared/ranking-limits";
 import { manualSource, retainMeasurement } from "../../../shared/score-measurement";
-import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "../catalog-display-name";
+import { catalogDisplayName, catalogPublisherLabel, hasRankingModel } from "../../../shared/catalog/catalog-display-name";
 import type { LeaderboardStoreState, StoredLeaderboard } from "../leaderboard-store";
-import type { ModelPreset } from "../model-preset-entries";
+import type { ModelPreset } from "../../../shared/catalog/model-preset-entries";
 import { defaultTaskCostLabel } from "../../../shared/ranking-measures";
 import { axisCurrency, currencyNumberText, decimalNumberPattern, numericText, parseNumeric, scoreNumberText } from "../../../shared/ranking-number";
 

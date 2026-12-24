@@ -1,10 +1,10 @@
-import { catalogPublisherLabel } from "./catalog-display-name";
-import { companyPosttrainedLineage } from "./company-posttrained-models";
+import { catalogPublisherLabel } from "../../shared/catalog/catalog-display-name";
+import { companyPosttrainedLineage } from "../../shared/catalog/company-posttrained-models";
 import catalogIndex from "./generated/catalog-index.json";
 import { historicalPublisherMark } from "./historical-publisher-marks";
-import { splitModelLabel } from "./model-label";
-import type { LineageIdentity, ModelLineageBase } from "./model-lineage-types";
-import { findCatalogProvider } from "./provider-catalog";
+import { splitModelLabel } from "../../shared/catalog/model-label";
+import type { LineageIdentity, ModelLineageBase } from "../../shared/catalog/model-lineage-types";
+import { findCatalogProvider } from "../../shared/catalog/provider-catalog";
 
 type PublisherBase = Pick<ModelLineageBase, "repo" | "publisher">;
 type Lineage = { kind: "company"; bases: readonly ModelLineageBase[] } |

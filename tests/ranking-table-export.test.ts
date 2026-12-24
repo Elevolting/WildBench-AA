@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { importRanking } from "../src/backend/ranking/import";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { rankingToMarkdown } from "../src/app/builder/markdown-export";
 import { rankingCsv } from "../src/app/builder/_leaderboards/ranking-table-export";
 import type { RankingDataset } from "../src/shared/ranking";
@@ -48,4 +48,20 @@ test("the original CSV columns stay in place and optional fields only appear whe
 test("conflicting confidence intervals in the same row are rejected explicitly", () => {
   const raw = "排名,模型,厂商,分数（数值越高越好）：得分,成本,置信区间半宽\n1,A,Lab,65 ± 1,4,2";
   assert.throws(() => reimport(raw), /第 2 行第 6 列.*重复填写.*置信区间半宽/);
+});
+
+
+test("portable task duration distinguishes explicitly missing from absent and a true zero", () => {
+  const models: RankingDataset["models"] = [
+    {...source.models[0], taskMinutes: null}, source.models[1], source.models[2],
+  ];
+  for (const raw of [rankingToMarkdown(source, models), rankingCsv(source, models)]) {
+    const parsed = reimport(raw);
+    assert.deepEqual(parsed.models, models);
+  }
+  const allMissing = [{...source.models[2], taskMinutes:null}];
+  for (const raw of [rankingToMarkdown(source, allMissing), rankingCsv(source, allMissing)]) {
+    assert.match(raw, /每任务耗时（分钟）/);
+    assert.equal(reimport(raw).models[0].taskMinutes, null);
+  }
 });

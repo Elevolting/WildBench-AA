@@ -1,6 +1,6 @@
 import { compareMetric, competitionRanks, knownCostModels, type RankedModel, type RankingDataset } from "../../../shared/ranking";
 import { RANKING_MODEL_LIMIT } from "../../../shared/ranking-limits";
-import { displayedSecondary, invalidLimits, rankingFilter, taskReader } from "../_leaderboards/ranking-filters-data";
+import { displayedSecondary, invalidLimits, rankingQuery, serviceLabel } from "../../../shared/ranking-query";
 import { orderPublishedRows, publicationAttribution, rankingOrder, selectRankingPublication, type PublicationScope } from "../ranking-publication";
 
 export interface PublishedModel extends RankedModel {
@@ -40,14 +40,14 @@ export function overviewData(dataset: RankingDataset, rows: PublishedModel[], qu
   const { value: chartSelection, choices: topChoices, error } = publicationCount(query);
   const selectionError = error ?? invalidLimits(query);
   const previewRows = scope === "all" ? rows : rows.filter(row => !row.hidden);
-  const matched = previewRows.filter(rankingFilter(dataset, query));
+  const { match, measure } = rankingQuery(dataset, query, serviceLabel);
+  const matched = previewRows.filter(match);
   const { displayModels } = selectRankingPublication(matched, dataset, scope, chartSelection);
   const explicitSort = query.get("order");
   const activeTableSort = rankingOrder(dataset, explicitSort);
   const changedOrder = activeTableSort !== rankingOrder(dataset, null);
-  const readMeasures = taskReader(dataset);
   const sorted = selectionError ? [] : changedOrder && activeTableSort
-    ? orderPublishedRows(displayModels, activeTableSort, row => displayedSecondary(row, readMeasures(row)))
+    ? orderPublishedRows(displayModels, activeTableSort, row => displayedSecondary(row, measure(row)))
     : displayModels;
   const best = sorted.reduce<PublishedModel | undefined>((leader, row) =>
     !leader || compareMetric(row.score, leader.score, direction) < 0 ? row : leader, undefined);

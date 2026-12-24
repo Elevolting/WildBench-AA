@@ -1,0 +1,45 @@
+.dialog[open] {
+  width: min(1080px, calc(100vw - 28px));
+  max-height: 92dvh;
+  --tool-height: 44px;
+}
+
+.dialog > header { flex-wrap: wrap; }
+.metrics, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.metrics { font-variant-numeric: tabular-nums; color: var(--muted); column-gap: 14px; }
+.metrics strong { font-size: 16px; color: var(--ink); }
+
+.actions button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-plum);
+  font-weight: 650;
+}
+.actions button[aria-pressed="true"]::before { content: "✓"; }
+.actions button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.dialog > .note { color: var(--muted); font-size: 12px; }
+
+.stage {
+  height: clamp(8rem, 53dvh, 33rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--control);
+}
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Reference backgrounds must remain independent of the application theme. */
+.stage[data-transparent="true"] {
+  background: #fff conic-gradient(#cbd1d9 25%, transparent 0 50%, #cbd1d9 0 75%, transparent 0) 0 0 / 18px 18px;
+}
+.stage[data-transparent="true"][data-backdrop="light"] { background: #fff; }
+.stage[data-transparent="true"][data-backdrop="dark"] { background: #1e1e1e; }
+.stage img { display: block; object-fit: contain; }
+.fit { width: 100%; height: 100%; }
+.actual { max-width: none; max-height: none; }
+
+@media (max-width: 760px) {
+  .stage { height: clamp(8rem, 42dvh, 28rem); }
+  .actions button { flex: 1 1 auto; padding-inline: 6px; }
+}

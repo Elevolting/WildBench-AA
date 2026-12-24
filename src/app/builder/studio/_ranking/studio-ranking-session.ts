@@ -3,13 +3,15 @@ import type { RankedModel, RankingDataset } from "../../../../shared/ranking";
 import type { LeaderboardStoreState, StoredLeaderboard } from "../../leaderboard-store";
 import { applyRankingColors, applyRankingEdit, type RankingEdit } from "../../ranking-edit";
 import { captureRemovedEndpoints, type RankingEdit as UndoStep } from "../../leaderboard-undo";
+import type { Recovery } from "./studio-small-recovery";
 import { appendPendingEdit } from "./studio-ranking-history";
-import { sameRankingValue } from "../../ranking-merge";
+import { changesCoveredColor, sameRankingValue } from "../../ranking-merge";
 
 export type RankingTextEdit = Partial<Pick<RankingDataset, "title" | "metric" | "costLabel" | "source" | "studioSubtitle">>;
 type DatasetField = keyof RankingDataset;
 
 export interface StudioRankingDraft extends RankingEdit {
+  recovery?: Recovery;
   originalBoard: StoredLeaderboard;
   steps: readonly UndoStep[];
 }
@@ -19,11 +21,18 @@ export type RankingSave =
   | { status: "failed"; draft: StudioRankingDraft; message: string };
 
 export type RankingSaves = ReadonlyMap<string, RankingSave>;
-export type RankingSaveAction = RankingSave | { status: "clear"; draft: StudioRankingDraft };
+export type RankingSaveAction = RankingSave
+  | { status: "clear"; draft: StudioRankingDraft }
+  | { status: "restore"; draft: StudioRankingDraft; message: string };
 
 /** A late lock callback belongs to the exact submitted draft, even after a retry or board switch. */
 export function updateRankingSaves(saves: RankingSaves, action: RankingSaveAction): RankingSaves {
   const { boardId } = action.draft;
+  if (action.status === "restore") {
+    // An explicit open starts a review, not a queued write or a late completion.
+    if (saves.has(boardId)) return saves;
+    return new Map(saves).set(boardId, { ...action, status: "failed" });
+  }
   if (action.status !== "saving" && saves.get(boardId)?.draft !== action.draft) return saves;
   const next = new Map(saves);
   if (action.status === "clear") next.delete(boardId);
@@ -50,6 +59,16 @@ export function editStudioRanking(
     colors: previous?.colors,
     steps,
   };
+}
+
+/** A failed change can refresh the directory to a newer board. Never put that
+ * board's new overlay on top of the author's own underlay in the rescue file.
+ * Compare with the author's base (not the peer's latest colors): unrelated
+ * changes must not trigger this fallback. */
+export function protectsPendingColors(draft: StudioRankingDraft, latest: StoredLeaderboard): boolean {
+  return draft.boardId === latest.id && changesCoveredColor({
+    ...draft.originalBoard, dataset: draft.base, studioPresentation: latest.studioPresentation,
+  }, draft.dataset);
 }
 
 export function editProviderColor(
@@ -80,6 +99,9 @@ export function applyStudioDraft(
     edits.push(...captureRemovedEndpoints([{ before: board.dataset, after: next.dataset }], board.generationArrow));
     state = applied.state;
     board = next;
+  }
+  if (changesCoveredColor(original, board.dataset)) {
+    throw new Error("该行已被作品样式覆盖，本次修改未保存。请先下载未保存稿或另存副本，再核对最新样式。");
   }
   return { state, edits };
 }

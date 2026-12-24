@@ -1,0 +1,175 @@
+{
+  "title": "GPT-6.3 与 GPT-6.2 Astra 档位对比",
+  "metric": "Intelligence Index",
+  "source": "Artificial Analysis · OpenAI · 2026-12-16 选取 · 不含 Fast 和 Ultrafast",
+  "sourceUrl": "https://artificialanalysis.ai/providers/openai",
+  "costLabel": "每任务成本（USD）",
+  "sortDirection": "desc",
+  "models": [
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-max",
+      "name": "GPT-6.3 Astra (max)",
+      "provider": "OpenAI",
+      "score": 64,
+      "cost": 6.13,
+      "publicApi": true,
+      "taskMinutes": 12.2,
+      "originalMeasurement": {
+        "score": 64,
+        "cost": 6.13,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-persistent",
+      "name": "GPT-6.3 Astra (persistent)",
+      "provider": "OpenAI",
+      "score": 63,
+      "cost": 18.53,
+      "publicApi": true,
+      "taskMinutes": 23.3,
+      "originalMeasurement": {
+        "score": 63,
+        "cost": 18.53,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-max",
+      "name": "GPT-6.2 Astra (max)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 4,
+      "publicApi": true,
+      "taskMinutes": 13.8,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 4,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-xhigh",
+      "name": "GPT-6.3 Astra (xhigh)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 2.74,
+      "publicApi": true,
+      "taskMinutes": 5.5,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 2.74,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-xhigh",
+      "name": "GPT-6.2 Astra (xhigh)",
+      "provider": "OpenAI",
+      "score": 62,
+      "cost": 2.52,
+      "publicApi": true,
+      "taskMinutes": 7.6,
+      "originalMeasurement": {
+        "score": 62,
+        "cost": 2.52,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-high",
+      "name": "GPT-6.3 Astra (high)",
+      "provider": "OpenAI",
+      "score": 61,
+      "cost": 1.95,
+      "publicApi": true,
+      "taskMinutes": 3.8,
+      "originalMeasurement": {
+        "score": 61,
+        "cost": 1.95,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-high",
+      "name": "GPT-6.2 Astra (high)",
+      "provider": "OpenAI",
+      "score": 60,
+      "cost": 2.07,
+      "publicApi": true,
+      "taskMinutes": 6.2,
+      "originalMeasurement": {
+        "score": 60,
+        "cost": 2.07,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-medium",
+      "name": "GPT-6.3 Astra (medium)",
+      "provider": "OpenAI",
+      "score": 57,
+      "cost": 1.01,
+      "publicApi": true,
+      "taskMinutes": 2.2,
+      "originalMeasurement": {
+        "score": 57,
+        "cost": 1.01,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-medium",
+      "name": "GPT-6.2 Astra (medium)",
+      "provider": "OpenAI",
+      "score": 57,
+      "cost": 1.62,
+      "publicApi": true,
+      "taskMinutes": 4,
+      "originalMeasurement": {
+        "score": 57,
+        "cost": 1.62,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-2-astra-low",
+      "name": "GPT-6.2 Astra (low)",
+      "provider": "OpenAI",
+      "score": 46,
+      "cost": 0.66,
+      "publicApi": true,
+      "taskMinutes": 1.8,
+      "originalMeasurement": {
+        "score": 46,
+        "cost": 0.66,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    },
+    {
+      "rowId": "aa-20261216-gpt-6-3-astra-low",
+      "name": "GPT-6.3 Astra (low)",
+      "provider": "OpenAI",
+      "score": 43,
+      "cost": 0.39,
+      "publicApi": true,
+      "taskMinutes": 0.9,
+      "originalMeasurement": {
+        "score": 43,
+        "cost": 0.39,
+        "source": "Artificial Analysis · OpenAI · Intelligence Index · 2026-12-16 选取",
+        "sourceUrl": "https://artificialanalysis.ai/providers/openai"
+      }
+    }
+  ]
+}

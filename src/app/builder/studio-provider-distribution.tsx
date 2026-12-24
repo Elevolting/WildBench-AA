@@ -1,6 +1,9 @@
-import { memo, useMemo, useState } from "react";
-import { formatExactValue } from "./chart-library/chart-spec";
-import { chartSurfaceTokens } from "./chart-theme";
+import { useStylePreview } from "./chart-library/chart-preview";
+import { memo, useMemo } from "react";
+import { formatExactValue } from "../../shared/charts/chart-spec";
+import type { ChartSurfaceTokens } from "./chart-theme";
+import type { FigureStyle } from "../../shared/figure-style";
+import { figureSurface } from "./figure-paint";
 import type { RankedModel, SortDirection } from "./model-ranking";
 import { ProviderMark } from "./provider-mark";
 import { chartLabelsFor } from "./_leaderboards/ranking-chart-labels";
@@ -138,8 +141,8 @@ function buildStripLayout(models: readonly ColoredModel[], scoreSuffix: string) 
     ticks, zero: low < 0 && high > 0 ? position(0) : null };
 }
 
-function renderStrip(group: Strip, chosen: Dot | null, tokens: ReturnType<typeof chartSurfaceTokens>,
-  ticks: readonly number[], zero: number | null, setSelectedKey: (key: string) => void) {
+function renderStrip(group: Strip, chosen: Dot | null, tokens: ChartSurfaceTokens,
+  ticks: readonly number[], zero: number | null, setSelectedKey?: (key: string) => void) {
   const height = Math.max(27, group.lanes * laneSize + 8);
   const count = group.dots.reduce((total, dot) => total + dot.coincident.length, 0);
   return <li key={group.provider + group.part} className={styles.group} data-strip-provider={group.provider}>
@@ -154,7 +157,7 @@ function renderStrip(group: Strip, chosen: Dot | null, tokens: ReturnType<typeof
         const { model, position, key, x, lane, coincident, scoreText, service } = dot;
         const active = dot === chosen;
         const y = (height - (group.lanes - 1) * laneSize) / 2 + lane * laneSize;
-        return <g key={key} data-strip-point={position} data-strip-score={model.score} data-strip-count={coincident.length} onClick={() => setSelectedKey(key)}>
+        return <g key={key} data-strip-point={position} data-strip-score={model.score} data-strip-count={coincident.length} onClick={setSelectedKey && (() => setSelectedKey(key))}>
           <title>{coincident.length > 1 ? `${coincident.length} 个配置 · ${scoreText}` : `${service} · ${model.provider} · ${scoreText}`}</title>
           {active && <circle cx={x} cy={y} r={6.1} fill={tokens.surface} stroke={tokens.ink} strokeWidth={1.3} />}
           <circle data-strip-marker cx={x} cy={y} r={4} fill={model.color} stroke={tokens.inkSecondary} strokeWidth={.8} />
@@ -170,21 +173,25 @@ const ModelOptions = memo(function ModelOptions({ observations }: { observations
     <option key={key} value={key}>{model.provider} · {service} · {scoreText}</option>);
 });
 
-export function StudioProviderDistribution({ models, dark, metric, sortDirection, scoreSuffix }: {
+export function StudioProviderDistribution({ models, dark, figureStyle, metric, sortDirection, scoreSuffix, selection }: {
+  selection: { key: string | null; select: (value: string) => void };
+  figureStyle?: FigureStyle;
   models: readonly ColoredModel[];
   dark: boolean;
   metric: string;
   sortDirection: SortDirection;
   scoreSuffix: string;
 }) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const tokens = useMemo(() => chartSurfaceTokens(dark), [dark]);
+  const sample = useStylePreview();
+  const selectedKey = selection.key;
+  const setSelectedKey = sample ? undefined : selection.select;
+  const tokens = useMemo(() => figureSurface(dark, figureStyle), [dark, figureStyle]);
   const layout = useMemo(() => buildStripLayout(models, scoreSuffix), [models, scoreSuffix]);
   const rows = useMemo(() => {
     if (!layout) return [];
     return layout.panels.map(panel => panel.map(group =>
       renderStrip(group, null, tokens, layout.ticks, layout.zero, setSelectedKey)));
-  }, [layout, tokens]);
+  }, [layout, tokens, setSelectedKey]);
   if (!layout) return <p>暂无可见模型。</p>;
   const { observations, panels, low, high, range, midpoint, countProviders, hasClusters, scoreLabel, markers, ticks, zero } = layout;
   const chosen = observations.find(item => item.key === selectedKey) ?? observations[0];
@@ -198,7 +205,7 @@ export function StudioProviderDistribution({ models, dark, metric, sortDirection
     <p className={styles.note} style={{ color: tokens.muted }}>
       横向位置为配置的原始得分，纵向错开便于辨认相近点。{hasClusters && "大量同分时标出重合数量，可在配置选择器中逐项查看。"}
     </p>
-    <div className={styles.scroll} tabIndex={panels.length > 1 ? 0 : undefined} role="region" aria-label="按厂商分组的得分刻度">
+    <div className={styles.scroll} data-figure-pan={sample || undefined} tabIndex={!sample && panels.length > 1 ? 0 : undefined} role="region" aria-label="按厂商分组的得分刻度">
       <div className={styles.panels} style={{ gridTemplateColumns: `repeat(${panels.length}, minmax(0, 1fr))`, minWidth: panels.length > 1 ? panels.length * 318 : undefined }}>
         {panels.map((panel, panelIndex) => <div key={panelIndex}>
           <div className={styles.axis} style={{ color: tokens.inkSecondary }}>
@@ -217,12 +224,12 @@ export function StudioProviderDistribution({ models, dark, metric, sortDirection
         </div>)}
       </div>
     </div>
-    <label className={styles.inspect} data-export-exclude="true">查看配置
+    {setSelectedKey && <label className={styles.inspect} data-export-exclude="true">查看配置
       <select id="studio-provider-distribution-model" value={chosen.key} onChange={event => setSelectedKey(event.target.value)}>
         <ModelOptions observations={observations} />
       </select>
-    </label>
-    <p id="studio-provider-distribution-selected" aria-live="polite" className={styles.note}>
+    </label>}
+    <p id={sample ? undefined : "studio-provider-distribution-selected"} aria-live="polite" className={styles.note}>
       当前配置 · <strong>{chosen.service}</strong> · {chosen.model.provider} · <strong>{chosen.scoreText}</strong>
     </p>
   </section>;

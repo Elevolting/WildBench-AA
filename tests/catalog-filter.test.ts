@@ -1,15 +1,44 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { browseGroups, catalogBlocks, publisherName } from "../src/app/builder/catalog-browse-groups";
+import { browseGroups, catalogBlocks, publisherName } from "../src/shared/catalog/catalog-browse-groups";
 import { modelIdentityKey } from "../src/app/builder/_catalog/model-card-records";
-import { catalogSearchIndex, filterCatalog, libraryPublisher, searchCatalog } from "../src/app/builder/_catalog/model-library-filter";
-import { MODEL_CATEGORIES } from "../src/app/builder/model-preset-catalog";
-import { UNIVERSITY_CATEGORY, universityByName } from "../src/app/builder/university-entries";
+import { catalogSearchIndex, catalogTerms, createCatalogSearch, filterCatalog, libraryPublisher, searchCatalog } from "../src/shared/catalog/model-library-filter";
+import { MODEL_CATEGORIES, RECORD_CATEGORIES } from "../src/shared/catalog/model-preset-catalog";
+import { PROVIDER_CATALOG } from "../src/shared/catalog/provider-catalog";
+import { UNIVERSITY_CATEGORY, universityByName } from "../src/shared/catalog/university-entries";
 
 const selection = {
   category: "all", view: "objects", membership: "all", modelScope: "vendors",
   browseMode: "category", publisher: "", dateKind: "all", sourceScope: "all",
 } as const;
+
+test("card identities are unique within each directory and provider artwork exists under public", () => {
+  for (const categories of [MODEL_CATEGORIES, RECORD_CATEGORIES]) {
+    const ids = categories.flatMap(category => category.models.map(model => model.id));
+    assert.ok(ids.every(Boolean));
+    assert.equal(new Set(ids).size, ids.length);
+  }
+  assert.equal(new Set(PROVIDER_CATALOG.map(provider => provider.name)).size, PROVIDER_CATALOG.length);
+  for (const provider of PROVIDER_CATALOG) {
+    assert.doesNotMatch(provider.color, /^#(?:000|000000)$/i, provider.name);
+    assert.ok(provider.logoFile, provider.name);
+    const files = [provider.logoFile, ...(provider.logoVariants?.map(logo => logo.file) ?? [])];
+    for (const file of files) assert.ok(statSync(join("public", "img", "builder-providers", file)).isFile(), file);
+  }
+});
+
+test("catalog lookups keep exact identities across a clear without leaking provider overrides", () => {
+  const sections = filterCatalog(MODEL_CATEGORIES, selection);
+  const query = catalogTerms("  WB  Publisher   QA  ASTRA ");
+  const personal = createCatalogSearch(sections, {}, { OpenAI: { alias: "WB Publisher QA" } });
+  const original = personal("all", query);
+  assert.ok(original.some(section => section.models.some(model => model.id === "OpenAI:gpt-6.2-astra")));
+  assert.equal(personal("all", catalogTerms(" ")), sections);
+  assert.deepEqual(personal("all", query), original);
+  assert.deepEqual(createCatalogSearch(sections, {}, {})("all", query), []);
+});
 
 test("university membership and multiword alias searches preserve the original institution", () => {
   const schools = filterCatalog(MODEL_CATEGORIES, { ...selection, category: UNIVERSITY_CATEGORY, membership: "985" });

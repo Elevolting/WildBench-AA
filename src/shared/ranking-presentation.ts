@@ -1,3 +1,4 @@
+import { figureFields, type FigureStyle } from "./figure-style";
 import { MODEL_LABEL_MAX_LENGTH, RANKING_MODEL_LIMIT } from "./ranking-limits";
 import type { RankingDataset } from "./ranking";
 
@@ -30,6 +31,7 @@ export type ProviderSort = keyof typeof providerSortOptions;
 export type TierMode = "spread" | "rank";
 
 export interface RankingPresentation {
+  figureStyle?: FigureStyle;
   gapAnchorId?: string;
   tierMode?: TierMode;
   providerSort?: ProviderSort;
@@ -137,6 +139,7 @@ export function readRankingPresentation(value: unknown, dataset: RankingDataset)
   }
   return {
     version: 1,
+    ...figureFields(value),
     ...(gapAnchorId === undefined ? {} : { gapAnchorId }),
     ...(tierMode === undefined ? {} : { tierMode: choice(tierMode, ["spread", "rank"], "梯队划分") }),
     ...(providerSort === undefined ? {} : {

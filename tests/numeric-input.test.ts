@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import example from "../src/app/builder/example.json";
+import example from "../src/shared/catalog/example.json";
 import { parseRankingInput } from "../src/app/builder/_leaderboards/ranking-input";
 import { importMatrix } from "../src/backend/matrix-import";
 import { createServerApp } from "../src/backend/server";

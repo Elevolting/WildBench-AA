@@ -8,9 +8,12 @@ import {
   PRESET_CATEGORIES,
   type LeaderboardPreset,
   type PresetCategory,
-} from "./leaderboard-presets";
+} from "../../shared/catalog/leaderboard-presets";
 import styles from "./builder.module.css";
+import presetStyles from "./preset-gallery.module.css";
+import fieldStyles from "./editor-fields.module.css";
 import motion from "./motion.module.css";
+import { retainDialogEntrance } from "./dialog-entry-motion";
 
 const groups = PRESET_CATEGORIES.filter((item) => item.id !== "all").map((item) => ({
   ...item,
@@ -34,8 +37,13 @@ export function PresetGallery({
 
   useEffect(() => {
     const modal = dialog.current;
-    modal?.showModal();
-    return () => modal?.close();
+    if (!modal) return;
+    const releaseEntrance = retainDialogEntrance(modal);
+    modal.showModal();
+    return () => {
+      releaseEntrance();
+      modal.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -57,15 +65,15 @@ export function PresetGallery({
   }
 
   return (
-    <dialog ref={dialog} id="preset-gallery" className={`${styles.presetDialog} ${motion.dialogEnter}`} aria-labelledby="preset-gallery-title"
+    <dialog ref={dialog} id="preset-gallery" className={`${presetStyles.presetDialog} ${motion.dialogEnter}`} aria-labelledby="preset-gallery-title"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         dismiss();
       }}
       onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-      <div className={`${styles.presetModal} ${styles.presetGallery}`}>
-        <div className={styles.editorHead}>
+      <div className={`${presetStyles.presetModal} ${presetStyles.presetGallery}`}>
+        <div className={fieldStyles.editorHead}>
           <div>
             <h2 id="preset-gallery-title">榜单预设</h2>
           </div>
@@ -74,8 +82,8 @@ export function PresetGallery({
           </button>
         </div>
 
-        <div className={styles.presetBar}>
-          <div className={styles.presetTabs} role="group" aria-label="预设分类">
+        <div className={presetStyles.presetBar}>
+          <div className={presetStyles.presetTabs} role="group" aria-label="预设分类">
             {PRESET_CATEGORIES.map((item) => (
               <button
                 key={item.id}
@@ -90,8 +98,8 @@ export function PresetGallery({
               </button>
             ))}
           </div>
-          <div className={styles.presetTools}>
-            <label className={styles.presetSearch}>
+          <div className={presetStyles.presetTools}>
+            <label className={presetStyles.presetSearch}>
               <Search size={15} aria-hidden="true" />
               <input id="preset-search" type="search" aria-label="搜索榜单预设" placeholder="搜索榜单或指标" value={query}
                 onChange={(event) => setQuery(event.target.value)} />
@@ -105,25 +113,25 @@ export function PresetGallery({
           </div>
         </div>
 
-        <div ref={results} className={styles.presetResults}>
+        <div ref={results} className={presetStyles.presetResults}>
           <div key={category} className={motion.gridSwitch}>
-          {!visible.length && <p role="status" className={styles.presetEmpty}>当前分类中没有匹配的榜单。</p>}
+          {!visible.length && <p role="status" className={presetStyles.presetEmpty}>当前分类中没有匹配的榜单。</p>}
           {visible.map((group) => (
-            <section key={group.id} className={styles.presetSection} aria-labelledby={`preset-group-${group.id}`}>
+            <section key={group.id} className={presetStyles.presetSection} aria-labelledby={`preset-group-${group.id}`}>
               <h3 id={`preset-group-${group.id}`}>{group.label}</h3>
-              <div className={styles.presetGrid}>
+              <div className={presetStyles.presetGrid}>
                 {group.presets.map((preset) => (
-                  <article key={preset.id} className={styles.presetCard}>
-                    <div className={styles.presetCardTop}>
-                      <span className={styles.presetBadge} style={{ backgroundColor: preset.accent }}>
+                  <article key={preset.id} className={presetStyles.presetCard}>
+                    <div className={presetStyles.presetCardTop}>
+                      <span className={presetStyles.presetBadge} style={{ backgroundColor: preset.accent }}>
                         {preset.badge}
                       </span>
-                      <span className={styles.presetMeta}>{preset.dataset.models.length} 项 · {preset.dataset.metric}</span>
+                      <span className={presetStyles.presetMeta}>{preset.dataset.models.length} 项 · {preset.dataset.metric}</span>
                     </div>
                     <h4>{preset.dataset.title}</h4>
                     <p>{preset.summary}</p>
-                    <div className={styles.presetCardFoot}>
-                      <span className={styles.presetSource}>{preset.dataset.costLabel ?? "每任务成本（USD）"}</span>
+                    <div className={presetStyles.presetCardFoot}>
+                      <span className={presetStyles.presetSource}>{preset.dataset.costLabel ?? "每任务成本（USD）"}</span>
                       <button
                         type="button"
                         data-testid={`preset-apply-${preset.id}`}

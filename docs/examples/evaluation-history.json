@@ -1,0 +1,85 @@
+{
+  "title": "合成示例 · OCR 跨日期与版本",
+  "metric": "页面识别分",
+  "source": "合成 OCR 记录",
+  "sourceUrl": "#",
+  "sortDirection": "desc",
+  "displayOrder": "manual",
+  "models": [
+    {
+      "rowId": "page-first",
+      "name": "Prism v2.1 (max)",
+      "provider": "Synthetic Lab",
+      "publicApi": null,
+      "endpoint": "prism-page",
+      "serviceTier": "standard",
+      "score": 78,
+      "cost": 0,
+      "originalMeasurement": {
+        "score": 78,
+        "cost": 0,
+        "source": "合成实验甲",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Page OCR",
+          "datasetVersion": "1.5",
+          "task": "逐页字符正确率（0–100）",
+          "date": "2026-02-03",
+          "sampleCount": 48,
+          "modelVersion": "2.1",
+          "reasoningEffort": "max"
+        }
+      }
+    },
+    {
+      "rowId": "page-second",
+      "name": "Prism v2.2 (max)",
+      "provider": "Synthetic Lab",
+      "publicApi": null,
+      "endpoint": "prism-page",
+      "serviceTier": "standard",
+      "score": 86,
+      "cost": null,
+      "originalMeasurement": {
+        "score": 86,
+        "cost": null,
+        "source": "合成实验甲",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Page OCR",
+          "datasetVersion": "1.5",
+          "task": "逐页字符正确率（0–100）",
+          "date": "2026-03-11",
+          "sampleCount": 48,
+          "modelVersion": "2.2",
+          "reasoningEffort": "max"
+        }
+      }
+    },
+    {
+      "rowId": "page-new-definition",
+      "name": "Prism v2.2 (max)",
+      "provider": "Synthetic Lab",
+      "publicApi": null,
+      "endpoint": "prism-page",
+      "serviceTier": "standard",
+      "score": 0,
+      "cost": 0,
+      "originalMeasurement": {
+        "score": 0,
+        "cost": 0,
+        "source": "合成实验乙",
+        "sourceUrl": "#",
+        "evaluation": {
+          "dataset": "Page OCR",
+          "datasetVersion": "1.6",
+          "task": "字符与版面联合得分（0–100）",
+          "date": "2026-04-26",
+          "sampleCount": 48,
+          "modelVersion": "2.2",
+          "reasoningEffort": "max"
+        }
+      }
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 "use client";
 
-import { chartSurfaceTokens } from "./chart-theme";
+import { useStylePreview } from "./chart-library/chart-preview";
+
+import { measureFigureValues } from "./figure-bounds";
+import { figureEdge, figureInk, figureSurface, insetEdge } from "./figure-paint";
+import { paintValue, type FigureStyle } from "../../shared/figure-style";
+import { ChoiceSelect } from "./choice-select";
 
 import { Crown } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -18,6 +23,7 @@ interface RankingProps {
   formatLabel: (value: number) => string;
   customColors: Record<string, string>;
   dark: boolean;
+  figureStyle?: FigureStyle;
   highlightIds: readonly string[];
   sortDirection: SortDirection;
 }
@@ -49,13 +55,14 @@ const tiers = [
   { label: "D", color: null, threshold: 0 },
 ] as const;
 
-function ModelName({ row }: { row: Row }) {
-  return <strong>{row.highlighted && <span aria-label="重点模型">★ </span>}{row.label}</strong>;
+function ModelName({ row, weight }: { row: Row; weight?: number }) {
+  return <strong style={weight ? { fontWeight: weight } : undefined}>{row.highlighted && <span aria-label="重点模型">★ </span>}{row.label}</strong>;
 }
 
 export function TierListRankingView(props: RankingProps & { mode: TierMode; change: (mode: TierMode) => void }) {
+  const sample = useStylePreview();
   const { mode } = props;
-  const tokens = chartSurfaceTokens(props.dark);
+  const tokens = figureSurface(props.dark, props.figureStyle);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
   const worst = rows[rows.length - 1].score;
@@ -68,17 +75,17 @@ export function TierListRankingView(props: RankingProps & { mode: TierMode; chan
     return { row, bin };
   });
   return <section data-testid="studio-tier-list" aria-label="梯队榜" style={{ ...chartStyle, color: tokens.ink }}>
-    <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+    {!sample && <div data-export-exclude="true" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
       {([["spread", "按分差自动分档"], ["rank", "按名次均分 4 档"]] as const).map(([value, label]) =>
         <button key={value} id={`studio-tier-${value}`} type="button" className={styles.chipBtn} aria-pressed={mode === value}
           style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, fontWeight: mode === value ? 750 : 400 }} onClick={() => props.change(value)}>{label}</button>)}
-    </div>
+    </div>}
     <p style={{ ...caption, color: tokens.muted }}>{props.metric} · {mode === "rank" ? "按名次均分四档" : "按最高分与最低分之间的分差分档"}</p>
     {bins.map((tier, i) => {
       const members = groups.filter(item => item.bin === i);
       return <div key={tier.label} style={{ display: "flex", alignItems: "center", gap: 12, borderTop: `1px solid ${tokens.border}`, padding: "10px 0" }}>
         <strong style={{ flex: "0 0 48px", height: 48, display: "grid", placeItems: "center", background: tier.color ?? tokens.muted,
-          color: i === 4 ? "white" : "#190e08", fontSize: 30, lineHeight: 1, borderRadius: 4 }}>{tier.label}</strong>
+          color: i === 4 ? props.figureStyle ? tokens.surface : "white" : "#190e08", fontSize: 30, lineHeight: 1, borderRadius: 4 }}>{tier.label}</strong>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
           {members.map(({ row }) => <div key={row.key} style={{ display: "flex", alignItems: "center", maxWidth: "100%", gap: 6,
             border: `1px solid ${tokens.border}`, borderLeft: `4px solid ${row.color}`, borderRadius: 5, padding: "5px 7px",
@@ -94,7 +101,7 @@ export function TierListRankingView(props: RankingProps & { mode: TierMode; chan
 }
 
 export function PodiumLeaderboardView(props: RankingProps) {
-  const tokens = chartSurfaceTokens(props.dark);
+  const tokens = figureSurface(props.dark, props.figureStyle);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
   const medals = [
@@ -142,43 +149,75 @@ function signedPercent(percent: number): string {
 
 export function GapToLeaderRankingView(props: RankingProps & {
   formatDifference: (value: number) => string;
+  sample?: boolean;
   anchorId: string | undefined;
   chooseAnchor: (id: string | undefined) => void;
 }) {
-  const tokens = chartSurfaceTokens(props.dark);
+  const tokens = figureSurface(props.dark, props.figureStyle);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
   const anchor = props.anchorId ? rows.find(row => row.key === props.anchorId) : rows[0];
-  const selector = <select id="studio-gap-anchor" aria-label="选择基准模型" data-export-exclude="true" className={styles.boardSelect}
-    style={{ border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.ink, borderRadius: 6, fontSize: 12, maxWidth: "100%" }}
-    value={props.anchorId ?? ""} onChange={event => props.chooseAnchor(event.target.value || undefined)}>
-    <option value="">跟随榜首</option>
-    {!anchor && <option disabled value={props.anchorId}>基准模型不在当前名单</option>}
-    {rows.map(row => <option key={row.key} value={row.key}>#{row.rank} {row.option}</option>)}
-  </select>;
-  if (!anchor) return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
+  const paint = props.figureStyle;
+  const ink = paint ? figureInk(paint, paint.text) : tokens.ink;
+  const barWidth = paintValue(paint, "barWidth") ?? 8;
+  const fontSize = paintValue(paint, "fontSize");
+  const fontWeight = paintValue(paint, "fontWeight");
+  const spacing = paintValue(paint, "spacing");
+  const grid = paintValue(paint, "grid");
+  const positive = insetEdge(figureEdge(paint, paint?.positive));
+  const negative = insetEdge(figureEdge(paint, paint?.negative));
+  const radius = paintValue(paint, "radius") ?? tokens.barRadius;
+  const selector = !props.sample && <ChoiceSelect id="studio-gap-anchor" aria-label="选择基准模型"
+    value={props.anchorId ?? ""} onChange={next => props.chooseAnchor(next || undefined)}
+    options={[
+      { value: "", label: "跟随榜首" },
+      ...(!anchor && props.anchorId ? [{ disabled: true, value: props.anchorId, label: "基准模型不在当前名单" }] : []),
+      ...rows.map(row => ({ value: row.key, label: `#${row.rank} ${row.option}` })),
+    ]} />;
+  if (!anchor) return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: ink }}>
     {selector}
-    <p role="status" id="studio-gap-missing">所选基准不在当前名单。请恢复该模型、扩大显示范围或重新选择基准。</p>
+    <p role="status" id={props.sample ? undefined : "studio-gap-missing"}>所选基准不在当前名单。请恢复该模型、扩大显示范围或重新选择基准。</p>
   </section>;
   const extent = Math.max(Math.abs(rows[0].score - anchor.score), Math.abs(anchor.score - rows[rows.length - 1].score));
-  return <section className={plot.plot} aria-label="距基准差距" style={{ ...chartStyle, color: tokens.ink }}>
+  const readings = rows.map(row => {
+    const gap = compareMetric(anchor.score, row.score, props.sortDirection);
+    const percent = relativeScorePercent(props.metric, anchor.score, row.score);
+    return {
+      gap,
+      label: row.key === anchor.key ? "0 (基准)" : `${gap > 0 ? "+" : ""}${props.formatDifference(gap)}`,
+      relative: row.key !== anchor.key && percent !== null ? signedPercent(Math.sign(gap) * percent) : "",
+    };
+  });
+  const { parts, tokenEm, columnEm } = measureFigureValues(fontSize
+    ? readings.flatMap(item => [item.label, item.relative]) : []);
+  const wide = fontSize !== undefined && columnEm * fontSize > 108;
+  const plotStyle = wide ? { ...chartStyle, color: ink, "--gap-token": tokenEm, "--gap-column": columnEm } as CSSProperties
+    : { ...chartStyle, color: ink };
+  return <section className={plot.plot} aria-label="距基准差距" data-wide-value={wide || undefined} style={plotStyle}>
     {selector}
-    <p id="studio-gap-caption" style={{ ...caption, color: tokens.muted }}>{props.metric} · 基准 {anchor.label}（{props.formatLabel(anchor.score)}） · 正值表示领先{anchor.score === 0 && " · 零基准无法计算百分比"}</p>
-    {rows.map(row => {
-      const gap = compareMetric(anchor.score, row.score, props.sortDirection);
-      const percent = relativeScorePercent(props.metric, anchor.score, row.score);
+    <p id={props.sample ? undefined : "studio-gap-caption"} style={{ ...caption, color: paint ? ink : tokens.muted }}>{props.metric} · 基准 {anchor.label}（{props.formatLabel(anchor.score)}） · 正值表示领先{anchor.score === 0 && " · 零基准无法计算百分比"}</p>
+    {rows.map((row, index) => {
+      const { gap, label, relative } = readings[index];
       const width = extent === 0 ? 0 : 50 * Math.abs(gap) / extent;
-      const color = gap === 0 ? tokens.muted : gap > 0 ? tokens.positive : tokens.negative;
-      return <div key={row.key} className={plot.row} data-testid="studio-gap-row" style={{ borderTop: `1px solid ${tokens.border}` }}>
-        <div style={{ borderLeft: `3px solid ${row.color}`, paddingLeft: 7 }}><ModelName row={row} /></div>
-        <div className={plot.mark}>
-          <span style={{ position: "absolute", inset: "0 auto 0 50%", borderLeft: `1px solid ${tokens.baseline}` }} />
-          <span style={{ position: "absolute", top: "calc(50% - 4px)", left: `${gap < 0 ? 50 - width : 50}%`,
-            width: `${width}%`, height: 8, background: color, borderRadius: gap < 0 ? `${tokens.barRadius}px 0 0 ${tokens.barRadius}px` : `0 ${tokens.barRadius}px ${tokens.barRadius}px 0` }} />
+      const color = gap === 0 ? paint?.neutral ?? tokens.muted :
+        gap > 0 ? paint?.positive ?? tokens.positive : paint?.negative ?? tokens.negative;
+      return <div key={row.key} className={plot.row} data-testid={props.sample ? undefined : "studio-gap-row"}
+        data-gap={gap} data-row={row.key} style={{ borderTop: `1px solid ${grid ?? tokens.border}`,
+          paddingBlock: spacing === undefined ? undefined : spacing / 2, fontSize, fontWeight,
+          lineHeight: fontSize && 1.35 }}>
+        <div style={{ borderLeft: `3px solid ${row.color}`, paddingLeft: 7 }}><ModelName row={row} weight={fontWeight} /></div>
+        <div className={plot.mark} style={paint && { minHeight: barWidth + 4 }}>
+          <span style={{ position: "absolute", inset: "0 auto 0 50%", borderLeft: `1px solid ${gap === 0 && paint ? paint.neutral : grid ?? tokens.baseline}` }} />
+          <span data-figure-ink-mark={props.sample && gap !== 0 ? true : undefined}
+            style={{ position: "absolute", top: `calc(50% - ${barWidth / 2}px)`, left: `${gap < 0 ? 50 - width : 50}%`,
+            width: `${width}%`, height: barWidth, background: color,
+            boxShadow: width ? (gap > 0 ? positive : negative) : undefined,
+            borderRadius: gap < 0 ? `${radius}px 0 0 ${radius}px` : `0 ${radius}px ${radius}px 0` }} />
         </div>
-        <div style={{ textAlign: "right", color, paddingBlock: 4 }}>
-          <strong>{row.key === anchor.key ? "0 (基准)" : `${gap > 0 ? "+" : ""}${props.formatDifference(gap)}`}</strong>
-          {row.key !== anchor.key && percent !== null && <small style={{ display: "block" }}>相对 {signedPercent(Math.sign(gap) * percent)}</small>}
+        <div style={{ textAlign: "right", color: paint ? figureInk(paint, color) : color, paddingBlock: 4 }}>
+          <strong style={{ fontWeight }}>{wide ? parts[index * 2].map((part, i) => i % 2
+            ? part : <span key={i}>{part}</span>) : label}</strong>
+          {relative && <small style={{ display: "block" }}>相对 {wide ? <span>{relative}</span> : relative}</small>}
         </div>
       </div>;
     })}
@@ -186,7 +225,7 @@ export function GapToLeaderRankingView(props: RankingProps & {
 }
 
 export function ClevelandDotRankingView(props: RankingProps & { referenceLine: { value: number; label: string } | null }) {
-  const tokens = chartSurfaceTokens(props.dark);
+  const tokens = figureSurface(props.dark, props.figureStyle);
   const rows = rankedRows(props);
   if (!rows.length) return <p>暂无排名数据</p>;
   const reference = props.referenceLine;

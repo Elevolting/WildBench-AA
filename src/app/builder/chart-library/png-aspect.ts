@@ -1,6 +1,6 @@
 export const PNG_ASPECT_PRESETS = ["16:9", "4:3", "1:1", "3:4", "9:16"] as const;
 export const PNG_ASPECT_PREFERENCE = "wildbench.png-aspect.v1";
-export const PNG_MAX_EDGE = 12_000;
+export {PNG_MAX_EDGE, pngRasterLimit, PngRasterLimitError} from "../../../shared/png-raster-limit";
 
 export interface PngAspect {
   width: number;
@@ -38,4 +38,10 @@ export function pngCanvasPlacement(imageWidth: number, imageHeight: number, aspe
   const width = scale * aspect.width;
   const height = scale * aspect.height;
   return { width, height, x: Math.floor((width - imageWidth) / 2), y: Math.floor((height - imageHeight) / 2) };
+}
+
+/** The authoritative cap applies to the whole fitted bitmap, not CSS rows or just the artwork. */
+export function pngRasterPlacement(cssWidth: number, cssHeight: number, ratio: number, aspect: PngAspect | null) {
+  const imageWidth = cssWidth * ratio, imageHeight = cssHeight * ratio;
+  return { ...pngCanvasPlacement(imageWidth, imageHeight, aspect), imageWidth, imageHeight };
 }

@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { chartSurfaceTokens } from "../../chart-theme";
+import { useStylePreview } from "../../chart-library/chart-preview";
+import type { ChartMeasure } from "../../../../shared/charts/chart-spec";
+import { useRef, useState } from "react";
+import { figureSurface } from "../../figure-paint";
 import { controlStyle, nativeValue, type ComparisonProps } from "./matrix-comparison";
 import { MatrixImageNotice } from "./matrix-image-notice";
 import { matrixPosterLayout, toolsSuffix } from "./matrix-poster-layout";
@@ -9,9 +11,10 @@ import type { MatrixOverlayPair, MatrixParticipation, MatrixPosterSettings, NewM
 import { ModelAttributionMark } from "../../model-attribution-mark";
 import { PosterVerticalBars } from "../../poster-bar-bands";
 import { PosterParticipationEditor } from "../../poster-participation-editor";
-import styles from "../../builder.module.css";
+import matrixStyles from "../../studio/_matrix/matrix-presentation.module.css";
 
 interface PosterProps extends ComparisonProps {
+  columnIds?: readonly string[];
   posterSettings: MatrixPosterSettings;
   overlayPair: MatrixOverlayPair | undefined;
   onPosterSettingsChange: (patch: Partial<MatrixPosterSettings>) => void;
@@ -24,7 +27,7 @@ interface PosterProps extends ComparisonProps {
 function PosterControls({ posterSettings, onPosterSettingsChange: updateSettings, layout, tokens }:
   Pick<PosterProps, "posterSettings" | "onPosterSettingsChange"> & {
     layout: ReturnType<typeof matrixPosterLayout>;
-    tokens: ReturnType<typeof chartSurfaceTokens>;
+    tokens: ReturnType<typeof figureSurface>;
   }) {
   const { facetBy, columns, orientation, showTopLogos, showBottomLogos, stackOverlays } = posterSettings;
   const { availablePairs, overviewOptions, selectedOverview, overview, suggestedOverview, hasVerticalPanels } = layout;
@@ -71,10 +74,30 @@ function PosterControls({ posterSettings, onPosterSettingsChange: updateSettings
 }
 
 export function MatrixMultiPanelPosterView(props: PosterProps) {
+  const sample = useStylePreview();
   const { spec, dark, rowColors, protagonistIndex, comparisonIndex, participation, posterSettings,
     onPosterSettingsChange: updateSettings, onMetricParticipationChange, onAddMetricParticipant, onMetricScoreChange } = props;
-  const tokens = chartSurfaceTokens(dark);
+  const tokens = figureSurface(dark, props.figureStyle);
   const [editingMetric, setEditingMetric] = useState<number | null>(null);
+  const returnTo = useRef<{ button: HTMLButtonElement; columnId?: string; measure: ChartMeasure } | null>(null);
+  function openParticipants(index: number, button: HTMLButtonElement) {
+    returnTo.current = { button, columnId: props.columnIds?.[index], measure: spec.measures[index] };
+    setEditingMetric(index);
+  }
+  function closeParticipants() {
+    const owner = returnTo.current;
+    returnTo.current = null;
+    setEditingMetric(null);
+    if (!owner || editingMetric === null ||
+      (owner.columnId === undefined ? spec.measures[editingMetric] !== owner.measure : props.columnIds?.[editingMetric] !== owner.columnId)) return;
+    // Restore only the actual trigger, never another control that reuses its index.
+    requestAnimationFrame(() => {
+      const button = owner.button;
+      if (!returnTo.current && document.activeElement === document.body &&
+        button.isConnected && button.dataset.posterColumnId === owner.columnId && !button.disabled &&
+        !button.closest("[inert]") && button.getClientRects().length > 0) button.focus({ preventScroll: true });
+    });
+  }
   const { facetBy } = posterSettings;
   const layout = matrixPosterLayout(props);
   const {
@@ -85,8 +108,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
 
   return (
     <div style={{ color: tokens.ink, fontVariantNumeric: "tabular-nums" }}>
-      <PosterControls posterSettings={posterSettings} onPosterSettingsChange={updateSettings} layout={layout} tokens={tokens} />
-      {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={styles.posterLegend} aria-label="模型图例">
+      {!sample && <PosterControls posterSettings={posterSettings} onPosterSettingsChange={updateSettings} layout={layout} tokens={tokens} />}
+      {facetBy === "benchmark" && visibleOrder.length > 0 && <ul className={matrixStyles.posterLegend} aria-label="模型图例">
         {visibleOrder.map(index => <li key={index} data-legend-row={index}>
           <span aria-hidden="true" style={{ background: rowColors[index] }} />
           {numbered && <small>#{index + 1}</small>}
@@ -96,7 +119,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
       {!visibleOrder.length && <MatrixImageNotice>各领域均无可见参评对象，请先选择参评名单。</MatrixImageNotice>}
       <p data-testid="studio-poster-coverage-legend" style={{ fontSize: 12, color: tokens.muted }}>已测数按本领域参评名单统计。— 为未测，0 为有效分数。</p>
       <div style={{ overflowX: "auto" }}>
-        <div id="studio-matrix-poster-grid" style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
+        <div id={sample ? undefined : "studio-matrix-poster-grid"} style={{ display: "grid", gridTemplateColumns: `repeat(${gridCount}, minmax(0, 1fr))`, minWidth: panelWidth * gridCount + 12 * (gridCount - 1), gap: 12, paddingBlock: 12 }}>
           {facetBy === "model" ? order.map(rowIndex => {
             const row = spec.rows[rowIndex];
             const color = rowColors[rowIndex];
@@ -128,7 +151,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     const amount = <strong>{included ? nativeValue(value, measure) : "未参评"} {rankIdx >= 0 && <small style={{ fontWeight: 500, opacity: 0.72 }}>{rankTag}</small>}</strong>;
                     return (
                       <div key={col} style={{ fontSize: 11, textAlign: vertical ? "center" : "left" }}>
-                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={styles.posterBenchmarkBadge}>{measure.label}</div></>
+                        {vertical ? <><div style={{ marginBottom: 4 }}>{amount}</div>{bar}<div className={matrixStyles.posterBenchmarkBadge}>{measure.label}</div></>
                           : <><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}><span>{measure.label}</span>{amount}</div>{bar}</>}
                       </div>
                     );
@@ -141,17 +164,17 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
             const enhancedMeasure = enhancedCol === undefined ? undefined : spec.measures[enhancedCol];
             return (
               <section key={col} data-poster-metric={col} data-poster-overview={col === overview ? "true" : undefined}
-                data-poster-enhanced-metric={enhancedCol} aria-labelledby={`studio-poster-benchmark-title-${col}`}
-                className={styles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
-                <div className={styles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
+                data-poster-enhanced-metric={enhancedCol} aria-labelledby={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`}
+                className={matrixStyles.posterPanel} style={{ gridColumn: col === overview ? "1 / -1" : undefined }}>
+                {!sample && <div className={matrixStyles.posterPanelToolbar} data-export-exclude="true">{columnIndices.map((index, position) => {
                   const label = spec.measures[index].label;
                   const count = participatingRows[index].size;
                   return <button key={index} id={`studio-matrix-poster-participants-${index}`} type="button"
-                    aria-haspopup="dialog" aria-label={`${label} 参评对象，${count} 项`}
-                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={() => setEditingMetric(index)}>
+                    aria-haspopup="dialog" aria-label={`${label} 参评对象，${count} 项`} data-poster-column-id={props.columnIds?.[index]}
+                    style={{ ...controlStyle(tokens), padding: "2px 7px", cursor: "pointer" }} onClick={event => openParticipants(index, event.currentTarget)}>
                     {enhancedCol === undefined ? "参评对象" : position === 0 ? "基础参评" : "增强参评"} · {count} 项
                   </button>;
-                })}</div>
+                })}</div>}
                 <small data-testid={`studio-poster-coverage-${col}`} style={{ color: tokens.muted }}>
                   {columnIndices.map((index, position) => {
                     const measured = ranksByCol[index].length;
@@ -184,8 +207,8 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
                     </div>;
                   })}
                 </div>}
-                <div className={styles.posterPanelCaption}>
-                  <h3 id={`studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={styles.posterBenchmarkBadge}>{measure.label}</h3>
+                <div className={matrixStyles.posterPanelCaption}>
+                  <h3 id={`${sample ? "figure-" : ""}studio-poster-benchmark-title-${col}`} data-poster-benchmark-badge className={matrixStyles.posterBenchmarkBadge}>{measure.label}</h3>
                   {enhancedMeasure && !toolsSuffix.test(enhancedMeasure.label) && <small>{enhancedMeasure.label}</small>}
                 </div>
               </section>
@@ -195,7 +218,7 @@ export function MatrixMultiPanelPosterView(props: PosterProps) {
       </div>
       {editingMetric !== null && spec.measures[editingMetric] && <PosterParticipationEditor key={editingMetric}
         measure={spec.measures[editingMetric]} metricIndex={editingMetric} rows={spec.rows} selected={participation[editingMetric]}
-        onClose={() => setEditingMetric(null)} onChange={members => onMetricParticipationChange(editingMetric, members)}
+        onClose={closeParticipants} onChange={members => onMetricParticipationChange(editingMetric, members)}
         onAdd={participant => onAddMetricParticipant(editingMetric, participant)}
         onScoreChange={(row, score) => onMetricScoreChange(editingMetric, row, score)} />}
     </div>

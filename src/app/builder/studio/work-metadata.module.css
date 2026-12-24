@@ -1,0 +1,36 @@
+.box {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.box > * { min-width: 0; }
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+  gap: 8px;
+  padding: 0;
+}
+.form textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--control);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+.form small { color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button:first-child:enabled { color: var(--ui-on-accent, #fff); background: var(--accent); }
+.thumbnail { width: min(240px, 100%); margin-inline: auto; }
+.thumbnailTitle { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }

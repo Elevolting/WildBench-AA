@@ -1,0 +1,21 @@
+.review {
+  position: fixed; margin: auto; padding: 0; width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px); min-width: 0; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+}
+.review[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.review::backdrop { background: var(--ui-backdrop, rgb(15 23 42 / 48%)); backdrop-filter: blur(3px); }
+.review :is(header, footer) { padding: .55rem .75rem; display: flex; align-items: center; gap: .5rem; }
+.review header { justify-content: space-between; border-bottom: 1px solid var(--soft-line); }
+.review h2 { font-size: 1rem; line-height: 1.4; margin: 0; }
+.review footer { justify-content: flex-end; border-top: 1px solid var(--soft-line); }
+.review button { min-height: 42px; padding-inline: .75rem; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
+.review footer button { background: #5b21b6; color: white; }
+.review button:disabled { opacity: .6; }
+.review button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.body { min-height: 0; overflow: auto; padding: .65rem .75rem; }
+.body p { margin: .25rem 0 .5rem; font-size: .88rem; }
+.title { display: block; line-height: 1.4; overflow-wrap: anywhere; }
+.body img { display: block; margin-inline: auto; width: min(100%, 57dvh, 390px); height: auto; border: 1px solid var(--line); border-radius: 5px; }
+/* Keep the modal's touch targets larger than the compact Studio toolbar. */
+.review[open] :is(header, footer) > button { min-block-size: 44px; }
